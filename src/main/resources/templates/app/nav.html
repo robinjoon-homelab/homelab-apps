@@ -5,6 +5,7 @@
 
 <nav th:fragment="items(current)" aria-label="주요 메뉴">
     <a class="ui-nav-link" th:href="@{/admin/todos}" th:aria-current="${current == 'todos'} ? 'page'">할 일</a>
+    <a class="ui-nav-link" th:href="@{/admin/adapters}" th:aria-current="${current == 'homelab'} ? 'page'">어댑터 관리</a>
 </nav>
 
 <form th:fragment="logout" th:action="@{/admin/logout}" method="post">

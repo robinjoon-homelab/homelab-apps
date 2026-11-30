@@ -206,3 +206,47 @@ include::{snippets}/inventory-items-not-found/response-fields.adoc[]
 include::{snippets}/inventory-items-duplicate/http-request.adoc[]
 include::{snippets}/inventory-items-duplicate/http-response.adoc[]
 include::{snippets}/inventory-items-duplicate/response-fields.adoc[]
+
+== 홈랩 어댑터
+
+관리 화면과 설정 API는 관리자 세션으로 접근합니다. 설정 변경에는 CSRF 토큰이 필요합니다.
+
+=== 어댑터 생성
+
+include::{snippets}/homelab-create/http-request.adoc[]
+include::{snippets}/homelab-create/request-fields.adoc[]
+include::{snippets}/homelab-create/http-response.adoc[]
+include::{snippets}/homelab-create/response-fields.adoc[]
+
+=== 조회와 설정 관리
+
+[cols="2,3"]
+|===
+|요청 |결과
+|`GET /admin/adapters/data` |어댑터 목록
+|`GET /admin/adapters/data/{id}` |어댑터 상세 및 설정 이력
+|`POST /admin/adapters/data/{id}/settings` |본문의 `version`, `settings`로 현재 설정 갱신
+|`POST /admin/adapters/data/{id}/state` |본문의 `active`로 실행 상태 변경
+|`POST /admin/adapters/data/{id}/restore` |본문의 현재 `version`과 이력 `source`로 복원
+|===
+
+설정 변경과 복원은 편집 기준이 이전 버전이면 409를 반환합니다. 동일 설정을 제출하면 현재 버전을 반환합니다.
+이미 할당된 수신 경로는 409입니다. 설정 규칙이나 출력 확인에 실패하면 수정할 필드와 함께 422를 반환합니다.
+
+=== 샘플 미리보기
+
+`POST /admin/adapters/data/preview`는 계산 결과를 JSON 문자열 `json`으로 반환합니다.
+샘플의 숫자 정밀도를 유지한 채 표시할 수 있습니다. 오류가 발생하면 결과가 비워지고 수정 위치를 반환합니다.
+
+include::{snippets}/homelab-invalid-preview/http-request.adoc[]
+include::{snippets}/homelab-invalid-preview/request-fields.adoc[]
+include::{snippets}/homelab-invalid-preview/http-response.adoc[]
+include::{snippets}/homelab-invalid-preview/response-fields.adoc[]
+
+=== HTTP 수신
+
+`POST /ingest/{slug}`로 최대 1 MiB의 UTF-8 JSON 객체를 전송합니다. 활성 어댑터에는
+`Authorization: Bearer <token>`과 `Content-Type: application/json`이 필요합니다.
+내구성 있는 대기열 저장을 완료하면 202와 접수 ID `{"id":"<uuid>"}`를 반환합니다.
+비활성 또는 미등록 경로는 본문을 읽기 전에 404를 반환합니다.
+본문·스키마·변환·매핑 오류는 400, 자격 오류는 401, 본문 크기 초과는 413, 미지원 미디어 타입은 415입니다.

@@ -1,0 +1,385 @@
+import { button, field, muted, node, notice, toolbar } from "./homelab-dom.js";
+
+const stages = ["입력", "변환", "출력"];
+const types = [
+    ["STRING", "문자열"],
+    ["NUMBER", "숫자"],
+    ["BOOLEAN", "불리언"],
+    ["OBJECT", "객체"],
+    ["ARRAY", "배열"],
+    ["NULL", "null"],
+];
+const processors = [
+    ["EXTRACT", "하위 필드 추출"],
+    ["REMOVE", "필드 제거"],
+    ["COPY", "필드 복제"],
+    ["RENAME", "키 이름 변경"],
+    ["CONVERT", "값 변형"],
+];
+const conversions = [
+    ["NUMBER", "숫자로 변환"],
+    ["STRING", "문자열로 변환"],
+    ["BOOLEAN", "불리언으로 변환"],
+    ["TRIM", "앞뒤 공백 제거"],
+    ["UPPERCASE", "대문자로 변환"],
+    ["LOWERCASE", "소문자로 변환"],
+];
+const sources = [
+    ["INPUT", "입력 JSON"],
+    ["TRANSFORMED", "변환 결과 JSON"],
+];
+const newProcessor = () => ({ kind: "EXTRACT", path: "", argument: "" });
+const newMapping = () => ({ column: "", source: "TRANSFORMED", path: "" });
+
+function emptySettings() {
+    return {
+        name: "",
+        slug: "",
+        input: [],
+        sequences: [[newProcessor()]],
+        output: {
+            connection: { host: "", port: 5432, database: "", user: "", passwordEnv: "", tls: true },
+            schema: "public",
+            table: "",
+            columns: [],
+        },
+    };
+}
+
+export function createEditor(adapter) {
+    return {
+        adapter,
+        settings: adapter ? structuredClone(adapter.current.settings) : emptySettings(),
+        sample: "",
+        stage: 0,
+    };
+}
+
+function setting(context, label, path, target, key, options = {}) {
+    return field(
+        label,
+        path,
+        target[key],
+        (value) => {
+            target[key] = options.type === "number" ? Number(value) : value;
+            context.refresh();
+        },
+        options,
+    );
+}
+
+function fixedRows(items, render, addButton) {
+    return node("div", "homelab-fields", ...items.map(render), toolbar(addButton));
+}
+
+function remove(context, items, index) {
+    items.splice(index, 1);
+    context.redraw();
+}
+
+function add(context, items, value) {
+    items.push(value);
+    context.redraw();
+}
+
+function move(context, items, index, offset) {
+    const destination = index + offset;
+    const [value] = items.splice(index, 1);
+    items.splice(destination, 0, value);
+    context.redraw();
+}
+
+function order(context, items, index, label, minimum = 0) {
+    return toolbar(
+        button("←", () => move(context, items, index, -1), { disabled: index === 0, title: `${label} 앞으로` }),
+        button("→", () => move(context, items, index, 1), {
+            disabled: index === items.length - 1,
+            title: `${label} 뒤로`,
+        }),
+        button("삭제", () => remove(context, items, index), {
+            disabled: items.length <= minimum,
+            title: `${label} 삭제`,
+        }),
+    );
+}
+
+function group(label, path, ...children) {
+    const box = node("div", "homelab-fields", node("h2", "", label), ...children);
+    box.dataset.field = path;
+    return box;
+}
+
+function inputStage(context) {
+    const { settings } = context.editor;
+    const schema = fixedRows(
+        settings.input,
+        (item, index) => {
+            const path = `input.${index}`;
+            return node(
+                "div",
+                "homelab-form-row",
+                setting(context, "필드 경로", `${path}.path`, item, "path", { placeholder: "device.id" }),
+                setting(context, "자료형", `${path}.type`, item, "type", { type: "select", choices: types }),
+                setting(context, "필수", `${path}.required`, item, "required", { type: "checkbox" }),
+                button("삭제", () => remove(context, settings.input, index), { title: `입력 필드 ${index + 1} 삭제` }),
+            );
+        },
+        button("입력 필드 추가", () => add(context, settings.input, { path: "", type: "STRING", required: true })),
+    );
+    return node(
+        "div",
+        "ui-panel",
+        setting(context, "어댑터 이름", "name", settings, "name"),
+        setting(context, "HTTP JSON 수신 경로", "slug", settings, "slug", {
+            placeholder: "device-status",
+            hint: "경로는 /ingest/ 뒤에 붙습니다. 영문 소문자, 숫자, 하이픈을 사용하세요.",
+        }),
+        group("입력 스키마", "input", schema),
+    );
+}
+
+function processorCard(context, sequence, processor, rowIndex, index) {
+    const path = `sequences.${rowIndex}.${index}`;
+    const kind = field(
+        "처리기",
+        `${path}.kind`,
+        processor.kind,
+        (value) => {
+            processor.kind = value;
+            processor.argument = "";
+            context.redraw();
+        },
+        { type: "select", choices: processors },
+    );
+    const target = setting(context, "대상 필드", `${path}.path`, processor, "path", { placeholder: "device.id" });
+    const card = node(
+        "div",
+        "homelab-processor",
+        kind,
+        target,
+        processorArgument(context, processor, path),
+        order(context, sequence, index, `처리기 ${index + 1}`),
+    );
+    card.dataset.field = path;
+    return card;
+}
+
+function processorArgument(context, processor, path) {
+    if (processor.kind === "COPY" || processor.kind === "RENAME") {
+        return setting(context, "새 키", `${path}.argument`, processor, "argument");
+    }
+    if (processor.kind === "CONVERT") {
+        return setting(context, "값 변형 연산", `${path}.argument`, processor, "argument", {
+            type: "select",
+            choices: [["", "연산 선택"], ...conversions],
+        });
+    }
+    return null;
+}
+
+function sequenceRow(context, sequence, index) {
+    const { sequences } = context.editor.settings;
+    const label = `시퀀스 ${index + 1}`;
+    const row = node(
+        "div",
+        "ui-panel homelab-sequence",
+        node("div", "ui-page-head", node("h2", "", label), node("span", "ui-badge", `${sequence.length}/3`)),
+        node(
+            "div",
+            "homelab-cards",
+            ...sequence.map((block, step) => processorCard(context, sequence, block, index, step)),
+        ),
+        toolbar(
+            button("처리기 추가", () => add(context, sequence, newProcessor()), { disabled: sequence.length >= 3 }),
+            order(context, sequences, index, label, 1),
+        ),
+    );
+    row.dataset.field = `sequences.${index}`;
+    return row;
+}
+
+function previewPanel(label, context) {
+    context.preview = node("div", "homelab-preview");
+    context.preview.setAttribute("aria-live", "polite");
+    return node("div", "ui-panel homelab-preview-panel", node("h2", "", label), context.preview);
+}
+
+function transformStage(context) {
+    const { editor } = context;
+    const sequences = editor.settings.sequences;
+    const sample = field(
+        "원본 JSON 샘플",
+        "sample",
+        editor.sample,
+        (text) => {
+            editor.sample = text;
+            context.refresh();
+        },
+        { type: "textarea", placeholder: '{"device":{"id":"lab-1"},"reading":"21.5"}' },
+    );
+    const sequenceArea = fixedRows(
+        sequences,
+        (sequence, index) => sequenceRow(context, sequence, index),
+        button("시퀀스 추가", () => add(context, sequences, [newProcessor()])),
+    );
+    sequenceArea.dataset.field = "sequences";
+    return node(
+        "div",
+        "homelab-transform",
+        node("div", "ui-panel homelab-preview-panel", sample, muted("모든 시퀀스는 이 원본에서 시작합니다.")),
+        sequenceArea,
+        previewPanel("최종 병합 JSON", context),
+    );
+}
+
+function connectionFields(context, output) {
+    const fields = [
+        ["호스트", "host"],
+        ["포트", "port", { type: "number" }],
+        ["데이터베이스", "database"],
+        ["사용자", "user"],
+        ["비밀 환경 변수", "passwordEnv", { placeholder: "HOMELAB_PG_LAB_PASSWORD" }],
+        ["TLS 인증서와 호스트 검증", "tls", { type: "checkbox" }],
+    ];
+    return node(
+        "div",
+        "homelab-columns",
+        ...fields.map(([label, key, options]) =>
+            setting(context, label, `output.connection.${key}`, output.connection, key, options),
+        ),
+        setting(context, "스키마", "output.schema", output, "schema"),
+        setting(context, "기존 테이블", "output.table", output, "table"),
+    );
+}
+
+function mappingRow(context, columns, mapping, index) {
+    const path = `output.columns.${index}`;
+    return node(
+        "div",
+        "homelab-form-row",
+        setting(context, "테이블 컬럼", `${path}.column`, mapping, "column"),
+        setting(context, "JSON 원본", `${path}.source`, mapping, "source", { type: "select", choices: sources }),
+        setting(context, "필드 경로", `${path}.path`, mapping, "path"),
+        button("삭제", () => remove(context, columns, index), { title: `컬럼 매핑 ${index + 1} 삭제` }),
+    );
+}
+
+function outputStage(context) {
+    const { output } = context.editor.settings;
+    return node(
+        "div",
+        "homelab-output",
+        node(
+            "div",
+            "ui-panel",
+            connectionFields(context, output),
+            group(
+                "컬럼 매핑",
+                "output.columns",
+                fixedRows(
+                    output.columns,
+                    (mapping, index) => mappingRow(context, output.columns, mapping, index),
+                    button("컬럼 매핑 추가", () => add(context, output.columns, newMapping())),
+                ),
+            ),
+        ),
+        previewPanel("PostgreSQL 기록 예정 값", context),
+    );
+}
+
+function editStage(editor, index, redraw) {
+    if (editor.stage === 0 && index > 0) {
+        const { name, slug } = editor.settings;
+        if (name.trim() === "" || name.length > 120) {
+            redraw({ message: "이름을 1~120자로 입력하세요.", field: "name" });
+            return;
+        }
+        if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)) {
+            redraw({ message: "영문 소문자, 숫자, 하이픈으로 수신 경로 1~64자를 입력하세요.", field: "slug" });
+            return;
+        }
+    }
+    editor.stage = index;
+    redraw();
+}
+
+function stepNavigation(context) {
+    const { editor, redraw } = context;
+    return toolbar(
+        ...stages.map((label, index) =>
+            button(`${index + 1}. ${label}`, () => editStage(editor, index, redraw), {
+                primary: editor.stage === index,
+            }),
+        ),
+    );
+}
+
+export function renderEditor(context) {
+    const { editor, save, cancel } = context;
+    const contents = [inputStage, transformStage, outputStage][editor.stage](context);
+    return node(
+        "section",
+        "",
+        node(
+            "div",
+            "ui-page-head",
+            node("h1", "", `${stages[editor.stage]} 설정`),
+            button(editor.adapter ? "상세" : "목록", cancel),
+        ),
+        muted(
+            editor.adapter
+                ? `${editor.adapter.current.settings.name} · v${editor.adapter.current.number}`
+                : "새 어댑터",
+        ),
+        stepNavigation(context),
+        context.status,
+        contents,
+        toolbar(
+            editor.stage > 0 ? button("이전", () => editStage(editor, editor.stage - 1, context.redraw)) : null,
+            editor.stage < 2
+                ? button(
+                      `${stages[editor.stage + 1]} 설정`,
+                      () => editStage(editor, editor.stage + 1, context.redraw),
+                      {
+                          primary: true,
+                      },
+                  )
+                : button("설정 저장", save, { primary: true }),
+        ),
+    );
+}
+
+function pathLabel(path) {
+    const parts = path?.split(".") ?? [];
+    if (parts[0] === "sequences" && parts.length > 2) {
+        return `시퀀스 ${Number(parts[1]) + 1} · 처리기 ${Number(parts[2]) + 1}`;
+    }
+    if (parts[0] === "input") return "입력 스키마";
+    if (parts[0] === "output") return "컬럼 매핑";
+    if (parts[0] === "sample") return "원본 JSON 샘플";
+    return "";
+}
+
+export function focusError(root, path) {
+    for (const element of root.querySelectorAll("[aria-invalid]")) element.removeAttribute("aria-invalid");
+    const matches = [...root.querySelectorAll("[data-field]")];
+    const target = matches.find((element) => element.dataset.field === path);
+    if (target) target.setAttribute("aria-invalid", "true");
+    return target;
+}
+
+export function previewMessage(error) {
+    const label = pathLabel(error.field);
+    return notice(label ? `${label} · ${error.message}` : error.message, true);
+}
+
+export function previewValue(value) {
+    return node("pre", "homelab-code", value.json);
+}
+
+export function errorStage(path) {
+    if (path?.startsWith("sequences")) return 1;
+    if (path?.startsWith("output")) return 2;
+    if (path === "name" || path === "slug" || path?.startsWith("input")) return 0;
+    return null;
+}

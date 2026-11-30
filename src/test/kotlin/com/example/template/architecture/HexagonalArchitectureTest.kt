@@ -65,6 +65,7 @@ class HexagonalArchitectureTest {
                 "todo" to setOf("todo.Todo"),
                 "ordering" to setOf("order.Order", "offer.Offer"),
                 "inventory" to setOf("stock.StockItem"),
+                "homelab" to setOf("adapter.HomelabAdapter"),
             )
         private val aggregateRoots =
             contextAggregates.flatMap { (context, roots) -> roots.map { "$ROOT.$context.domain.$it" } }

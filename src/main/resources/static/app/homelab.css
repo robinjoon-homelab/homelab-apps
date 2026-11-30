@@ -1,0 +1,143 @@
+#homelab {
+    max-width: 1440px;
+    margin-inline: auto;
+}
+
+.homelab-fields,
+.homelab-columns {
+    display: grid;
+    min-width: 0;
+    gap: 12px;
+}
+
+.homelab-columns {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+}
+
+.homelab-form-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+    gap: 12px;
+    align-items: end;
+}
+
+.homelab-transform,
+.homelab-output {
+    display: grid;
+    align-items: start;
+    gap: 16px;
+}
+
+.homelab-transform {
+    grid-template-columns: minmax(150px, 1fr) minmax(0, 3fr) minmax(150px, 1fr);
+}
+
+.homelab-output {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+}
+
+.homelab-preview-panel,
+.homelab-sequence {
+    min-width: 0;
+    padding: 16px;
+}
+
+.homelab-cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.homelab-processor {
+    display: grid;
+    align-content: start;
+    min-width: 0;
+    gap: 12px;
+    padding: 10px;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius);
+    background: var(--ui-bg);
+}
+
+.homelab-processor .ui-button {
+    padding-inline: 8px;
+}
+
+.homelab-label {
+    display: grid;
+    gap: 4px;
+}
+
+.homelab-check {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-height: 40px;
+}
+
+.homelab-json,
+.homelab-code {
+    font-family: var(--ui-font-mono);
+    font-size: 0.825rem;
+}
+
+.homelab-json {
+    min-height: 180px;
+    resize: vertical;
+}
+
+.homelab-code {
+    max-height: 460px;
+    margin: 0;
+    padding: 12px;
+    overflow: auto;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius);
+    background: var(--ui-bg);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.homelab-facts {
+    display: grid;
+    grid-template-columns: minmax(110px, 1fr) 3fr;
+    gap: 8px 14px;
+    margin: 0;
+}
+
+.homelab-facts dt {
+    color: var(--ui-text-muted);
+    font-weight: 600;
+}
+
+.homelab-facts dd {
+    min-width: 0;
+    margin: 0;
+}
+
+.homelab-status:empty {
+    display: none;
+}
+
+#homelab [aria-invalid="true"] {
+    outline: 2px solid var(--ui-danger-text);
+}
+
+#homelab button:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+@media (width <= 1250px) {
+    .homelab-transform {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (width <= 760px) {
+    .homelab-output,
+    .homelab-cards,
+    .homelab-form-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
