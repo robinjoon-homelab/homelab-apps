@@ -45,7 +45,7 @@ class WebSecurityHeadersFilterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["/admin", "/admin/x"])
+    @ValueSource(strings = ["/", "/admin", "/admin/x"])
     fun `admin responses are never stored`(path: String) {
         response(path)
             .andExpectBrowserHeaders()

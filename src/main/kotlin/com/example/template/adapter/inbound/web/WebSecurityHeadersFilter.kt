@@ -38,7 +38,7 @@ class WebSecurityHeadersFilter : OncePerRequestFilter() {
         if (!isUnder(path, DOCS_ROOT)) {
             response.setHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY)
         }
-        if (isUnder(path, ADMIN_ROOT)) {
+        if (path == "/" || isUnder(path, ADMIN_ROOT)) {
             response.setHeader("Cache-Control", "no-store")
             response.setHeader("Pragma", "no-cache")
         }

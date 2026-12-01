@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="ko" xmlns:th="http://www.thymeleaf.org">
 <body>
-<div th:fragment="brand" class="ui-brand">관리 화면</div>
+<div th:fragment="brand" class="ui-brand">홈랩 어댑터 관리</div>
 
 <nav th:fragment="items(current)" aria-label="주요 메뉴">
-    <a class="ui-nav-link" th:href="@{/admin/todos}" th:aria-current="${current == 'todos'} ? 'page'">할 일</a>
+    <a class="ui-nav-link" th:if="${current == 'todos'}" th:href="@{/admin/todos}" aria-current="page">할 일</a>
     <a class="ui-nav-link" th:href="@{/admin/adapters}" th:aria-current="${current == 'homelab'} ? 'page'">어댑터 관리</a>
 </nav>
 

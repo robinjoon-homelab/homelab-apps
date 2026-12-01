@@ -69,11 +69,12 @@ class AdminSecurityConfig(
         encoder: PasswordEncoder,
         guard: LoginAttemptGuard,
     ): SecurityFilterChain {
-        http.securityMatcher("/admin/**", "/docs/**")
+        http.securityMatcher("/", "/admin/**", "/docs/**")
         http.authorizeHttpRequests { requests ->
             if (properties.enabled) {
                 requests.requestMatchers(ADMIN_LOGIN_PATH).permitAll()
-                requests.requestMatchers("/admin/**", "/docs/**").hasAuthority(ADMIN_ROLE)
+                requests.requestMatchers("/admin/todos", "/admin/todos/**").denyAll()
+                requests.requestMatchers("/", "/admin/**", "/docs/**").hasAuthority(ADMIN_ROLE)
             }
             requests.anyRequest().denyAll()
         }

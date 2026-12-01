@@ -2,3 +2,14 @@
     color: var(--ui-text-muted);
     text-decoration: line-through;
 }
+
+.homelab-login {
+    display: grid;
+    gap: 12px;
+    width: min(100%, 360px);
+}
+
+.homelab-login .ui-auth {
+    min-height: 0;
+    padding: 0;
+}

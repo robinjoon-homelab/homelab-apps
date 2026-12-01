@@ -46,7 +46,7 @@ class AdminSecurityFilterChainTest
         }
 
         @ParameterizedTest
-        @ValueSource(strings = ["/admin/probe", "/docs/probe"])
+        @ValueSource(strings = ["/", "/admin/probe", "/docs/probe"])
         fun `anonymous admin and docs go to login`(path: String) {
             mockMvc
                 .perform(get(path))
@@ -66,6 +66,14 @@ class AdminSecurityFilterChainTest
 
             mockMvc.perform(get("/admin/probe").session(session)).andExpect(status().isOk)
             mockMvc.perform(get("/docs/probe").session(session)).andExpect(status().isOk)
+        }
+
+        @Test
+        fun `signed in administrators cannot access example todo pages`() {
+            val session = loggedInSession()
+
+            mockMvc.perform(get("/admin/todos").session(session)).andExpect(status().isForbidden)
+            mockMvc.perform(post("/admin/todos/item/complete").session(session).with(csrf())).andExpect(status().isForbidden)
         }
 
         @ParameterizedTest
