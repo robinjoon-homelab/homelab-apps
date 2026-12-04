@@ -1,9 +1,11 @@
 package com.example.template.homelab.adapter.inbound.web
 
 import com.example.template.homelab.application.port.input.AdapterUseCase
+import com.example.template.homelab.domain.adapter.AdapterRuleViolation
 import com.example.template.homelab.domain.adapter.AdapterSettings
 import com.example.template.homelab.domain.adapter.HomelabAdapter
 import com.example.template.homelab.domain.adapter.JsonProcessing
+import com.example.template.homelab.domain.adapter.PostgresConnection
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -12,6 +14,12 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
+import tools.jackson.core.JsonParser
+import tools.jackson.databind.DeserializationContext
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ValueDeserializer
+import tools.jackson.databind.annotation.JsonDeserialize
+import tools.jackson.databind.node.NullNode
 import java.util.UUID
 
 @RestController
@@ -31,14 +39,29 @@ class HomelabAdapterController(
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     fun create(
-        @RequestBody settings: AdapterSettings,
-    ): HomelabAdapter = adapters.create(settings)
+        @RequestBody request: CreateAdapterBody,
+    ): HomelabAdapter {
+        val body = request.json
+        if (!body.has("settings")) {
+            throw AdapterRuleViolation("output.connection.password", "새 연결은 설정과 비밀번호를 함께 제출하세요.")
+        }
+        val submission = json.convert(body, SettingsSubmission::class.java)
+        return adapters.create(submission.settings, submission.password)
+    }
 
     @PostMapping("/{id}/settings")
     fun update(
         @PathVariable id: UUID,
         @RequestBody edit: SettingsEdit,
-    ): HomelabAdapter = adapters.save(id, edit.version, edit.settings)
+    ): HomelabAdapter = adapters.save(id, edit.version, edit.settings, edit.password)
+
+    @PostMapping("/connection-check")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun checkConnection(
+        @RequestBody check: ConnectionCheck,
+    ) {
+        adapters.checkConnection(check.id, check.connection, check.password)
+    }
 
     @PostMapping("/{id}/state")
     fun changeState(
@@ -65,9 +88,38 @@ class HomelabAdapterController(
     }
 }
 
-data class SettingsEdit(
+@JsonDeserialize(using = CreateAdapterBodyReader::class)
+class CreateAdapterBody(
+    val json: JsonNode,
+) {
+    // Spring MVC renders this argument in its request log before calling the controller.
+    override fun toString(): String = "CreateAdapterBody(password=***)"
+}
+
+internal class CreateAdapterBodyReader : ValueDeserializer<CreateAdapterBody>() {
+    override fun deserialize(
+        parser: JsonParser,
+        context: DeserializationContext,
+    ): CreateAdapterBody = CreateAdapterBody(context.readTree(parser))
+
+    override fun getNullValue(context: DeserializationContext): CreateAdapterBody = CreateAdapterBody(NullNode.getInstance())
+}
+
+class SettingsSubmission(
+    val settings: AdapterSettings,
+    val password: String? = null,
+)
+
+class SettingsEdit(
     val version: Int,
     val settings: AdapterSettings,
+    val password: String? = null,
+)
+
+class ConnectionCheck(
+    val id: UUID? = null,
+    val connection: PostgresConnection,
+    val password: String? = null,
 )
 
 data class StateChange(

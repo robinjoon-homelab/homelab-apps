@@ -1,4 +1,5 @@
 import { button, field, muted, node, notice, toolbar } from "./homelab-dom.js";
+import { connectionSection } from "./homelab-connection.js";
 
 const stages = ["입력", "변환", "출력"];
 const types = [
@@ -38,7 +39,7 @@ function emptySettings() {
         input: [],
         sequences: [[newProcessor()]],
         output: {
-            connection: { host: "", port: 5432, database: "", user: "", passwordEnv: "", tls: true },
+            connection: { host: "", port: 5432, database: "", user: "", tls: true },
             schema: "public",
             table: "",
             columns: [],
@@ -47,9 +48,14 @@ function emptySettings() {
 }
 
 export function createEditor(adapter) {
+    const settings = adapter ? structuredClone(adapter.current.settings) : emptySettings();
+    // 서버가 현재 버전에서 자격을 찾으므로 편집이나 미리보기에는 참조가 필요 없다.
+    delete settings.output.credentialRef;
+    delete settings.output.connection.passwordEnv;
     return {
         adapter,
-        settings: adapter ? structuredClone(adapter.current.settings) : emptySettings(),
+        settings,
+        password: undefined,
         sample: "",
         stage: 0,
     };
@@ -106,6 +112,7 @@ function order(context, items, index, label, minimum = 0) {
 function group(label, path, ...children) {
     const box = node("div", "homelab-fields", node("h2", "", label), ...children);
     box.dataset.field = path;
+    box.tabIndex = -1;
     return box;
 }
 
@@ -232,26 +239,6 @@ function transformStage(context) {
     );
 }
 
-function connectionFields(context, output) {
-    const fields = [
-        ["호스트", "host"],
-        ["포트", "port", { type: "number" }],
-        ["데이터베이스", "database"],
-        ["사용자", "user"],
-        ["비밀 환경 변수", "passwordEnv", { placeholder: "HOMELAB_PG_LAB_PASSWORD" }],
-        ["TLS 인증서와 호스트 검증", "tls", { type: "checkbox" }],
-    ];
-    return node(
-        "div",
-        "homelab-columns",
-        ...fields.map(([label, key, options]) =>
-            setting(context, label, `output.connection.${key}`, output.connection, key, options),
-        ),
-        setting(context, "스키마", "output.schema", output, "schema"),
-        setting(context, "기존 테이블", "output.table", output, "table"),
-    );
-}
-
 function mappingRow(context, columns, mapping, index) {
     const path = `output.columns.${index}`;
     return node(
@@ -272,7 +259,14 @@ function outputStage(context) {
         node(
             "div",
             "ui-panel",
-            connectionFields(context, output),
+            connectionSection(context),
+            node("h2", "", "기록 대상과 매핑"),
+            node(
+                "div",
+                "homelab-columns",
+                setting(context, "스키마", "output.schema", output, "schema"),
+                setting(context, "기존 테이블", "output.table", output, "table"),
+            ),
             group(
                 "컬럼 매핑",
                 "output.columns",
@@ -358,14 +352,6 @@ function pathLabel(path) {
     if (parts[0] === "output") return "컬럼 매핑";
     if (parts[0] === "sample") return "원본 JSON 샘플";
     return "";
-}
-
-export function focusError(root, path) {
-    for (const element of root.querySelectorAll("[aria-invalid]")) element.removeAttribute("aria-invalid");
-    const matches = [...root.querySelectorAll("[data-field]")];
-    const target = matches.find((element) => element.dataset.field === path);
-    if (target) target.setAttribute("aria-invalid", "true");
-    return target;
 }
 
 export function previewMessage(error) {

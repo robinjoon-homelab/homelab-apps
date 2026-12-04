@@ -1,6 +1,7 @@
 import { requestJson } from "/ui/api.js";
-import { button, code, muted, node, notice, table, toolbar } from "./homelab-dom.js";
-import { createEditor, errorStage, focusError, previewMessage, previewValue, renderEditor } from "./homelab-editor.js";
+import { button, code, focusError, muted, node, notice, table, toolbar } from "./homelab-dom.js";
+import { createEditor, errorStage, previewMessage, previewValue, renderEditor } from "./homelab-editor.js";
+import { hasConnection } from "./homelab-connection.js";
 
 const root = document.querySelector("#homelab");
 const view = root.querySelector("#homelab-view");
@@ -52,6 +53,7 @@ async function run(action, failure) {
     try {
         await action();
     } catch (error) {
+        view.inert = false;
         failure(error);
     } finally {
         view.inert = false;
@@ -274,17 +276,28 @@ function edit(adapter) {
 }
 
 function drawEditor(error) {
+    const connectionFailure = error?.field?.startsWith("output.connection.");
     const context = {
         editor,
-        status: node("div", "homelab-status", error && notice(error.message, true)),
+        status: node("div", "homelab-status", error && !connectionFailure ? notice(error.message, true) : null),
         redraw: drawEditor,
-        refresh: () => refreshPreview(context),
-        save: saveSettings,
-        cancel: () => (editor.adapter ? detail(editor.adapter) : list()),
+        refresh: () => {
+            context.status.replaceChildren();
+            refreshPreview(context);
+        },
+        checkConnection: (draft, signal) => send("/connection-check", { id: editor.adapter?.id, ...draft }, signal),
+        save: () => saveSettings(context),
+        cancel: () => {
+            const { adapter } = editor;
+            editor.password = undefined;
+            editor = null;
+            return adapter ? detail(adapter) : list();
+        },
     };
     show(renderEditor(context));
-    context.refresh();
-    if (error) focusError(view, error.field);
+    refreshPreview(context);
+    if (connectionFailure) context.openConnection(error);
+    else if (error) focusError(view, error.field)?.focus();
 }
 
 function refreshPreview(context) {
@@ -316,7 +329,7 @@ async function loadPreview(context, signal) {
         if (!signal.aborted) preview.replaceChildren(previewValue(data));
     } catch (error) {
         if (signal.aborted) return;
-        const target = focusError(view, error.field);
+        const target = !context.status.hasChildNodes() && focusError(view, error.field);
         const stage = errorStage(error.field) ?? (error.field === "sample" ? 1 : null);
         const fix =
             !target && stage !== null && stage !== editor.stage
@@ -329,17 +342,26 @@ async function loadPreview(context, signal) {
     }
 }
 
-function saveSettings() {
+function saveSettings(context) {
     const { adapter, settings } = editor;
+    if (!hasConnection(editor)) {
+        const field = settings.output.connection.host ? "output.connection.password" : "output.connection.host";
+        context.openConnection({ field, message: "저장할 DB 연결을 설정하세요." });
+        return;
+    }
     return run(
         async () => {
-            const saved = adapter
-                ? await send(`/${adapter.id}/settings`, { version: adapter.current.number, settings })
-                : await send("", settings);
+            const saved = await send(adapter ? `/${adapter.id}/settings` : "", {
+                version: adapter?.current.number,
+                settings,
+                password: editor.password,
+            });
             const message =
                 saved.current.number === adapter?.current.number
                     ? "현재와 같은 설정입니다."
                     : `v${saved.current.number} 설정을 저장했습니다.`;
+            editor.password = undefined;
+            editor = null;
             detail(saved, message);
         },
         (error) => {
@@ -348,6 +370,17 @@ function saveSettings() {
         },
     );
 }
+
+window.addEventListener("pagehide", () => {
+    if (editor) editor.password = undefined;
+    const dialog = root.querySelector("dialog[open]");
+    const input = dialog?.querySelector('input[type="password"]');
+    if (input) input.value = "";
+    dialog?.close();
+});
+window.addEventListener("pageshow", (event) => {
+    if (event.persisted && editor) drawEditor();
+});
 
 view.setAttribute("aria-busy", "false");
 list();

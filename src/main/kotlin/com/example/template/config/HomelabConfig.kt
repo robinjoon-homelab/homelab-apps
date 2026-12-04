@@ -5,12 +5,14 @@ import com.example.template.homelab.adapter.inbound.web.AdapterJson
 import com.example.template.homelab.adapter.inbound.web.HomelabIngestServlet
 import com.example.template.homelab.adapter.outbound.persistence.ExposedAdapterRepository
 import com.example.template.homelab.adapter.outbound.persistence.ExposedDeliveryStore
+import com.example.template.homelab.adapter.outbound.persistence.ExposedPostgresCredentialStore
 import com.example.template.homelab.adapter.outbound.persistence.JdbcPostgresGateway
 import com.example.template.homelab.application.port.input.AdapterUseCase
 import com.example.template.homelab.application.port.input.DeliveryUseCase
 import com.example.template.homelab.application.port.input.IngestUseCase
 import com.example.template.homelab.application.port.output.AdapterRepository
 import com.example.template.homelab.application.port.output.DeliveryStore
+import com.example.template.homelab.application.port.output.PostgresCredentialStore
 import com.example.template.homelab.application.port.output.PostgresGateway
 import com.example.template.homelab.application.service.AdapterService
 import com.example.template.homelab.application.service.DeliveryService
@@ -32,14 +34,18 @@ class HomelabConfig {
     fun homelabDeliveryStore(mapper: ObjectMapper): DeliveryStore = ExposedDeliveryStore(mapper)
 
     @Bean
-    fun homelabPostgres(): PostgresGateway = JdbcPostgresGateway(System::getenv)
+    fun homelabPostgresCredentials(): PostgresCredentialStore = ExposedPostgresCredentialStore(System.getenv("HOMELAB_DB_CREDENTIAL_KEY"))
+
+    @Bean
+    fun homelabPostgres(credentials: PostgresCredentialStore): PostgresGateway = JdbcPostgresGateway(credentials, System::getenv)
 
     @Bean
     fun homelabManagement(
         adapters: AdapterRepository,
         postgres: PostgresGateway,
+        credentials: PostgresCredentialStore,
         clock: Clock,
-    ): AdapterUseCase = AdapterService(adapters, postgres, clock)
+    ): AdapterUseCase = AdapterService(adapters, postgres, credentials, clock)
 
     @Bean
     fun homelabIngest(

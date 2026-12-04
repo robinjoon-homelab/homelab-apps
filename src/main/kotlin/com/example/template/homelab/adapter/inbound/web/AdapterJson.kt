@@ -6,6 +6,7 @@ import tools.jackson.core.JacksonException
 import tools.jackson.core.StreamReadFeature
 import tools.jackson.core.type.TypeReference
 import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 
 class AdapterJson(
@@ -28,4 +29,9 @@ class AdapterJson(
         }
 
     fun format(value: JsonObject): String = mapper.writerWithDefaultPrettyPrinter().writeValueAsString(value)
+
+    fun <T> convert(
+        value: JsonNode,
+        type: Class<T>,
+    ): T = mapper.treeToValue(value, type)
 }

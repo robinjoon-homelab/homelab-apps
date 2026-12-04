@@ -225,13 +225,24 @@ include::{snippets}/homelab-create/response-fields.adoc[]
 |요청 |결과
 |`GET /admin/adapters/data` |어댑터 목록
 |`GET /admin/adapters/data/{id}` |어댑터 상세 및 설정 이력
-|`POST /admin/adapters/data/{id}/settings` |본문의 `version`, `settings`로 현재 설정 갱신
+|`POST /admin/adapters/data/{id}/settings` |본문의 `version`, `settings` 및 선택 `password`로 현재 설정 갱신
 |`POST /admin/adapters/data/{id}/state` |본문의 `active`로 실행 상태 변경
 |`POST /admin/adapters/data/{id}/restore` |본문의 현재 `version`과 이력 `source`로 복원
 |===
 
-설정 변경과 복원은 편집 기준이 이전 버전이면 409를 반환합니다. 동일 설정을 제출하면 현재 버전을 반환합니다.
+설정 변경과 복원은 편집 기준이 이전 버전이면 409를 반환합니다. 동일 설정을 제출하거나 등록된 대상·계정의 비밀번호만 교체하면 현재 버전을 반환합니다.
+호스트·포트·DB·사용자·TLS 설정이 달라지면 새 비밀번호가 필요합니다. 읽기·이력·복원 응답에는 비밀번호 원문이 없습니다.
+기존에 저장된 `passwordEnv` 참조는 그 설정과 관련 대기 요청에서 계속 사용할 수 있습니다.
 이미 할당된 수신 경로는 409입니다. 설정 규칙이나 출력 확인에 실패하면 수정할 필드와 함께 422를 반환합니다.
+
+=== PostgreSQL 연결 확인
+
+`POST /admin/adapters/data/connection-check`에 `connection`과 새 비밀번호를 전달하거나, 같은 대상의 기존 자격을 사용할 `id`를 전달합니다.
+인증과 TLS 확인을 통과하면 204를 반환합니다. 연결 확인은 설정을 저장하거나 대상 DB에 행을 쓰지 않습니다.
+
+include::{snippets}/homelab-connection-check/http-request.adoc[]
+include::{snippets}/homelab-connection-check/request-fields.adoc[]
+include::{snippets}/homelab-connection-check/http-response.adoc[]
 
 === 샘플 미리보기
 

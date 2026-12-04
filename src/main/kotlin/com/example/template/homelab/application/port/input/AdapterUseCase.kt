@@ -2,6 +2,7 @@ package com.example.template.homelab.application.port.input
 
 import com.example.template.homelab.domain.adapter.AdapterSettings
 import com.example.template.homelab.domain.adapter.HomelabAdapter
+import com.example.template.homelab.domain.adapter.PostgresConnection
 import java.util.UUID
 
 interface AdapterUseCase {
@@ -9,13 +10,23 @@ interface AdapterUseCase {
 
     fun get(id: UUID): HomelabAdapter
 
-    fun create(settings: AdapterSettings): HomelabAdapter
+    fun create(
+        settings: AdapterSettings,
+        password: String?,
+    ): HomelabAdapter
 
     fun save(
         id: UUID,
         version: Int,
         settings: AdapterSettings,
+        password: String?,
     ): HomelabAdapter
+
+    fun checkConnection(
+        id: UUID?,
+        connection: PostgresConnection,
+        password: String?,
+    )
 
     fun restore(
         id: UUID,

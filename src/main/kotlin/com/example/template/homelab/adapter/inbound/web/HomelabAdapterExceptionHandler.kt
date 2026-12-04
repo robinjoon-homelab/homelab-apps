@@ -8,6 +8,7 @@ import org.springframework.http.ProblemDetail
 import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
+import tools.jackson.core.JacksonException
 
 @RestControllerAdvice(assignableTypes = [HomelabAdapterController::class])
 class HomelabAdapterExceptionHandler {
@@ -25,6 +26,6 @@ class HomelabAdapterExceptionHandler {
     fun missing(failure: AdapterNotFoundException): ProblemDetail =
         ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, failure.message.orEmpty())
 
-    @ExceptionHandler(HttpMessageNotReadableException::class)
+    @ExceptionHandler(HttpMessageNotReadableException::class, JacksonException::class)
     fun unreadable(): ProblemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "보낸 설정의 형식과 필수값을 확인하세요.")
 }

@@ -52,6 +52,7 @@ export function field(label, path, value, update, options = {}) {
     const input = control(type, options.choices);
     input.dataset.field = path;
     if (options.placeholder) input.placeholder = options.placeholder;
+    if (options.autocomplete) input.autocomplete = options.autocomplete;
     if (type === "checkbox") input.checked = value;
     else input.value = value;
     if (type === "number") {
@@ -65,6 +66,13 @@ export function field(label, path, value, update, options = {}) {
         node("label", type === "checkbox" ? "homelab-check" : "homelab-label", label, input),
         options.hint && muted(options.hint),
     );
+}
+
+export function focusError(root, path) {
+    for (const element of root.querySelectorAll("[aria-invalid]")) element.removeAttribute("aria-invalid");
+    const target = [...root.querySelectorAll("[data-field]")].find((element) => element.dataset.field === path);
+    if (target) target.setAttribute("aria-invalid", "true");
+    return target;
 }
 
 export function notice(text, error = false) {

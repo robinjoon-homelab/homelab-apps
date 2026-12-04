@@ -19,3 +19,12 @@ internal object HomelabDeliveries : Table("homelab_deliveries") {
 
     override val primaryKey = PrimaryKey(id)
 }
+
+internal object HomelabPostgresCredentials : Table("homelab_postgres_credentials") {
+    val id = varchar("id", 36)
+    val adapterId = varchar("adapter_id", 36)
+    val accountKey = varchar("account_key", 512)
+    val encryptedPassword = text("encrypted_password")
+
+    override val primaryKey = PrimaryKey(id)
+}

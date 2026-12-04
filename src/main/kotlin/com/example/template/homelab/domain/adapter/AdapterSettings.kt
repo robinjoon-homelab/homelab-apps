@@ -19,7 +19,11 @@ data class AdapterSettings(
         return copy(
             input = Collections.unmodifiableList(input.toList()),
             sequences = Collections.unmodifiableList(sequences.map { Collections.unmodifiableList(it.toList()) }),
-            output = output.copy(columns = Collections.unmodifiableList(output.columns.toList())),
+            output =
+                output.copy(
+                    connection = output.connection.withCanonicalHost(),
+                    columns = Collections.unmodifiableList(output.columns.toList()),
+                ),
         )
     }
 

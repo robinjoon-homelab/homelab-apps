@@ -14,6 +14,27 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
 }
 
+.homelab-connection-dialog {
+    width: min(36rem, calc(100% - 2rem));
+    max-height: calc(100dvh - 2rem);
+    padding: clamp(16px, 4vw, 28px);
+    overflow: auto;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius);
+    background: var(--ui-surface);
+    color: var(--ui-text);
+}
+
+.homelab-connection-dialog[open] {
+    display: grid;
+    gap: 16px;
+}
+
+.homelab-connection-dialog::backdrop {
+    background: var(--ui-text);
+    opacity: 0.4;
+}
+
 .homelab-form-row {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr)) auto;

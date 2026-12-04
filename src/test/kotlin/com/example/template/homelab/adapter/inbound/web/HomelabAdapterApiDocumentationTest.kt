@@ -1,14 +1,24 @@
 package com.example.template.homelab.adapter.inbound.web
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.example.template.homelab.adapterSettings
 import com.example.template.homelab.application.port.input.AdapterUseCase
 import com.example.template.homelab.domain.adapter.HomelabAdapter
+import com.example.template.homelab.domain.adapter.PostgresCredentialRef
 import com.example.template.support.web.RestDocsWebTest
 import com.example.template.support.web.documented
 import com.example.template.support.web.problemFields
 import io.mockk.every
+import io.mockk.justRun
 import io.mockk.mockk
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType.APPLICATION_JSON
 import org.springframework.restdocs.mockmvc.RestDocumentationRequestBuilders.post
 import org.springframework.restdocs.payload.PayloadDocumentation.fieldWithPath
@@ -17,6 +27,7 @@ import org.springframework.restdocs.payload.PayloadDocumentation.responseFields
 import org.springframework.restdocs.payload.PayloadDocumentation.subsectionWithPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import org.springframework.web.servlet.mvc.method.annotation.RequestResponseBodyMethodProcessor
 import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
 import java.util.UUID
@@ -28,28 +39,110 @@ class HomelabAdapterApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `create returns the committed inactive version`() {
-        val settings = adapterSettings()
-        every { useCase.create(settings) } returns HomelabAdapter.create(UUID.randomUUID(), settings, Instant.EPOCH)
+        val legacy = adapterSettings()
+        val settings = legacy.copy(output = legacy.output.copy(connection = legacy.output.connection.copy(passwordEnv = null)))
+        val id = UUID.randomUUID()
+        val persisted = settings.copy(output = settings.output.copy(credentialRef = PostgresCredentialRef(UUID.randomUUID(), id)))
+        val password = "<new-password>"
+        every { useCase.create(settings, password) } returns HomelabAdapter.create(id, persisted, Instant.EPOCH)
         mvc
-            .perform(post("/admin/adapters/data").contentType(APPLICATION_JSON).content(mapper.writeValueAsString(settings)))
-            .andExpect(status().isCreated)
+            .perform(
+                post(
+                    "/admin/adapters/data",
+                ).contentType(APPLICATION_JSON).content(mapper.writeValueAsString(SettingsSubmission(settings, password))),
+            ).andExpect(status().isCreated)
             .andExpect(jsonPath("$.active").value(false))
             .andExpect(jsonPath("$.current.number").value(1))
+            .andExpect(jsonPath("$.current.settings.output.credentialRef.id").isString)
+            .andExpect(jsonPath("$.password").doesNotExist())
+            .andExpect(jsonPath("$.current.settings.output.connection.password").doesNotExist())
             .andDo(
                 documented(
                     "homelab-create",
                     requestFields(
-                        fieldWithPath("name").description("어댑터 이름"),
-                        fieldWithPath("slug").description("/ingest/ 아래의 고유 수신 경로"),
-                        subsectionWithPath("input").description("필드 경로, 자료형, 필수 여부"),
-                        subsectionWithPath("sequences").description("처리기 1~3개를 포함하는 독립 시퀀스 배열"),
-                        subsectionWithPath("output").description("PostgreSQL 연결 비밀 참조, 대상 스키마·테이블과 매핑"),
+                        fieldWithPath("settings.name").description("어댑터 이름"),
+                        fieldWithPath("settings.slug").description("/ingest/ 아래의 고유 수신 경로"),
+                        subsectionWithPath("settings.input").description("필드 경로, 자료형, 필수 여부"),
+                        subsectionWithPath("settings.sequences").description("처리기 1~3개를 포함하는 독립 시퀀스 배열"),
+                        subsectionWithPath("settings.output").description("PostgreSQL 연결 정보, 대상 스키마·테이블과 매핑"),
+                        fieldWithPath("password").description("최초 등록에 사용할 DB 비밀번호. 예시는 자리 표시자입니다."),
                     ),
                     responseFields(
                         fieldWithPath("id").description("어댑터 UUID"),
                         fieldWithPath("active").description("현재 실행 상태"),
                         subsectionWithPath("current").description("현재 설정과 버전"),
                         subsectionWithPath("versions").description("현재를 포함한 최근 최대 5개 설정 버전"),
+                    ),
+                ),
+            )
+    }
+
+    @Test
+    fun `new connections cannot select a server environment password at creation`() {
+        val settings = adapterSettings()
+        mvc
+            .perform(post("/admin/adapters/data").contentType(APPLICATION_JSON).content(mapper.writeValueAsString(settings)))
+            .andExpect(status().isUnprocessableContent)
+            .andExpect(jsonPath("$.field").value("output.connection.password"))
+    }
+
+    @Test
+    fun `explicit JSON null is rejected as an unwrapped submission`() {
+        mvc
+            .perform(post("/admin/adapters/data").contentType(APPLICATION_JSON).content("null"))
+            .andExpect(status().isUnprocessableContent)
+            .andExpect(jsonPath("$.field").value("output.connection.password"))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["DEBUG", "TRACE"])
+    fun `MVC logs mask the submitted connection password`(logLevel: String) {
+        val password = "fixture-mvc-log-password"
+        val settings = adapterSettings()
+        val body = """{"password":"$password","settings":${mapper.writeValueAsString(settings)}}"""
+        every { useCase.create(settings, password) } returns HomelabAdapter.create(UUID.randomUUID(), settings, Instant.EPOCH)
+        val logger = checkNotNull(LoggerFactory.getLogger(RequestResponseBodyMethodProcessor::class.java) as? Logger)
+        val previousLevel = logger.level
+        val previousAdditivity = logger.isAdditive
+        val captured = ListAppender<ILoggingEvent>()
+        captured.start()
+        logger.level = Level.toLevel(logLevel)
+        logger.isAdditive = false
+        logger.addAppender(captured)
+
+        try {
+            mvc
+                .perform(post("/admin/adapters/data").contentType(APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated)
+            val requestReads = captured.list.filter { it.level.toString() == logLevel && it.formattedMessage.startsWith("Read ") }
+            assertThat(captured.list.none { password in it.formattedMessage }).describedAs("MVC log excludes the fixture password").isTrue()
+            assertThat(requestReads.any { "password=***" in it.formattedMessage }).describedAs("MVC logs the masked body").isTrue()
+        } finally {
+            logger.detachAppender(captured)
+            logger.level = previousLevel
+            logger.isAdditive = previousAdditivity
+            captured.stop()
+        }
+    }
+
+    @Test
+    fun `connection check returns no persisted settings or submitted password`() {
+        val connection = adapterSettings().output.connection.copy(passwordEnv = null)
+        val request = ConnectionCheck(connection = connection, password = "<new-password>")
+        justRun { useCase.checkConnection(null, connection, "<new-password>") }
+        mvc
+            .perform(
+                post("/admin/adapters/data/connection-check")
+                    .contentType(APPLICATION_JSON)
+                    .content(mapper.writeValueAsString(request)),
+            ).andExpect(status().isNoContent)
+            .andDo(
+                documented(
+                    "homelab-connection-check",
+                    requestFields(
+                        fieldWithPath("id").optional().description("기존 등록 자격을 확인할 어댑터 UUID"),
+                        subsectionWithPath("connection").description("호스트, 포트, DB, 사용자, TLS 설정"),
+                        fieldWithPath("password").optional().description("입력한 새 DB 비밀번호. 예시는 자리 표시자입니다."),
                     ),
                 ),
             )
