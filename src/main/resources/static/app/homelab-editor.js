@@ -1,5 +1,6 @@
 import { button, field, muted, node, notice, toolbar } from "./homelab-dom.js";
 import { connectionSection } from "./homelab-connection.js";
+import { appTableSection, selectedAppTable } from "./homelab-table.js";
 
 const stages = ["입력", "변환", "출력"];
 const types = [
@@ -32,18 +33,23 @@ const sources = [
 const newProcessor = () => ({ kind: "EXTRACT", path: "", argument: "" });
 const newMapping = () => ({ column: "", source: "TRANSFORMED", path: "" });
 
+function emptyExternalOutput() {
+    return {
+        source: "EXTERNAL",
+        connection: { host: "", port: 5432, database: "", user: "", tls: null },
+        schema: "public",
+        table: "",
+        columns: [],
+    };
+}
+
 function emptySettings() {
     return {
         name: "",
         slug: "",
         input: [],
         sequences: [[newProcessor()]],
-        output: {
-            connection: { host: "", port: 5432, database: "", user: "", tls: null },
-            schema: "public",
-            table: "",
-            columns: [],
-        },
+        output: emptyExternalOutput(),
     };
 }
 
@@ -51,10 +57,18 @@ export function createEditor(adapter) {
     const settings = adapter ? structuredClone(adapter.current.settings) : emptySettings();
     // 서버가 현재 버전에서 자격을 찾으므로 편집이나 미리보기에는 참조가 필요 없다.
     delete settings.output.credentialRef;
-    delete settings.output.connection.passwordEnv;
+    if (settings.output.connection) delete settings.output.connection.passwordEnv;
+    const appMode = settings.output.source === "APP_DB";
     return {
         adapter,
         settings,
+        outputs: {
+            EXTERNAL: appMode ? emptyExternalOutput() : settings.output,
+            APP_DB: appMode
+                ? settings.output
+                : { source: "APP_DB", connection: null, schema: "adapter_output", table: "", columns: [] },
+        },
+        newTable: null,
         password: undefined,
         sample: "",
         stage: 0,
@@ -205,10 +219,16 @@ function sequenceRow(context, sequence, index) {
     return row;
 }
 
-function previewPanel(label, context) {
+function previewPanel(label, context, target) {
     context.preview = node("div", "homelab-preview");
     context.preview.setAttribute("aria-live", "polite");
-    return node("div", "ui-panel homelab-preview-panel", node("h2", "", label), context.preview);
+    return node(
+        "div",
+        "ui-panel homelab-preview-panel",
+        node("h2", "", label),
+        target && muted(target),
+        context.preview,
+    );
 }
 
 function transformStage(context) {
@@ -239,45 +259,142 @@ function transformStage(context) {
     );
 }
 
-function mappingRow(context, columns, mapping, index) {
+function mappingRow(context, columns, mapping, index, appColumn) {
     const path = `output.columns.${index}`;
     return node(
         "div",
         "homelab-form-row",
-        setting(context, "테이블 컬럼", `${path}.column`, mapping, "column"),
+        setting(
+            context,
+            "테이블 컬럼",
+            `${path}.column`,
+            mapping,
+            "column",
+            appColumn ? { readOnly: true, hint: appColumn } : {},
+        ),
         setting(context, "JSON 원본", `${path}.source`, mapping, "source", { type: "select", choices: sources }),
         setting(context, "필드 경로", `${path}.path`, mapping, "path"),
         button("삭제", () => remove(context, columns, index), { title: `컬럼 매핑 ${index + 1} 삭제` }),
     );
 }
 
+function columnLabel(column, labels) {
+    const type = labels.get(column.type) ?? column.type;
+    const options = [];
+    if (column.length != null) options.push(`길이 ${column.length}`);
+    if (column.precision != null) options.push(`정밀도 ${column.precision}`);
+    if (column.scale != null) options.push(`소수 자릿수 ${column.scale}`);
+    if (column.arrayDimensions) options.push(`${column.arrayDimensions}차원 배열`);
+    return [type, ...options].join(" · ");
+}
+
+function mappingFields(context, app, target) {
+    const { editor } = context;
+    const { columns } = editor.settings.output;
+    if (!app) {
+        return fixedRows(
+            columns,
+            (mapping, index) => mappingRow(context, columns, mapping, index),
+            button("컬럼 매핑 추가", () => add(context, columns, newMapping())),
+        );
+    }
+    const types = new Map(editor.catalog?.types.map((type) => [type.type, type.label]));
+    const labels = new Map(target?.columns.map((column) => [column.name, columnLabel(column, types)]));
+    const mapped = new Set(columns.map((mapping) => mapping.column));
+    const choices = Array.from(labels)
+        .filter(([name]) => !mapped.has(name))
+        .map(([name, label]) => [name, `${name} (${label})`]);
+    let next = choices[0]?.[0];
+    const select = choices.length
+        ? field(
+              "추가할 대상 컬럼",
+              "addMapping",
+              next,
+              (value) => {
+                  next = value;
+              },
+              { type: "select", choices },
+          )
+        : null;
+    const addMapping = button(
+        "컬럼 매핑 추가",
+        () => {
+            add(context, columns, { ...newMapping(), column: next });
+            document.querySelector(`#homelab-view [data-field="output.columns.${columns.length - 1}.path"]`)?.focus();
+        },
+        { disabled: !choices.length },
+    );
+    return node(
+        "div",
+        "homelab-fields",
+        ...columns.map((mapping, index) =>
+            mappingRow(
+                context,
+                columns,
+                mapping,
+                index,
+                labels.get(mapping.column) ?? "출력 테이블의 컬럼을 확인하세요.",
+            ),
+        ),
+        toolbar(select, addMapping),
+    );
+}
+
+function outputModes(context) {
+    const { editor } = context;
+    return toolbar(
+        ...[
+            ["EXTERNAL", "외부 PostgreSQL"],
+            ["APP_DB", "앱 DB"],
+        ].map(([mode, label]) => {
+            const active = (editor.settings.output.source ?? "EXTERNAL") === mode;
+            const tab = button(
+                label,
+                (event) => {
+                    if (active) return;
+                    const root = event.currentTarget.closest("#homelab-view");
+                    editor.settings.output = editor.outputs[mode];
+                    context.redraw();
+                    root.querySelector(`[data-output-mode="${mode}"]`)?.focus();
+                },
+                { primary: active },
+            );
+            tab.dataset.outputMode = mode;
+            tab.setAttribute("aria-pressed", String(active));
+            return tab;
+        }),
+    );
+}
+
 function outputStage(context) {
-    const { output } = context.editor.settings;
+    const { editor } = context;
+    const { output } = editor.settings;
+    const app = output.source === "APP_DB";
+    const target = app ? selectedAppTable(editor) : null;
     return node(
         "div",
         "homelab-output",
         node(
             "div",
             "ui-panel",
-            connectionSection(context),
-            node("h2", "", "기록 대상과 매핑"),
-            node(
-                "div",
-                "homelab-columns",
-                setting(context, "스키마", "output.schema", output, "schema"),
-                setting(context, "기존 테이블", "output.table", output, "table"),
-            ),
-            group(
-                "컬럼 매핑",
-                "output.columns",
-                fixedRows(
-                    output.columns,
-                    (mapping, index) => mappingRow(context, output.columns, mapping, index),
-                    button("컬럼 매핑 추가", () => add(context, output.columns, newMapping())),
-                ),
-            ),
+            outputModes(context),
+            app ? appTableSection(context) : connectionSection(context),
+            !app ? node("h2", "", "기록 대상과 매핑") : null,
+            !app
+                ? node(
+                      "div",
+                      "homelab-columns",
+                      setting(context, "스키마", "output.schema", output, "schema"),
+                      setting(context, "기존 테이블", "output.table", output, "table"),
+                  )
+                : null,
+            !app || target ? group("컬럼 매핑", "output.columns", mappingFields(context, app, target)) : null,
         ),
-        previewPanel("PostgreSQL 기록 예정 값", context),
+        previewPanel(
+            app ? "앱 DB 기록 예정 값" : "PostgreSQL 기록 예정 값",
+            context,
+            target && `${target.name} · ${editor.newTable ? "생성 예정" : "기존 테이블"}`,
+        ),
     );
 }
 
@@ -338,7 +455,10 @@ export function renderEditor(context) {
                           primary: true,
                       },
                   )
-                : button("설정 저장", save, { primary: true }),
+                : button("설정 저장", save, {
+                      primary: true,
+                      disabled: editor.settings.output.source === "APP_DB" && !editor.catalog?.available,
+                  }),
         ),
     );
 }
@@ -349,6 +469,8 @@ function pathLabel(path) {
         return `시퀀스 ${Number(parts[1]) + 1} · 처리기 ${Number(parts[2]) + 1}`;
     }
     if (parts[0] === "input") return "입력 스키마";
+    if (parts[0] === "newTable") return "테이블 정의";
+    if (path === "output.table") return "출력 테이블";
     if (parts[0] === "output") return "컬럼 매핑";
     if (parts[0] === "sample") return "원본 JSON 샘플";
     return "";
@@ -365,7 +487,7 @@ export function previewValue(value) {
 
 export function errorStage(path) {
     if (path?.startsWith("sequences")) return 1;
-    if (path?.startsWith("output")) return 2;
+    if (path?.startsWith("output") || path?.startsWith("newTable")) return 2;
     if (path === "name" || path === "slug" || path?.startsWith("input")) return 0;
     return null;
 }

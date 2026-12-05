@@ -16,13 +16,19 @@ interface DeliveryStore {
         now: Instant,
     )
 
-    fun due(now: Instant): List<Delivery>
+    fun dueIds(now: Instant): List<UUID>
+
+    fun lockDue(
+        id: UUID,
+        now: Instant,
+    ): Delivery?
 
     fun remove(id: UUID)
 
     fun postpone(
         id: UUID,
         until: Instant,
+        failure: AppOutputWriteFailure? = null,
     )
 }
 

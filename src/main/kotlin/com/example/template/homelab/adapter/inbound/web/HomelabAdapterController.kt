@@ -1,10 +1,14 @@
 package com.example.template.homelab.adapter.inbound.web
 
+import com.example.template.homelab.application.model.AppOutputCatalog
+import com.example.template.homelab.application.port.input.AdapterSettingsDraft
 import com.example.template.homelab.application.port.input.AdapterUseCase
 import com.example.template.homelab.domain.adapter.AdapterRuleViolation
 import com.example.template.homelab.domain.adapter.AdapterSettings
+import com.example.template.homelab.domain.adapter.AppOutputTable
 import com.example.template.homelab.domain.adapter.HomelabAdapter
 import com.example.template.homelab.domain.adapter.JsonProcessing
+import com.example.template.homelab.domain.adapter.OutputSource
 import com.example.template.homelab.domain.adapter.PostgresConnection
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.GetMapping
@@ -46,14 +50,23 @@ class HomelabAdapterController(
             throw AdapterRuleViolation("output.connection.password", "새 연결은 설정과 비밀번호를 함께 제출하세요.")
         }
         val submission = json.convert(body, SettingsSubmission::class.java)
-        return adapters.create(submission.settings, submission.password)
+        return adapters.create(submission.settings, submission.password, submission.newTable)
     }
 
     @PostMapping("/{id}/settings")
     fun update(
         @PathVariable id: UUID,
         @RequestBody edit: SettingsEdit,
-    ): HomelabAdapter = adapters.save(id, edit.version, edit.settings, edit.password)
+    ): HomelabAdapter = adapters.save(id, edit.version, AdapterSettingsDraft(edit.settings, edit.password, edit.newTable))
+
+    @GetMapping("/app-tables")
+    fun appTables(): AppOutputCatalog = adapters.appTables()
+
+    @PostMapping("/app-tables/validate")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun validateAppTable(
+        @RequestBody table: AppOutputTable,
+    ) = adapters.validateNewTable(table)
 
     @PostMapping("/connection-check")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -84,6 +97,7 @@ class HomelabAdapterController(
         val output = JsonProcessing.transform(input, settings.input, settings.sequences)
         if (!preview.includeOutput) return PreviewResult(json.format(output))
         settings.output.checkColumns()
+        if (settings.output.source == OutputSource.APP_DB) adapters.validateAppOutput(settings.output, preview.newTable)
         return PreviewResult(json.format(JsonProcessing.map(input, output, settings.output.columns)))
     }
 }
@@ -108,12 +122,14 @@ internal class CreateAdapterBodyReader : ValueDeserializer<CreateAdapterBody>() 
 class SettingsSubmission(
     val settings: AdapterSettings,
     val password: String? = null,
+    val newTable: AppOutputTable? = null,
 )
 
 class SettingsEdit(
     val version: Int,
     val settings: AdapterSettings,
     val password: String? = null,
+    val newTable: AppOutputTable? = null,
 )
 
 class ConnectionCheck(
@@ -135,6 +151,7 @@ data class AdapterPreview(
     val settings: AdapterSettings,
     val sample: String,
     val includeOutput: Boolean,
+    val newTable: AppOutputTable? = null,
 )
 
 data class PreviewResult(

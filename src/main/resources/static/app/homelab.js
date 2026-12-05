@@ -2,6 +2,7 @@ import { requestJson } from "/ui/api.js";
 import { button, code, focusError, muted, node, notice, table, toolbar } from "./homelab-dom.js";
 import { createEditor, errorStage, previewMessage, previewValue, renderEditor } from "./homelab-editor.js";
 import { hasConnection } from "./homelab-connection.js";
+import { selectedAppTable } from "./homelab-table.js";
 
 const root = document.querySelector("#homelab");
 const view = root.querySelector("#homelab-view");
@@ -133,7 +134,10 @@ function detail(adapter, message, error = false) {
                     ["최근 설정 변경", date(current)],
                     ["HTTP JSON 수신", `POST /ingest/${slug} · 입력 필드 ${input.length}개`],
                     ["변환", `시퀀스 ${sequences.length}개`],
-                    ["PostgreSQL", `${output.connection.database} / ${output.schema}.${output.table}`],
+                    [
+                        "PostgreSQL",
+                        `${output.source === "APP_DB" ? "앱 DB" : output.connection.database} / ${output.schema}.${output.table}`,
+                    ],
                 ]),
             ),
             toolbar(
@@ -275,17 +279,46 @@ function edit(adapter) {
     drawEditor();
 }
 
+async function loadCatalog(editing) {
+    if (editing.loadingCatalog) return;
+    editing.loadingCatalog = true;
+    try {
+        editing.catalog = await send("/app-tables");
+        editing.outputs.APP_DB.schema = editing.catalog.schema;
+    } catch (error) {
+        editing.catalogError = error.message;
+    } finally {
+        editing.loadingCatalog = false;
+    }
+    if (editor === editing && editor.stage === 2 && editor.settings.output.source === "APP_DB") {
+        const restoreFocus = document.activeElement?.dataset.outputMode === "APP_DB";
+        drawEditor();
+        if (restoreFocus) view.querySelector('[data-output-mode="APP_DB"]')?.focus();
+    }
+}
+
 function drawEditor(error) {
-    const connectionFailure = error?.field?.startsWith("output.connection.");
+    const app = editor.settings.output.source === "APP_DB";
+    const connectionFailure = !app && error?.field?.startsWith("output.connection");
+    const tableFailure = app && editor.newTable && error?.field?.startsWith("newTable");
     const context = {
         editor,
-        status: node("div", "homelab-status", error && !connectionFailure ? notice(error.message, true) : null),
+        status: node(
+            "div",
+            "homelab-status",
+            error && !connectionFailure && !tableFailure ? notice(error.message, true) : null,
+        ),
         redraw: drawEditor,
         refresh: () => {
             context.status.replaceChildren();
             refreshPreview(context);
         },
         checkConnection: (draft, signal) => send("/connection-check", { id: editor.adapter?.id, ...draft }, signal),
+        validateTable: (draft, signal) => send("/app-tables/validate", draft, signal),
+        reloadCatalog: () => {
+            editor.catalogError = null;
+            drawEditor();
+        },
         save: () => saveSettings(context),
         cancel: () => {
             const { adapter } = editor;
@@ -296,7 +329,9 @@ function drawEditor(error) {
     };
     show(renderEditor(context));
     refreshPreview(context);
-    if (connectionFailure) context.openConnection(error);
+    if (app && editor.stage === 2 && !editor.catalog && !editor.catalogError) loadCatalog(editor);
+    if (tableFailure) context.openTable(error);
+    else if (connectionFailure) context.openConnection(error);
     else if (error) focusError(view, error.field)?.focus();
 }
 
@@ -306,6 +341,10 @@ function refreshPreview(context) {
     const controller = new AbortController();
     currentPreview = controller;
     const { editor, preview } = context;
+    if (editor.stage === 2 && editor.settings.output.source === "APP_DB" && !selectedAppTable(editor)) {
+        preview.replaceChildren(muted("출력 테이블을 선택하거나 새 테이블을 정의하세요."));
+        return;
+    }
     const hasSample = editor.sample.trim() !== "";
     preview.replaceChildren(muted(hasSample ? "계산 중…" : "변환 설정에서 원본 JSON 샘플을 입력하면 값이 표시됩니다."));
     focusError(view);
@@ -323,12 +362,23 @@ async function loadPreview(context, signal) {
                 settings: editor.settings,
                 sample: editor.sample,
                 includeOutput: editor.stage === 2,
+                newTable:
+                    editor.stage === 2 && editor.settings.output.source === "APP_DB"
+                        ? (editor.newTable ?? undefined)
+                        : undefined,
             },
             signal,
         );
         if (!signal.aborted) preview.replaceChildren(previewValue(data));
     } catch (error) {
         if (signal.aborted) return;
+        if (error.field?.startsWith("newTable") && context.openTable) {
+            preview.replaceChildren(
+                previewMessage(error),
+                button("테이블 정의 수정", () => context.openTable(error)),
+            );
+            return;
+        }
         const target = !context.status.hasChildNodes() && focusError(view, error.field);
         const stage = errorStage(error.field) ?? (error.field === "sample" ? 1 : null);
         const fix =
@@ -344,7 +394,13 @@ async function loadPreview(context, signal) {
 
 function saveSettings(context) {
     const { adapter, settings } = editor;
-    if (!hasConnection(editor)) {
+    const app = settings.output.source === "APP_DB";
+    if (app && (!editor.catalog?.available || !selectedAppTable(editor))) {
+        context.status.replaceChildren(notice("등록된 출력 테이블을 선택하거나 새 테이블을 정의하세요.", true));
+        focusError(view, "output.table")?.focus();
+        return;
+    }
+    if (!app && !hasConnection(editor)) {
         const field = settings.output.connection.host ? "output.connection.password" : "output.connection.host";
         context.openConnection({ field, message: "저장할 DB 연결을 설정하세요." });
         return;
@@ -354,7 +410,8 @@ function saveSettings(context) {
             const saved = await send(adapter ? `/${adapter.id}/settings` : "", {
                 version: adapter?.current.number,
                 settings,
-                password: editor.password,
+                password: app ? undefined : editor.password,
+                newTable: app ? (editor.newTable ?? undefined) : undefined,
             });
             const message =
                 saved.current.number === adapter?.current.number

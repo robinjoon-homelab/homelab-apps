@@ -21,7 +21,7 @@ data class AdapterSettings(
             sequences = Collections.unmodifiableList(sequences.map { Collections.unmodifiableList(it.toList()) }),
             output =
                 output.copy(
-                    connection = output.connection.withCanonicalHost(),
+                    connection = output.connection?.withCanonicalHost(),
                     columns = Collections.unmodifiableList(output.columns.toList()),
                 ),
         )

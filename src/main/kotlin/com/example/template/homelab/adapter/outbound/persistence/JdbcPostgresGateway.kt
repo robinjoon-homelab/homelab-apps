@@ -35,10 +35,11 @@ class JdbcPostgresGateway(
     }
 
     override fun verify(settings: OutputSettings) {
-        val password = storedPassword(settings.connection, settings.credentialRef)
+        val destination = settings.externalConnection()
+        val password = storedPassword(destination, settings.credentialRef)
         val connection =
             try {
-                open(settings.connection, password)
+                open(destination, password)
             } catch (failure: SQLException) {
                 throw connectionProblem(failure)
             }
@@ -58,8 +59,9 @@ class JdbcPostgresGateway(
     override fun insert(delivery: Delivery): Boolean =
         try {
             val settings = delivery.settings
-            val password = storedPassword(settings.connection, settings.credentialRef)
-            open(settings.connection, password).use { connection ->
+            val destination = settings.externalConnection()
+            val password = storedPassword(destination, settings.credentialRef)
+            open(destination, password).use { connection ->
                 connection.prepareStatement(insertSql(delivery.settings)).use { statement ->
                     statement.setString(1, delivery.payload)
                     statement.executeUpdate() == 1

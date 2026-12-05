@@ -25,7 +25,9 @@ class ExposedDeliveryStoreTest {
                 store.add(normalId, output, mapOf("reading" to 42), next)
             }
 
-            val due = database.inTransaction { store.due(next) }
+            val ids = database.inTransaction { store.dueIds(next) }
+            val due = database.inTransaction { ids.map { store.lockDue(it, next) } }
+            assertThat(ids).containsExactly(largeId, normalId)
             assertThat(due).containsExactly(
                 Delivery(largeId, output, """{"reading":$digits}"""),
                 Delivery(normalId, output, """{"reading":42}"""),

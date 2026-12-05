@@ -225,7 +225,7 @@ include::{snippets}/homelab-create/response-fields.adoc[]
 |요청 |결과
 |`GET /admin/adapters/data` |어댑터 목록
 |`GET /admin/adapters/data/{id}` |어댑터 상세 및 설정 이력
-|`POST /admin/adapters/data/{id}/settings` |본문의 `version`, `settings` 및 선택 `password`로 현재 설정 갱신
+|`POST /admin/adapters/data/{id}/settings` |본문의 `version`, `settings`, 선택 `password` 또는 `newTable`로 현재 설정 갱신
 |`POST /admin/adapters/data/{id}/state` |본문의 `active`로 실행 상태 변경
 |`POST /admin/adapters/data/{id}/restore` |본문의 현재 `version`과 이력 `source`로 복원
 |===
@@ -246,6 +246,24 @@ include::{snippets}/homelab-create/response-fields.adoc[]
 include::{snippets}/homelab-connection-check/http-request.adoc[]
 include::{snippets}/homelab-connection-check/request-fields.adoc[]
 include::{snippets}/homelab-connection-check/http-response.adoc[]
+
+=== 앱 DB의 출력 테이블
+
+업무 DB가 PostgreSQL일 때 `settings.output.source`에 `APP_DB`, `schema`에 `adapter_output`을 지정합니다.
+`connection`, `credentialRef`와 요청의 `password`는 생략합니다. 기존 외부 PostgreSQL 설정은 `EXTERNAL`이며, `source`를 생략하면 이 설정으로 처리합니다.
+
+목록에 있는 테이블을 선택하거나 생성·변경 요청에 `newTable`을 추가합니다. `newTable.name`과 `settings.output.table`은 같아야 합니다.
+각 컬럼의 `name`과 `type`, 타입에 따라 `length`, `precision`, `scale` 또는 `arrayDimensions`를 지정합니다.
+확인과 미리보기는 테이블을 만들지 않습니다. 생성이나 설정 변경이 성공한 때에 테이블과 어댑터 설정을 함께 커밋합니다.
+저장한 앱 DB 설정의 `appTableToken`은 서버가 설정한 테이블 식별자입니다. 새 설정을 제출할 때 지정할 필요가 없습니다.
+자동 증가 컬럼은 매핑을 생략하면 서버 기본값을 받습니다. 앱 DB 접수에서는 명시적 null을 매핑한 자동 증가 컬럼, 변경된 대상 컬럼 또는 PostgreSQL 타입 변환에 실패한 값을 400으로 거절합니다.
+
+include::{snippets}/homelab-app-output-catalog/http-request.adoc[]
+include::{snippets}/homelab-app-output-catalog/http-response.adoc[]
+include::{snippets}/homelab-app-output-catalog/response-fields.adoc[]
+include::{snippets}/homelab-app-output-preflight/http-request.adoc[]
+include::{snippets}/homelab-app-output-preflight/request-fields.adoc[]
+include::{snippets}/homelab-app-output-preflight/http-response.adoc[]
 
 === 샘플 미리보기
 

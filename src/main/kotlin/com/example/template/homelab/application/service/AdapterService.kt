@@ -1,14 +1,19 @@
 package com.example.template.homelab.application.service
 
+import com.example.template.homelab.application.model.AppOutputCatalog
 import com.example.template.homelab.application.port.input.AdapterNotFoundException
+import com.example.template.homelab.application.port.input.AdapterSettingsDraft
 import com.example.template.homelab.application.port.input.AdapterUseCase
 import com.example.template.homelab.application.port.output.AdapterRepository
+import com.example.template.homelab.application.port.output.AppOutputStore
 import com.example.template.homelab.application.port.output.PostgresCredentialStore
 import com.example.template.homelab.application.port.output.PostgresGateway
 import com.example.template.homelab.domain.adapter.AdapterRuleViolation
 import com.example.template.homelab.domain.adapter.AdapterSettings
+import com.example.template.homelab.domain.adapter.AppOutputTable
 import com.example.template.homelab.domain.adapter.HomelabAdapter
 import com.example.template.homelab.domain.adapter.OutputSettings
+import com.example.template.homelab.domain.adapter.OutputSource
 import com.example.template.homelab.domain.adapter.PostgresConnection
 import com.example.template.homelab.domain.adapter.SettingsConflictException
 import org.springframework.transaction.annotation.Transactional
@@ -21,6 +26,7 @@ class AdapterService(
     private val postgres: PostgresGateway,
     private val credentials: PostgresCredentialStore,
     private val clock: Clock,
+    private val appOutput: AppOutputStore,
 ) : AdapterUseCase {
     override fun list(): List<HomelabAdapter> = adapters.list()
 
@@ -30,18 +36,18 @@ class AdapterService(
     override fun create(
         settings: AdapterSettings,
         password: String?,
+        newTable: AppOutputTable?,
     ): HomelabAdapter {
         val id = UUID.randomUUID()
-        val output = registerPassword(id, settings.output, requirePassword(password))
-        return createValidated(id, settings.copy(output = output))
-    }
-
-    private fun createValidated(
-        id: UUID,
-        settings: AdapterSettings,
-    ): HomelabAdapter {
-        val adapter = HomelabAdapter.create(id, settings, clock.instant())
-        postgres.verify(adapter.current.settings.output)
+        val output =
+            if (settings.output.source == OutputSource.APP_DB) {
+                withoutPassword(settings.output, password)
+            } else {
+                registerPassword(id, settings.output, requirePassword(password))
+            }
+        val checked = settings.copy(output = output).checked()
+        val verified = verifyOutput(checked.output, newTable)
+        val adapter = HomelabAdapter.create(id, checked.copy(output = verified), clock.instant())
         adapters.add(adapter)
         return adapter
     }
@@ -50,21 +56,44 @@ class AdapterService(
     override fun save(
         id: UUID,
         version: Int,
-        settings: AdapterSettings,
-        password: String?,
+        draft: AdapterSettingsDraft,
     ): HomelabAdapter {
+        val settings = draft.settings
+        val password = draft.password
         val current = lock(id)
         checkVersion(current, version)
         val previous = current.current.settings.output
         val output =
-            if (password == null) {
-                keepPassword(settings.output, previous)
-            } else {
-                registerPassword(id, settings.output, requirePassword(password))
+            when {
+                settings.output.source == OutputSource.APP_DB -> appDraft(settings.output, password, previous)
+                password == null -> keepPassword(settings.output, previous)
+                else -> registerPassword(id, settings.output, requirePassword(password))
             }
-        val updated = current.save(settings.copy(output = output), clock.instant())
-        postgres.verify(output)
+        val checked = settings.copy(output = output).checked()
+        val verified = verifyOutput(checked.output, draft.newTable)
+        val updated = current.save(checked.copy(output = verified), clock.instant())
         return persistChange(current, updated)
+    }
+
+    override fun appTables(): AppOutputCatalog = appOutput.catalog()
+
+    override fun validateNewTable(table: AppOutputTable) {
+        appOutput.validateNew(table)
+    }
+
+    override fun validateAppOutput(
+        output: OutputSettings,
+        newTable: AppOutputTable?,
+    ) {
+        output.check()
+        if (output.source != OutputSource.APP_DB) {
+            throw AdapterRuleViolation("output.source", "앱 DB 출력을 선택하세요.")
+        }
+        if (newTable == null) {
+            appOutput.registered(output.copy(appTableToken = null))
+        } else {
+            validateTableDraft(output, newTable)
+        }
     }
 
     override fun checkConnection(
@@ -80,7 +109,7 @@ class AdapterService(
         }
         val previous = id?.let { get(it).current.settings.output }
         val stored = matchingPassword(draft, previous)
-        postgres.check(draft.copy(passwordEnv = stored.connection.passwordEnv), stored.credentialRef, null)
+        postgres.check(draft.copy(passwordEnv = stored.externalConnection().passwordEnv), stored.credentialRef, null)
     }
 
     @Transactional
@@ -97,7 +126,11 @@ class AdapterService(
         val updated = current.save(previous.settings.copy(output = output), clock.instant(), source)
         if (updated === current) return current
         checkVersion(current, version)
-        postgres.verify(output)
+        val restored = updated.current.settings.output
+        if (restored.source == OutputSource.APP_DB && restored.appTableToken == null) {
+            throw AdapterRuleViolation("output.table", "복원할 설정에 앱 DB 테이블 참조가 없습니다.")
+        }
+        verifyOutput(restored, null)
         return persistChange(current, updated)
     }
 
@@ -135,7 +168,7 @@ class AdapterService(
         desired: OutputSettings,
         password: String,
     ): OutputSettings {
-        val connection = desired.connection.withCanonicalHost().copy(passwordEnv = null)
+        val connection = desired.externalConnection().withCanonicalHost().copy(passwordEnv = null)
         connection.check()
         desired.checkTarget()
         val reference = credentials.put(id, connection, password)
@@ -146,9 +179,10 @@ class AdapterService(
         desired: OutputSettings,
         previous: OutputSettings,
     ): OutputSettings {
-        val stored = matchingPassword(desired.connection, previous)
+        val connection = desired.externalConnection()
+        val stored = matchingPassword(connection, previous)
         return desired.copy(
-            connection = desired.connection.withCanonicalHost().copy(passwordEnv = stored.connection.passwordEnv),
+            connection = connection.withCanonicalHost().copy(passwordEnv = stored.externalConnection().passwordEnv),
             credentialRef = stored.credentialRef,
         )
     }
@@ -157,7 +191,7 @@ class AdapterService(
         connection: PostgresConnection,
         previous: OutputSettings?,
     ): OutputSettings {
-        if (previous == null || connection.accountKey() != previous.connection.accountKey()) {
+        if (previous == null || connection.accountKey() != previous.connection?.accountKey()) {
             throw AdapterRuleViolation("output.connection.password", "이 연결에 사용할 새 비밀번호를 입력하세요.")
         }
         return previous
@@ -167,8 +201,55 @@ class AdapterService(
         id: UUID,
         output: OutputSettings,
     ): OutputSettings {
-        val reference = output.credentialRef ?: credentials.find(id, output.connection) ?: return output
-        return output.copy(connection = output.connection.copy(passwordEnv = null), credentialRef = reference)
+        if (output.source == OutputSource.APP_DB) return output
+        val connection = output.externalConnection()
+        val reference = output.credentialRef ?: credentials.find(id, connection) ?: return output
+        return output.copy(connection = connection.copy(passwordEnv = null), credentialRef = reference)
+    }
+
+    private fun verifyOutput(
+        output: OutputSettings,
+        newTable: AppOutputTable?,
+    ): OutputSettings {
+        if (output.source == OutputSource.EXTERNAL) {
+            if (newTable != null) throw AdapterRuleViolation("output.source", "새 테이블은 앱 DB 출력에서 만들 수 있습니다.")
+            postgres.verify(output)
+            return output
+        }
+        val token =
+            if (newTable == null) {
+                appOutput.registered(output).token
+            } else {
+                validateTableDraft(output, newTable)
+                appOutput.create(newTable)
+            }
+        return output.copy(appTableToken = token)
+    }
+
+    private fun validateTableDraft(
+        output: OutputSettings,
+        table: AppOutputTable,
+    ) {
+        if (table.name != output.table) throw AdapterRuleViolation("newTable.name", "선택한 출력 테이블과 이름을 맞추세요.")
+        appOutput.validateNew(table)
+        table.checkMappings(output)
+    }
+
+    private fun appDraft(
+        output: OutputSettings,
+        password: String?,
+        previous: OutputSettings,
+    ): OutputSettings {
+        val savedToken = previous.appTableToken.takeIf { output.table == previous.table }
+        return withoutPassword(output, password).copy(appTableToken = savedToken)
+    }
+
+    private fun withoutPassword(
+        output: OutputSettings,
+        password: String?,
+    ): OutputSettings {
+        if (password != null) throw AdapterRuleViolation("output.connection", "앱 DB에는 별도 비밀번호를 보내지 마세요.")
+        return output.copy(appTableToken = null)
     }
 
     private fun requirePassword(password: String?): String {

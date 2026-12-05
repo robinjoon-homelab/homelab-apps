@@ -1,16 +1,20 @@
 package com.example.template.homelab.adapter.outbound.persistence
 
 import com.example.template.homelab.application.model.Delivery
+import com.example.template.homelab.application.port.output.AppOutputWriteFailure
 import com.example.template.homelab.application.port.output.DeliveryStore
 import com.example.template.homelab.domain.adapter.JsonObject
 import com.example.template.homelab.domain.adapter.OutputSettings
 import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
+import org.slf4j.LoggerFactory
 import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
@@ -32,13 +36,24 @@ class ExposedDeliveryStore(
         }
     }
 
-    override fun due(now: Instant): List<Delivery> =
+    override fun dueIds(now: Instant): List<UUID> =
         HomelabDeliveries
-            .selectAll()
+            .select(HomelabDeliveries.id)
             .where { HomelabDeliveries.nextAttempt lessEq now.toEpochMilli() }
             .orderBy(HomelabDeliveries.nextAttempt)
             .limit(BATCH_SIZE)
-            .map(::read)
+            .map { UUID.fromString(it[HomelabDeliveries.id]) }
+
+    override fun lockDue(
+        id: UUID,
+        now: Instant,
+    ): Delivery? =
+        HomelabDeliveries
+            .selectAll()
+            .where { (HomelabDeliveries.id eq id.toString()) and (HomelabDeliveries.nextAttempt lessEq now.toEpochMilli()) }
+            .forUpdate()
+            .singleOrNull()
+            ?.let(::read)
 
     override fun remove(id: UUID) {
         HomelabDeliveries.deleteWhere { HomelabDeliveries.id eq id.toString() }
@@ -47,10 +62,12 @@ class ExposedDeliveryStore(
     override fun postpone(
         id: UUID,
         until: Instant,
+        failure: AppOutputWriteFailure?,
     ) {
         HomelabDeliveries.update({ HomelabDeliveries.id eq id.toString() }) {
             it[nextAttempt] = until.toEpochMilli()
         }
+        if (failure != null) log.warn("App DB delivery {} will retry (SQL state {})", id, failure.sqlState)
     }
 
     private fun read(row: ResultRow): Delivery =
@@ -61,6 +78,7 @@ class ExposedDeliveryStore(
         )
 
     private companion object {
+        val log = LoggerFactory.getLogger(ExposedDeliveryStore::class.java)
         const val BATCH_SIZE = 10
     }
 }

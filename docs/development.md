@@ -52,7 +52,7 @@
 ## 스키마 변경
 
 - `src/main/resources/db/migration`의 마지막 버전 다음 번호로 `V<번호>__describe_change.sql`을 추가한다. 배포된 마이그레이션은 수정하지 않는다.
-- Flyway로만 DDL을 적용하고 `spring.exposed.generate-ddl=false`를 유지한다.
+- Flyway로 업무 스키마 DDL을 적용하고 `spring.exposed.generate-ddl=false`를 유지한다. 홈랩에서 관리자가 정의한 출력 테이블은 [전용 출력 스키마](ddd-architecture.md#홈랩-어댑터)에 실행 설정과 같은 트랜잭션으로 만든다.
 - 기존 데이터 변환·새 제약의 테스트 작성 여부와 방식은 [테스트 범위](#테스트-범위)를 따른다. 여러 저장 작업에는 [트랜잭션 계약](ddd-architecture.md#트랜잭션)을 적용한다.
 - V1~V3에서 V4로 업그레이드할 때 기존 주문의 SKU·수량과 조회·취소 동작을 보존한다. 과거 주문에서 Offer를 자동 생성하지 않는다.
 - 배포하지 않은 과거 이벤트 초안 V2~V5를 적용한 개인 개발 DB에서 체크섬·스키마 충돌이 나면 필요한 데이터를 백업한 뒤 해당 DB만 다시 만든다. 자동 초기화하지 않는다.

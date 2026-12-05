@@ -6,32 +6,45 @@ import com.example.template.homelab.adapter.inbound.web.HomelabIngestServlet
 import com.example.template.homelab.adapter.outbound.persistence.ExposedAdapterRepository
 import com.example.template.homelab.adapter.outbound.persistence.ExposedDeliveryStore
 import com.example.template.homelab.adapter.outbound.persistence.ExposedPostgresCredentialStore
+import com.example.template.homelab.adapter.outbound.persistence.JdbcAppOutputStore
 import com.example.template.homelab.adapter.outbound.persistence.JdbcPostgresGateway
 import com.example.template.homelab.application.port.input.AdapterUseCase
 import com.example.template.homelab.application.port.input.DeliveryUseCase
 import com.example.template.homelab.application.port.input.IngestUseCase
 import com.example.template.homelab.application.port.output.AdapterRepository
+import com.example.template.homelab.application.port.output.AppOutputStore
 import com.example.template.homelab.application.port.output.DeliveryStore
 import com.example.template.homelab.application.port.output.PostgresCredentialStore
 import com.example.template.homelab.application.port.output.PostgresGateway
 import com.example.template.homelab.application.service.AdapterService
 import com.example.template.homelab.application.service.DeliveryService
+import com.example.template.homelab.application.service.DeliveryTransactions
 import com.example.template.homelab.application.service.IngestService
 import org.springframework.boot.web.servlet.ServletRegistrationBean
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.scheduling.annotation.EnableScheduling
 import tools.jackson.databind.ObjectMapper
 import java.time.Clock
+import javax.sql.DataSource
 
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
-class HomelabConfig {
+class HomelabConfig(
+    private val clock: Clock,
+) {
     @Bean
     fun homelabRepository(mapper: ObjectMapper): AdapterRepository = ExposedAdapterRepository(mapper)
 
     @Bean
     fun homelabDeliveryStore(mapper: ObjectMapper): DeliveryStore = ExposedDeliveryStore(mapper)
+
+    @Bean
+    fun homelabAppOutput(
+        dataSource: DataSource,
+        mapper: ObjectMapper,
+    ): AppOutputStore = JdbcAppOutputStore(JdbcTemplate(dataSource), mapper)
 
     @Bean
     fun homelabPostgresCredentials(): PostgresCredentialStore = ExposedPostgresCredentialStore(System.getenv("HOMELAB_DB_CREDENTIAL_KEY"))
@@ -44,22 +57,25 @@ class HomelabConfig {
         adapters: AdapterRepository,
         postgres: PostgresGateway,
         credentials: PostgresCredentialStore,
-        clock: Clock,
-    ): AdapterUseCase = AdapterService(adapters, postgres, credentials, clock)
+        appOutput: AppOutputStore,
+    ): AdapterUseCase = AdapterService(adapters, postgres, credentials, clock, appOutput)
 
     @Bean
     fun homelabIngest(
         adapters: AdapterRepository,
         deliveries: DeliveryStore,
-        clock: Clock,
-    ): IngestUseCase = IngestService(adapters, deliveries, clock)
+        appOutput: AppOutputStore,
+    ): IngestUseCase = IngestService(adapters, deliveries, clock, appOutput)
 
     @Bean
-    fun homelabDelivery(
+    fun homelabDeliveryTransactions(
         deliveries: DeliveryStore,
+        appOutput: AppOutputStore,
         postgres: PostgresGateway,
-        clock: Clock,
-    ): DeliveryUseCase = DeliveryService(deliveries, postgres, clock)
+    ): DeliveryTransactions = DeliveryTransactions(deliveries, appOutput, postgres, clock)
+
+    @Bean
+    fun homelabDelivery(transactions: DeliveryTransactions): DeliveryUseCase = DeliveryService(transactions)
 
     @Bean
     fun homelabSchedule(delivery: DeliveryUseCase): HomelabDeliverySchedule = HomelabDeliverySchedule(delivery)

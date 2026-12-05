@@ -29,16 +29,23 @@ export function table(headers, rows) {
     return node("div", "ui-table-wrap", node("table", "ui-table", node("thead", "", head), node("tbody", "", ...body)));
 }
 
+function option([value, label]) {
+    const item = node("option", "", label);
+    item.value = value;
+    return item;
+}
+
 function control(fieldType, choices) {
     if (fieldType === "textarea") return node("textarea", "ui-input homelab-json");
     if (fieldType === "select") {
         return node(
             "select",
             "ui-input",
-            ...choices.map(([value, label]) => {
-                const option = node("option", "", label);
-                option.value = value;
-                return option;
+            ...choices.map((choice) => {
+                if (Array.isArray(choice)) return option(choice);
+                const group = node("optgroup", "", ...choice.options.map(option));
+                group.label = choice.label;
+                return group;
             }),
         );
     }
@@ -53,11 +60,13 @@ export function field(label, path, value, update, options = {}) {
     input.dataset.field = path;
     if (options.placeholder) input.placeholder = options.placeholder;
     if (options.autocomplete) input.autocomplete = options.autocomplete;
+    if (options.readOnly) input.readOnly = true;
+    if (options.required) input.required = true;
     if (type === "checkbox") input.checked = value;
     else input.value = value;
     if (type === "number") {
-        input.min = "1";
-        input.max = "65535";
+        if (options.min !== undefined) input.min = options.min;
+        if (options.max !== undefined) input.max = options.max;
     }
     input.addEventListener("input", () => update(type === "checkbox" ? input.checked : input.value));
     return node(
@@ -70,6 +79,7 @@ export function field(label, path, value, update, options = {}) {
 
 export function focusError(root, path) {
     for (const element of root.querySelectorAll("[aria-invalid]")) element.removeAttribute("aria-invalid");
+    if (!path) return;
     const target = [...root.querySelectorAll("[data-field]")].find((element) => element.dataset.field === path);
     if (target) target.setAttribute("aria-invalid", "true");
     return target;

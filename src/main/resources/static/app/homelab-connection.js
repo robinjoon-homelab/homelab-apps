@@ -46,7 +46,7 @@ function openConnectionDialog(context, opener, applied, initialError) {
     const { editor } = context;
     const { output } = editor.settings;
     let connection = { ...output.connection };
-    const dialog = node("dialog", "homelab-connection-dialog");
+    const dialog = node("dialog", "homelab-dialog homelab-connection-dialog");
     const title = node("h2", "", "DB 연결 설정");
     title.id = "homelab-connection-title";
     dialog.setAttribute("aria-labelledby", title.id);
@@ -160,7 +160,7 @@ function openConnectionDialog(context, opener, applied, initialError) {
             "div",
             "homelab-columns",
             connectionField("호스트", "host"),
-            connectionField("포트", "port", { type: "number" }, Number),
+            connectionField("포트", "port", { type: "number", min: 1, max: 65535 }, Number),
             connectionField("데이터베이스", "database"),
             connectionField("사용자", "user"),
         ),
@@ -217,7 +217,7 @@ export function connectionSection(context) {
             summary.textContent = "미등록";
             return;
         }
-        const savedHost = editor.adapter?.current.settings.output.connection.host;
+        const savedHost = editor.adapter?.current.settings.output.connection?.host;
         const pending = editor.password || savedHost !== connection.host;
         summary.textContent = `${connection.database} / ${connection.host}:${connection.port}${pending ? " · 저장 전" : ""}`;
     };

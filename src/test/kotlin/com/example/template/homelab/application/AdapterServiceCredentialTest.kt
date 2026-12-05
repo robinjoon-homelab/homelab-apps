@@ -1,7 +1,9 @@
 package com.example.template.homelab.application
 
 import com.example.template.homelab.adapterSettings
+import com.example.template.homelab.application.port.input.AdapterSettingsDraft
 import com.example.template.homelab.application.port.output.AdapterRepository
+import com.example.template.homelab.application.port.output.AppOutputStore
 import com.example.template.homelab.application.port.output.PostgresCredentialStore
 import com.example.template.homelab.application.port.output.PostgresGateway
 import com.example.template.homelab.application.service.AdapterService
@@ -21,7 +23,8 @@ import java.util.UUID
 
 class AdapterServiceCredentialTest {
     private val adapters = mockk<AdapterRepository>()
-    private val service = AdapterService(adapters, mockk<PostgresGateway>(), mockk<PostgresCredentialStore>(), fixedClock)
+    private val service =
+        AdapterService(adapters, mockk<PostgresGateway>(), mockk<PostgresCredentialStore>(), fixedClock, mockk<AppOutputStore>())
 
     @ParameterizedTest
     @NullSource
@@ -29,14 +32,14 @@ class AdapterServiceCredentialTest {
     fun `changing TLS verification cannot reuse a legacy environment credential`(tls: Boolean?) {
         val id = UUID.randomUUID()
         val fixture = adapterSettings()
-        val settings = fixture.copy(output = fixture.output.copy(connection = fixture.output.connection.copy(tls = tls)))
-        val registered = settings.copy(output = settings.output.copy(connection = settings.output.connection.copy(tls = true)))
+        val settings = fixture.copy(output = fixture.output.copy(connection = fixture.output.externalConnection().copy(tls = tls)))
+        val registered = settings.copy(output = settings.output.copy(connection = settings.output.externalConnection().copy(tls = true)))
         val current = HomelabAdapter.create(id, registered, Instant.EPOCH)
         every { adapters.find(id) } returns current
         every { adapters.lock(id) } returns current
 
-        val check = assertThrows<AdapterRuleViolation> { service.checkConnection(id, settings.output.connection, null) }
-        val save = assertThrows<AdapterRuleViolation> { service.save(id, 1, settings, null) }
+        val check = assertThrows<AdapterRuleViolation> { service.checkConnection(id, settings.output.externalConnection(), null) }
+        val save = assertThrows<AdapterRuleViolation> { service.save(id, 1, AdapterSettingsDraft(settings, null)) }
 
         assertThat(check.field).isEqualTo("output.connection.password")
         assertThat(save.field).isEqualTo("output.connection.password")

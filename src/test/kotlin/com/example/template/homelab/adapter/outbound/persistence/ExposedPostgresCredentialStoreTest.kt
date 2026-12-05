@@ -18,7 +18,7 @@ class ExposedPostgresCredentialStoreTest {
             val key = Base64.getEncoder().encodeToString(ByteArray(32) { 12 })
             val store = ExposedPostgresCredentialStore(key)
             val owner = UUID.randomUUID()
-            val account = adapterSettings().output.connection.copy(host = "PG.example", tls = tls)
+            val account = adapterSettings().output.externalConnection().copy(host = "PG.example", tls = tls)
             assertThat(account.accountKey()).isEqualTo("10:pg.example4:54323:lab6:sample${tls.toString().length}:$tls")
             val initial = db.inTransaction { store.put(owner, account, "initial-fixture") }
             val rotated = db.inTransaction { store.put(owner, account.copy(host = "pg.example"), "rotated-fixture") }
@@ -44,7 +44,7 @@ class ExposedPostgresCredentialStoreTest {
         MigratedH2Database().use { db ->
             val store = ExposedPostgresCredentialStore(Base64.getEncoder().encodeToString(ByteArray(32) { 12 }))
             val owner = UUID.randomUUID()
-            val source = adapterSettings().output.connection
+            val source = adapterSettings().output.externalConnection()
             val changed = source.copy(database = "alternate")
             val initial = db.inTransaction { store.put(owner, source, "initial-fixture") }
             val alternate = db.inTransaction { store.put(owner, changed, "alternate-fixture") }

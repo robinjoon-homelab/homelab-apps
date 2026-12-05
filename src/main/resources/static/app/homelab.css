@@ -14,7 +14,7 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
 }
 
-.homelab-connection-dialog {
+.homelab-dialog {
     width: min(36rem, calc(100% - 2rem));
     max-height: calc(100dvh - 2rem);
     padding: clamp(16px, 4vw, 28px);
@@ -25,12 +25,33 @@
     color: var(--ui-text);
 }
 
-.homelab-connection-dialog[open] {
+.homelab-table-dialog {
+    width: min(49rem, calc(100% - 2rem));
+}
+
+.homelab-table-column {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    gap: 12px;
+    align-items: end;
+    padding-block: 12px;
+    border-bottom: 1px solid var(--ui-line);
+}
+
+.homelab-type-options {
+    grid-column: 1 / -1;
+}
+
+.homelab-type-options:empty {
+    display: none;
+}
+
+.homelab-dialog[open] {
     display: grid;
     gap: 16px;
 }
 
-.homelab-connection-dialog::backdrop {
+.homelab-dialog::backdrop {
     background: var(--ui-text);
     opacity: 0.4;
 }
@@ -158,7 +179,8 @@
 @media (width <= 760px) {
     .homelab-output,
     .homelab-cards,
-    .homelab-form-row {
+    .homelab-form-row,
+    .homelab-table-column {
         grid-template-columns: minmax(0, 1fr);
     }
 }
