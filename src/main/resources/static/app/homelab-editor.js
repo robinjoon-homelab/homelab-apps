@@ -39,7 +39,7 @@ function emptySettings() {
         input: [],
         sequences: [[newProcessor()]],
         output: {
-            connection: { host: "", port: 5432, database: "", user: "", tls: true },
+            connection: { host: "", port: 5432, database: "", user: "", tls: null },
             schema: "public",
             table: "",
             columns: [],

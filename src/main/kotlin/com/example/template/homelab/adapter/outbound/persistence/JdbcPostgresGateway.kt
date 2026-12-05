@@ -107,7 +107,13 @@ class JdbcPostgresGateway(
         val properties = Properties()
         properties.setProperty("user", settings.user)
         properties.setProperty("password", password)
-        properties.setProperty("sslmode", if (settings.tls) "verify-full" else "disable")
+        val sslMode =
+            when (settings.tls) {
+                true -> "verify-full"
+                false -> "disable"
+                null -> "prefer"
+            }
+        properties.setProperty("sslmode", sslMode)
         properties.setProperty("connectTimeout", "4")
         properties.setProperty("socketTimeout", "5")
         return DriverManager.getConnection(url, properties)

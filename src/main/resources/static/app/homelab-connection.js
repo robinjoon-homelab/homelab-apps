@@ -8,7 +8,7 @@ function sameTarget(left, right) {
         left.port === right.port &&
         left.database === right.database &&
         left.user === right.user &&
-        left.tls === right.tls
+        (left.tls ?? null) === (right.tls ?? null)
     );
 }
 
@@ -88,7 +88,7 @@ function openConnectionDialog(context, opener, applied, initialError) {
         return field(
             label,
             prefix + key,
-            connection[key],
+            key === "tls" ? (connection.tls ?? "prefer") : connection[key],
             (value) => {
                 const next = { ...connection, [key]: parse(value) };
                 const changedTarget = !sameTarget(connection, next);
@@ -170,11 +170,13 @@ function openConnectionDialog(context, opener, applied, initialError) {
             {
                 type: "select",
                 choices: [
+                    ["prefer", "TLS 우선 (기본)"],
                     ["true", "서버 인증서와 호스트명 확인"],
                     ["false", "사용 안 함"],
                 ],
+                hint: "TLS 우선은 가능하면 암호화하며 인증서와 호스트명은 검증하지 않습니다. TLS를 지원하지 않는 서버에는 평문으로 연결될 수 있습니다.",
             },
-            (value) => value === "true",
+            (value) => (value === "prefer" ? null : value === "true"),
         ),
         passwordArea,
         muted("호스트, 포트, 데이터베이스, 사용자 또는 TLS 설정을 바꾸면 새 비밀번호가 필요합니다."),

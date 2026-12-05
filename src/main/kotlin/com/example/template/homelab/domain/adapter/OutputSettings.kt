@@ -42,7 +42,7 @@ data class PostgresConnection(
     val database: String,
     val user: String,
     val passwordEnv: String? = null,
-    val tls: Boolean = true,
+    val tls: Boolean? = null,
 ) {
     fun check() {
         ensure(hostPattern.matches(host), "output.connection.host", "호스트 이름 또는 IPv4 주소를 입력하세요.")
@@ -58,8 +58,10 @@ data class PostgresConnection(
 
     fun withCanonicalHost(): PostgresConnection = copy(host = host.lowercase(Locale.ROOT))
 
+    // The existing true/false tokens are part of persisted credential bindings.
     fun accountKey(): String =
-        listOf(host.lowercase(Locale.ROOT), port.toString(), database, user, tls.toString()).joinToString("") { "${it.length}:$it" }
+        listOf(host.lowercase(Locale.ROOT), port.toString(), database, user, tls?.toString() ?: "prefer")
+            .joinToString("") { "${it.length}:$it" }
 
     companion object {
         private val hostPattern = Regex("[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}")

@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType.APPLICATION_JSON
 import org.springframework.restdocs.mockmvc.RestDocumentationRequestBuilders.post
+import org.springframework.restdocs.payload.JsonFieldType
 import org.springframework.restdocs.payload.PayloadDocumentation.fieldWithPath
 import org.springframework.restdocs.payload.PayloadDocumentation.requestFields
 import org.springframework.restdocs.payload.PayloadDocumentation.responseFields
@@ -127,21 +128,24 @@ class HomelabAdapterApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `connection check returns no persisted settings or submitted password`() {
-        val connection = adapterSettings().output.connection.copy(passwordEnv = null)
-        val request = ConnectionCheck(connection = connection, password = "<new-password>")
+        val connection = adapterSettings().output.connection.copy(passwordEnv = null, tls = null)
+        val request =
+            """
+            {"connection":{"host":"127.0.0.1","port":5432,"database":"lab","user":"sample"},"password":"<new-password>"}
+            """.trimIndent()
         justRun { useCase.checkConnection(null, connection, "<new-password>") }
         mvc
             .perform(
                 post("/admin/adapters/data/connection-check")
                     .contentType(APPLICATION_JSON)
-                    .content(mapper.writeValueAsString(request)),
+                    .content(request),
             ).andExpect(status().isNoContent)
             .andDo(
                 documented(
                     "homelab-connection-check",
                     requestFields(
-                        fieldWithPath("id").optional().description("기존 등록 자격을 확인할 어댑터 UUID"),
-                        subsectionWithPath("connection").description("호스트, 포트, DB, 사용자, TLS 설정"),
+                        fieldWithPath("id").type(JsonFieldType.STRING).optional().description("기존 등록 자격을 확인할 어댑터 UUID"),
+                        subsectionWithPath("connection").description("호스트, 포트, DB, 사용자 및 선택 TLS 설정. 생략하면 TLS 우선 모드입니다."),
                         fieldWithPath("password").optional().description("입력한 새 DB 비밀번호. 예시는 자리 표시자입니다."),
                     ),
                 ),

@@ -10,8 +10,10 @@ import com.example.template.homelab.domain.adapter.HomelabAdapter
 import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.NullSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -21,10 +23,13 @@ class AdapterServiceCredentialTest {
     private val adapters = mockk<AdapterRepository>()
     private val service = AdapterService(adapters, mockk<PostgresGateway>(), mockk<PostgresCredentialStore>(), fixedClock)
 
-    @Test
-    fun `changing TLS verification cannot reuse a legacy environment credential`() {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(booleans = [false])
+    fun `changing TLS verification cannot reuse a legacy environment credential`(tls: Boolean?) {
         val id = UUID.randomUUID()
-        val settings = adapterSettings()
+        val fixture = adapterSettings()
+        val settings = fixture.copy(output = fixture.output.copy(connection = fixture.output.connection.copy(tls = tls)))
         val registered = settings.copy(output = settings.output.copy(connection = settings.output.connection.copy(tls = true)))
         val current = HomelabAdapter.create(id, registered, Instant.EPOCH)
         every { adapters.find(id) } returns current

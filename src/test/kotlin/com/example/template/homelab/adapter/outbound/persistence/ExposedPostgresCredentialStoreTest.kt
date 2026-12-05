@@ -5,24 +5,29 @@ import com.example.template.support.persistence.MigratedH2Database
 import org.assertj.core.api.Assertions.assertThat
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.util.Base64
 import java.util.UUID
 
 class ExposedPostgresCredentialStoreTest {
-    @Test
-    fun `the same adapter and account rotate one reference without storing plaintext`() {
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `the same adapter and account rotate one reference without storing plaintext`(tls: Boolean) {
         MigratedH2Database().use { db ->
             val key = Base64.getEncoder().encodeToString(ByteArray(32) { 12 })
             val store = ExposedPostgresCredentialStore(key)
             val owner = UUID.randomUUID()
-            val account = adapterSettings().output.connection.copy(host = "PG.example")
+            val account = adapterSettings().output.connection.copy(host = "PG.example", tls = tls)
+            assertThat(account.accountKey()).isEqualTo("10:pg.example4:54323:lab6:sample${tls.toString().length}:$tls")
             val initial = db.inTransaction { store.put(owner, account, "initial-fixture") }
             val rotated = db.inTransaction { store.put(owner, account.copy(host = "pg.example"), "rotated-fixture") }
             val reopened = ExposedPostgresCredentialStore(key)
 
             assertThat(rotated).isEqualTo(initial)
             assertThat(db.inTransaction { reopened.password(initial, account) }).isEqualTo("rotated-fixture")
-            assertThat(db.inTransaction { reopened.password(initial, account.copy(tls = !account.tls)) }).isNull()
+            assertThat(db.inTransaction { reopened.password(initial, account.copy(tls = !tls)) }).isNull()
+            assertThat(db.inTransaction { reopened.password(initial, account.copy(tls = null)) }).isNull()
             assertThat(db.inTransaction { reopened.password(initial, account.copy(user = "other")) }).isNull()
             assertThat(db.inTransaction { reopened.password(initial.copy(adapterId = UUID.randomUUID()), account) }).isNull()
 

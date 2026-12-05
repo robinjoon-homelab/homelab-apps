@@ -235,6 +235,9 @@ include::{snippets}/homelab-create/response-fields.adoc[]
 기존에 저장된 `passwordEnv` 참조는 그 설정과 관련 대기 요청에서 계속 사용할 수 있습니다.
 이미 할당된 수신 경로는 409입니다. 설정 규칙이나 출력 확인에 실패하면 수정할 필드와 함께 422를 반환합니다.
 
+출력의 `connection.tls`를 생략하거나 `null`로 전달하면 `prefer`입니다. TLS를 사용할 수 있으면 암호화하고 인증서와 호스트명 검증은 생략하며, TLS를 지원하지 않는 서버에는 평문으로 연결될 수 있습니다.
+`true`는 서버 CA와 호스트명을 검증하는 `verify-full`, `false`는 TLS를 사용하지 않는 `disable`입니다. 기존 설정과 대기 요청의 명시적인 값도 같은 방식으로 처리합니다.
+
 === PostgreSQL 연결 확인
 
 `POST /admin/adapters/data/connection-check`에 `connection`과 새 비밀번호를 전달하거나, 같은 대상의 기존 자격을 사용할 `id`를 전달합니다.
