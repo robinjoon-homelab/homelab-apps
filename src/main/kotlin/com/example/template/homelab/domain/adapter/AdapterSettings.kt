@@ -72,6 +72,7 @@ class AdapterRuleViolation(
     val field: String,
     message: String,
     cause: Throwable? = null,
+    val ingestDetail: String = message,
 ) : RuntimeException(message, cause)
 
 internal fun ensure(

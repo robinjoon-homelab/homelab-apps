@@ -1,16 +1,22 @@
 package com.example.template.homelab.application.port.input
 
+import com.example.template.homelab.application.model.ActiveIngestAdapter
+import com.example.template.homelab.application.model.ReceivedRequest
 import com.example.template.homelab.domain.adapter.AdapterSettings
 import com.example.template.homelab.domain.adapter.JsonObject
-import java.util.UUID
 
 interface IngestUseCase {
-    fun start(slug: String): AdapterSettings?
+    fun start(slug: String): ActiveIngestAdapter?
 
-    fun accept(
+    fun prepare(
         settings: AdapterSettings,
         input: JsonObject,
-    ): UUID
+    ): JsonObject
+
+    fun accept(
+        request: ReceivedRequest,
+        values: JsonObject,
+    )
 }
 
 interface DeliveryUseCase {

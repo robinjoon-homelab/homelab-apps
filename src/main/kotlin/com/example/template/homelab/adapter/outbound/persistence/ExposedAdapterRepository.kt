@@ -1,5 +1,7 @@
 package com.example.template.homelab.adapter.outbound.persistence
 
+import com.example.template.homelab.application.model.RequestProcessingFailure
+import com.example.template.homelab.application.model.RequestStage
 import com.example.template.homelab.application.port.output.AdapterRepository
 import com.example.template.homelab.domain.adapter.HomelabAdapter
 import com.example.template.homelab.domain.adapter.SettingsConflictException
@@ -27,11 +29,15 @@ class ExposedAdapterRepository(
     override fun lock(id: UUID): HomelabAdapter? = byId(id).forUpdate().singleOrNull()?.let(::read)
 
     override fun findActive(slug: String): HomelabAdapter? =
-        HomelabAdapters
-            .selectAll()
-            .where { (HomelabAdapters.slug eq slug) and (HomelabAdapters.active eq true) }
-            .singleOrNull()
-            ?.let(::read)
+        try {
+            HomelabAdapters
+                .selectAll()
+                .where { (HomelabAdapters.slug eq slug) and (HomelabAdapters.active eq true) }
+                .singleOrNull()
+                ?.let(::read)
+        } catch (failure: ExposedSQLException) {
+            throw RequestProcessingFailure(RequestStage.INPUT, failure)
+        }
 
     override fun add(adapter: HomelabAdapter) {
         uniquePath {

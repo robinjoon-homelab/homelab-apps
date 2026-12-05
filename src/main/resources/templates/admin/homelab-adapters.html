@@ -4,7 +4,7 @@
     <title>어댑터 관리</title>
 </head>
 <body th:replace="~{ui/layout :: shell('homelab', ~{:: #homelab})}">
-    <div id="homelab" th:data-api="@{/admin/adapters/data}">
+    <div id="homelab" th:data-api="@{/admin/adapters/data}" th:data-requests="@{/admin/requests}">
         <link rel="stylesheet" th:href="@{/app/homelab.css}">
         <script type="module" th:src="@{/app/homelab.js}"></script>
         <div id="homelab-view" aria-busy="true">

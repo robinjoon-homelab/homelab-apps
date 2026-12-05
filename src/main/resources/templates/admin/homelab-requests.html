@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org" th:with="pageTitle=${param.requestId == null ? '최근 요청' : '요청 상세'}">
+<head th:replace="~{ui/layout :: head(${pageTitle})}">
+    <title>최근 요청</title>
+</head>
+<body th:replace="~{ui/layout :: shell('requests', ~{:: #homelab-requests})}">
+    <section id="homelab-requests" th:data-requests="@{/admin/requests}" th:data-api="@{/admin/requests/data}"
+             th:data-adapters="@{/admin/adapters}" th:data-adapter-api="@{/admin/adapters/data}">
+        <link rel="stylesheet" th:href="@{/app/homelab.css}">
+        <script type="module" th:src="@{/app/homelab-requests.js}"></script>
+        <div id="requests-view" class="homelab-fields" aria-busy="true">
+            <h1 th:text="${pageTitle}">최근 요청</h1>
+            <p class="ui-muted">요청 이력을 불러오는 중입니다.</p>
+        </div>
+        <noscript>요청 이력 조회에는 JavaScript가 필요합니다.</noscript>
+    </section>
+</body>
+</html>

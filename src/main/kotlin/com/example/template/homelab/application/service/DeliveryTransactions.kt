@@ -1,5 +1,6 @@
 package com.example.template.homelab.application.service
 
+import com.example.template.homelab.application.model.DeliveryOutcome
 import com.example.template.homelab.application.port.output.AppOutputStore
 import com.example.template.homelab.application.port.output.AppOutputWriteFailure
 import com.example.template.homelab.application.port.output.DeliveryStore
@@ -20,28 +21,22 @@ class DeliveryTransactions(
     @Transactional(readOnly = true)
     fun dueIds(): List<UUID> = deliveries.dueIds(clock.instant())
 
-    fun deliver(id: UUID) {
-        val delivery = deliveries.lockDue(id, clock.instant()) ?: return
-        when {
-            delivery.settings.source == OutputSource.APP_DB -> {
-                appOutput.insert(delivery)
-                deliveries.remove(id)
-            }
-
-            postgres.insert(delivery) -> {
-                deliveries.remove(id)
-            }
-
-            else -> {
-                deliveries.postpone(id, retryAt())
-            }
+    fun deliver(id: UUID): DeliveryOutcome? {
+        val delivery = deliveries.lockDue(id, clock.instant()) ?: return null
+        if (delivery.settings.source == OutputSource.APP_DB) {
+            appOutput.insert(delivery)
+        } else if (!postgres.insert(delivery)) {
+            deliveries.postpone(id, retryAt())
+            return DeliveryOutcome.RETRYING
         }
+        deliveries.remove(id)
+        return DeliveryOutcome.STORED
     }
 
     fun retry(
         id: UUID,
         failure: AppOutputWriteFailure,
-    ) = deliveries.postpone(id, retryAt(), failure)
+    ): DeliveryOutcome? = if (deliveries.postpone(id, retryAt(), failure)) DeliveryOutcome.RETRYING else null
 
     private fun retryAt(): Instant = clock.instant().plusSeconds(30)
 }

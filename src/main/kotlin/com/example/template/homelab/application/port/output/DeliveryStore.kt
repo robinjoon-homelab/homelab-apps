@@ -29,7 +29,7 @@ interface DeliveryStore {
         id: UUID,
         until: Instant,
         failure: AppOutputWriteFailure? = null,
-    )
+    ): Boolean
 }
 
 interface PostgresGateway {

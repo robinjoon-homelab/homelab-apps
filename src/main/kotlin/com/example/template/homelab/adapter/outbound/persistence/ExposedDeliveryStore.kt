@@ -1,6 +1,8 @@
 package com.example.template.homelab.adapter.outbound.persistence
 
 import com.example.template.homelab.application.model.Delivery
+import com.example.template.homelab.application.model.RequestProcessingFailure
+import com.example.template.homelab.application.model.RequestStage
 import com.example.template.homelab.application.port.output.AppOutputWriteFailure
 import com.example.template.homelab.application.port.output.DeliveryStore
 import com.example.template.homelab.domain.adapter.JsonObject
@@ -9,12 +11,14 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.lessEq
+import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import org.slf4j.LoggerFactory
+import tools.jackson.core.JacksonException
 import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
@@ -28,11 +32,19 @@ class ExposedDeliveryStore(
         values: JsonObject,
         now: Instant,
     ) {
-        HomelabDeliveries.insert {
-            it[HomelabDeliveries.id] = id.toString()
-            it[nextAttempt] = now.toEpochMilli()
-            it[destination] = mapper.writeValueAsString(settings)
-            it[payload] = mapper.writeValueAsString(values)
+        try {
+            HomelabDeliveries.insert {
+                it[HomelabDeliveries.id] = id.toString()
+                it[nextAttempt] = now.toEpochMilli()
+                it[destination] = mapper.writeValueAsString(settings)
+                it[payload] = mapper.writeValueAsString(values)
+            }
+        } catch (failure: ExposedSQLException) {
+            log.warn("Ingest {} could not reach the delivery queue (SQL state {})", id, failure.sqlState)
+            throw RequestProcessingFailure(RequestStage.QUEUE)
+        } catch (failure: JacksonException) {
+            log.warn("Ingest {} could not serialize the delivery ({})", id, failure.javaClass.simpleName)
+            throw RequestProcessingFailure(RequestStage.QUEUE)
         }
     }
 
@@ -63,11 +75,13 @@ class ExposedDeliveryStore(
         id: UUID,
         until: Instant,
         failure: AppOutputWriteFailure?,
-    ) {
-        HomelabDeliveries.update({ HomelabDeliveries.id eq id.toString() }) {
-            it[nextAttempt] = until.toEpochMilli()
-        }
+    ): Boolean {
+        val affected =
+            HomelabDeliveries.update({ HomelabDeliveries.id eq id.toString() }) {
+                it[nextAttempt] = until.toEpochMilli()
+            }
         if (failure != null) log.warn("App DB delivery {} will retry (SQL state {})", id, failure.sqlState)
+        return affected == 1
     }
 
     private fun read(row: ResultRow): Delivery =

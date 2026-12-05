@@ -8,18 +8,23 @@ import com.example.template.homelab.adapter.outbound.persistence.ExposedDelivery
 import com.example.template.homelab.adapter.outbound.persistence.ExposedPostgresCredentialStore
 import com.example.template.homelab.adapter.outbound.persistence.JdbcAppOutputStore
 import com.example.template.homelab.adapter.outbound.persistence.JdbcPostgresGateway
+import com.example.template.homelab.adapter.outbound.persistence.JdbcRequestHistoryStore
 import com.example.template.homelab.application.port.input.AdapterUseCase
 import com.example.template.homelab.application.port.input.DeliveryUseCase
 import com.example.template.homelab.application.port.input.IngestUseCase
+import com.example.template.homelab.application.port.input.RequestHistoryUseCase
 import com.example.template.homelab.application.port.output.AdapterRepository
 import com.example.template.homelab.application.port.output.AppOutputStore
 import com.example.template.homelab.application.port.output.DeliveryStore
 import com.example.template.homelab.application.port.output.PostgresCredentialStore
 import com.example.template.homelab.application.port.output.PostgresGateway
+import com.example.template.homelab.application.port.output.RequestHistoryStore
 import com.example.template.homelab.application.service.AdapterService
 import com.example.template.homelab.application.service.DeliveryService
 import com.example.template.homelab.application.service.DeliveryTransactions
 import com.example.template.homelab.application.service.IngestService
+import com.example.template.homelab.application.service.RequestHistoryService
+import com.example.template.homelab.application.service.RequestHistoryTransactions
 import org.springframework.boot.web.servlet.ServletRegistrationBean
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -75,7 +80,10 @@ class HomelabConfig(
     ): DeliveryTransactions = DeliveryTransactions(deliveries, appOutput, postgres, clock)
 
     @Bean
-    fun homelabDelivery(transactions: DeliveryTransactions): DeliveryUseCase = DeliveryService(transactions)
+    fun homelabDelivery(
+        transactions: DeliveryTransactions,
+        history: RequestHistoryUseCase,
+    ): DeliveryUseCase = DeliveryService(transactions, history)
 
     @Bean
     fun homelabSchedule(delivery: DeliveryUseCase): HomelabDeliverySchedule = HomelabDeliverySchedule(delivery)
@@ -84,10 +92,27 @@ class HomelabConfig(
     fun homelabJson(mapper: ObjectMapper): AdapterJson = AdapterJson(mapper)
 
     @Bean
+    fun homelabRequestHistoryStore(dataSource: DataSource): RequestHistoryStore =
+        JdbcRequestHistoryStore(JdbcTemplate(dataSource).also { it.queryTimeout = 2 })
+
+    @Bean
+    fun homelabRequestHistoryTransactions(store: RequestHistoryStore): RequestHistoryTransactions = RequestHistoryTransactions(store)
+
+    @Bean
+    fun homelabRequestHistory(
+        transactions: RequestHistoryTransactions,
+        store: RequestHistoryStore,
+    ): RequestHistoryUseCase = RequestHistoryService(transactions, store)
+
+    @Bean
     fun homelabIngestEndpoint(
         ingest: IngestUseCase,
         json: AdapterJson,
         mapper: ObjectMapper,
+        history: RequestHistoryUseCase,
     ): ServletRegistrationBean<HomelabIngestServlet> =
-        ServletRegistrationBean(HomelabIngestServlet(ingest, json, mapper, System.getenv("HOMELAB_INGEST_TOKEN")), "/ingest/*")
+        ServletRegistrationBean(
+            HomelabIngestServlet(ingest, json, mapper, System.getenv("HOMELAB_INGEST_TOKEN"), history, clock),
+            "/ingest/*",
+        )
 }

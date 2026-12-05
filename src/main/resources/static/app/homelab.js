@@ -7,6 +7,7 @@ import { selectedAppTable } from "./homelab-table.js";
 const root = document.querySelector("#homelab");
 const view = root.querySelector("#homelab-view");
 const endpoint = root.dataset.api;
+const requestsNav = document.querySelector("[data-requests-nav]");
 const time = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
 let currentPreview;
 let editor;
@@ -45,6 +46,12 @@ function screen(title, actions, ...contents) {
 function show(content) {
     currentPreview?.abort();
     view.replaceChildren(content);
+    const entry = content.querySelector("[data-requests-entry]");
+    if (requestsNav) requestsNav.href = entry?.href ?? root.dataset.requests;
+    const adapterId = entry?.dataset.requestsEntry || null;
+    if ((window.history.state?.adapterId ?? null) !== adapterId) {
+        window.history.replaceState(adapterId ? { adapterId } : null, "");
+    }
 }
 
 async function run(action, failure) {
@@ -92,6 +99,15 @@ function listRow(adapter) {
     ];
 }
 
+function recentRequests(adapterId) {
+    const url = new URL(root.dataset.requests, window.location.href);
+    if (adapterId) url.searchParams.set("adapterId", adapterId);
+    const anchor = node("a", "ui-button", "최근 요청");
+    anchor.dataset.requestsEntry = adapterId ?? "";
+    anchor.href = url;
+    return anchor;
+}
+
 function list() {
     return run(async () => {
         const adapters = await send();
@@ -101,7 +117,10 @@ function list() {
         show(
             screen(
                 "어댑터 목록",
-                button("새 어댑터", () => edit(null), { primary: true }),
+                toolbar(
+                    recentRequests(),
+                    button("새 어댑터", () => edit(null), { primary: true }),
+                ),
                 contents,
             ),
         );
@@ -141,6 +160,7 @@ function detail(adapter, message, error = false) {
                 ]),
             ),
             toolbar(
+                recentRequests(adapter.id),
                 button("설정 이력", () => history(adapter)),
                 button(direction, () => confirmState(adapter, direction)),
                 button("설정 편집", () => edit(adapter), { primary: true }),
@@ -440,4 +460,12 @@ window.addEventListener("pageshow", (event) => {
 });
 
 view.setAttribute("aria-busy", "false");
-list();
+const initialAdapter = new URLSearchParams(window.location.search).get("adapterId") ?? window.history.state?.adapterId;
+if (initialAdapter && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(initialAdapter)) {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("adapterId");
+    window.history.replaceState(null, "", url);
+    run(async () => detail(await send(`/${initialAdapter}`)), renderError);
+} else {
+    list();
+}

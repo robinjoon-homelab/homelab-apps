@@ -111,10 +111,10 @@ class JdbcAppOutputStore(
         output: OutputSettings,
         values: JsonObject,
     ) {
-        val target = pinnedTarget(output)
-        target.definition.checkValues(output, values)
-        if (output.columns.isEmpty()) return
         try {
+            val target = pinnedTarget(output)
+            target.definition.checkValues(output, values)
+            if (output.columns.isEmpty()) return
             jdbc.queryForObject(AppOutputSql.validateValues(output), Boolean::class.javaObjectType, mapper.writeValueAsString(values))
         } catch (failure: DataAccessException) {
             if (sqlState(failure)?.startsWith("22") == true) {

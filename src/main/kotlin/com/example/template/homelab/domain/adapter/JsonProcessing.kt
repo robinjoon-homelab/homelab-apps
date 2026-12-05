@@ -18,9 +18,22 @@ object JsonProcessing {
                         applyProcessor(value, processor, "$field.$step")
                     }
                 val collision = output.keys.firstOrNull { containsKey(it) }
-                ensure(collision == null, "$field.${sequence.lastIndex}.path", "병합 키 '$collision'이 앞 시퀀스와 겹칩니다.")
+                checkCollision(collision, "$field.${sequence.lastIndex}.path")
                 putAll(output)
             }
+        }
+    }
+
+    private fun checkCollision(
+        collision: String?,
+        field: String,
+    ) {
+        if (collision != null) {
+            throw AdapterRuleViolation(
+                field,
+                "병합 키 '$collision'이 앞 시퀀스와 겹칩니다.",
+                ingestDetail = "병합 키가 앞 시퀀스와 겹칩니다.",
+            )
         }
     }
 
