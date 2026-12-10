@@ -95,7 +95,8 @@ class CiTests(unittest.TestCase):
             "platform/architecture-tests/check.kt": all_apps,
             "platform/quality-rules/check.kt": all_apps,
             "platform/unknown/check.kt": all_apps,
-            "README.md": all_apps,
+            "README.md": [],
+            "CONTRIBUTING.md": all_apps,
             "delivery/Dockerfile": all_apps,
             "build-logic/build.gradle.kts": all_apps,
         }
@@ -105,6 +106,48 @@ class CiTests(unittest.TestCase):
                 head = self.commit()
                 self.assertEqual(self.select(base, head), expected)
                 base = head
+
+    def test_guides_skip_images_but_packaged_docs_tests_and_resources_select_the_app(self):
+        for prefix in ["", f"apps/{BLOG}/", f"apps/{SCRAPER}/"]:
+            for guide in ["README.md", "AGENTS.md", "CLAUDE.md", "docs/nested/guide.md"]:
+                self.write(prefix + guide, "guide")
+        guides = self.commit()
+        self.assertEqual(self.select(self.base, guides), [])
+        for path in ["src/docs/asciidoc/index.adoc", "src/test/kotlin/ApiDocumentationTest.kt",
+                     "src/main/resources/docs/help.md", "docs/example.json"]:
+            with self.subTest(path=path):
+                self.write(f"apps/{BLOG}/{path}", "product input")
+                head = self.commit()
+                self.assertEqual(self.select(guides, head), [BLOG])
+                guides = head
+
+    def test_moves_across_guide_and_source_paths_keep_only_the_source_owner(self):
+        guide = self.root / f"apps/{BLOG}/docs/moved.md"
+        guide.parent.mkdir()
+        source = self.root / f"apps/{SCRAPER}/source.kt"
+        source.rename(guide)
+        moved = self.commit()
+        self.assertEqual(self.select(self.base, moved), [SCRAPER])
+        guide.rename(source)
+        self.assertEqual(self.select(moved, self.commit()), [SCRAPER])
+
+    def test_guide_links_resolve_relative_to_each_file_and_detect_a_deleted_target(self):
+        self.write("docs/file (1).md", "guide")
+        self.write("README.md", "[directory](docs/) [page](<docs/file (1).md> \"title\") "
+                   "[encoded](docs/file%20(1).md#section) [remote](https://example.invalid/a) [here](#title)\n"
+                   "`[example](missing.md)`\n\n```md\n[example](missing.md)\n```\n\n"
+                   "    [example](missing.md)\n\n[^note]: Footnote text\n")
+        self.write(f"apps/{BLOG}/docs/guide.md", "[readme](../../../README.md)\n\n[page][p]\n\n"
+                   "[p]: ../../../docs/file%20%281%29.md\n")
+        self.write(f"apps/{SCRAPER}/src/main/resources/help.md", "[served](/runtime/only)")
+        base = self.commit()
+        self.cli("check-docs")
+        (self.root / "docs/file (1).md").unlink()
+        self.assertEqual(self.select(base, self.commit()), [])
+        result = self.cli("check-docs", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("README.md: missing link target docs/file (1).md", result.stderr)
+        self.assertIn(f"apps/{BLOG}/docs/guide.md: missing link target ../../../docs/file%20%281%29.md", result.stderr)
 
     def test_untrusted_app_names_and_image_versions_cannot_be_passed_to_actions(self):
         self.assertNotEqual(self.cli("image-context", "../outside", "image", check=False).returncode, 0)

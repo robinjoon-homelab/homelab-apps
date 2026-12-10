@@ -4,10 +4,12 @@ import argparse
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import shutil
 import subprocess
 import sys
+from urllib.parse import unquote, urlsplit
 
 
 def read_apps():
@@ -33,6 +35,75 @@ def commit_sha(value):
     return value
 
 
+def is_guide(path, apps):
+    parts = path.split("/", 2)
+    if len(parts) == 3 and parts[0] == "apps" and parts[1] in apps:
+        path = parts[2]
+    return path in {"README.md", "AGENTS.md", "CLAUDE.md"} or (path.startswith("docs/") and path.endswith(".md"))
+
+
+def guide_links(markdown):
+    # Scan inline destinations and reference definitions, excluding Markdown code examples.
+    prose = []
+    fence = ""
+    starts_block = True
+    for line in markdown.splitlines(keepends=True):
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+                starts_block = True
+        elif marker:
+            fence = marker[1]
+        elif starts_block and line.startswith(("    ", "\t")):
+            continue
+        else:
+            prose.append(line)
+            starts_block = not line.strip()
+    content = re.sub(r"<!--.*?(?:-->|$)|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", "", "".join(prose), flags=re.S)
+    for start in re.finditer(r"\]\(\s*|^ {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?", content, re.M):
+        dest = content[start.end():]
+        if dest.startswith("<"):
+            angle = re.match(r"<([^>\n]+)>", dest)
+            if angle:
+                yield angle[1]
+            continue
+        chars = []
+        depth = 0
+        for token in re.finditer(r"\\[!-/:-@\[-`{-~]|\S|\s", dest):
+            char = token[0]
+            if char.isspace() or (char == ")" and depth == 0):
+                break
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+            chars.append(char.removeprefix("\\") if len(char) == 2 else char)
+        if chars:
+            yield "".join(chars)
+
+
+def check_docs(apps):
+    files = os.fsdecode(subprocess.check_output(["git", "ls-files", "-z"])).split("\0")[:-1]
+    # Use Git paths so local build output and case-insensitive filesystems cannot hide a broken link.
+    targets = set(files) | {str(parent) for file in files for parent in Path(file).parents}
+    errors = []
+    for guide in sorted(file for file in files if is_guide(file, apps)):
+        source = Path(guide)
+        if source.is_symlink():
+            continue
+        for link in guide_links(source.read_text(encoding="utf-8")):
+            url = urlsplit(link)
+            if url.scheme or url.netloc or not url.path:
+                continue
+            path = unquote(url.path)
+            target = path.lstrip("/") if path.startswith("/") else posixpath.join(str(source.parent), path)
+            if posixpath.normpath(target) not in targets:
+                errors.append(f"{guide}: missing link target {link}")
+    if errors:
+        raise ValueError("\n".join(errors))
+
+
 def selected_apps(apps, event, base, head):
     if event == "workflow_dispatch" or not base or base == "0" * 40:
         return sorted(apps)
@@ -51,7 +122,7 @@ def selected_apps(apps, event, base, head):
     diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, head, "--"])
     selected = set()
     for path in os.fsdecode(diff).split("\0"):
-        if not path:
+        if not path or is_guide(path, apps):
             continue
         parts = path.split("/", 2)
         if len(parts) == 3 and parts[0] == "apps" and parts[1] in apps:
@@ -91,6 +162,7 @@ def prepare_context(apps, app, destination):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("check-docs", help="Check repository file and directory links in tracked guides")
     select = commands.add_parser("select", help="Print the GitHub Actions matrix include list")
     select.add_argument("--event", choices=["pull_request", "push", "workflow_dispatch"], required=True)
     select.add_argument("--base", default="")
@@ -100,7 +172,9 @@ def main():
     context.add_argument("destination", type=Path, help="New directory under an existing parent")
     args = parser.parse_args()
     apps = read_apps()
-    if args.command == "select":
+    if args.command == "check-docs":
+        check_docs(apps)
+    elif args.command == "select":
         targets = selected_apps(apps, args.event, args.base, args.head)
         print(json.dumps([
             {"app": app, "imageRepository": apps[app]["imageRepository"], "javaImageVersion": apps[app]["javaImageVersion"]}
