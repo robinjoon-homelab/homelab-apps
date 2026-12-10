@@ -6,6 +6,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.boot.test.system.CapturedOutput
 import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.security.crypto.factory.PasswordEncoderFactories
+import java.util.UUID
 
 @ExtendWith(OutputCaptureExtension::class)
 class AdminClosedModeWarningTest {
@@ -31,7 +32,7 @@ class AdminClosedModeWarningTest {
 
     @Test
     fun `an over-long password warns once without its value or length`(output: CapturedOutput) {
-        val password = "x".repeat(73)
+        val password = "closed-mode-${UUID.randomUUID()}".padEnd(73, 'x')
 
         startWith(AdminSecurityProperties("admin", password))
 
@@ -39,8 +40,8 @@ class AdminClosedModeWarningTest {
             .singleElement()
             .asString()
             .contains("too long")
-            .doesNotContain(password)
             .doesNotContain("73")
+        assertThat(output.all).doesNotContain(password)
     }
 
     @Test

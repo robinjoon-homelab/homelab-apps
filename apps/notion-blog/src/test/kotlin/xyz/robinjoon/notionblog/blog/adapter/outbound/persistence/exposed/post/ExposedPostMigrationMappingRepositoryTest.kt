@@ -1,5 +1,6 @@
 package xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.post
 
+import homelab.testing.postgres.MigratedPostgresDatabase
 import org.assertj.core.api.Assertions.assertThat
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -11,7 +12,6 @@ import xyz.robinjoon.notionblog.blog.application.model.MigrationFields
 import xyz.robinjoon.notionblog.blog.application.model.MigrationSelection
 import xyz.robinjoon.notionblog.blog.domain.post.PostVisibility
 import xyz.robinjoon.notionblog.support.fixture.PostFixtures
-import xyz.robinjoon.notionblog.support.persistence.MigratedPostgresDatabase
 import xyz.robinjoon.notionblog.support.persistence.PostRows
 import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 
