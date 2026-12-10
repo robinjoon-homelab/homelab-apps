@@ -10,6 +10,7 @@ pluginManagement {
 
 rootProject.name = "homelab-apps"
 include(":platform:quality-rules", ":platform:architecture-tests", ":platform:postgres-test-support")
+include(":platform:thymeleaf-kit")
 
 val registry = JsonSlurper().parse(file("delivery/apps.json")) as Map<*, *>
 val appCapabilities =

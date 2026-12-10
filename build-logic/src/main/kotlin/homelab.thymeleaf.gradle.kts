@@ -1,5 +1,6 @@
 import com.github.gradle.node.pnpm.task.PnpmInstallTask
 import com.github.gradle.node.pnpm.task.PnpmTask
+import org.jlleitschuh.gradle.ktlint.tasks.KtLintCheckTask
 import java.util.Properties
 
 plugins {
@@ -24,6 +25,15 @@ val kitResources = objects.sourceDirectorySet("thymeleafKitResources", "Thymelea
 }
 sourceSets.main { resources.source(kitResources) }
 kotlin.sourceSets.test { kotlin.srcDir(kit.dir("src/test/kotlin")) }
+
+pluginManager.withPlugin("org.jlleitschuh.gradle.ktlint") {
+    tasks.named("ktlintFormat") { dependsOn(":platform:thymeleaf-kit:ktlintFormat") }
+    val kitSources = kit.dir("src/test/kotlin").asFile.toPath()
+    tasks.withType<KtLintCheckTask>().configureEach {
+        exclude { it.file.toPath().startsWith(kitSources) }
+        dependsOn(":platform:thymeleaf-kit:ktlintCheck")
+    }
+}
 
 val versions = Properties().apply { kit.file("config/ui/tool-versions.properties").asFile.inputStream().use(::load) }
 node {
