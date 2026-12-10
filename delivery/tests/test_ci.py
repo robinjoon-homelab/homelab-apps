@@ -111,6 +111,20 @@ class CiTests(unittest.TestCase):
         self.assertEqual(plan["revisions"], [source])
         self.assertEqual([(row["app"], row["sha"]) for row in plan["targets"]], [(BLOG, source)])
 
+    def test_merge_checks_the_new_owner_when_base_moves_a_file_edited_by_the_pr(self):
+        old = f"apps/{BLOG}/source.kt"
+        new = f"apps/{SCRAPER}/moved.kt"
+        self.write(old, "PR edit")
+        source = self.commit()
+        self.git("checkout", "-q", "--detach", self.base)
+        self.git("mv", old, new)
+        base = self.commit()
+        merge, plan = self.pr_plan(base, source)
+        self.assertEqual(self.git("diff", "--name-only", base, merge), new)
+        self.assertEqual(self.git("show", f"{merge}:{new}"), "PR edit")
+        self.assertEqual([(row["app"], row["mode"], row["sha"]) for row in plan["targets"]],
+                         [(BLOG, "source", source), (SCRAPER, "merge", merge)])
+
     def test_docs_only_pr_checks_both_distinct_trees_without_building_apps(self):
         self.write("README.md", "new guide")
         source = self.commit()

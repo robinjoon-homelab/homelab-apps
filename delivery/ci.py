@@ -109,7 +109,7 @@ def check_docs(apps):
         raise ValueError("\n".join(errors))
 
 
-def changed_paths(event, base, head):
+def changed_paths(event, mode, base, revision):
     if event == "workflow_dispatch" or not base or base == "0" * 40:
         return None
     base = commit_sha(base)
@@ -117,14 +117,14 @@ def changed_paths(event, base, head):
     if subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"], stderr=subprocess.DEVNULL).returncode:
         print("Comparison base is unavailable. Verifying all apps.", file=sys.stderr)
         return None
-    if event == "pull_request":
-        ancestor = subprocess.run(["git", "merge-base", base, head], capture_output=True, check=False)
+    if event == "pull_request" and mode == "source":
+        ancestor = subprocess.run(["git", "merge-base", base, revision], capture_output=True, check=False)
         if ancestor.returncode == 1:
             return None
         ancestor.check_returncode()
         base = ancestor.stdout.decode().strip()
     # Disabling rename detection reports a move as two paths, even across apps.
-    diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, head, "--"])
+    diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, revision, "--"])
     return os.fsdecode(diff).split("\0")[:-1]
 
 
@@ -150,7 +150,6 @@ def selected_apps(apps, paths):
 
 def verification_plan(event, base, head, merge):
     source = commit_sha(head or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip())
-    paths = changed_paths(event, base, source)
     revisions = {"source": source}
     if merge:
         if event != "pull_request" or not head:
@@ -161,6 +160,7 @@ def verification_plan(event, base, head, merge):
             revisions["merge"] = merge
     targets = []
     for mode, revision in revisions.items():
+        paths = changed_paths(event, mode, base, revision)
         # Without --head, local previews use the working copy of the manifest.
         apps = read_apps(revision if head else None)
         for app in selected_apps(apps, paths):
