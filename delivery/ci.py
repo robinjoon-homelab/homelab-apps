@@ -12,8 +12,13 @@ import sys
 from urllib.parse import unquote, urlsplit
 
 
-def read_apps():
-    apps = json.loads(Path("delivery/apps.json").read_text())
+def read_apps(revision=None):
+    manifest = "delivery/apps.json"
+    if revision:
+        content = subprocess.check_output(["git", "show", f"{revision}:{manifest}"])
+    else:
+        content = Path(manifest).read_bytes()
+    apps = json.loads(content)
     if not isinstance(apps, dict) or not apps:
         raise ValueError("delivery/apps.json must register at least one app")
     for app, settings in apps.items():
@@ -104,25 +109,31 @@ def check_docs(apps):
         raise ValueError("\n".join(errors))
 
 
-def selected_apps(apps, event, base, head):
+def changed_paths(event, base, head):
     if event == "workflow_dispatch" or not base or base == "0" * 40:
-        return sorted(apps)
-    base, head = commit_sha(base), commit_sha(head)
+        return None
+    base = commit_sha(base)
     # A force-push can make the old commit unavailable to a fresh checkout.
     if subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"], stderr=subprocess.DEVNULL).returncode:
         print("Comparison base is unavailable. Verifying all apps.", file=sys.stderr)
-        return sorted(apps)
+        return None
     if event == "pull_request":
         ancestor = subprocess.run(["git", "merge-base", base, head], capture_output=True, check=False)
         if ancestor.returncode == 1:
-            return sorted(apps)
+            return None
         ancestor.check_returncode()
         base = ancestor.stdout.decode().strip()
     # Disabling rename detection reports a move as two paths, even across apps.
     diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, head, "--"])
+    return os.fsdecode(diff).split("\0")[:-1]
+
+
+def selected_apps(apps, paths):
+    if paths is None:
+        return sorted(apps)
     selected = set()
-    for path in os.fsdecode(diff).split("\0"):
-        if not path or is_guide(path, apps):
+    for path in paths:
+        if is_guide(path, apps):
             continue
         parts = path.split("/", 2)
         if len(parts) == 3 and parts[0] == "apps" and parts[1] in apps:
@@ -135,6 +146,30 @@ def selected_apps(apps, event, base, head):
         else:
             return sorted(apps)
     return sorted(selected)
+
+
+def verification_plan(event, base, head, merge):
+    source = commit_sha(head or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip())
+    paths = changed_paths(event, base, source)
+    revisions = {"source": source}
+    if merge:
+        if event != "pull_request" or not head:
+            raise ValueError("--merge requires a pull_request and its source --head")
+        merge = commit_sha(merge)
+        trees = subprocess.check_output(["git", "rev-parse", f"{source}^{{tree}}", f"{merge}^{{tree}}"]).splitlines()
+        if trees[0] != trees[1]:
+            revisions["merge"] = merge
+    targets = []
+    for mode, revision in revisions.items():
+        # Without --head, local previews use the working copy of the manifest.
+        apps = read_apps(revision if head else None)
+        for app in selected_apps(apps, paths):
+            targets.append({
+                "app": app, "mode": mode, "sha": revision,
+                "imageRepository": apps[app]["imageRepository"],
+                "javaImageVersion": apps[app]["javaImageVersion"],
+            })
+    return {"revisions": list(revisions.values()), "targets": targets}
 
 
 def prepare_context(apps, app, destination):
@@ -167,20 +202,19 @@ def main():
     select.add_argument("--event", choices=["pull_request", "push", "workflow_dispatch"], required=True)
     select.add_argument("--base", default="")
     select.add_argument("--head", default="")
+    select.add_argument("--merge", default="", help="GitHub's PR merge commit")
+    select.add_argument("--plan", action="store_true", help="Include revisions for guide and tooling checks")
     context = commands.add_parser("image-context", help="Stage the app JAR and print its JAVA_IMAGE_VERSION")
     context.add_argument("app")
     context.add_argument("destination", type=Path, help="New directory under an existing parent")
     args = parser.parse_args()
-    apps = read_apps()
     if args.command == "check-docs":
-        check_docs(apps)
+        check_docs(read_apps())
     elif args.command == "select":
-        targets = selected_apps(apps, args.event, args.base, args.head)
-        print(json.dumps([
-            {"app": app, "imageRepository": apps[app]["imageRepository"], "javaImageVersion": apps[app]["javaImageVersion"]}
-            for app in targets
-        ], separators=(",", ":")))
+        plan = verification_plan(args.event, args.base, args.head, args.merge)
+        print(json.dumps(plan if args.plan else plan["targets"], separators=(",", ":")))
     else:
+        apps = read_apps()
         prepare_context(apps, args.app, args.destination)
         print(apps[args.app]["javaImageVersion"])
 
