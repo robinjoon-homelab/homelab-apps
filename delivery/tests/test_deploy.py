@@ -28,6 +28,24 @@ class DeploymentTests(unittest.TestCase):
         moved = deploy.identity({**self.environment, "GITHUB_REPOSITORY": "another/renamed", "GITHUB_REPOSITORY_ID": "42"})
         self.assertEqual(moved, self.target)
 
+    def test_metadata_writes_distinct_app_coordinates_for_the_same_commit(self):
+        sha = "ab" * 20
+        tag = f"sha-{sha}-run-42-1"
+        run = {"GITHUB_REPOSITORY": "example/apps", "GITHUB_SHA": sha, "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}
+        with tempfile.TemporaryDirectory() as directory:
+            for app, image in [("notion-blog", "sites/blog"), ("scraping-platform", "services/scraper")]:
+                with self.subTest(app=app):
+                    output = Path(directory) / app
+                    environment = {
+                        **run, "APP_NAME": app, "REGISTRY_HOST": "registry.example",
+                        "REGISTRY_IMAGE": image, "GITHUB_OUTPUT": str(output),
+                    }
+                    with patch.dict(os.environ, environment, clear=True), patch.object(sys, "argv", ["deploy.py", "metadata"]):
+                        deploy.main()
+                    self.assertCountEqual(output.read_text().splitlines(), [
+                        f"app={app}", f"image=registry.example/{image}:{tag}", f"tag={tag}",
+                    ])
+
     def test_invalid_names_and_image_coordinates_cannot_inject_outputs(self):
         invalid = {
             "APP_NAME": ["", "My_App", "a/b", "-app", "a" * 51, "app\nimage=evil"],
@@ -60,8 +78,7 @@ class DeploymentTests(unittest.TestCase):
         for app, case in cases.items():
             with self.subTest(app=app):
                 environment = {"APP_NAME": app, "REGISTRY_HOST": case["registry"], "REGISTRY_IMAGE": case["image"]}
-                bootstrap = Path(__file__).resolve().parents[2] / case["bootstrap"]
-                target = deploy.configuration(environment, bootstrap)
+                target = deploy.configuration(environment)
                 payload = deploy.creation_payload(target, self.tag)
                 workload = payload["values"]["workload"]
                 container, = workload["containers"]

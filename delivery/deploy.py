@@ -17,7 +17,7 @@ DEPLOY_API = "https://deploy.homelab.robinjoon.xyz"
 HARNESS = "robinjoon-homelab/Simple-K3S-Herness"
 POLL_ATTEMPTS = 60
 POLL_INTERVAL = 10
-CONFIG_PATH = Path(__file__).resolve().parents[1] / ".github" / "deployment.json"
+APPS = Path(__file__).resolve().parents[1] / "apps"
 DNS_LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 DNS_NAME = rf"{DNS_LABEL}(?:\.{DNS_LABEL})*"
 
@@ -73,8 +73,10 @@ def validate_secret_reference(reference):
         raise ValueError("shared-db-app only exposes port, username and password to workloads.")
 
 
-def configuration(environment, path=CONFIG_PATH):
+def configuration(environment, path=None):
     target = identity(environment)
+    if path is None:
+        path = APPS / target["app"] / "deploy" / "bootstrap.json"
     try:
         settings = json.loads(path.read_text()) if path.exists() else {}
     except (OSError, ValueError):

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-image=${1:?Usage: scripts/verify-runtime-image.sh IMAGE}
+image=${1:?Usage: delivery/verify-runtime-image.sh IMAGE [BUILT_JAR]}
 root=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$root/build"
 # Keep bind mounts inside the shared workspace (also works with Colima on macOS).
 probe=$(mktemp -d "$root/build/runtime-trust.XXXXXX")
 trap 'rm -rf "$probe"' EXIT
 chmod 755 "$probe"
-javac --release 25 -d "$probe" "$root/scripts/security/RuntimeTrust.java"
+javac --release 25 -d "$probe" "$root/delivery/security/RuntimeTrust.java"
 jar --create --file "$probe/probe.jar" --main-class RuntimeTrust -C "$probe" RuntimeTrust.class
 
 docker image inspect "$image" > "$probe/image.json"
@@ -22,12 +22,22 @@ assert image['Config']['User'] == '10001:10001', 'UID/GID 10001 required'
 assert image['Config']['Entrypoint'] == ['java', '-jar', '/app/application.jar'], 'Unexpected application entrypoint'
 PY
 
+if [[ $# -ge 2 ]]; then
+  expected=$(shasum -a 256 < "$2")
+  actual=$(docker run --rm --platform linux/amd64 --network none --read-only --entrypoint sha256sum \
+    "$image" /app/application.jar)
+  if [[ "${expected%% *}" != "${actual%% *}" ]]; then
+    echo 'ERROR: image JAR differs from the verified Gradle artifact' >&2
+    exit 1
+  fi
+fi
+
 # Replace only the JAR, exercising the production entrypoint, user and default trust selection.
 docker run --rm --platform linux/amd64 --network none --read-only -e USE_SYSTEM_CA_CERTS=1 \
   -v "$probe/probe.jar:/app/application.jar:ro" "$image" roots
 docker run --rm --platform linux/amd64 --network none --read-only \
   -v "$probe/probe.jar:/app/application.jar:ro" \
-  -v "$root/scripts/security/chains:/chains:ro" "$image" chains /chains
+  -v "$root/delivery/security/chains:/chains:ro" "$image" chains /chains
 
 # Already-absent roots are safe; real update or truststore failures must remain fatal.
 docker run --rm --platform linux/amd64 --user 0:0 --network none --entrypoint sh \
@@ -36,7 +46,7 @@ docker run --rm --platform linux/amd64 --user 0:0 --network none --entrypoint sh
 
 # Reintroduce every target under an unrelated alias, including roots absent in today's base.
 docker run --rm --platform linux/amd64 --user 0:0 --network none --entrypoint sh \
-  -v "$probe/probe.jar:/probe.jar:ro" -v "$root/scripts/security/roots:/roots:ro" "$image" -ec '
+  -v "$probe/probe.jar:/probe.jar:ro" -v "$root/delivery/security/roots:/roots:ro" "$image" -ec '
   for certificate in /roots/*.crt; do
     keytool -importcert -cacerts -storepass changeit -noprompt -alias unrelated-alias -file "$certificate"
     if java -jar /probe.jar roots > /tmp/root-check.log 2>&1; then
@@ -63,7 +73,7 @@ if docker run --rm --platform linux/amd64 --network none --entrypoint java \
 fi
 grep -F 'Affected trust anchor in default JSSE:' "$probe/unsafe.log"
 if docker run --rm --platform linux/amd64 --network none --entrypoint java \
-  -v "$probe/probe.jar:/probe.jar:ro" -v "$root/scripts/security/chains:/chains:ro" \
+  -v "$probe/probe.jar:/probe.jar:ro" -v "$root/delivery/security/chains:/chains:ro" \
   "$unsafe" -jar /probe.jar chains /chains > "$probe/chain-control.log" 2>&1; then
   echo 'ERROR: unsafe runtime did not accept the compromised chain control' >&2
   exit 1
