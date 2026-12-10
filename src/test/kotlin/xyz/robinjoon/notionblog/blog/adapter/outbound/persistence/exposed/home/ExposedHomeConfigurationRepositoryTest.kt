@@ -1,21 +1,16 @@
 package xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.home
 
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedHomeConfigurationRepository
 import xyz.robinjoon.notionblog.blog.domain.home.HomeConfiguration
 import xyz.robinjoon.notionblog.blog.domain.home.HomeLayout
 import xyz.robinjoon.notionblog.blog.domain.home.HomePostDetails
 import xyz.robinjoon.notionblog.blog.domain.home.HomePostOrder
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 
-class ExposedHomeConfigurationRepositoryTest {
-    private val database = ExposedH2Database()
+class ExposedHomeConfigurationRepositoryTest : PostgresAdapterTest() {
     private val repository = ExposedHomeConfigurationRepository()
-
-    @AfterEach
-    fun closeDatabase() = database.close()
 
     @Test
     fun `nothing is stored until the first save so the caller can use defaults`() {

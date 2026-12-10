@@ -8,7 +8,6 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedPublicationRepository
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.table.PostAvailabilityTable
@@ -23,18 +22,14 @@ import xyz.robinjoon.notionblog.blog.domain.publication.PublicationMember
 import xyz.robinjoon.notionblog.blog.domain.publication.PublicationRevision
 import xyz.robinjoon.notionblog.blog.domain.publication.PublicationRevisionId
 import xyz.robinjoon.notionblog.blog.domain.publication.PublicationRevisionState
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 import java.sql.SQLException
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
 
-class ExposedPublicationRepositoryTest {
-    private val database = ExposedH2Database()
+class ExposedPublicationRepositoryTest : PostgresAdapterTest() {
     private val repository = ExposedPublicationRepository()
-
-    @AfterEach
-    fun closeDatabase() = database.close()
 
     @Test
     fun `saves and finds the singleton current publication through its pointer`() =

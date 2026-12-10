@@ -4,7 +4,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.jetbrains.exposed.v1.jdbc.update
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedPublishedPostStore
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedRevisionMapper
@@ -19,19 +18,15 @@ import xyz.robinjoon.notionblog.blog.domain.home.HomePostOrder
 import xyz.robinjoon.notionblog.blog.domain.post.PostId
 import xyz.robinjoon.notionblog.blog.domain.post.PostVisibility
 import xyz.robinjoon.notionblog.support.fixture.PostFixtures
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
 import xyz.robinjoon.notionblog.support.persistence.PostRows
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 import java.time.Instant
 import java.util.UUID
 
-class ExposedPublishedPostStoreTest {
-    private val database = ExposedH2Database()
+class ExposedPublishedPostStoreTest : PostgresAdapterTest() {
     private val codec = JsonBlockTreeSnapshotCodec()
     private val properties = JsonPostPropertiesCodec()
     private val store = ExposedPublishedPostStore(ExposedRevisionMapper(codec, properties), properties)
-
-    @AfterEach
-    fun closeDatabase() = database.close()
 
     @Test
     fun `serves the published revision of a public post and nothing of private posts`() {
@@ -206,8 +201,8 @@ class ExposedPublishedPostStoreTest {
     fun `damaged stored properties are reported as a snapshot content failure when listing`() {
         database.inTransaction {
             publicPost(1, Instant.parse("2026-10-01T00:00:00Z"))
-            // JSON 컬럼은 객체도 받지만 리비전 태그는 배열이어야 한다.
-            PostRevisionTable.update { it[tagsJson] = "{}" }
+            // 운영 스키마는 배열을 요구하고 어댑터는 각 태그가 문자열인지도 확인한다.
+            PostRevisionTable.update { it[tagsJson] = "[42]" }
 
             assertThatThrownBy { store.findListPage(emptySet(), PublishedListQuery(PageQuery(1, 10))) }
                 .isInstanceOf(SnapshotContentException::class.java)

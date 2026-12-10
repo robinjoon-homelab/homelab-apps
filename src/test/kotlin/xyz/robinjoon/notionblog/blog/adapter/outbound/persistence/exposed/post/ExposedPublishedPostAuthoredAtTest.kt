@@ -3,7 +3,6 @@ package xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.post
 import org.assertj.core.api.Assertions.assertThat
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.update
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedPublishedPostStore
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedRevisionMapper
@@ -15,21 +14,17 @@ import xyz.robinjoon.notionblog.blog.application.model.PublishedListQuery
 import xyz.robinjoon.notionblog.blog.domain.home.HomePostOrder
 import xyz.robinjoon.notionblog.blog.domain.post.PostVisibility
 import xyz.robinjoon.notionblog.support.fixture.PostFixtures
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
 import xyz.robinjoon.notionblog.support.persistence.PostRows
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 import java.time.Instant
 import java.time.ZoneOffset
 
-class ExposedPublishedPostAuthoredAtTest {
-    private val database = ExposedH2Database()
+class ExposedPublishedPostAuthoredAtTest : PostgresAdapterTest() {
     private val codec = JsonBlockTreeSnapshotCodec()
     private val properties = JsonPostPropertiesCodec()
     private val store = ExposedPublishedPostStore(ExposedRevisionMapper(codec, properties), properties)
     private val importedAt = Instant.parse("2026-11-16T00:00:00Z")
     private val authoredAt = Instant.parse("2023-07-15T00:00:00Z")
-
-    @AfterEach
-    fun closeDatabase() = database.close()
 
     @Test
     fun `public detail exposes the authored time without changing the actual first publication time`() {

@@ -43,7 +43,7 @@
 | --- | --- |
 | 도메인 모델·값 | 프레임워크와 모킹 없이 순수 단위 테스트로 검증한다. |
 | 순수 Kotlin 객체가 아닌 의존이 필요한 단위(유스케이스 등) | 출력 포트와 외부 효과를 MockK로 대체한다. 도메인 객체·값·`Clock.fixed`는 실제 값을 쓴다. |
-| RDB 출력 어댑터 | 배포된 Flyway 마이그레이션은 PostgreSQL 전용 DDL이므로 Exposed 테이블 객체로 만든 H2 테스트 스키마에 어댑터 하나를 연결해 저장·조회·매핑·제약·어댑터 예외 변환을 검증한다. |
+| RDB 출력 어댑터 | [PostgresAdapterTest](../src/test/kotlin/xyz/robinjoon/notionblog/support/persistence/PostgresAdapterTest.kt)를 상속해 어댑터 하나의 저장·조회·매핑·제약·예외 변환을 검증한다. 일반 사용자 권한으로 실행하면 PostgreSQL 17 프로세스 하나에서 최대 4개 테스트가 병렬로 실행된다. 각 테스트는 운영 Flyway SQL과 초기 데이터를 적용한 독립 DB를 사용하며 종료 시 삭제한다. 이전 버전부터 검증할 때는 `MigratedPostgresDatabase(target = "12").use { ... }` 안에서 `migrate()`를 호출한다. |
 | HTTP 입력 어댑터·외부 API 어댑터 | 입력 포트와 외부 의존을 MockK로 대체하고 MockMvc·MockWebServer 등 전용 기술로 어댑터 하나를 검증한다. 실제 Notion API를 호출하지 않는다. |
 
 - 그 밖의 통합 시나리오·동시성 테스트는 사람이 대상과 의도를 명시했을 때만 작성한다. 플랫폼 프록시·JVM 신뢰 설정을 바꿀 때의 검증은 [배포 지침](deployment.md#공통-https-프록시)을 따른다.

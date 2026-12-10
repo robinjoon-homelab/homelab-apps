@@ -1,7 +1,6 @@
 package xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.sync
 
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedSyncStateRepository
 import xyz.robinjoon.notionblog.blog.domain.post.PostId
@@ -10,16 +9,12 @@ import xyz.robinjoon.notionblog.blog.domain.sync.SyncFailure
 import xyz.robinjoon.notionblog.blog.domain.sync.SyncFailureKind
 import xyz.robinjoon.notionblog.blog.domain.sync.SyncState
 import xyz.robinjoon.notionblog.blog.domain.sync.SyncTarget
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 import java.time.Instant
 import java.util.UUID
 
-class ExposedSyncStateRepositoryTest {
-    private val database = ExposedH2Database()
+class ExposedSyncStateRepositoryTest : PostgresAdapterTest() {
     private val repository = ExposedSyncStateRepository()
-
-    @AfterEach
-    fun closeDatabase() = database.close()
 
     @Test
     fun `round trips source-neutral singleton and UUID sync targets with enum failure kinds`() =
@@ -100,7 +95,8 @@ class ExposedSyncStateRepositoryTest {
             val now = Instant.parse("2026-10-16T00:00:00Z")
             val legacy = SyncState.restore(SyncTarget.Publication(PublicationId(UUID.randomUUID())), null, now.minusSeconds(60), null)
             val post = SyncState.restore(SyncTarget.Post(PostId(UUID.randomUUID())), null, now.minusSeconds(10), null)
-            listOf(legacy, post).forEach(repository::save)
+            val scheduledSite = SyncState.restore(SyncTarget.SiteConfiguration, now, now.plusSeconds(60), null)
+            listOf(legacy, post, scheduledSite).forEach(repository::save)
 
             assertThat(repository.findDue(now, 1)).containsExactly(post)
             assertThat(repository.find(legacy.target)).isEqualTo(legacy)

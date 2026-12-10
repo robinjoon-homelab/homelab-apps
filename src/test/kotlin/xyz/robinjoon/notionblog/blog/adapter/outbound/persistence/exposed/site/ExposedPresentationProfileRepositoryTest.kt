@@ -1,8 +1,9 @@
 package xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.site
 
 import org.assertj.core.api.Assertions.assertThat
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.selectAll
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.json.JsonMapper
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedPresentationProfileRepository
@@ -17,17 +18,13 @@ import xyz.robinjoon.notionblog.blog.domain.presentation.PresentationProfileId
 import xyz.robinjoon.notionblog.blog.domain.presentation.PresentationProfileKey
 import xyz.robinjoon.notionblog.blog.domain.presentation.PresentationProfileRef
 import xyz.robinjoon.notionblog.blog.domain.presentation.PresentationTokens
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
 
-class ExposedPresentationProfileRepositoryTest {
-    private val database = ExposedH2Database()
+class ExposedPresentationProfileRepositoryTest : PostgresAdapterTest() {
     private val profiles = ExposedPresentationProfileRepository()
-
-    @AfterEach
-    fun closeDatabase() = database.close()
 
     @Test
     fun `round trips a profile with normalized tokens and ordered assets`() =
@@ -39,14 +36,19 @@ class ExposedPresentationProfileRepositoryTest {
 
             assertThat(profiles.findProfile(profile.reference)).isEqualTo(profile)
             val mapper = JsonMapper.builder().build()
-            val tokenJson = PresentationProfileTable.selectAll().single()[PresentationProfileTable.tokenJson]
+            val stored =
+                PresentationProfileTable
+                    .selectAll()
+                    .where {
+                        (PresentationProfileTable.presentationProfileId eq profile.reference.id.value) and
+                            (PresentationProfileTable.version eq profile.reference.version)
+                    }.single()
+            val tokenJson = stored[PresentationProfileTable.tokenJson]
             assertThat(mapper.readTree(tokenJson)).isEqualTo(
                 mapper.readTree("""{"colorMode":"DARK","contentWidth":"WIDE","density":"COMPACT"}"""),
             )
             assertThat(tokenJson).doesNotContain("xyz.", "@class", "css", "javascript", "head")
-            assertThat(
-                PresentationProfileTable.selectAll().single()[PresentationProfileTable.createdAt],
-            ).isEqualTo(createdAt.atOffset(ZoneOffset.UTC))
+            assertThat(stored[PresentationProfileTable.createdAt]).isEqualTo(createdAt.atOffset(ZoneOffset.UTC))
         }
 
     @Test

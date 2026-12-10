@@ -7,7 +7,6 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedPostRepository
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedRevisionMapper
@@ -32,22 +31,18 @@ import xyz.robinjoon.notionblog.blog.domain.post.block.media.MediaKey
 import xyz.robinjoon.notionblog.blog.domain.post.block.media.MediaSource
 import xyz.robinjoon.notionblog.blog.domain.post.block.media.SourceMediaKey
 import xyz.robinjoon.notionblog.support.fixture.PostFixtures
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
 import xyz.robinjoon.notionblog.support.persistence.PostRows
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
 
-class ExposedPostRepositoryTest {
-    private val database = ExposedH2Database()
+class ExposedPostRepositoryTest : PostgresAdapterTest() {
     private val snapshotCodec = JsonBlockTreeSnapshotCodec()
     private val repository = ExposedPostRepository(ExposedRevisionMapper(snapshotCodec, JsonPostPropertiesCodec()))
     private val postId = PostFixtures.postId(1)
     private val document = PostFixtures.document("doc-1")
     private val now = Instant.parse("2026-10-16T02:00:00Z")
-
-    @AfterEach
-    fun closeDatabase() = database.close()
 
     @Test
     fun `registration creates a private managed post once and keeps it on repeat`() {
@@ -183,12 +178,14 @@ class ExposedPostRepositoryTest {
         database.inTransaction {
             repository.register(Post.register(postId, document), "Untitled", now)
             repository.saveRevision(PostFixtures.revision(postId, PostFixtures.revisionId(1), sourceRevision = "same"), emptyMap())
-
-            assertThatThrownBy {
-                repository.saveRevision(PostFixtures.revision(postId, PostFixtures.revisionId(2), sourceRevision = "same"), emptyMap())
-            }.isInstanceOf(ExposedSQLException::class.java)
-                .hasMessageContaining("POST_REVISION_POST_SOURCE_REVISION_UNIQUE")
         }
+
+        assertThatThrownBy {
+            database.inTransaction {
+                repository.saveRevision(PostFixtures.revision(postId, PostFixtures.revisionId(2), sourceRevision = "same"), emptyMap())
+            }
+        }.isInstanceOf(ExposedSQLException::class.java)
+            .hasMessageContaining("post_revision_post_source_revision_unique")
     }
 
     @Test
@@ -265,13 +262,14 @@ class ExposedPostRepositoryTest {
 
         database.inTransaction {
             seedLegacySnapshot(snapshotJson)
+            val original = PostSnapshotTable.selectAll().single()[PostSnapshotTable.snapshotJson]
             repository.copyLegacySnapshot(postId, revisionId, setOf(legacyFile))
             storeMedia(listOf(key('c'), key('d')))
             repository.bindMissingMedia(revisionId, mapOf(sourceKey(legacyFile) to key('c')))
             repository.bindMissingMedia(revisionId, mapOf(sourceKey(legacyFile) to key('d')))
 
             val stored = PostRevisionTable.selectAll().where { PostRevisionTable.revisionId eq revisionId.value }.single()
-            assertThat(stored[PostRevisionTable.contentJson]).isEqualTo(snapshotJson)
+            assertThat(stored[PostRevisionTable.contentJson]).isEqualTo(original)
             assertThat(stored[PostRevisionTable.title]).isEqualTo("Legacy title")
             assertThat(repository.findMediaBindings(setOf(revisionId))).containsEntry(revisionId, mapOf(sourceKey(legacyFile) to key('c')))
         }

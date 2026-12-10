@@ -2,8 +2,9 @@ package xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.post
 
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatIllegalStateException
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.insert
-import org.junit.jupiter.api.AfterEach
+import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedLegacyPostStore
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.table.PostAvailabilityTable
@@ -17,15 +18,14 @@ import xyz.robinjoon.notionblog.blog.domain.post.PostId
 import xyz.robinjoon.notionblog.blog.domain.post.PostVisibility
 import xyz.robinjoon.notionblog.blog.domain.post.block.BlockTree
 import xyz.robinjoon.notionblog.support.fixture.PostFixtures
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
 import xyz.robinjoon.notionblog.support.persistence.PostRows
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
 
 // 레거시 공개 집합은 제거된 게시 트리 읽기 경로가 제공하던 결과와 행 단위로 일치해야 한다.
-class ExposedLegacyPostStoreTest {
-    private val database = ExposedH2Database()
+class ExposedLegacyPostStoreTest : PostgresAdapterTest() {
     private val codec = JsonBlockTreeSnapshotCodec()
     private val store = ExposedLegacyPostStore(codec)
     private val publicationId = UUID.fromString("00000000-0000-0000-0000-0000000000a1")
@@ -34,18 +34,14 @@ class ExposedLegacyPostStoreTest {
     private val capturedAt = Instant.parse("2026-09-01T00:00:00Z")
     private val firstPublishedAt = Instant.parse("2026-08-01T00:00:00Z")
 
-    @AfterEach
-    fun closeDatabase() = database.close()
-
     @Test
     fun `only active members with a PUBLISHED availability and a snapshot were public`() {
         database.inTransaction {
-            seedPublication()
-            legacyPost(LegacyRow(1, activeRevision, "PUBLISHED", snapshot(1)))
-            legacyPost(LegacyRow(2, activeRevision, "UNPUBLISHED", snapshot(2)))
+            seedPublication(LegacyRow(1, activeRevision, "PUBLISHED", snapshot(1)))
+            legacyPost(LegacyRow(2, activeRevision, "UNPUBLISHED", snapshot(2)), parent = PostFixtures.postId(1))
             legacyPost(LegacyRow(3, null, "PUBLISHED", snapshot(3)))
             legacyPost(LegacyRow(4, supersededRevision, "PUBLISHED", snapshot(4)))
-            legacyPost(LegacyRow(5, activeRevision, "PUBLISHED", null))
+            legacyPost(LegacyRow(5, activeRevision, "PUBLISHED", null), parent = PostFixtures.postId(1))
 
             val records = store.findUnmanaged().associateBy { it.binding.postId }
 
@@ -59,8 +55,7 @@ class ExposedLegacyPostStoreTest {
     @Test
     fun `a post without a legacy availability row was never public`() {
         database.inTransaction {
-            seedPublication()
-            legacyPost(LegacyRow(1, activeRevision, null, snapshot(1)))
+            seedPublication(LegacyRow(1, activeRevision, null, snapshot(1)))
 
             val record = store.findUnmanaged().single()
             assertThat(record.legacyPublic).isFalse()
@@ -71,8 +66,7 @@ class ExposedLegacyPostStoreTest {
     @Test
     fun `members of an active pointer whose revision is not ACTIVE were never public`() {
         database.inTransaction {
-            seedPublication(activePointer = supersededRevision)
-            legacyPost(LegacyRow(1, supersededRevision, "PUBLISHED", snapshot(1)))
+            seedPublication(LegacyRow(1, supersededRevision, "PUBLISHED", snapshot(1)))
 
             assertThat(store.findUnmanaged().single().legacyPublic).isFalse()
         }
@@ -83,8 +77,7 @@ class ExposedLegacyPostStoreTest {
         val file = PostFixtures.hosted("legacy.png", expiresAt = capturedAt)
 
         database.inTransaction {
-            seedPublication()
-            legacyPost(LegacyRow(1, activeRevision, "PUBLISHED", codec.encode(BlockTree(listOf(PostFixtures.image("i", file))))))
+            seedPublication(LegacyRow(1, activeRevision, "PUBLISHED", codec.encode(BlockTree(listOf(PostFixtures.image("i", file))))))
 
             assertThat(store.findUnmanaged().single().snapshot).isEqualTo(LegacySnapshot(capturedAt, setOf(file)))
         }
@@ -93,8 +86,7 @@ class ExposedLegacyPostStoreTest {
     @Test
     fun `an undecodable legacy snapshot is still public with no files to capture`() {
         database.inTransaction {
-            seedPublication()
-            legacyPost(LegacyRow(1, activeRevision, "PUBLISHED", """{"kind":"unknown"}"""))
+            seedPublication(LegacyRow(1, activeRevision, "PUBLISHED", """{"kind":"unknown"}"""))
 
             val record = store.findUnmanaged().single()
             assertThat(record.legacyPublic).isTrue()
@@ -105,8 +97,7 @@ class ExposedLegacyPostStoreTest {
     @Test
     fun `posts that already have a publication are never offered again`() {
         database.inTransaction {
-            seedPublication()
-            legacyPost(LegacyRow(1, activeRevision, "PUBLISHED", snapshot(1)))
+            seedPublication(LegacyRow(1, activeRevision, "PUBLISHED", snapshot(1)))
             PostRows.publication(PostFixtures.postId(1), PostVisibility.PRIVATE, null, null)
 
             assertThat(store.findUnmanaged()).isEmpty()
@@ -116,8 +107,7 @@ class ExposedLegacyPostStoreTest {
     @Test
     fun `an ambiguous legacy publication fails the migration instead of widening the public set`() {
         database.inTransaction {
-            seedPublication()
-            legacyPost(LegacyRow(1, activeRevision, "PUBLISHED", snapshot(1)))
+            seedPublication(LegacyRow(1, activeRevision, "PUBLISHED", snapshot(1)))
             secondPublication()
 
             assertThatIllegalStateException().isThrownBy { store.findUnmanaged() }
@@ -127,8 +117,7 @@ class ExposedLegacyPostStoreTest {
     @Test
     fun `an ambiguous legacy publication does not matter once every post is managed`() {
         database.inTransaction {
-            seedPublication()
-            legacyPost(LegacyRow(1, activeRevision, "PUBLISHED", snapshot(1)))
+            seedPublication(LegacyRow(1, activeRevision, "PUBLISHED", snapshot(1)))
             PostRows.publication(PostFixtures.postId(1), PostVisibility.PRIVATE, null, null)
             secondPublication()
 
@@ -144,14 +133,17 @@ class ExposedLegacyPostStoreTest {
         }
     }
 
-    private fun seedPublication(activePointer: UUID = activeRevision) {
+    private fun seedPublication(root: LegacyRow) {
         PublicationTable.insert {
             it[PublicationTable.publicationId] = this@ExposedLegacyPostStoreTest.publicationId
-            it[rootPostId] = null
-            it[activeRevisionId] = activePointer
         }
         revision(activeRevision, "ACTIVE")
         revision(supersededRevision, "SUPERSEDED")
+        legacyPost(root)
+        PublicationTable.update({ PublicationTable.publicationId eq this@ExposedLegacyPostStoreTest.publicationId }) {
+            it[rootPostId] = PostFixtures.postId(root.label).value
+            it[activeRevisionId] = requireNotNull(root.member)
+        }
     }
 
     private fun revision(
@@ -169,15 +161,18 @@ class ExposedLegacyPostStoreTest {
 
     private fun snapshot(label: Int): String = codec.encode(PostFixtures.paragraphs("Legacy $label"))
 
-    private fun legacyPost(row: LegacyRow) {
+    private fun legacyPost(
+        row: LegacyRow,
+        parent: PostId? = null,
+    ) {
         val postId: PostId = PostFixtures.postId(row.label)
         PostRows.post(postId, PostFixtures.document("legacy-${row.label}"), firstPublishedAt)
         row.member?.let { revisionId ->
             PublicationMemberTable.insert {
                 it[PublicationMemberTable.revisionId] = revisionId
                 it[PublicationMemberTable.postId] = postId.value
-                it[parentPostId] = null
-                it[depth] = 0
+                it[parentPostId] = parent?.value
+                it[depth] = if (parent == null) 0 else 1
             }
         }
         row.status?.let { legacyStatus ->

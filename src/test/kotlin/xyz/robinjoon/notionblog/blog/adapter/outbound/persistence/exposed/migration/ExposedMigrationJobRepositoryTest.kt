@@ -1,7 +1,6 @@
 package xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.migration
 
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedMigrationJobRepository
 import xyz.robinjoon.notionblog.blog.application.model.MigratePostCommand
@@ -20,21 +19,17 @@ import xyz.robinjoon.notionblog.blog.application.model.MigrationJobUpdates
 import xyz.robinjoon.notionblog.blog.application.model.MigrationSelection
 import xyz.robinjoon.notionblog.blog.domain.sync.SyncFailureKind
 import xyz.robinjoon.notionblog.support.fixture.PostFixtures
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 import java.time.Instant
 import java.util.UUID
 
-class ExposedMigrationJobRepositoryTest {
-    private val database = ExposedH2Database()
+class ExposedMigrationJobRepositoryTest : PostgresAdapterTest() {
     private val repository = ExposedMigrationJobRepository()
     private val now = Instant.parse("2026-01-01T00:00:00Z")
     private val selection = MigrationSelection("data-source", MigrationFields("title", "summary", "tags", "date"))
     private val job = MigrationJob(UUID.randomUUID(), now, selection)
     private val first = MigrationEntry(PostFixtures.document("first"), "첫 글")
     private val second = MigrationEntry(PostFixtures.document("second"), "다음 글")
-
-    @AfterEach
-    fun closeDatabase() = database.close()
 
     @Test
     fun `history pages order jobs by creation and id and include empty jobs`() {

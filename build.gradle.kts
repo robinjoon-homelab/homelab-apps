@@ -73,7 +73,10 @@ dependencies {
     testImplementation("org.assertj:assertj-core:3.27.7")
     testImplementation("io.mockk:mockk:1.14.11")
     testImplementation("org.jsoup:jsoup:1.23.2")
-    testRuntimeOnly("com.h2database:h2")
+    testImplementation("io.zonky.test:embedded-postgres:2.2.3")
+    testRuntimeOnly(platform("io.zonky.test.postgres:embedded-postgres-binaries-bom:17.12.0"))
+    testRuntimeOnly("io.zonky.test.postgres:embedded-postgres-binaries-darwin-arm64v8")
+    testRuntimeOnly("io.zonky.test.postgres:embedded-postgres-binaries-linux-arm64v8")
     testImplementation("com.squareup.okhttp3:mockwebserver:5.5.0")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 

@@ -3,7 +3,6 @@ package xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.serie
 import org.assertj.core.api.Assertions.assertThat
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.update
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedPublishedSeriesStore
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.table.PostPublicationTable
@@ -15,22 +14,18 @@ import xyz.robinjoon.notionblog.blog.domain.post.PostId
 import xyz.robinjoon.notionblog.blog.domain.post.PostVisibility
 import xyz.robinjoon.notionblog.blog.domain.series.SeriesId
 import xyz.robinjoon.notionblog.support.fixture.PostFixtures
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
 import xyz.robinjoon.notionblog.support.persistence.PostRows
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 import java.time.Instant
 import java.util.UUID
 
-class ExposedPublishedSeriesStoreTest {
-    private val database = ExposedH2Database()
+class ExposedPublishedSeriesStoreTest : PostgresAdapterTest() {
     private val codec = JsonBlockTreeSnapshotCodec()
     private val store = ExposedPublishedSeriesStore(JsonPostPropertiesCodec())
     private val ddd = seriesId(1)
     private val hidden = seriesId(2)
     private val documents = seriesId(3)
     private val siteDocument = setOf(id(6))
-
-    @AfterEach
-    fun closeDatabase() = database.close()
 
     @Test
     fun `only series with a listed public post appear, counted and covered by public posts only`() {

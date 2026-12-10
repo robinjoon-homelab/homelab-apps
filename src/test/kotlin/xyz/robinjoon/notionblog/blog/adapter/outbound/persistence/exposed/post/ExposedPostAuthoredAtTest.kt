@@ -1,7 +1,6 @@
 package xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.post
 
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedPostRepository
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedRevisionMapper
@@ -9,19 +8,15 @@ import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.snapshot.JsonB
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.snapshot.JsonPostPropertiesCodec
 import xyz.robinjoon.notionblog.blog.domain.post.Post
 import xyz.robinjoon.notionblog.support.fixture.PostFixtures
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 import java.time.Instant
 
-class ExposedPostAuthoredAtTest {
-    private val database = ExposedH2Database()
+class ExposedPostAuthoredAtTest : PostgresAdapterTest() {
     private val repository = ExposedPostRepository(ExposedRevisionMapper(JsonBlockTreeSnapshotCodec(), JsonPostPropertiesCodec()))
     private val postId = PostFixtures.postId(1)
     private val document = PostFixtures.document("imported")
     private val now = Instant.parse("2026-11-16T00:00:00Z")
     private val authoredAt = Instant.parse("2023-07-15T00:00:00Z")
-
-    @AfterEach
-    fun closeDatabase() = database.close()
 
     @Test
     fun `registration preserves the original authored time and repeat registration leaves it unchanged`() {

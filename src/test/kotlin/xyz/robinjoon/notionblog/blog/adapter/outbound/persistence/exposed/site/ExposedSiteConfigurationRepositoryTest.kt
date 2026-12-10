@@ -3,7 +3,6 @@ package xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.site
 import org.assertj.core.api.Assertions.assertThat
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.json.JsonMapper
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedSiteConfigurationRepository
@@ -18,18 +17,16 @@ import xyz.robinjoon.notionblog.blog.domain.publication.PublicationId
 import xyz.robinjoon.notionblog.blog.domain.site.SiteConfiguration
 import xyz.robinjoon.notionblog.blog.domain.site.SiteDocuments
 import xyz.robinjoon.notionblog.blog.domain.site.SiteMetadata
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
 
-class ExposedSiteConfigurationRepositoryTest {
-    private val database = ExposedH2Database()
+class ExposedSiteConfigurationRepositoryTest : PostgresAdapterTest() {
     private val repository = ExposedSiteConfigurationRepository()
-    private val profile = PresentationProfileRef(PresentationProfileId(UUID.randomUUID()), 4)
 
-    @AfterEach
-    fun closeDatabase() = database.close()
+    // V5와 V6가 같은 기본 프로필에 버전 4와 5를 추가한다.
+    private val profile = PresentationProfileRef(PresentationProfileId(UUID.fromString("00000000-0000-0000-0000-000000000001")), 4)
 
     @Test
     fun `round trips a singleton configuration with normalized metadata`() =

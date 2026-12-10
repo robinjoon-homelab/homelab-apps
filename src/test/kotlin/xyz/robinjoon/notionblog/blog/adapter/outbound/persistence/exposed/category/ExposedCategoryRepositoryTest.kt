@@ -3,26 +3,22 @@ package xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.categ
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedCategoryRepository
 import xyz.robinjoon.notionblog.blog.application.port.output.persistence.DuplicateCategoryNameException
 import xyz.robinjoon.notionblog.blog.domain.category.Category
 import xyz.robinjoon.notionblog.blog.domain.category.CategoryId
 import xyz.robinjoon.notionblog.support.fixture.PostFixtures
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
 import xyz.robinjoon.notionblog.support.persistence.PostRows
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 import java.util.UUID
 
-class ExposedCategoryRepositoryTest {
-    private val database = ExposedH2Database()
+class ExposedCategoryRepositoryTest : PostgresAdapterTest() {
     private val repository = ExposedCategoryRepository()
     private val first = categoryId(1)
     private val second = categoryId(2)
     private val third = categoryId(3)
-
-    @AfterEach
-    fun closeDatabase() = database.close()
 
     @Test
     fun `categories are listed by position then name then id and can be renamed in place`() {
@@ -76,8 +72,12 @@ class ExposedCategoryRepositoryTest {
             PostRows.assignment(PostFixtures.postId(2), first)
 
             assertThat(repository.assignmentCounts()).containsExactlyEntriesOf(mapOf(first to 2))
-            assertThatThrownBy { repository.delete(first) }.isInstanceOf(ExposedSQLException::class.java)
+        }
 
+        val inUse = assertThrows<ExposedSQLException> { database.inTransaction { repository.delete(first) } }
+        assertThat(inUse.sqlState).isEqualTo("23503")
+
+        database.inTransaction {
             repository.delete(second)
 
             assertThat(repository.findAll().map { it.id }).containsExactly(first)

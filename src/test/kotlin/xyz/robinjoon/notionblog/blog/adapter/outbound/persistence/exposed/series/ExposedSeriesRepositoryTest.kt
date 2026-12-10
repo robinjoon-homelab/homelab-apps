@@ -3,7 +3,6 @@ package xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.serie
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.jetbrains.exposed.v1.jdbc.selectAll
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedSeriesRepository
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.table.PostCategoryTable
@@ -16,18 +15,14 @@ import xyz.robinjoon.notionblog.blog.domain.post.PostVisibility
 import xyz.robinjoon.notionblog.blog.domain.series.Series
 import xyz.robinjoon.notionblog.blog.domain.series.SeriesId
 import xyz.robinjoon.notionblog.support.fixture.PostFixtures
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
 import xyz.robinjoon.notionblog.support.persistence.PostRows
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 import java.util.UUID
 
-class ExposedSeriesRepositoryTest {
-    private val database = ExposedH2Database()
+class ExposedSeriesRepositoryTest : PostgresAdapterTest() {
     private val repository = ExposedSeriesRepository()
     private val ddd = seriesId(1)
     private val notes = seriesId(2)
-
-    @AfterEach
-    fun closeDatabase() = database.close()
 
     @Test
     fun `a saved series keeps its order and saving again replaces the members and their order`() {
@@ -76,7 +71,9 @@ class ExposedSeriesRepositoryTest {
 
         database.inTransaction {
             post(1)
-            PostRows.publication(id(1), PostVisibility.PUBLIC, null, null)
+            val revision = PostFixtures.revisionId(1)
+            PostRows.revision(id(1), revision, "Published", "{}")
+            PostRows.publication(id(1), PostVisibility.PUBLIC, revision, revision)
             PostRows.category(tag, "Kotlin", 0)
             PostRows.assignment(id(1), tag)
             repository.save(Series.restore(ddd, "DDD", "", listOf(id(1))))

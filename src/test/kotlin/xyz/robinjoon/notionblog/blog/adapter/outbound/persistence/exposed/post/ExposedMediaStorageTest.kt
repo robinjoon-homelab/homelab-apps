@@ -4,7 +4,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedMediaStorage
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.table.OwnedMediaTable
@@ -14,19 +13,15 @@ import xyz.robinjoon.notionblog.blog.domain.post.PostVisibility
 import xyz.robinjoon.notionblog.blog.domain.post.block.media.MediaKey
 import xyz.robinjoon.notionblog.blog.domain.post.block.media.SourceMediaKey
 import xyz.robinjoon.notionblog.support.fixture.PostFixtures
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
 import xyz.robinjoon.notionblog.support.persistence.PostRows
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 import java.time.Instant
 
-class ExposedMediaStorageTest {
-    private val database = ExposedH2Database()
+class ExposedMediaStorageTest : PostgresAdapterTest() {
     private val storage = ExposedMediaStorage()
     private val publishedKey = MediaKey("a".repeat(64))
     private val draftKey = MediaKey("b".repeat(64))
     private val postId = PostFixtures.postId(1)
-
-    @AfterEach
-    fun closeDatabase() = database.close()
 
     @Test
     fun `stores bytes by key and saving the same key again keeps one copy`() {

@@ -3,7 +3,6 @@ package xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.post
 import org.assertj.core.api.Assertions.assertThat
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.update
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedPublishedPostStore
 import xyz.robinjoon.notionblog.blog.adapter.outbound.persistence.exposed.ExposedRevisionMapper
@@ -18,22 +17,18 @@ import xyz.robinjoon.notionblog.blog.domain.post.PostId
 import xyz.robinjoon.notionblog.blog.domain.post.PostRevisionId
 import xyz.robinjoon.notionblog.blog.domain.post.PostVisibility
 import xyz.robinjoon.notionblog.support.fixture.PostFixtures
-import xyz.robinjoon.notionblog.support.persistence.ExposedH2Database
 import xyz.robinjoon.notionblog.support.persistence.PostRows
+import xyz.robinjoon.notionblog.support.persistence.PostgresAdapterTest
 import java.time.Instant
 import java.util.UUID
 
 // 공개 검색·공개 글 수·글의 앱 태그 조회다.
-class ExposedPublishedPostSearchTest {
-    private val database = ExposedH2Database()
+class ExposedPublishedPostSearchTest : PostgresAdapterTest() {
     private val codec = JsonBlockTreeSnapshotCodec()
     private val properties = JsonPostPropertiesCodec()
     private val store = ExposedPublishedPostStore(ExposedRevisionMapper(codec, properties), properties)
     private val kotlin = CategoryId(UUID.fromString("00000000-0000-0000-0000-000000000071"))
     private val essay = CategoryId(UUID.fromString("00000000-0000-0000-0000-000000000072"))
-
-    @AfterEach
-    fun closeDatabase() = database.close()
 
     @Test
     fun `search matches the published title or summary regardless of case`() {
