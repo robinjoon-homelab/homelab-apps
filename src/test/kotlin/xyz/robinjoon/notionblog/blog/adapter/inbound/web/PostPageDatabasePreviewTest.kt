@@ -6,7 +6,6 @@ import xyz.robinjoon.notionblog.blog.adapter.inbound.web.PostPageViewFixtures.da
 import xyz.robinjoon.notionblog.blog.adapter.inbound.web.PostPageViewFixtures.node
 import xyz.robinjoon.notionblog.blog.adapter.inbound.web.PostPageViewFixtures.page
 import xyz.robinjoon.notionblog.blog.adapter.inbound.web.PostPageViewFixtures.render
-import xyz.robinjoon.notionblog.blog.adapter.inbound.web.view.ListView
 import xyz.robinjoon.notionblog.blog.application.model.PresentationAssetDescriptor
 import xyz.robinjoon.notionblog.blog.domain.SourceDocumentRef
 import xyz.robinjoon.notionblog.blog.domain.SourceId
@@ -30,14 +29,12 @@ import xyz.robinjoon.notionblog.blog.domain.presentation.PresentationAssetRef
 import xyz.robinjoon.notionblog.blog.domain.presentation.PresentationAssets
 import xyz.robinjoon.notionblog.blog.domain.presentation.PresentationProfile
 import java.net.URI
-import java.nio.file.Files
-import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.Base64
 
 class PostPageDatabasePreviewTest {
     @Test
-    fun `renders three multilingual database layouts with versioned assets for browser verification`() {
+    fun `renders multilingual table list and gallery layouts with versioned assets`() {
         val data = previewData()
         val layouts =
             listOf(
@@ -105,17 +102,14 @@ class PostPageDatabasePreviewTest {
             html,
         ).contains(
             "제품 개발 · Product roadmap",
+            "표 · Table",
+            "리스트 · List",
+            "갤러리 · Gallery",
             "공개 항목 없음 · No published items",
             "very-long-unbroken-value",
             "notion-database.css",
             "notion.js",
         )
-        val previewPath = Path.of("build", "qa", "inline-database-views.html")
-        Files.createDirectories(previewPath.parent)
-        Files.writeString(previewPath, html)
-        checkNotNull(javaClass.classLoader.getResourceAsStream("qa/preview-cover.svg")).use { source ->
-            Files.copy(source, previewPath.parent.resolve("preview-cover.svg"), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-        }
     }
 
     private fun previewData(): DataSet {
@@ -136,7 +130,7 @@ class PostPageDatabasePreviewTest {
                     ),
                     link = LinkTarget.ExternalUrl(URI("https://example.com/tasks/$index")),
                     icon = BlockIcon.Emoji(if (index == 1) "📚" else "📝"),
-                    cover = if (index == 2) null else MediaSource.External(URI("http://localhost:8081/preview-cover.svg")),
+                    cover = if (index == 2) null else MediaSource.External(URI("https://example.com/cover.svg")),
                 )
             }
         val columns =

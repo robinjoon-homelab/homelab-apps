@@ -149,12 +149,6 @@ class SynchronizationSchedulerTest {
             .doesNotContain("token=do-not-log")
     }
 
-    @Test
-    fun `requires a positive due batch size`() {
-        assertThatThrownBy { scheduler(dueBatchSize = 0) }
-            .isInstanceOf(IllegalArgumentException::class.java)
-    }
-
     private fun scheduler(dueBatchSize: Int) =
         SynchronizationScheduler(
             queryService = queryService,

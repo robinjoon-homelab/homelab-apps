@@ -24,7 +24,7 @@ Thymeleaf 화면·공용 UI 키트·관리자 인증·응답 헤더를 바꿀 �
 
 1. 업무 동작은 [기능 변경](development.md#기능-변경)에 따라 입력 포트에 둔다.
 2. 컨트롤러는 `blog/adapter/inbound/web/`에 `@Controller`로 두고 입력 포트만 호출한다. 뷰 모델은 `blog/adapter/inbound/web/view/`에 둔다. 도메인 객체를 템플릿에 넘기지 않는다. 생성자 인자가 6개를 넘으면 새 예외를 만들지 않고 [허용 예외](code-quality.md#허용-예외)의 개별 DTO 생성자 절차를 쓴다.
-3. 경로는 애너테이션 컨트롤러로만 선언하고 `HTTP 메서드 경로`를 `TargetArchitectureBoundaryTest`의 허용 목록에 추가한다. `ViewControllerRegistry`는 금지다. 로그인 화면(`GET /admin/login`)은 `AdminLoginController`가 `app/login`을 반환하고, `GET /admin`은 같은 컨트롤러가 `/admin/posts`로 리다이렉트한다.
+3. 경로는 애너테이션 컨트롤러로만 선언하고 [API 변경](development.md#api-변경) 절차에 따라 실제 메서드·경로의 응답과 접근 권한을 검증한다. `ViewControllerRegistry`는 금지다. 로그인 화면(`GET /admin/login`)은 `AdminLoginController`가 `app/login`을 반환하고, `GET /admin`은 같은 컨트롤러가 `/admin/posts`로 리다이렉트한다.
 4. 관리자 템플릿은 `src/main/resources/templates/admin/<이름>.html`에 두고 아래 fragment로 구성한다. 메뉴는 `templates/app/nav.html`의 `items(current)`(`posts`, `categories`, `series`, `home`)에 추가한다.
 5. 변경 요청은 `method="post"`와 `th:action`을 쓴 폼으로 보낸다. 처리 뒤 `redirect:`로 응답하고 결과는 `RedirectAttributes`의 flash 속성으로 넘겨 `notice` fragment로 표시한다.
 6. 입력 검증은 `@Valid`와 `BindingResult`로 받고, 업무 예외는 컨트롤러의 예외 처리에서 flash 알림으로 바꾼다.

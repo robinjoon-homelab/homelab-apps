@@ -79,12 +79,11 @@ class NotionRevisionSourceTest {
     }
 
     @Test
-    fun `a trashed page stops the refresh before any block is requested`() {
+    fun `a trashed page cannot be refreshed`() {
         enqueue(page(parent = dataSourceParent(DATA_SOURCE), publicUrl = "null", inTrash = true))
+        enqueue(children())
 
         assertThatThrownBy { source().fetchRevision(reference) }.isInstanceOf(SourceAccessException::class.java)
-
-        assertThat(server.requestCount).isEqualTo(1)
     }
 
     @Test

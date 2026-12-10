@@ -1,5 +1,6 @@
 import copy
 import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -52,6 +53,30 @@ class DeploymentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             target = deploy.configuration(self.environment, Path(directory) / "missing.json")
         self.assertEqual(target, self.target)
+
+    def test_registered_app_bootstrap_produces_its_deployment_contract(self):
+        cases = json.loads((Path(__file__).parent / "fixtures/deployment-contracts.json").read_text())
+        self.assertTrue(cases)
+        for app, case in cases.items():
+            with self.subTest(app=app):
+                environment = {"APP_NAME": app, "REGISTRY_HOST": case["registry"], "REGISTRY_IMAGE": case["image"]}
+                bootstrap = Path(__file__).resolve().parents[2] / case["bootstrap"]
+                target = deploy.configuration(environment, bootstrap)
+                payload = deploy.creation_payload(target, self.tag)
+                workload = payload["values"]["workload"]
+                container, = workload["containers"]
+                repository = f"{case['registry']}/{case['image']}"
+
+                self.assertEqual(payload["dbName"], case["database"])
+                self.assertEqual(deploy.application_urls(payload["values"]), [case["url"]])
+                self.assertEqual(payload["image"], f"{repository}:{self.tag}")
+                self.assertEqual(container["image"], {"repository": repository, "tag": self.tag})
+                self.assertEqual(workload["replicas"], 1)
+                self.assertEqual(workload.get("serviceAccountName"), case.get("serviceAccountName"))
+                self.assertEqual(container["name"], "app")
+                self.assertEqual(container["ports"], [{"name": "http", "containerPort": 8080}])
+                self.assertCountEqual(container["env"], case["env"])
+                self.assertEqual(container["env"], target["env"])
 
     def test_custom_bootstrap_preserves_database_domain_secret_refs_and_service_account(self):
         entries = [{"name": "DB_PASSWORD", "secretKeyRef": {"name": "shared-db-app", "key": "password"}}]
@@ -231,13 +256,19 @@ class DeploymentTests(unittest.TestCase):
             with patch.object(deploy, "gh"), self.assertRaisesRegex(RuntimeError, "restricted"):
                 deploy.apply(self.target, self.tag)
 
-    def test_manual_execution_on_main_reports_the_released_image(self):
-        environment = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "example/repo", "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1", "GH_TOKEN": "source-token", "HARNESS_ACTIONS_TOKEN": "harness-token"}
+    def test_manual_execution_reports_the_released_image_and_observed_ingress(self):
+        environment = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REPOSITORY": "example/repo", "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1", "GH_TOKEN": "source-token", "HARNESS_ACTIONS_TOKEN": "harness-token"}
         tag = deploy.image_tag(environment)
-        with patch.dict(os.environ, environment, clear=True), patch.object(deploy, "gh", return_value=environment["GITHUB_SHA"]):
-            with patch.object(deploy, "DeployApi"), patch.object(deploy, "deploy", return_value=self.values), patch("sys.stdout", new_callable=io.StringIO) as output:
-                deploy.apply(self.target, tag)
-        self.assertIn(f"Harness main now records `{self.target['repository']}:{tag}`.", output.getvalue())
+        self.values["ingresses"][0]["rules"][0]["host"] = "observed.example"
+        for branch in ["main", "master"]:
+            with self.subTest(branch=branch), patch.dict(os.environ, {**environment, "GITHUB_REF": f"refs/heads/{branch}"}, clear=True):
+                with patch.object(deploy, "gh", return_value=environment["GITHUB_SHA"]), patch.object(deploy, "DeployApi"):
+                    with patch.object(deploy, "deploy", return_value=self.values), patch("sys.stdout", new_callable=io.StringIO) as output:
+                        deploy.apply(self.target, tag)
+                self.assertIn(f"Harness main now records `{self.target['repository']}:{tag}`.", output.getvalue())
+                self.assertIn("https://observed.example", output.getvalue())
+                self.assertNotIn(self.target["url"], output.getvalue())
+                self.assertIn("not verified by this job", output.getvalue())
 
     def test_stale_push_reports_a_skipped_deployment(self):
         environment = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "example/My_App", "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1", "GH_TOKEN": "dummy"}

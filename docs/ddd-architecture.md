@@ -92,7 +92,7 @@ HomeConfiguration은 Notion 설정 동기화 전에도 편집할 수 있고, Cat
 
 - 글을 제공하려면 **`PostPublication`이 공개이고 공개본 revision을 읽을 수 있어야 한다.** 비공개·보관·없는 ID·UUID가 아닌 ID는 404, 사이트 설정·표현 자산이 없거나 읽을 수 없는 revision은 503이다.
 - 공개 HTML 경로는 `GET /`(글 목록), `GET /posts/{postId}`(내부 UUID), `GET /series`(시리즈 목록), `GET /series/{seriesId}`(시리즈)이다. RSS는 `GET /feed.xml`, 공개 파일은 `GET /media/{mediaKey}`다. 제목 기반 경로·slug·별칭을 만들지 않는다. 관리 경로는 `/admin/**`이며 조회는 `GET`, 새로고침·발행·발행 취소·보관·복원은 `POST`만 받는다.
-- 경로는 애너테이션 컨트롤러로만 선언한다. 컨트롤러 경로의 HTTP 메서드·경로 정확한 목록은 `TargetArchitectureBoundaryTest`의 허용 목록과 REST Docs가 원본이다. 보안 체인이 소유한 로그인 제출(`POST /admin/login`)·로그아웃(`POST /admin/logout`)은 이 목록에 넣지 않고 `AdminSecurityConfig`와 `AdminSecurity*Test`가 원본이다. 정적 자원과 actuator 상태 경로도 컨트롤러 목록 대상이 아니다.
+- 경로는 애너테이션 컨트롤러로만 선언한다. 컨트롤러의 HTTP 메서드·경로는 [REST Docs 테스트](development.md#api-변경)에서 실제 요청으로 검증한다. 로그인 제출(`POST /admin/login`)·로그아웃(`POST /admin/logout`)은 `AdminSecurityConfig`가 소유하고 보안 체인 테스트에서 검증한다.
 - **발행:** 미리보기가 준 `revisionId`와 `generation`을 함께 보낸다. 잠금 안에서 없음·보관됨·같은 revision으로 이미 공개(`AlreadyPublished`)·generation 또는 최신 revision 불일치(`StaleRevision`)·파일 미보관(`MediaNotReady`) 순으로 판정한다. 같은 revision이 이미 공개이면 generation 비교보다 먼저 `AlreadyPublished`일 수 있다. 검토하지 않은 revision은 공개되지 않는다.
 - **발행 취소·보관:** 기대 버전 없이 항상 성공하며 Notion 없이 DB만 쓴다. 이미 비공개여도 generation을 올려 진행 중인 발행 요청을 무효로 만든다. 복원은 비공개로 되돌린다.
 - **동기화는 초안만 만든다.** 최신 revision을 추가하고 포인터를 옮기며 공개 여부와 공개본 revision을 건드리지 않는다. 새 revision은 모든 업로드 파일의 보관이 끝난 뒤에만 만든다. 파일은 revision마다 새로 내려받고 SHA-256이 같으면 한 번만 저장하며, 이미 저장된 파일의 바이트·형식·저장 시각은 이후 가져오기가 바꾸지 않는다.
@@ -252,6 +252,6 @@ config/                             빈 조립·기술 설정
 ## 자동 검사와 완료 조건
 
 - 선택 근거·BC와 루트 등록·[기본 범위](development.md#테스트-범위)의 불변식과 실패 경로 테스트를 남기고 [전체 빌드](development.md#실행과-검증)를 통과한다.
-- 공통·DDD·BC 검사를 운영 코드에 함께 적용한다. Notion DTO·HTTP 클라이언트·JSON·Exposed 위치, 컨트롤러의 HTTP 메서드·경로 목록과 경로 등록 방식, 스냅샷 형식, 시각 사용은 `TargetArchitectureBoundaryTest`가 추가로 검사한다.
+- 공통·DDD·BC 검사를 운영 코드에 함께 적용한다. 새 경로의 노출 범위와 앱별 [기술 의존 위치](#의존-규칙)·시각 사용은 코드 검토에서 확인한다. 저장 JSON에 구현 클래스 이름이 없는지와 과거 스냅샷을 읽을 수 있는지는 코덱의 인코딩·디코딩 결과로 검증한다.
 - 정적 검사 통과만으로 업무 의미·깊은 불변성·조립 내용·실제 변경 대상을 보장한다고 보고하지 않는다.
 - 누락된 루트 표식, 함수 값·반사·인라인·값 클래스 소거를 통한 결합은 코드 검토와 행동 테스트로 확인한다. 요구에 없는 사업 결정을 추측하지 않는다.

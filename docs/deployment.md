@@ -2,9 +2,9 @@
 
 ## 공용 파일 사용
 
-- [.github/workflows/ci.yml](../.github/workflows/ci.yml), [scripts/deploy.py](../scripts/deploy.py), `scripts/tests`, [런타임 신뢰 검증](../scripts/security/README.md)의 `scripts/security`와 `scripts/verify-runtime-image.sh`, [Dockerfile](../Dockerfile), `.dockerignore`, Gradle 빌드 구성을 템플릿과 공통으로 유지한다.
+- [.github/workflows/ci.yml](../.github/workflows/ci.yml), [scripts/deploy.py](../scripts/deploy.py), `scripts/tests/*.py`, [런타임 신뢰 검증](../scripts/security/README.md)의 `scripts/security`와 `scripts/verify-runtime-image.sh`, [Dockerfile](../Dockerfile), `.dockerignore`, Gradle 빌드 구성을 템플릿과 공통으로 유지한다.
 - 앱별 값은 아래 변수와 [최초 워크로드 생성 설정](#최초-워크로드-생성-설정)으로 지정한다. 기능 추가를 위해 공용 배포 파일을 개별 수정하지 않는다.
-- 이 앱은 Notion 런타임 환경변수와 기존 DB·도메인 때문에 `.github/deployment.json`을 유지한다. `scripts/tests/test_notion_blog_deployment.py`가 이 설정의 내용을 검증한다.
+- 이 앱은 Notion 런타임 환경변수와 기존 DB·도메인 때문에 `.github/deployment.json`을 유지한다. [공통 배포 테스트](../scripts/tests/test_deploy.py)는 이 파일로 만든 최초 배포 요청의 DB·공개 URL·이미지·환경변수를 [앱별 기대값](../scripts/tests/fixtures/deployment-contracts.json)과 대조한다.
 - CI 변경 시 PR 소스 커밋 검사를 유지한다. 신뢰하지 않는 PR에 배포 자격 증명을 제공하거나 `pull_request_target`으로 실행하지 않는다.
 
 ## 배포 전 설정
@@ -58,6 +58,15 @@ bash scripts/verify-runtime-image.sh notion-blog:local
 - 미디어는 각 리다이렉트에서 HTTPS·허용 호스트·기본 포트·로컬 DNS의 공인 주소 검사를 유지한다. 이 검사는 직접 연결의 DNS도 고정하지 않으며, 프록시의 upstream DNS 해석이나 연결 주소를 고정하지 않는다. 프록시 모드의 최종 DNS·사설/loopback/metadata 주소 차단과 upstream TLS 검증은 신뢰하는 중앙 프록시가 책임진다. 앱은 검사 CA의 체인과 요청 호스트 이름을 계속 검증한다.
 - 미디어 전용 클라이언트는 Notion 토큰·쿠키 저장소·인증기를 공유하지 않는다. 수동 리다이렉트, 전체 다운로드 기한·취소·본문 크기 제한을 유지한다. `NO_PROXY` 강제는 공통 정책을 가로막으므로 사용하지 않는다.
 - 코드·PR CI 검증만으로 운영 프록시 전환이 완료된 것으로 보지 않는다. 검증된 이미지 배포와 하네스의 `platform.egress.excludedApps` 예외 제거 후 실제 통신을 별도로 확인한다. DB·내부 서비스 통신은 플랫폼의 직접 연결 정책을 유지한다.
+
+[PR #14](https://github.com/robinjoon-homelab/Notion-Blog/pull/14)에서 미디어 클라이언트가 JVM 프록시 설정을 따르도록 고쳤다. JDK·프록시·신뢰 저장소나 HTTP 전송을 교체할 때는 변경 대상과 의도에 맞춰 격리된 JVM, 테스트용 CONNECT 프록시, HTTPS 원본으로 다음 결과를 확인한다.
+
+1. Notion과 미디어가 지정한 프록시를 거쳐 요청에 성공하는지, 프록시 미설정 또는 `http.nonProxyHosts` 일치 시 직접 연결되는지 각 종단에서 확인한다.
+2. 올바른 호스트의 신뢰된 인증서만 허용한다. 신뢰하지 않는 CA, 호스트명 불일치, 만료 인증서는 각각 TLS 핸드셰이크에서 실패하고 원본에 HTTP 요청이 전달되지 않아야 한다.
+3. 직접 연결할 수 있는 원본을 두고 프록시가 CONNECT에 407을 반환하게 한다. 다운로드가 실패하고 프록시 인증 재시도와 원본의 직접 요청이 모두 없어야 한다.
+4. 테스트용 Notion 토큰은 Notion 요청에서만 관찰돼야 한다. CONNECT와 리다이렉트 전후의 미디어 요청에 인증·쿠키·Notion 버전 헤더가 없는지, 금지한 리다이렉트 대상에 연결하지 않는지 확인한다. 프록시를 거쳐도 바이트 한도와 헤더·본문을 포함한 전체 기한이 적용돼야 한다.
+
+평소의 단일 어댑터 테스트와 이미지 신뢰 검사는 위 프록시 경유·인증서 거부·직접 우회 차단을 실행하지 않는다.
 
 ## 배포 실행과 확인
 
