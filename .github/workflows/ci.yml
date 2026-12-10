@@ -27,6 +27,8 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Check repository links in Markdown guides
+        run: python3 delivery/ci.py check-docs
       - name: Test delivery tooling offline
         run: python3 -m unittest discover -s delivery/tests -v
       - name: Test shared UI tooling offline
