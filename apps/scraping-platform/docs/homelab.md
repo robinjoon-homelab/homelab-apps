@@ -2,7 +2,7 @@
 
 1. JDK 25를 선택하고 `ADMIN_USERNAME`, `ADMIN_PASSWORD`에 관리자 자격을 설정한다. 입력 송신자와 공유할 별도 값을 `HOMELAB_INGEST_TOKEN`에 설정한다.
 2. 외부 PostgreSQL을 출력 대상으로 사용한다면 대상 DB·테이블과 INSERT 권한이 있는 계정을 준비한다. 자격 저장에 쓸 32바이트 난수를 Base64로 인코딩한 후 `HOMELAB_DB_CREDENTIAL_KEY`에 설정한다. 운영에서는 다른 토큰·비밀번호와 독립된 배포 Secret으로 주입하고, 업무 DB와 같은 기간 동안 안전하게 보관한다.
-3. `./gradlew bootRun`으로 실행하고 `http://localhost:8080/admin/adapters`에 로그인한다. 입력 스키마·시퀀스·컬럼 매핑을 설정하고 저장한 뒤 상세에서 활성화한다. 제공된 HTTPS 진입점이 있다면 송신자는 그 주소를 사용한다.
+3. 저장소 루트에서 `./gradlew :apps:scraping-platform:bootRun`으로 실행하고 `http://localhost:8080/admin/adapters`에 로그인한다. 입력 스키마·시퀀스·컬럼 매핑을 설정하고 저장한 뒤 상세에서 활성화한다. 제공된 HTTPS 진입점이 있다면 송신자는 그 주소를 사용한다.
 
 출력 화면의 **DB 연결 설정**에서 PostgreSQL 비밀번호를 입력한다. **연결 확인**은 읽기 전용으로 접속을 확인하고, **확인**은 편집 중인 요약을 바꾼다. 메인의 **설정 저장**이 성공하면 실행 설정과 자격이 함께 반영된다. 같은 대상·계정·TLS 모드의 등록 비밀번호 교체는 버전을 증가시키지 않으며, 자격은 재시작 없이 사용할 수 있다. TLS 모드를 변경할 때도 비밀번호를 다시 입력한다.
 
