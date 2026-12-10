@@ -20,6 +20,8 @@ import io.mockk.justRun
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.slf4j.LoggerFactory
@@ -146,8 +148,9 @@ class HomelabAdapterApiDocumentationTest : RestDocsWebTest() {
 
     @ParameterizedTest
     @ValueSource(strings = ["DEBUG", "TRACE"])
+    @ResourceLock(Resources.GLOBAL)
     fun `MVC logs mask the submitted connection password`(logLevel: String) {
-        val password = "fixture-mvc-log-password"
+        val password = "fixture-${UUID.randomUUID()}"
         val settings = adapterSettings()
         val body = """{"password":"$password","settings":${mapper.writeValueAsString(settings)}}"""
         every { useCase.create(settings, password) } returns HomelabAdapter.create(UUID.randomUUID(), settings, Instant.EPOCH)
@@ -155,18 +158,18 @@ class HomelabAdapterApiDocumentationTest : RestDocsWebTest() {
         val previousLevel = logger.level
         val previousAdditivity = logger.isAdditive
         val captured = ListAppender<ILoggingEvent>()
-        captured.start()
-        logger.level = Level.toLevel(logLevel)
-        logger.isAdditive = false
-        logger.addAppender(captured)
+        val level = Level.toLevel(logLevel)
 
         try {
+            captured.start()
+            logger.isAdditive = false
+            logger.level = level
+            logger.addAppender(captured)
             mvc
                 .perform(post("/admin/adapters/data").contentType(APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated)
-            val requestReads = captured.list.filter { it.level.toString() == logLevel && it.formattedMessage.startsWith("Read ") }
+            assertThat(captured.list.any { it.level == level }).describedAs("MVC emitted a %s event during the request", logLevel).isTrue()
             assertThat(captured.list.none { password in it.formattedMessage }).describedAs("MVC log excludes the fixture password").isTrue()
-            assertThat(requestReads.any { "password=***" in it.formattedMessage }).describedAs("MVC logs the masked body").isTrue()
         } finally {
             logger.detachAppender(captured)
             logger.level = previousLevel

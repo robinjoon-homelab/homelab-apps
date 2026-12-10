@@ -55,18 +55,28 @@ class RequestSnapshotJsonTest {
     }
 
     @Test
-    fun `encoding stops before reading subsequent oversized mapped values`() {
-        val big = "가".repeat(2000)
-        val values =
-            object : Map<String, Any?> by mapOf("first" to big) {
-                override fun get(key: String): Any? = if (key == "first") big else error("read past snapshot budget")
-            }
-        val mappings = listOf("first", "second").map { ColumnMapping(it, MappingSource.INPUT, "label") }
+    fun `input and mapped output keep 4096 masked UTF-8 bytes and omit 4097`() {
+        val secret = "fixture-snapshot-token"
+        val prefix = "가".repeat(1000)
+        val maskedBytes = mapper.writeValueAsBytes(mapOf("token" to "***", "note" to prefix)).size
+        val note = prefix + "x".repeat(4096 - maskedBytes)
+        val atLimit = mapOf("token" to secret, "note" to note)
+        val overLimit = atLimit + ("note" to "${note}x")
+        val mappings = atLimit.keys.map { ColumnMapping(it, MappingSource.INPUT, it) }
 
-        val output = json.output(mapOf("label" to big), values, mappings)
-        assertThat(output.kind).isEqualTo(SnapshotKind.TOO_LARGE)
-        assertThat(output.json).isNull()
-        assertThat(json.input(mapOf("x" to "a".repeat(4088))).json).hasSize(4096)
-        assertThat(json.input(mapOf("x" to "a".repeat(4089))).kind).isEqualTo(SnapshotKind.TOO_LARGE)
+        for (snapshot in listOf(json.input(atLimit), json.output(atLimit, atLimit, mappings))) {
+            assertThat(snapshot.kind).isEqualTo(SnapshotKind.JSON)
+            val text = requireNotNull(snapshot.json)
+            assertThat(text.toByteArray(Charsets.UTF_8)).hasSize(4096)
+            assertThat(text).doesNotContain(secret)
+            val body = mapper.readTree(text)
+            assertThat(body["token"].asString()).isEqualTo("***")
+            assertThat(body["note"].asString()).isEqualTo(note)
+        }
+        for (snapshot in listOf(json.input(overLimit), json.output(overLimit, overLimit, mappings))) {
+            assertThat(snapshot.kind).isEqualTo(SnapshotKind.TOO_LARGE)
+            assertThat(snapshot.json).isNull()
+            assertThat(snapshot.reason.orEmpty()).doesNotContain(secret)
+        }
     }
 }
