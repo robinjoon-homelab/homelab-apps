@@ -22,7 +22,6 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.assertj:assertj-core:3.27.7")
     testImplementation("com.squareup.okhttp3:mockwebserver:5.5.0")
-    testRuntimeOnly("com.h2database:h2")
 }
 
 detekt {
