@@ -1,4 +1,4 @@
-package com.example.template.ui
+package homelab.thymeleaf
 
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -54,7 +54,7 @@ object UiKitManifest {
             .filter { it.isNotBlank() }
             .associate { line -> line.substringAfter("  ") to line.substringBefore("  ") }
 
-    private fun kitPaths(root: Path): List<String> {
+    fun kitPaths(root: Path): List<String> {
         val files = kitFiles.filter { root.resolve(it).isRegularFile(LinkOption.NOFOLLOW_LINKS) }
         val nested = kitDirs.flatMap { filesUnder(root, root.resolve(it)) }
         return (files + nested).filter { it != MANIFEST }.distinct().sorted()

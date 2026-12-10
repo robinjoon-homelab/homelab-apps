@@ -1,4 +1,4 @@
-package xyz.robinjoon.notionblog.ui
+package homelab.thymeleaf
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -11,10 +11,8 @@ import kotlin.io.path.relativeTo
 import kotlin.io.path.walk
 
 class ThymeleafSourcesTest {
-    private val templateRoot = Path.of("src/main/resources/templates")
-
     // Keyed by path relative to the template root, which is what the rules classify a template by.
-    private val templates: Map<String, String> =
+    private fun templatesUnder(templateRoot: Path): Map<String, String> =
         templateRoot
             .walk()
             .filter { it.isRegularFile() && it.extension == "html" }
@@ -22,17 +20,18 @@ class ThymeleafSourcesTest {
 
     @Test
     fun `every template follows the source rules`() {
-        val violations = templates.flatMap { (path, source) -> ThymeleafSourceRules.check(path, source) }
-
-        // An empty scan would pass and silently switch this gate off.
-        assertThat(templates).isNotEmpty
-        assertThat(violations).isEmpty()
+        val appTemplates = templatesUnder(Path.of("src/main/resources/templates"))
+        val kitTemplates = templatesUnder(Path.of(System.getProperty("ui.kitRoot"), "src/main/resources/templates"))
+        for (templates in listOf(appTemplates, kitTemplates)) {
+            assertThat(templates).isNotEmpty
+            assertThat(templates.flatMap { (path, source) -> ThymeleafSourceRules.check(path, source) }).isEmpty()
+        }
     }
 
     // Kit files are hash-locked, so an app URL in one would stop an existing app from keeping its own URLs.
     @Test
     fun `kit templates contain no application urls`() {
-        val kitTemplates = templates.filterKeys { it.startsWith("ui/") || it.startsWith("error/") }
+        val kitTemplates = templatesUnder(Path.of(System.getProperty("ui.kitRoot"), "src/main/resources/templates"))
 
         assertThat(kitTemplates).isNotEmpty
         assertThat(kitTemplates.filterValues { "/admin" in it }.keys).isEmpty()

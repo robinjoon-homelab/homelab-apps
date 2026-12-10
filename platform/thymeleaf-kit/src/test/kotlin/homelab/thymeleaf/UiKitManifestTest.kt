@@ -1,4 +1,4 @@
-package xyz.robinjoon.notionblog.ui
+package homelab.thymeleaf
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -119,12 +119,18 @@ class UiKitManifestTest {
 
     @Test
     fun `the repository kit matches its manifest`() {
-        val differences = UiKitManifest.differences(Path.of("").toAbsolutePath())
+        val differences = UiKitManifest.differences(Path.of(System.getProperty("ui.kitRoot")))
 
         assertThat(differences)
-            .describedAs(
-                "In the template repository, regenerate with scripts/sync-ui-kit.py --write-manifest. " +
-                    "In an app, restore the kit with scripts/sync-ui-kit.py --source <template checkout>. $differences",
-            ).isEmpty()
+            .describedAs("Regenerate with platform/thymeleaf-kit/scripts/sync-ui-kit.py --write-manifest. $differences")
+            .isEmpty()
+    }
+
+    @Test
+    fun `the application has no files in locations owned by the shared kit`() {
+        val app = Path.of("").toAbsolutePath()
+
+        assertThat(UiKitManifest.kitPaths(app)).isEmpty()
+        assertThat(app.resolve(UiKitManifest.MANIFEST)).doesNotExist()
     }
 }

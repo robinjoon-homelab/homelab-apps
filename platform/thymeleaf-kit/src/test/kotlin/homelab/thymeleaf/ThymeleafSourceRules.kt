@@ -1,4 +1,4 @@
-package com.example.template.ui
+package homelab.thymeleaf
 
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element

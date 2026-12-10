@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Regenerates the UI kit manifest or copies the kit from a template checkout.
+"""Regenerates the shared kit manifest or exports the kit to a standalone consumer.
 
-The kit path list is mirrored in src/test/kotlin/xyz/robinjoon/notionblog/ui/UiKitManifest.kt.
+The kit path list is mirrored in src/test/kotlin/homelab/thymeleaf/UiKitManifest.kt.
 """
 import argparse
 import hashlib
@@ -122,13 +122,13 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--write-manifest", action="store_true", help="regenerate config/ui/kit.sha256 from this repository")
-    group.add_argument("--source", type=Path, help="template checkout to copy the kit from")
+    group.add_argument("--target", type=Path, help="standalone consumer checkout to copy this kit to")
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[1]
     if args.write_manifest:
         (root / MANIFEST).write_text(render_manifest(root), encoding="utf-8")
     else:
-        sync(args.source, root)
+        sync(root, args.target)
     return 0
 
 
