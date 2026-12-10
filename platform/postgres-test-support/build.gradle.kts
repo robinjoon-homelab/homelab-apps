@@ -1,5 +1,5 @@
 plugins {
-    id("homelab.kotlin")
+    id("homelab.test-support")
 }
 
 dependencies {
