@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="brand" class="ui-brand">홈랩 어댑터 관리</div>
+
+<nav th:fragment="items(current)" aria-label="주요 메뉴">
+    <a class="ui-nav-link" th:if="${current == 'todos'}" th:href="@{/admin/todos}" aria-current="page">할 일</a>
+    <a class="ui-nav-link" th:href="@{/admin/adapters}" th:aria-current="${current == 'homelab'} ? 'page'">어댑터 관리</a>
+    <a class="ui-nav-link" data-requests-nav="" th:if="${current == 'homelab' or current == 'requests'}" th:href="@{/admin/requests}"
+       th:aria-current="${current == 'requests'} ? 'page'">최근 요청</a>
+</nav>
+
+<form th:fragment="logout" th:action="@{/admin/logout}" method="post">
+    <button class="ui-button" type="submit">로그아웃</button>
+</form>
+</body>
+</html>
