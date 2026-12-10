@@ -1,0 +1,226 @@
+"""Select CI targets and stage the inputs for a single verified image from the repo root."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import posixpath
+import re
+import shutil
+import subprocess
+import sys
+from urllib.parse import unquote, urlsplit
+
+
+def read_apps(revision=None):
+    manifest = "delivery/apps.json"
+    if revision:
+        content = subprocess.check_output(["git", "show", f"{revision}:{manifest}"])
+    else:
+        content = Path(manifest).read_bytes()
+    apps = json.loads(content)
+    if not isinstance(apps, dict) or not apps:
+        raise ValueError("delivery/apps.json must register at least one app")
+    for app, settings in apps.items():
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?", app):
+            raise ValueError("Invalid registered app ID")
+        capabilities = settings["capabilities"]
+        if not isinstance(capabilities, list) or not all(isinstance(cap, str) for cap in capabilities):
+            raise ValueError(f"{app}: capabilities must be a list of names")
+        if not re.fullmatch(r"[0-9]+(?:[._][0-9]+)*", settings["javaImageVersion"]):
+            raise ValueError(f"{app}: invalid Temurin version")
+        if not re.fullmatch(r"[a-z0-9]+(?:[._/-][a-z0-9]+)*", settings["imageRepository"]):
+            raise ValueError(f"{app}: invalid image repository")
+    return apps
+
+
+def commit_sha(value):
+    if not re.fullmatch(r"[0-9a-f]{40}", value):
+        raise ValueError("Expected a full Git commit SHA")
+    return value
+
+
+def is_guide(path, apps):
+    parts = path.split("/", 2)
+    if len(parts) == 3 and parts[0] == "apps" and parts[1] in apps:
+        path = parts[2]
+    return path in {"README.md", "AGENTS.md", "CLAUDE.md"} or (path.startswith("docs/") and path.endswith(".md"))
+
+
+def guide_links(markdown):
+    # Scan inline destinations and reference definitions, excluding Markdown code examples.
+    prose = []
+    fence = ""
+    starts_block = True
+    for line in markdown.splitlines(keepends=True):
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+                starts_block = True
+        elif marker:
+            fence = marker[1]
+        elif starts_block and line.startswith(("    ", "\t")):
+            continue
+        else:
+            prose.append(line)
+            starts_block = not line.strip()
+    content = re.sub(r"<!--.*?(?:-->|$)|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", "", "".join(prose), flags=re.S)
+    for start in re.finditer(r"\]\(\s*|^ {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?", content, re.M):
+        dest = content[start.end():]
+        if dest.startswith("<"):
+            angle = re.match(r"<([^>\n]+)>", dest)
+            if angle:
+                yield angle[1]
+            continue
+        chars = []
+        depth = 0
+        for token in re.finditer(r"\\[!-/:-@\[-`{-~]|\S|\s", dest):
+            char = token[0]
+            if char.isspace() or (char == ")" and depth == 0):
+                break
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+            chars.append(char.removeprefix("\\") if len(char) == 2 else char)
+        if chars:
+            yield "".join(chars)
+
+
+def check_docs(apps):
+    files = os.fsdecode(subprocess.check_output(["git", "ls-files", "-z"])).split("\0")[:-1]
+    # Use Git paths so local build output and case-insensitive filesystems cannot hide a broken link.
+    targets = set(files) | {str(parent) for file in files for parent in Path(file).parents}
+    errors = []
+    for guide in sorted(file for file in files if is_guide(file, apps)):
+        source = Path(guide)
+        if source.is_symlink():
+            continue
+        for link in guide_links(source.read_text(encoding="utf-8")):
+            url = urlsplit(link)
+            if url.scheme or url.netloc or not url.path:
+                continue
+            path = unquote(url.path)
+            target = path.lstrip("/") if path.startswith("/") else posixpath.join(str(source.parent), path)
+            if posixpath.normpath(target) not in targets:
+                errors.append(f"{guide}: missing link target {link}")
+    if errors:
+        raise ValueError("\n".join(errors))
+
+
+def changed_paths(event, mode, base, revision):
+    if event == "workflow_dispatch" or not base or base == "0" * 40:
+        return None
+    base = commit_sha(base)
+    # A force-push can make the old commit unavailable to a fresh checkout.
+    if subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"], stderr=subprocess.DEVNULL).returncode:
+        print("Comparison base is unavailable. Verifying all apps.", file=sys.stderr)
+        return None
+    if event == "pull_request" and mode == "source":
+        ancestor = subprocess.run(["git", "merge-base", base, revision], capture_output=True, check=False)
+        if ancestor.returncode == 1:
+            return None
+        ancestor.check_returncode()
+        base = ancestor.stdout.decode().strip()
+    # Disabling rename detection reports a move as two paths, even across apps.
+    diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, revision, "--"])
+    return os.fsdecode(diff).split("\0")[:-1]
+
+
+def selected_apps(apps, paths):
+    if paths is None:
+        return sorted(apps)
+    selected = set()
+    for path in paths:
+        if is_guide(path, apps):
+            continue
+        parts = path.split("/", 2)
+        if len(parts) == 3 and parts[0] == "apps" and parts[1] in apps:
+            selected.add(parts[1])
+        elif len(parts) == 3 and parts[0] == "platform" and parts[1] != "quality-rules":
+            consumers = {app for app, settings in apps.items() if parts[1] in settings["capabilities"]}
+            if not consumers:
+                return sorted(apps)
+            selected.update(consumers)
+        else:
+            return sorted(apps)
+    return sorted(selected)
+
+
+def verification_plan(event, base, head, merge):
+    source = commit_sha(head or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip())
+    revisions = {"source": source}
+    if merge:
+        if event != "pull_request" or not head:
+            raise ValueError("--merge requires a pull_request and its source --head")
+        merge = commit_sha(merge)
+        trees = subprocess.check_output(["git", "rev-parse", f"{source}^{{tree}}", f"{merge}^{{tree}}"]).splitlines()
+        if trees[0] != trees[1]:
+            revisions["merge"] = merge
+    targets = []
+    for mode, revision in revisions.items():
+        paths = changed_paths(event, mode, base, revision)
+        # Without --head, local previews use the working copy of the manifest.
+        apps = read_apps(revision if head else None)
+        for app in selected_apps(apps, paths):
+            targets.append({
+                "app": app, "mode": mode, "sha": revision,
+                "imageRepository": apps[app]["imageRepository"],
+                "javaImageVersion": apps[app]["javaImageVersion"],
+            })
+    return {"revisions": list(revisions.values()), "targets": targets}
+
+
+def prepare_context(apps, app, destination):
+    if app not in apps:
+        raise ValueError("Choose a registered app from delivery/apps.json")
+    sources = [
+        Path("delivery/Dockerfile"),
+        Path("delivery/.dockerignore"),
+        Path("delivery/security/RuntimeTrust.java"),
+        Path("apps") / app / "build/libs/application.jar",
+    ]
+    for source in sources:
+        if not source.is_file() or source.resolve() != Path.cwd() / source:
+            raise ValueError(f"Expected a regular file without symlinks: {source}")
+    # A new directory prevents files from an older build entering this context.
+    destination.mkdir()
+    try:
+        for source in sources:
+            shutil.copyfile(source, destination / source.name)
+    except OSError:
+        shutil.rmtree(destination)
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("check-docs", help="Check repository file and directory links in tracked guides")
+    select = commands.add_parser("select", help="Print the GitHub Actions matrix include list")
+    select.add_argument("--event", choices=["pull_request", "push", "workflow_dispatch"], required=True)
+    select.add_argument("--base", default="")
+    select.add_argument("--head", default="")
+    select.add_argument("--merge", default="", help="GitHub's PR merge commit")
+    select.add_argument("--plan", action="store_true", help="Include revisions for guide and tooling checks")
+    context = commands.add_parser("image-context", help="Stage the app JAR and print its JAVA_IMAGE_VERSION")
+    context.add_argument("app")
+    context.add_argument("destination", type=Path, help="New directory under an existing parent")
+    args = parser.parse_args()
+    if args.command == "check-docs":
+        check_docs(read_apps())
+    elif args.command == "select":
+        plan = verification_plan(args.event, args.base, args.head, args.merge)
+        print(json.dumps(plan if args.plan else plan["targets"], separators=(",", ":")))
+    else:
+        apps = read_apps()
+        prepare_context(apps, args.app, args.destination)
+        print(apps[args.app]["javaImageVersion"])
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyError, OSError, TypeError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"CI input error: {error}")

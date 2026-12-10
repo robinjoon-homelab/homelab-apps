@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{ui/layout :: head('홈랩 어댑터 관리 로그인')}"></head>
+<body class="ui-auth">
+<div class="homelab-login">
+    <div th:replace="~{app/nav :: brand}"></div>
+    <main th:replace="~{ui/layout :: loginPanel(@{/admin/login})}"></main>
+</div>
+</body>
+</html>

@@ -1,0 +1,257 @@
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+DELIVERY = Path(__file__).resolve().parents[1]
+BLOG = "notion-blog"
+SCRAPER = "scraping-platform"
+
+
+class CiTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.apps = {
+            BLOG: {"capabilities": ["architecture-tests", "thymeleaf-kit", "postgres-test-support"],
+                   "javaImageVersion": "25.0.5.1_2", "imageRepository": "apps/notion-blog"},
+            SCRAPER: {"capabilities": ["architecture-tests", "thymeleaf-kit"],
+                      "javaImageVersion": "25", "imageRepository": "apps/scraping-platform"},
+        }
+        self.write("delivery/apps.json", json.dumps(self.apps))
+        self.git("init", "-q")
+        for app in self.apps:
+            self.write(f"apps/{app}/source.kt", app)
+        self.base = self.commit()
+
+    def write(self, path, content):
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(content)
+
+    def git(self, *args):
+        return subprocess.check_output([
+            "git", "-c", "user.name=CI", "-c", "user.email=ci@example.invalid",
+            "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args,
+        ], cwd=self.root, text=True).strip()
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-qm", "fixture")
+        return self.git("rev-parse", "HEAD")
+
+    def cli(self, *args, check=True):
+        return subprocess.run([sys.executable, DELIVERY / "ci.py", *args], cwd=self.root,
+                              capture_output=True, text=True, check=check)
+
+    def select(self, base, head, event="push"):
+        result = self.cli("select", "--event", event, "--base", base, "--head", head)
+        return [row["app"] for row in json.loads(result.stdout)]
+
+    def pr_plan(self, base, source):
+        self.git("checkout", "-q", "--detach", base)
+        self.git("merge", "-q", "--no-ff", "-m", "PR merge", source)
+        merge = self.git("rev-parse", "HEAD")
+        result = self.cli("select", "--plan", "--event", "pull_request", "--base", base,
+                          "--head", source, "--merge", merge)
+        return merge, json.loads(result.stdout)
+
+    def test_app_changes_and_deletions_use_both_push_endpoints(self):
+        base = self.base
+        for app in self.apps:
+            (self.root / f"apps/{app}/source.kt").unlink()
+            head = self.commit()
+            self.assertEqual(self.select(base, head), [app])
+            base = head
+
+    def test_move_between_apps_selects_the_old_and_new_owners(self):
+        src = self.root / f"apps/{BLOG}/source.kt"
+        src.rename(self.root / f"apps/{SCRAPER}/renamed with\na newline.kt")
+        self.assertEqual(self.select(self.base, self.commit()), [BLOG, SCRAPER])
+
+    def test_pull_request_uses_merge_base_even_if_the_target_advanced(self):
+        self.write(f"apps/{SCRAPER}/target.kt", "only on main")
+        main = self.commit()
+        self.git("checkout", "-qb", "feature", self.base)
+        self.write(f"apps/{BLOG}/feature.kt", "only on PR")
+        head = self.commit()
+        self.assertEqual(self.select(main, head, "pull_request"), [BLOG])
+        self.assertEqual(self.select(main, head, "push"), [BLOG, SCRAPER])
+
+    def test_pr_uses_each_revisions_consumers_and_image_metadata_when_base_advances(self):
+        old = "platform/postgres-test-support/Fixture.kt"
+        self.write(old, "shared")
+        fork = self.commit()
+        (self.root / old).rename(self.root / f"apps/{BLOG}/Fixture.kt")
+        source = self.commit()
+        self.git("checkout", "-q", "--detach", fork)
+        self.apps[SCRAPER]["capabilities"].append("postgres-test-support")
+        self.apps[SCRAPER]["imageRepository"] = "services/scraper"
+        self.apps[BLOG]["javaImageVersion"] = "25"
+        self.write("delivery/apps.json", json.dumps(self.apps))
+        base = self.commit()
+        merge, plan = self.pr_plan(base, source)
+        self.assertEqual(plan["revisions"], [source, merge])
+        self.assertEqual(plan["targets"], [
+            {"app": BLOG, "mode": "source", "sha": source, "imageRepository": "apps/notion-blog", "javaImageVersion": "25.0.5.1_2"},
+            {"app": BLOG, "mode": "merge", "sha": merge, "imageRepository": "apps/notion-blog", "javaImageVersion": "25"},
+            {"app": SCRAPER, "mode": "merge", "sha": merge, "imageRepository": "services/scraper", "javaImageVersion": "25"},
+        ])
+
+    def test_identical_pr_trees_build_only_the_source_commit(self):
+        (self.root / f"apps/{BLOG}/source.kt").unlink()
+        source = self.commit()
+        merge, plan = self.pr_plan(self.base, source)
+        self.assertNotEqual(merge, source)
+        self.assertEqual(plan["revisions"], [source])
+        self.assertEqual([(row["app"], row["sha"]) for row in plan["targets"]], [(BLOG, source)])
+
+    def test_merge_checks_the_new_owner_when_base_moves_a_file_edited_by_the_pr(self):
+        old = f"apps/{BLOG}/source.kt"
+        new = f"apps/{SCRAPER}/moved.kt"
+        self.write(old, "PR edit")
+        source = self.commit()
+        self.git("checkout", "-q", "--detach", self.base)
+        self.git("mv", old, new)
+        base = self.commit()
+        merge, plan = self.pr_plan(base, source)
+        self.assertEqual(self.git("diff", "--name-only", base, merge), new)
+        self.assertEqual(self.git("show", f"{merge}:{new}"), "PR edit")
+        self.assertEqual([(row["app"], row["mode"], row["sha"]) for row in plan["targets"]],
+                         [(BLOG, "source", source), (SCRAPER, "merge", merge)])
+
+    def test_docs_only_pr_checks_both_distinct_trees_without_building_apps(self):
+        self.write("README.md", "new guide")
+        source = self.commit()
+        self.git("checkout", "-q", "--detach", self.base)
+        self.write(f"apps/{SCRAPER}/source.kt", "main only")
+        base = self.commit()
+        merge, plan = self.pr_plan(base, source)
+        self.assertEqual(plan, {"revisions": [source, merge], "targets": []})
+
+    def test_consecutive_pushes_keep_each_ranges_app_and_revision(self):
+        before = self.base
+        for app in [BLOG, SCRAPER, BLOG]:
+            self.write(f"apps/{app}/source.kt", before)
+            after = self.commit()
+            result = self.cli("select", "--plan", "--event", "push", "--base", before, "--head", after)
+            plan = json.loads(result.stdout)
+            self.assertEqual(plan["revisions"], [after])
+            self.assertEqual([(row["app"], row["sha"]) for row in plan["targets"]], [(app, after)])
+            before = after
+
+    def test_manual_first_push_and_missing_base_select_all_apps(self):
+        for base, event in [("", "push"), ("0" * 40, "push"), ("f" * 40, "push"),
+                            (self.base, "workflow_dispatch")]:
+            with self.subTest(base=base, event=event):
+                self.assertEqual(self.select(base, self.base, event), [BLOG, SCRAPER])
+        self.assertEqual(self.select(self.base, self.base), [])
+
+    def test_capability_consumers_and_a_third_app_are_discovered_from_the_manifest(self):
+        self.apps["third"] = {"capabilities": ["architecture-tests"], "javaImageVersion": "25",
+                              "imageRepository": "services/third"}
+        self.write("delivery/apps.json", json.dumps(self.apps))
+        base = self.commit()
+        all_apps = [BLOG, SCRAPER, "third"]
+        cases = {
+            "apps/third/src/Main.kt": ["third"],
+            "platform/thymeleaf-kit/templates/shared.html": [BLOG, SCRAPER],
+            "platform/postgres-test-support/build.gradle.kts": [BLOG],
+            "platform/architecture-tests/check.kt": all_apps,
+            "platform/quality-rules/check.kt": all_apps,
+            "platform/unknown/check.kt": all_apps,
+            "README.md": [],
+            "CONTRIBUTING.md": all_apps,
+            "delivery/Dockerfile": all_apps,
+            "build-logic/build.gradle.kts": all_apps,
+        }
+        for path, expected in cases.items():
+            with self.subTest(path=path):
+                self.write(path, "change")
+                head = self.commit()
+                self.assertEqual(self.select(base, head), expected)
+                base = head
+
+    def test_guides_skip_images_but_packaged_docs_tests_and_resources_select_the_app(self):
+        for prefix in ["", f"apps/{BLOG}/", f"apps/{SCRAPER}/"]:
+            for guide in ["README.md", "AGENTS.md", "CLAUDE.md", "docs/nested/guide.md"]:
+                self.write(prefix + guide, "guide")
+        guides = self.commit()
+        self.assertEqual(self.select(self.base, guides), [])
+        for path in ["src/docs/asciidoc/index.adoc", "src/test/kotlin/ApiDocumentationTest.kt",
+                     "src/main/resources/docs/help.md", "docs/example.json"]:
+            with self.subTest(path=path):
+                self.write(f"apps/{BLOG}/{path}", "product input")
+                head = self.commit()
+                self.assertEqual(self.select(guides, head), [BLOG])
+                guides = head
+
+    def test_moves_across_guide_and_source_paths_keep_only_the_source_owner(self):
+        guide = self.root / f"apps/{BLOG}/docs/moved.md"
+        guide.parent.mkdir()
+        source = self.root / f"apps/{SCRAPER}/source.kt"
+        source.rename(guide)
+        moved = self.commit()
+        self.assertEqual(self.select(self.base, moved), [SCRAPER])
+        guide.rename(source)
+        self.assertEqual(self.select(moved, self.commit()), [SCRAPER])
+
+    def test_guide_links_resolve_relative_to_each_file_and_detect_a_deleted_target(self):
+        self.write("docs/file (1).md", "guide")
+        self.write("README.md", "[directory](docs/) [page](<docs/file (1).md> \"title\") "
+                   "[encoded](docs/file%20(1).md#section) [remote](https://example.invalid/a) [here](#title)\n"
+                   "`[example](missing.md)`\n\n```md\n[example](missing.md)\n```\n\n"
+                   "    [example](missing.md)\n\n[^note]: Footnote text\n")
+        self.write(f"apps/{BLOG}/docs/guide.md", "[readme](../../../README.md)\n\n[page][p]\n\n"
+                   "[p]: ../../../docs/file%20%281%29.md\n")
+        self.write(f"apps/{SCRAPER}/src/main/resources/help.md", "[served](/runtime/only)")
+        base = self.commit()
+        self.cli("check-docs")
+        (self.root / "docs/file (1).md").unlink()
+        self.assertEqual(self.select(base, self.commit()), [])
+        result = self.cli("check-docs", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("README.md: missing link target docs/file (1).md", result.stderr)
+        self.assertIn(f"apps/{BLOG}/docs/guide.md: missing link target ../../../docs/file%20%281%29.md", result.stderr)
+
+    def test_untrusted_app_names_and_image_versions_cannot_be_passed_to_actions(self):
+        self.assertNotEqual(self.cli("image-context", "../outside", "image", check=False).returncode, 0)
+        for row in [
+            {"../elsewhere": self.apps[BLOG]},
+            {"x\noutput=surprise": self.apps[BLOG]},
+            {BLOG: {**self.apps[BLOG], "javaImageVersion": "25\nBAD=value"}},
+            {BLOG: {**self.apps[BLOG], "imageRepository": "image:tag\nother"}},
+        ]:
+            self.write("delivery/apps.json", json.dumps(row))
+            result = self.cli("select", "--event", "workflow_dispatch", check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(result.stdout)
+
+    def test_each_new_context_contains_only_its_jar_and_the_trust_build_inputs(self):
+        for path in ["Dockerfile", ".dockerignore", "security/RuntimeTrust.java"]:
+            target = self.root / "delivery" / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(DELIVERY / path, target)
+        for app in self.apps:
+            self.write(f"apps/{app}/build/libs/application.jar", app)
+            self.write(f"apps/{app}/build/libs/plain.jar", "other jar")
+            self.write(f"apps/{app}/node_modules/tool.js", "dev tooling")
+        for app, settings in self.apps.items():
+            context = self.root / app
+            result = self.cli("image-context", app, context)
+            self.assertEqual(result.stdout.strip(), settings["javaImageVersion"])
+            self.assertCountEqual([path.name for path in context.iterdir()],
+                                  ["application.jar", "RuntimeTrust.java", "Dockerfile", ".dockerignore"])
+            self.assertEqual((context / "application.jar").read_text(), app)
+            self.assertEqual((context / "RuntimeTrust.java").read_bytes(), (DELIVERY / "security/RuntimeTrust.java").read_bytes())
+            self.assertNotEqual(self.cli("image-context", app, context, check=False).returncode, 0)
+        jar = self.root / f"apps/{BLOG}/build/libs/application.jar"
+        jar.unlink()
+        jar.symlink_to(self.root / f"apps/{SCRAPER}/build/libs/application.jar")
+        self.assertNotEqual(self.cli("image-context", BLOG, "mixed", check=False).returncode, 0)
+        self.assertFalse((self.root / "mixed").exists())

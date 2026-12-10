@@ -1,0 +1,92 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Editor and local tooling
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
+
+# Superpowers local workflow state
+.superpowers/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment and secrets
+.env
+.env.*
+local.env
+!.env.example
+!.env.*.example
+*.local
+*.secret
+*.secrets
+
+# Node dependencies and package-manager caches
+node_modules/
+.npm/
+.pnpm-store/
+.yarn/*
+!.yarn/patches/
+!.yarn/plugins/
+!.yarn/releases/
+!.yarn/sdks/
+!.yarn/versions/
+
+# Next.js and frontend build output
+.next/
+/out/
+/dist/
+/build/
+.vercel/
+.turbo/
+
+# TypeScript
+*.tsbuildinfo
+
+# Test and coverage output
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+blob-report/
+
+# Gradle and Kotlin build caches
+/.gradle/
+/.kotlin/
+quality-rules/build/
+quality-rules/.gradle/
+
+# Python deployment tooling caches
+__pycache__/
+*.py[cod]
+
+# Prisma and local database files
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+prisma/dev.db*
+src/generated/prisma/
+
+# Docker and local compose overrides
+docker-compose.override.yml
+compose.override.yml
+
+# OS and archive leftovers
+*.tmp
+*.temp
+*.bak
+*.zip
+*.tar
+*.tar.gz

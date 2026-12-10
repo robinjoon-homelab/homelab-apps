@@ -1,0 +1,12 @@
+{
+  "env": [
+    {"name": "SPRING_PROFILES_ACTIVE", "value": "prod"},
+    {"name": "DB_PORT", "secretKeyRef": {"name": "shared-db-app", "key": "port"}},
+    {"name": "SPRING_DATASOURCE_URL", "value": "jdbc:postgresql://$(DB_HOST):$(DB_PORT)/scraping_platform"},
+    {"name": "SPRING_DATASOURCE_USERNAME", "secretKeyRef": {"name": "shared-db-app", "key": "username"}},
+    {"name": "SPRING_DATASOURCE_PASSWORD", "secretKeyRef": {"name": "shared-db-app", "key": "password"}},
+    {"name": "ADMIN_USERNAME", "secretKeyRef": {"name": "scraping-platform-admin", "key": "username"}},
+    {"name": "ADMIN_PASSWORD", "secretKeyRef": {"name": "scraping-platform-admin", "key": "password"}},
+    {"name": "HOMELAB_INGEST_TOKEN", "secretKeyRef": {"name": "scraping-platform-ingest", "key": "token"}}
+  ]
+}

@@ -1,0 +1,30 @@
+[versions]
+kotlin = "2.3.21"
+spring-boot = "4.1.3"
+detekt = "2.0.0-alpha.6"
+ktlint-plugin = "14.2.0"
+ktlint-engine = "1.8.0"
+asciidoctor-plugin = "4.0.5"
+node-plugin = "7.1.0"
+exposed = "1.6.1"
+tomcat = "11.0.29"
+
+[libraries]
+kotlin-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+spring-compiler-plugin = { module = "org.jetbrains.kotlin:kotlin-allopen", version.ref = "kotlin" }
+boot-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }
+detekt-plugin = { module = "dev.detekt:detekt-gradle-plugin", version.ref = "detekt" }
+ktlint-plugin = { module = "org.jlleitschuh.gradle:ktlint-gradle", version.ref = "ktlint-plugin" }
+asciidoctor-plugin = { module = "org.asciidoctor:asciidoctor-gradle-jvm", version.ref = "asciidoctor-plugin" }
+node-plugin = { module = "com.github.node-gradle:gradle-node-plugin", version.ref = "node-plugin" }
+
+spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+junit-bom = { module = "org.junit:junit-bom", version = "6.0.3" }
+exposed-jdbc = { module = "org.jetbrains.exposed:exposed-jdbc", version.ref = "exposed" }
+exposed-starter = { module = "org.jetbrains.exposed:exposed-spring-boot4-starter", version.ref = "exposed" }
+exposed-java-time = { module = "org.jetbrains.exposed:exposed-java-time", version.ref = "exposed" }
+exposed-json = { module = "org.jetbrains.exposed:exposed-json", version.ref = "exposed" }
+postgresql = { module = "org.postgresql:postgresql", version = "42.7.15" }
+mockk = { module = "io.mockk:mockk", version = "1.14.11" }
+jsoup = { module = "org.jsoup:jsoup", version = "1.23.2" }
+archunit = { module = "com.tngtech.archunit:archunit", version = "1.5.1" }

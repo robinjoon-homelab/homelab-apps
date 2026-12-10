@@ -1,0 +1,305 @@
+= 템플릿 API
+:doctype: book
+:toc: left
+:toclevels: 2
+:sectnums:
+:source-highlighter: highlight.js
+
+로컬 요청에서는 예시의 `https://api.example.com`을 `http://localhost:8080`으로 바꿉니다.
+
+== Todo CRUD
+
+=== 할 일 생성
+
+include::{snippets}/todos-create/http-request.adoc[]
+include::{snippets}/todos-create/request-fields.adoc[]
+include::{snippets}/todos-create/http-response.adoc[]
+include::{snippets}/todos-create/response-headers.adoc[]
+include::{snippets}/todos-create/response-fields.adoc[]
+include::{snippets}/todos-create/curl-request.adoc[]
+
+=== 할 일 조회
+
+include::{snippets}/todos-get/http-request.adoc[]
+include::{snippets}/todos-get/path-parameters.adoc[]
+include::{snippets}/todos-get/http-response.adoc[]
+include::{snippets}/todos-get/response-fields.adoc[]
+
+=== 할 일 목록
+
+include::{snippets}/todos-list/http-request.adoc[]
+include::{snippets}/todos-list/http-response.adoc[]
+include::{snippets}/todos-list/response-fields.adoc[]
+
+=== 할 일 완료
+
+같은 할 일에 반복해서 요청해도 완료된 상태를 유지합니다.
+
+include::{snippets}/todos-complete/http-request.adoc[]
+include::{snippets}/todos-complete/path-parameters.adoc[]
+include::{snippets}/todos-complete/http-response.adoc[]
+include::{snippets}/todos-complete/response-fields.adoc[]
+
+=== 오류
+
+==== 올바르지 않은 제목
+
+include::{snippets}/todos-invalid-title/http-request.adoc[]
+include::{snippets}/todos-invalid-title/http-response.adoc[]
+include::{snippets}/todos-invalid-title/response-fields.adoc[]
+
+==== 존재하지 않는 할 일
+
+include::{snippets}/todos-not-found/http-request.adoc[]
+include::{snippets}/todos-not-found/path-parameters.adoc[]
+include::{snippets}/todos-not-found/http-response.adoc[]
+include::{snippets}/todos-not-found/response-fields.adoc[]
+
+== 판매품목
+
+* 주문 전에 SKU를 등록하고 응답의 UUID로 조회·판매 중단을 요청합니다.
+* 판매 중단 상태는 DISCONTINUED이며 반복 중단은 같은 상태를 반환합니다.
+* 판매 중단으로 기존 주문·재고가 바뀐다고 가정하지 않습니다.
+
+=== 판매품목 등록
+
+include::{snippets}/offers-register/http-request.adoc[]
+include::{snippets}/offers-register/request-fields.adoc[]
+include::{snippets}/offers-register/http-response.adoc[]
+include::{snippets}/offers-register/response-headers.adoc[]
+include::{snippets}/offers-register/response-fields.adoc[]
+include::{snippets}/offers-register/curl-request.adoc[]
+
+=== 판매품목 조회
+
+include::{snippets}/offers-get/http-request.adoc[]
+include::{snippets}/offers-get/path-parameters.adoc[]
+include::{snippets}/offers-get/http-response.adoc[]
+include::{snippets}/offers-get/response-fields.adoc[]
+
+=== 판매 중단
+
+include::{snippets}/offers-discontinue/http-request.adoc[]
+include::{snippets}/offers-discontinue/path-parameters.adoc[]
+include::{snippets}/offers-discontinue/http-response.adoc[]
+include::{snippets}/offers-discontinue/response-fields.adoc[]
+
+=== 오류
+
+==== 잘못된 판매품목 값
+
+include::{snippets}/offers-invalid/http-request.adoc[]
+include::{snippets}/offers-invalid/http-response.adoc[]
+include::{snippets}/offers-invalid/response-fields.adoc[]
+
+==== 없는 판매품목
+
+include::{snippets}/offers-not-found/http-request.adoc[]
+include::{snippets}/offers-not-found/path-parameters.adoc[]
+include::{snippets}/offers-not-found/http-response.adoc[]
+include::{snippets}/offers-not-found/response-fields.adoc[]
+
+==== 중복 SKU
+
+include::{snippets}/offers-duplicate/http-request.adoc[]
+include::{snippets}/offers-duplicate/http-response.adoc[]
+include::{snippets}/offers-duplicate/response-fields.adoc[]
+
+== 주문
+
+* 판매 중인 Offer의 SKU를 서로 다르게 1~10개 제출하고 품목별 수량은 1~100으로 지정합니다.
+* 품목(OrderLine)은 접수 후 변경하지 않습니다. 접수 상태는 PLACED, 취소 상태는 CANCELLED이며 반복 취소는 같은 상태를 반환합니다.
+* Offer 조회 직후 판매 중단이 커밋된 경우에는 이미 읽은 상태로 주문이 접수될 수 있음을 고려합니다.
+* 주문 성공으로 재고 확인·예약을 가정하지 않습니다.
+
+=== 주문 접수
+
+include::{snippets}/orders-place/http-request.adoc[]
+include::{snippets}/orders-place/request-fields.adoc[]
+include::{snippets}/orders-place/http-response.adoc[]
+include::{snippets}/orders-place/response-headers.adoc[]
+include::{snippets}/orders-place/response-fields.adoc[]
+include::{snippets}/orders-place/curl-request.adoc[]
+
+=== 주문 조회
+
+include::{snippets}/orders-get/http-request.adoc[]
+include::{snippets}/orders-get/path-parameters.adoc[]
+include::{snippets}/orders-get/http-response.adoc[]
+include::{snippets}/orders-get/response-fields.adoc[]
+
+=== 주문 취소
+
+include::{snippets}/orders-cancel/http-request.adoc[]
+include::{snippets}/orders-cancel/path-parameters.adoc[]
+include::{snippets}/orders-cancel/http-response.adoc[]
+include::{snippets}/orders-cancel/response-fields.adoc[]
+
+=== 오류
+
+==== 잘못된 주문 값
+
+include::{snippets}/orders-invalid/http-request.adoc[]
+include::{snippets}/orders-invalid/http-response.adoc[]
+include::{snippets}/orders-invalid/response-fields.adoc[]
+
+==== 없는 주문
+
+include::{snippets}/orders-not-found/http-request.adoc[]
+include::{snippets}/orders-not-found/path-parameters.adoc[]
+include::{snippets}/orders-not-found/http-response.adoc[]
+include::{snippets}/orders-not-found/response-fields.adoc[]
+
+==== 판매 중이 아닌 품목
+
+미등록 SKU와 판매 중단 SKU는 409를 반환하며 주문은 저장하지 않습니다.
+
+include::{snippets}/orders-not-on-sale/http-request.adoc[]
+include::{snippets}/orders-not-on-sale/http-response.adoc[]
+include::{snippets}/orders-not-on-sale/response-fields.adoc[]
+
+== 재고
+
+품목을 등록할 때 보유량은 0 이상으로, 입고 요청의 수량은 양수로 지정합니다.
+
+=== 재고 품목 등록
+
+include::{snippets}/inventory-items-register/http-request.adoc[]
+include::{snippets}/inventory-items-register/request-fields.adoc[]
+include::{snippets}/inventory-items-register/http-response.adoc[]
+include::{snippets}/inventory-items-register/response-headers.adoc[]
+include::{snippets}/inventory-items-register/response-fields.adoc[]
+include::{snippets}/inventory-items-register/curl-request.adoc[]
+
+=== 재고 품목 조회
+
+include::{snippets}/inventory-items-get/http-request.adoc[]
+include::{snippets}/inventory-items-get/path-parameters.adoc[]
+include::{snippets}/inventory-items-get/http-response.adoc[]
+include::{snippets}/inventory-items-get/response-fields.adoc[]
+
+=== 입고
+
+include::{snippets}/inventory-items-restock/http-request.adoc[]
+include::{snippets}/inventory-items-restock/path-parameters.adoc[]
+include::{snippets}/inventory-items-restock/request-fields.adoc[]
+include::{snippets}/inventory-items-restock/http-response.adoc[]
+include::{snippets}/inventory-items-restock/response-fields.adoc[]
+
+=== 오류
+
+==== 잘못된 재고 값
+
+include::{snippets}/inventory-items-invalid/http-request.adoc[]
+include::{snippets}/inventory-items-invalid/http-response.adoc[]
+include::{snippets}/inventory-items-invalid/response-fields.adoc[]
+
+==== 없는 재고 품목
+
+include::{snippets}/inventory-items-not-found/http-request.adoc[]
+include::{snippets}/inventory-items-not-found/path-parameters.adoc[]
+include::{snippets}/inventory-items-not-found/http-response.adoc[]
+include::{snippets}/inventory-items-not-found/response-fields.adoc[]
+
+==== 이미 등록한 재고 품목
+
+include::{snippets}/inventory-items-duplicate/http-request.adoc[]
+include::{snippets}/inventory-items-duplicate/http-response.adoc[]
+include::{snippets}/inventory-items-duplicate/response-fields.adoc[]
+
+== 홈랩 어댑터
+
+관리 화면과 설정 API는 관리자 세션으로 접근합니다. 설정 변경에는 CSRF 토큰이 필요합니다.
+
+=== 어댑터 생성
+
+include::{snippets}/homelab-create/http-request.adoc[]
+include::{snippets}/homelab-create/request-fields.adoc[]
+include::{snippets}/homelab-create/http-response.adoc[]
+include::{snippets}/homelab-create/response-fields.adoc[]
+
+=== 조회와 설정 관리
+
+[cols="2,3"]
+|===
+|요청 |결과
+|`GET /admin/adapters/data` |어댑터 목록
+|`GET /admin/adapters/data/{id}` |어댑터 상세 및 설정 이력
+|`POST /admin/adapters/data/{id}/settings` |본문의 `version`, `settings`, 선택 `password` 또는 `newTable`로 현재 설정 갱신
+|`POST /admin/adapters/data/{id}/state` |본문의 `active`로 실행 상태 변경
+|`POST /admin/adapters/data/{id}/restore` |본문의 현재 `version`과 이력 `source`로 복원
+|===
+
+설정 변경과 복원은 편집 기준이 이전 버전이면 409를 반환합니다. 동일 설정을 제출하거나 등록된 대상·계정의 비밀번호만 교체하면 현재 버전을 반환합니다.
+호스트·포트·DB·사용자·TLS 설정이 달라지면 새 비밀번호가 필요합니다. 읽기·이력·복원 응답에는 비밀번호 원문이 없습니다.
+기존에 저장된 `passwordEnv` 참조는 그 설정과 관련 대기 요청에서 계속 사용할 수 있습니다.
+이미 할당된 수신 경로는 409입니다. 설정 규칙이나 출력 확인에 실패하면 수정할 필드와 함께 422를 반환합니다.
+
+출력의 `connection.tls`를 생략하거나 `null`로 전달하면 `prefer`입니다. TLS를 사용할 수 있으면 암호화하고 인증서와 호스트명 검증은 생략하며, TLS를 지원하지 않는 서버에는 평문으로 연결될 수 있습니다.
+`true`는 서버 CA와 호스트명을 검증하는 `verify-full`, `false`는 TLS를 사용하지 않는 `disable`입니다. 기존 설정과 대기 요청의 명시적인 값도 같은 방식으로 처리합니다.
+
+=== PostgreSQL 연결 확인
+
+`POST /admin/adapters/data/connection-check`에 `connection`과 새 비밀번호를 전달하거나, 같은 대상의 기존 자격을 사용할 `id`를 전달합니다.
+인증과 TLS 확인을 통과하면 204를 반환합니다. 연결 확인은 설정을 저장하거나 대상 DB에 행을 쓰지 않습니다.
+
+include::{snippets}/homelab-connection-check/http-request.adoc[]
+include::{snippets}/homelab-connection-check/request-fields.adoc[]
+include::{snippets}/homelab-connection-check/http-response.adoc[]
+
+=== 앱 DB의 출력 테이블
+
+업무 DB가 PostgreSQL일 때 `settings.output.source`에 `APP_DB`, `schema`에 `adapter_output`을 지정합니다.
+`connection`, `credentialRef`와 요청의 `password`는 생략합니다. 기존 외부 PostgreSQL 설정은 `EXTERNAL`이며, `source`를 생략하면 이 설정으로 처리합니다.
+
+목록에 있는 테이블을 선택하거나 생성·변경 요청에 `newTable`을 추가합니다. `newTable.name`과 `settings.output.table`은 같아야 합니다.
+각 컬럼의 `name`과 `type`, 타입에 따라 `length`, `precision`, `scale` 또는 `arrayDimensions`를 지정합니다.
+확인과 미리보기는 테이블을 만들지 않습니다. 생성이나 설정 변경이 성공한 때에 테이블과 어댑터 설정을 함께 커밋합니다.
+저장한 앱 DB 설정의 `appTableToken`은 서버가 설정한 테이블 식별자입니다. 새 설정을 제출할 때 지정할 필요가 없습니다.
+자동 증가 컬럼은 매핑을 생략하면 서버 기본값을 받습니다. 앱 DB 접수에서는 명시적 null을 매핑한 자동 증가 컬럼, 변경된 대상 컬럼 또는 PostgreSQL 타입 변환에 실패한 값을 400으로 거절합니다.
+
+include::{snippets}/homelab-app-output-catalog/http-request.adoc[]
+include::{snippets}/homelab-app-output-catalog/http-response.adoc[]
+include::{snippets}/homelab-app-output-catalog/response-fields.adoc[]
+include::{snippets}/homelab-app-output-preflight/http-request.adoc[]
+include::{snippets}/homelab-app-output-preflight/request-fields.adoc[]
+include::{snippets}/homelab-app-output-preflight/http-response.adoc[]
+
+=== 샘플 미리보기
+
+`POST /admin/adapters/data/preview`는 계산 결과를 JSON 문자열 `json`으로 반환합니다.
+샘플의 숫자 정밀도를 유지한 채 표시할 수 있습니다. 오류가 발생하면 결과가 비워지고 수정 위치를 반환합니다.
+
+include::{snippets}/homelab-invalid-preview/http-request.adoc[]
+include::{snippets}/homelab-invalid-preview/request-fields.adoc[]
+include::{snippets}/homelab-invalid-preview/http-response.adoc[]
+include::{snippets}/homelab-invalid-preview/response-fields.adoc[]
+
+=== HTTP 수신
+
+`POST /ingest/{slug}`로 최대 1 MiB의 UTF-8 JSON 객체를 전송합니다. 활성 어댑터에는
+`Authorization: Bearer <token>`과 `Content-Type: application/json`이 필요합니다.
+내구성 있는 대기열 저장을 완료하면 202와 접수 ID `{"id":"<uuid>"}`를 반환합니다.
+비활성 또는 미등록 경로는 본문을 읽기 전에 404를 반환합니다.
+본문·스키마·변환·매핑 오류는 400, 자격 오류는 401, 본문 크기 초과는 413, 미지원 미디어 타입은 415입니다.
+
+활성 경로와 인증을 통과한 요청에는 `X-Request-Id`를 부여하며, 202 본문의 ID와 같습니다. 큐 저장에 실패하거나 결과를 확인하지 못하면 500을 반환합니다.
+
+=== 최근 요청
+
+관리자는 `GET /admin/requests/data`에서 앱 전체 최근 최대 300건의 수신 시각·경로·설정 버전과 응답 코드를 조회합니다.
+상태는 `PENDING`(출력 대기), `RETRYING`(재시도 중), `STORED`(저장 완료), `FAILED`(처리 실패)입니다.
+두 필터는 보관 범위 안에서만 적용합니다. 인증 거절과 비활성·미등록 경로는 제외합니다. 이력이 만료된 상세는 404입니다.
+
+상세의 입력 및 출력은 각각 마스킹한 JSON 문자열 또는 생략 사유로 표시됩니다. 각 JSON은 UTF-8 4 KiB까지 보관하며 넘으면 전체를 생략합니다. 실패한 본문 원문이나 인증 헤더는 보관하지 않습니다.
+비밀번호·토큰·시크릿·Authorization·API key·쿠키·pwd·JWT 등과 일치하는 키의 값을 대소문자, 구분자, 전각 문자에 관계없이 가립니다. 민감한 키가 포함된 입력에서 변환 값의 키가 바뀔 수 있으므로 변환 결과를 매핑한 컬럼은 모두 가립니다.
+출력 대기·재시도 중 출력은 기록 예정값이며, 저장 완료는 실제 DB에 보낸 값입니다. 매핑 이후 타입 검증이나 큐 저장이 실패한 경우에는 보내려던 값과 실패 단계를 표시합니다. DB에서 생성한 값과 트리거 결과는 조회하지 않습니다.
+
+include::{snippets}/homelab-request-list/http-request.adoc[]
+include::{snippets}/homelab-request-list/query-parameters.adoc[]
+include::{snippets}/homelab-request-list/http-response.adoc[]
+include::{snippets}/homelab-request-list/response-fields.adoc[]
+include::{snippets}/homelab-request-detail/http-request.adoc[]
+include::{snippets}/homelab-request-detail/path-parameters.adoc[]
+include::{snippets}/homelab-request-detail/http-response.adoc[]
+include::{snippets}/homelab-request-detail/response-fields.adoc[]
