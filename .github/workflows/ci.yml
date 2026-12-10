@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -20,35 +20,40 @@ jobs:
     outputs:
       targets: ${{ steps.matrix.outputs.targets }}
     steps:
-      - name: Check out the source commit and its history
+      - name: Check out the event commit and its history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Check repository links in Markdown guides
-        run: python3 delivery/ci.py check-docs
-      - name: Test delivery tooling offline
-        run: python3 -m unittest discover -s delivery/tests -v
-      - name: Test shared UI tooling offline
-        run: python3 -m unittest discover -s platform/thymeleaf-kit/scripts/tests -v
-      - name: Select apps from the source diff
+      - name: Select apps from the source diff for each verification tree
         id: matrix
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          MERGE_SHA: ${{ github.event_name == 'pull_request' && github.sha || '' }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git cat-file -e "${BASE_SHA}^{commit}"; then
-            # A fork checkout can lack the target branch's newer commits.
-            git fetch --no-tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$BASE_SHA"
-          fi
-          targets=$(python3 delivery/ci.py select --event "$GITHUB_EVENT_NAME" --base "$BASE_SHA" --head "$SOURCE_SHA")
+          plan=$(python3 delivery/ci.py select --plan --event "$GITHUB_EVENT_NAME" --base "$BASE_SHA" --head "$SOURCE_SHA" --merge "$MERGE_SHA")
+          targets=$(jq -c '.targets' <<< "$plan")
+          revisions=$(jq -r '.revisions | join(" ")' <<< "$plan")
           echo "targets=$targets" >> "$GITHUB_OUTPUT"
+          echo "revisions=$revisions" >> "$GITHUB_OUTPUT"
+      - name: Check guides and test CI tooling on each selected revision
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          REVISIONS: ${{ steps.matrix.outputs.revisions }}
+        run: |
+          set -euo pipefail
+          for revision in $REVISIONS; do
+            git checkout --detach "$revision"
+            python3 delivery/ci.py check-docs
+            python3 -m unittest discover -s delivery/tests -v
+            python3 -m unittest discover -s platform/thymeleaf-kit/scripts/tests -v
+          done
 
   verify:
-    name: Verify ${{ matrix.app }}
+    name: Verify ${{ matrix.app }}${{ matrix.mode == 'merge' && ' (merge)' || '' }}
     needs: select
     if: needs.select.outputs.targets != '[]'
     strategy:
@@ -59,14 +64,14 @@ jobs:
     timeout-minutes: 45
     env:
       APP: ${{ matrix.app }}
-      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      IMAGE: ${{ matrix.imageRepository }}:${{ github.event.pull_request.head.sha || github.sha }}
+      REVISION: ${{ matrix.sha }}
+      IMAGE: ${{ matrix.imageRepository }}:${{ matrix.sha }}
     steps:
-      - name: Check out the selected source commit
+      - name: Check out the selected revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          ref: ${{ env.SOURCE_SHA }}
+          repository: ${{ matrix.mode == 'source' && github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ env.REVISION }}
           persist-credentials: false
       - name: Set up Java 25
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
@@ -96,9 +101,11 @@ jobs:
           load: true
           push: false
           tags: ${{ env.IMAGE }}
-          labels: org.opencontainers.image.revision=${{ env.SOURCE_SHA }}
-          cache-from: type=gha,scope=${{ matrix.app }}
-          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope={0}', matrix.app) || '' }}
+          labels: org.opencontainers.image.revision=${{ env.REVISION }}
+          cache-from: |
+            type=gha,scope=${{ matrix.app }}-${{ matrix.mode }}-${{ matrix.sha }}
+            type=gha,scope=${{ matrix.app }}-source-${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope={0}-{1}-{2}', matrix.app, matrix.mode, matrix.sha) || '' }}
           provenance: false
       - name: Verify image JAR and runtime trust
         run: bash delivery/verify-runtime-image.sh "$IMAGE" "apps/$APP/build/libs/application.jar"
@@ -106,7 +113,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: reports-${{ matrix.app }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: reports-${{ matrix.app }}-${{ matrix.mode }}-${{ matrix.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             apps/${{ matrix.app }}/build/reports/
             apps/${{ matrix.app }}/build/test-results/

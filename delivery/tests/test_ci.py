@@ -53,6 +53,14 @@ class CiTests(unittest.TestCase):
         result = self.cli("select", "--event", event, "--base", base, "--head", head)
         return [row["app"] for row in json.loads(result.stdout)]
 
+    def pr_plan(self, base, source):
+        self.git("checkout", "-q", "--detach", base)
+        self.git("merge", "-q", "--no-ff", "-m", "PR merge", source)
+        merge = self.git("rev-parse", "HEAD")
+        result = self.cli("select", "--plan", "--event", "pull_request", "--base", base,
+                          "--head", source, "--merge", merge)
+        return merge, json.loads(result.stdout)
+
     def test_app_changes_and_deletions_use_both_push_endpoints(self):
         base = self.base
         for app in self.apps:
@@ -74,6 +82,54 @@ class CiTests(unittest.TestCase):
         head = self.commit()
         self.assertEqual(self.select(main, head, "pull_request"), [BLOG])
         self.assertEqual(self.select(main, head, "push"), [BLOG, SCRAPER])
+
+    def test_pr_uses_each_revisions_consumers_and_image_metadata_when_base_advances(self):
+        old = "platform/postgres-test-support/Fixture.kt"
+        self.write(old, "shared")
+        fork = self.commit()
+        (self.root / old).rename(self.root / f"apps/{BLOG}/Fixture.kt")
+        source = self.commit()
+        self.git("checkout", "-q", "--detach", fork)
+        self.apps[SCRAPER]["capabilities"].append("postgres-test-support")
+        self.apps[SCRAPER]["imageRepository"] = "services/scraper"
+        self.apps[BLOG]["javaImageVersion"] = "25"
+        self.write("delivery/apps.json", json.dumps(self.apps))
+        base = self.commit()
+        merge, plan = self.pr_plan(base, source)
+        self.assertEqual(plan["revisions"], [source, merge])
+        self.assertEqual(plan["targets"], [
+            {"app": BLOG, "mode": "source", "sha": source, "imageRepository": "apps/notion-blog", "javaImageVersion": "25.0.5.1_2"},
+            {"app": BLOG, "mode": "merge", "sha": merge, "imageRepository": "apps/notion-blog", "javaImageVersion": "25"},
+            {"app": SCRAPER, "mode": "merge", "sha": merge, "imageRepository": "services/scraper", "javaImageVersion": "25"},
+        ])
+
+    def test_identical_pr_trees_build_only_the_source_commit(self):
+        (self.root / f"apps/{BLOG}/source.kt").unlink()
+        source = self.commit()
+        merge, plan = self.pr_plan(self.base, source)
+        self.assertNotEqual(merge, source)
+        self.assertEqual(plan["revisions"], [source])
+        self.assertEqual([(row["app"], row["sha"]) for row in plan["targets"]], [(BLOG, source)])
+
+    def test_docs_only_pr_checks_both_distinct_trees_without_building_apps(self):
+        self.write("README.md", "new guide")
+        source = self.commit()
+        self.git("checkout", "-q", "--detach", self.base)
+        self.write(f"apps/{SCRAPER}/source.kt", "main only")
+        base = self.commit()
+        merge, plan = self.pr_plan(base, source)
+        self.assertEqual(plan, {"revisions": [source, merge], "targets": []})
+
+    def test_consecutive_pushes_keep_each_ranges_app_and_revision(self):
+        before = self.base
+        for app in [BLOG, SCRAPER, BLOG]:
+            self.write(f"apps/{app}/source.kt", before)
+            after = self.commit()
+            result = self.cli("select", "--plan", "--event", "push", "--base", before, "--head", after)
+            plan = json.loads(result.stdout)
+            self.assertEqual(plan["revisions"], [after])
+            self.assertEqual([(row["app"], row["sha"]) for row in plan["targets"]], [(app, after)])
+            before = after
 
     def test_manual_first_push_and_missing_base_select_all_apps(self):
         for base, event in [("", "push"), ("0" * 40, "push"), ("f" * 40, "push"),
