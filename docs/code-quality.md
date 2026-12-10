@@ -1,6 +1,6 @@
 # 코드 품질 규칙
 
-계층·BC·주입·트랜잭션은 [아키텍처와 도메인 경계](ddd-architecture.md), 검증 명령은 [실행과 검증](development.md#실행과-검증)을 따른다. 검사기 결함은 [품질 검사 유지보수](quality-maintenance.md)에서 고치고 검사를 끄지 않는다.
+계층·BC·주입·트랜잭션은 각 앱의 아키텍처 문서에서 확인한다. 검증은 [공통 테스트 기준](testing.md)과 [검사기 유지보수](quality-maintenance.md)를 따른다. [블로그 아키텍처](../apps/notion-blog/docs/ddd-architecture.md) · [수집 아키텍처](../apps/scraping-platform/docs/ddd-architecture.md)
 
 ## 크기와 복잡도
 
@@ -16,7 +16,7 @@
 | `if`·`when`·반복의 통합 중첩 | 최대 **2단계** | `LogicalNestingDepth` |
 | 스코프 함수 중첩 | 최대 **1단계** | `NestedScopeFunctions` |
 | 함수의 인지 복잡도 | 최대 **10** | `CognitiveComplexMethod` |
-| 클래스 | **300줄** 초과 시 책임 분리 리뷰. 빌드를 차단하지 않는다 | `LargeClass`(warning) |
+| 클래스 | **300줄** 초과 시 블로그는 빌드 실패, 수집 플랫폼은 책임 분리 리뷰 | `LargeClass`(warning) |
 
 - 숫자를 맞추려고 의미 없는 분리·추상화를 만들거나, 이름만 바꾸거나, 인자를 임의 객체로 포장하지 않는다. 클래스당 함수 개수 상한은 없다.
 - 함수 길이는 detekt 코드 줄 기준이다. 빈 줄·주석은 제외하고 본문 중괄호 줄은 포함한다.
@@ -32,7 +32,7 @@
 ## 이름과 표현
 
 - 클래스는 `PascalCase`, 함수·변수는 `camelCase`, 패키지는 소문자, 상수는 `UPPER_SNAKE_CASE`를 쓴다.
-- `*Controller`, `*Config`, 포트 접미사의 역할과 위치는 [역할과 위치](ddd-architecture.md#역할과-위치)를 따른다.
+- `*Controller`, `*Config`, 포트 접미사의 역할과 위치는 각 앱 아키텍처의 ‘역할과 위치’를 따른다.
 - `id`, `url`, 짧은 반복문의 `i`, 타입 매개변수 `T`를 허용한다. 이름 길이에 일률적인 최솟값·최댓값을 두지 않는다.
 - 이름은 업무 의미와 책임을 드러낸다. `Manager`, `Helper`, `Utils`, `Impl`은 더 구체적인 이름을 검토하는 신호이며 금지 접미사가 아니다.
 - Boolean은 긍정적인 의미를 우선한다. 접두사 규칙 때문에 `completed` 같은 기존 API 계약을 바꾸지 않는다.
@@ -51,7 +51,7 @@
 
 ## 예외와 억제
 
-- baseline 추가, 검사 비활성화, 실패 무시, 강제 규칙의 warning 전환, 설정 오류·경고 무시로 위반을 숨기지 않는다. 빌드를 차단하지 않는 warning은 `LargeClass`처럼 명시적으로 지정한 리뷰 신호뿐이다.
+- baseline 추가, 검사 비활성화, 실패 무시, 심각도 하향, 설정 오류·경고 무시로 위반을 숨기지 않는다. 블로그는 `failOnSeverity=Warning`으로 warning 이상에서 빌드가 실패한다. 수집 플랫폼은 `failOnSeverity=Error`이며 `LargeClass`처럼 명시한 warning만 빌드를 차단하지 않는 리뷰 신호로 둔다. 강제 규칙을 warning으로 낮추지 않는다.
 - 파일·패키지 전체 제외, 이름 기반 예외 무시, 사유 없는 `@Suppress`, `all`·규칙 묶음·접두사·별칭 표기를 쓰지 않는다.
 - 억제는 가장 작은 선언에 규칙 이름으로 적용하고 정확한 위치와 사유를 남긴다.
 - [금지 억제 목록](../config/detekt/detekt.yml)을 확인한다. 억제의 사유·위치·필요성, 목록 밖 표기, 검사 설정 변경은 직접 확인하고 변경 보고에 근거를 남긴다.
@@ -79,4 +79,4 @@
 | `LateinitUsage` | `@Autowired`, `@Inject`, `@Resource` 주입 필드만 `lateinit` 허용 |
 | `VarCouldBeVal` | `@Autowired`, `@Inject`, `@Resource`, `@LocalServerPort` 필드는 검사하지 않는다 |
 
-이 필드 주입 허용을 운영 코드의 [생성자 주입 규칙](ddd-architecture.md#의존성-주입과-빈-조립)에 적용하지 않는다.
+이 필드 주입 허용을 운영 코드의 생성자 주입 규칙에 적용하지 않는다.

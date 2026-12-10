@@ -1,20 +1,19 @@
-# Kotlin · Spring Boot · Exposed 템플릿
+# 수집 플랫폼
+
+HTTP로 받은 JSON을 활성 어댑터의 스키마·변환·컬럼 매핑에 따라 처리하고, 계산한 행을 대기열에 저장해 앱 DB 또는 외부 PostgreSQL로 전달한다. 관리자는 `/admin/adapters`에서 설정과 최근 요청을 확인한다. [운영 수집 플랫폼](https://scraping-platform.homelab.robinjoon.xyz) · [어댑터 실행과 데이터 계약](docs/homelab.md)
 
 ## 작업 시작
 
-- 에이전트는 [AGENTS.md](AGENTS.md)에서 작업에 필요한 절을 선택한다.
-- 실행은 [개발 지침](docs/development.md#실행과-검증), 새 저장소는 [템플릿 적용](docs/development.md#템플릿-적용)을 따른다.
-- 검토자는 변경된 동작·선택 근거·검증 결과·남은 제약을 코드와 테스트에서 확인한다.
+- [앱 AGENTS.md](AGENTS.md)에서 변경할 업무의 원본을 찾는다. JDK 25에서 저장소 루트의 `./gradlew :apps:scraping-platform:build`로 검증한다. [실행과 검증](docs/development.md#실행과-검증)
+- `homelab` BC가 수신 경로·설정 버전·대기열·저장 자격·요청 이력과 `adapter_output`을 소유한다. 기존 `todo`·`ordering`·`inventory` 예제는 별도 BC다. [앱 아키텍처](docs/ddd-architecture.md#홈랩-어댑터)
+- 운영 DB는 `scraping_platform`, 컨테이너 포트는 8080이다. 업무 스키마는 이 앱의 [Flyway V1~V8](src/main/resources/db/migration)에서 관리한다. 기본 로컬 DB는 H2 파일이며 PostgreSQL 전용 출력 계약은 [홈랩 가이드](docs/homelab.md)를 따른다.
 
 ## 사용 범위
 
-- 인증·인가·사용자별 데이터 분리를 구현하기 전에는 실제 사용자 데이터를 취급하지 않는다. 공개 예제에는 샘플 데이터만 사용한다.
+관리자 로그인과 수신용 `HOMELAB_INGEST_TOKEN`은 별개다. 여러 어댑터가 송신 토큰 하나를 공유하므로 동등한 권한의 송신자와 샘플 데이터에 사용한다. 사용자별 인증·인가와 데이터 분리 전에는 실제 사용자 데이터를 취급하지 않는다.
 
 ## 작업별 원본
 
-- [아키텍처](docs/ddd-architecture.md): BC·어그리게이트 선정과 계층·트랜잭션 규칙.
-- [코드 품질](docs/code-quality.md): 수치 제한·예외·금지 사항.
-- [개발 절차](docs/development.md): 기능·API·DB 변경, 테스트 범위와 검증.
-- [화면](docs/frontend.md): 파일 소유·화면 추가·UI 검사·관리자 자격·키트 갱신·화면 제거.
-- [배포](docs/deployment.md): 공용 파일 유지·앱별 설정·실행·확인.
-- [검사기 유지보수](docs/quality-maintenance.md): 검사 규칙·빌드 연결을 바꿀 때만 참조.
+- [개발과 API](docs/development.md) · [관리 화면과 보안](docs/frontend.md) · [기존 배포 계약](docs/deployment.md)
+- [공통 코드 품질](../../docs/code-quality.md) · [테스트 기준](../../docs/testing.md) · [검사기 유지보수](../../docs/quality-maintenance.md)
+- Agent Docs의 수집 기획 공간은 `scrapping-platform`이다. [어댑터 제품 기획](https://agent-docs.homelab.robinjoon.xyz/s/scrapping-platform/d/184aea62-32a4-4a50-9702-68d8f3232e19)
