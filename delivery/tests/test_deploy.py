@@ -235,7 +235,7 @@ class DeploymentTests(unittest.TestCase):
                 return '{"status":"completed","conclusion":"success"}'
             self.assertEqual(token, "read-fixture")
             return json.dumps(self.values)
-        with patch.dict(os.environ, env), patch.object(deploy, "check_requests"), patch.object(deploy, "gh", side_effect=github):
+        with patch.dict(os.environ, env, clear=True), patch.object(deploy, "check_requests"), patch.object(deploy, "gh", side_effect=github):
             with patch.object(deploy.release_policy, "recheck", return_value=True), patch("sys.stdout", new_callable=io.StringIO) as output:
                 deploy.apply(self.target, tag)
             self.assertIn(f"Harness main records `{self.target['repository']}:{tag}`", output.getvalue())
@@ -253,7 +253,7 @@ class DeploymentTests(unittest.TestCase):
             (['{"workflow_run_id": 12}', '{"status":"in_progress"}'], RuntimeError),
             (['{"workflow_run_id": 12}', '{"status":"completed","conclusion":"success"}', json.dumps(self.values)], RuntimeError),
         ]
-        with patch.dict(os.environ, env), patch.object(deploy, "check_requests"), patch.object(deploy.time, "sleep"):
+        with patch.dict(os.environ, env, clear=True), patch.object(deploy, "check_requests"), patch.object(deploy.time, "sleep"):
             with patch.object(deploy.release_policy, "recheck", return_value=True), patch.object(deploy, "POLL_ATTEMPTS", 1):
                 for responses, error in failures:
                     with self.subTest(responses=responses), patch.object(deploy, "gh", side_effect=responses) as api:
