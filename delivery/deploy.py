@@ -166,16 +166,31 @@ def current_image(values, target):
     return image["tag"]
 
 
+class GitHubRequestError(RuntimeError):
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
+
+
 def gh(arguments, token):
-    result = subprocess.run(
-        ["gh", *arguments],
-        env={**os.environ, "GH_TOKEN": token},
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    try:
+        result = subprocess.run(
+            ["gh", *arguments],
+            env={**os.environ, "GH_TOKEN": token},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        raise GitHubRequestError("GitHub CLI timed out after 60 seconds") from None
     if result.returncode:
-        raise RuntimeError("GitHub CLI request failed; check repository and Actions token permissions.")
+        # gh stderr can contain response bodies. Report only its exit code and HTTP status.
+        status = re.search(r"\bHTTP ([1-5][0-9]{2})\b", result.stderr)
+        detail = f"GitHub CLI exited with code {result.returncode}"
+        if not status:
+            raise GitHubRequestError(f"{detail} without an HTTP status")
+        code = int(status[1])
+        raise GitHubRequestError(f"{detail} (HTTP {code})", code)
     return result.stdout.strip()
 
 
@@ -203,29 +218,6 @@ def latest_main():
     return ci.commit_sha(subprocess.check_output(["git", "rev-parse", "FETCH_HEAD"], text=True).strip())
 
 
-def check_requests(app, require_current=False):
-    # An immutable intent precedes each POST. Even a cancelled runner leaves it behind.
-    token = os.environ["GH_TOKEN"]
-    repo = os.environ["GITHUB_REPOSITORY"]
-
-    def runs_with_artifact(name):
-        pages = json.loads(gh(["api", "--paginate", "--slurp",
-                               f"repos/{repo}/actions/artifacts?name={name}-{app}&per_page=100"], token))
-        return {artifact["workflow_run"]["id"] for page in pages for artifact in page["artifacts"]
-                if not artifact["expired"] and artifact["workflow_run"]["head_branch"] == "main"
-                and str(artifact["workflow_run"]["head_repository_id"]) == os.environ["GITHUB_REPOSITORY_ID"]}
-    pending = runs_with_artifact("release-intent") - runs_with_artifact("release-settled")
-    if require_current:
-        current = int(os.environ["GITHUB_RUN_ID"])
-        if current not in pending:
-            raise RuntimeError("The request receipt is not visible; inspect the run before retrying")
-        pending.remove(current)
-    for run_id in pending:
-        run = json.loads(gh(["api", f"repos/{repo}/actions/runs/{run_id}"], token))
-        if run["event"] in ("push", "workflow_dispatch") and run["path"].split("@")[0] == ".github/workflows/ci.yml":
-            raise RuntimeError(f"{app}: unresolved release intent in source run {run_id}; follow the recovery runbook")
-
-
 def summary(message):
     print(message, flush=True)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
@@ -244,7 +236,6 @@ def apply(target, tag):
     token = os.environ.get("HARNESS_ACTIONS_TOKEN")
     if not token:
         raise ValueError("SMS did not provide HARNESS_ACTIONS_TOKEN")
-    check_requests(target["app"], require_current=True)
     workflow = f"repos/{HARNESS}/actions/workflows/release-workload-image.yml"
     # Request the exact remote run ID. Never retry the POST on an ambiguous response.
     result = json.loads(gh(["api", "--method", "POST", f"{workflow}/dispatches",
@@ -263,17 +254,29 @@ def apply(target, tag):
 
 def wait_for_release(run_id, token, target, tag):
     completed = False
-    for _ in range(POLL_ATTEMPTS):
-        if not completed:
-            run = json.loads(gh(["api", f"repos/{HARNESS}/actions/runs/{run_id}"], token))
-            completed = run["status"] == "completed"
-            if completed and run["conclusion"] != "success":
-                raise RuntimeError(f"Harness run {run_id} ended with {run['conclusion']}")
-        if completed:
-            values = harness_values(target["app"])
-            if current_image(values, target) == tag:
-                return values
-        time.sleep(POLL_INTERVAL)
+    retries_left = 2
+    for poll in range(POLL_ATTEMPTS):
+        try:
+            if not completed:
+                run = json.loads(gh(["api", f"repos/{HARNESS}/actions/runs/{run_id}"], token))
+                completed = run["status"] == "completed"
+                if completed and run["conclusion"] != "success":
+                    raise RuntimeError(f"Harness run {run_id} ended with {run['conclusion']}")
+            if completed:
+                values = harness_values(target["app"])
+                if current_image(values, target) == tag:
+                    return values
+        except GitHubRequestError as error:
+            check = "workload tag" if completed else "run status"
+            detail = f"Could not read {check} for harness run {run_id}: {error}"
+            status = error.status
+            retryable = status is None or status in (408, 429) or status >= 500 or (status == 404 and not completed)
+            if not retryable or not retries_left or poll + 1 == POLL_ATTEMPTS:
+                raise RuntimeError(detail) from None
+            print(f"{detail}. Retrying the read.", file=sys.stderr, flush=True)
+            retries_left -= 1
+        if poll + 1 < POLL_ATTEMPTS:
+            time.sleep(POLL_INTERVAL)
     raise RuntimeError(f"Timed out confirming harness run {run_id} and the workload tag; inspect before retrying")
 
 
@@ -305,9 +308,7 @@ def main():
         return
     if arguments.command == "guard":
         eligible = release_policy.recheck(os.environ, harness_tag, latest_main, source_run)
-        if eligible:
-            check_requests(os.environ["APP_NAME"])
-        else:
+        if not eligible:
             summary("Skipping release after rechecking main and the workload.")
         with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
             print(f"eligible={str(eligible).lower()}", file=output)
