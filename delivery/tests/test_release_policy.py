@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from unittest.mock import patch
 
 from test_ci import BLOG, SCRAPER, DELIVERY, GitFixture
 
@@ -165,12 +166,13 @@ class ReleaseTests(GitFixture):
         with self.assertRaises(KeyError):
             self.plan("", self.enabled, **manual)
 
+    @patch.dict(os.environ, OPERATION="bootstrap", REQUESTED_APP=BLOG, GITHUB_TOKEN="parent-workflow-fixture")
     def test_select_guard_and_apply_use_local_main_and_an_existing_harness_workload(self):
         sha = self.change(f"apps/{BLOG}/source.kt")
         self.git("branch", "-M", "main")
         self.git("remote", "add", "origin", str(self.root))
         self.git("fetch", "-q", "origin", "main")
-        env = {**os.environ, **self.environment, "GITHUB_SHA": sha, "GITHUB_RUN_ATTEMPT": "1",
+        env = {**self.environment, "GITHUB_SHA": sha,
                "GITHUB_REPOSITORY": "fixture/apps", "REGISTRY_HOST": "registry.example",
                "APP_NAME": BLOG, "REGISTRY_IMAGE": self.apps[BLOG]["imageRepository"],
                "GH_TOKEN": "fixture-read", "HARNESS_ACTIONS_TOKEN": "fixture-harness",
@@ -179,6 +181,7 @@ class ReleaseTests(GitFixture):
         gh.write_text("""#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
+assert "GITHUB_TOKEN" not in os.environ
 args = sys.argv[1:]
 if "POST" in args:
     assert os.environ["GH_TOKEN"] == "fixture-harness"
@@ -204,7 +207,7 @@ else:
         deployed = Path("deployed")
         deployed.write_text(tag(self.enabled))
         def run(command, source=None):
-            return subprocess.run([sys.executable, DELIVERY / "deploy.py", command], env=env,
+            return subprocess.run([sys.executable, "-B", DELIVERY / "deploy.py", command], env=env,
                                   capture_output=True, text=True, input=source, check=True).stdout
         plan = ci.verification_plan("push", self.enabled, sha, "")
         selected = json.loads(run("select", json.dumps(plan)))

@@ -18,7 +18,7 @@ class VerifiedImageTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         sha = "a" * 40
-        self.env = {**os.environ, "APP_NAME": "blog", "GITHUB_SHA": sha, "GITHUB_RUN_ID": "42",
+        self.env = {"APP_NAME": "blog", "GITHUB_SHA": sha, "GITHUB_RUN_ID": "42",
                     "GITHUB_RUN_ATTEMPT": "2", "REGISTRY_IMAGE": "apps/blog", "REGISTRY_HOST": "registry.example",
                     "IMAGE": f"registry.example/apps/blog:sha-{sha}-run-42-2", "RUNNER_TEMP": temp.name,
                     "PATH": f"{temp.name}:{os.environ['PATH']}", "GITHUB_STEP_SUMMARY": str(self.root / "summary"),
