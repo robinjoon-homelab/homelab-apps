@@ -6,9 +6,9 @@
 
 PR 소스 검증은 병합 기준점과 소스 커밋 사이의 변경 경로를 소스 SHA의 앱 등록부에 적용한다. GitHub 병합 커밋의 파일 트리가 소스와 다르면 PR 이벤트의 대상 브랜치 SHA와 병합 SHA를 비교한다. 이때는 병합 커밋의 경로와 등록부로 앱을 골라 병합 SHA에서 검증한다. 추가 체크 이름에는 `(merge)`가 붙는다. 같은 PR의 새 실행은 이전 실행을 취소한다. [워크플로](../.github/workflows/ci.yml)
 
-`main`에서는 push마다 별도 실행 그룹에서 이전·새 커밋 사이의 변경을 검증한다. 수동 실행은 등록된 모든 앱을 선택한다. 루트·앱의 README·AGENTS·CLAUDE와 `docs/` 아래 Markdown만 바뀌면 각 검증 트리에서 문서의 상대 경로와 CI 도구를 검사하고 앱 빌드는 건너뛴다.
+`main` push는 이전·새 커밋 사이의 검증 대상에 하네스에 아직 반영되지 않은 배포 대상 앱을 더한다. 기본 수동 실행(`operation=verify`)은 등록된 모든 앱을 검증한다. PR과 기본 push 검증에서 루트·앱의 README·AGENTS·CLAUDE와 `docs/` 아래 Markdown은 문서 링크와 CI 도구 검사를 받는다. 자동 배포 중인 앱에는 안내 문서 변경도 배포 경로 규칙을 적용한다. [운영 대상 선정](release.md#대상-선정)
 
-CI 권한은 모든 이벤트에서 `contents: read`다. 로컬 이미지에는 실제로 빌드한 커밋 SHA를 태그와 revision 레이블로 기록한다. Docker 빌드는 앱별 `main-<id>` 캐시를 읽고 `main`의 push·수동 실행에서만 갱신한다. 보고서 이름에는 앱, 검증 모드(`source` 또는 `merge`), 커밋 SHA가 들어간다. 검증 보고서와 API 문서는 7일 보관한다.
+선택·검증 job은 `contents: read` 권한을 쓴다. 로컬 이미지에는 빌드한 커밋 SHA, 앱 ID, 실행 ID와 시도를 기록한다. Docker 빌드는 앱별 `main-<id>` 캐시를 읽고 `main`의 push·수동 실행에서만 갱신한다. 보고서 이름에는 앱, 검증 모드(`source` 또는 `merge`), 커밋 SHA가 들어간다. 검증 보고서와 API 문서는 7일 보관한다.
 
 ```sh
 python3 delivery/ci.py check-docs
@@ -30,11 +30,13 @@ docker buildx build --platform linux/amd64 --pull --load \
 bash delivery/verify-runtime-image.sh "$APP:local" "apps/$APP/build/libs/application.jar"
 ```
 
-검사기는 이미지 안의 JAR와 빌드한 JAR의 SHA-256, 플랫폼, UID/GID, 런타임 신뢰 저장소를 확인한다. 블로그 Java 이미지 버전은 `25.0.5.1_2`, 수집 플랫폼은 `25`다. 앱별 최초 생성 설정은 `apps/<id>/deploy/bootstrap.json`에 있다. 모노레포의 push·수동 검증은 레지스트리에 이미지를 게시하거나 GitOps 선언을 갱신하지 않는다. [런타임 신뢰 검증](../delivery/security/README.md)
+검사기는 이미지 안의 JAR와 빌드한 JAR의 SHA-256, 플랫폼, UID/GID, 런타임 신뢰 저장소를 확인한다. 블로그 Java 이미지 버전은 `25.0.5.1_2`, 수집 플랫폼은 `25`다. 앱별 최초 생성 설정은 `apps/<id>/deploy/bootstrap.json`에 있다. 운영 릴리스는 기존 워크로드의 이미지 태그만 바꾼다. [런타임 신뢰 검증](../delivery/security/README.md)
 
 ## 새 앱
 
 [앱 목록](../delivery/apps.json)의 ID는 소문자 영숫자와 단어 사이 하이픈으로 쓴다. `imageRepository`, `javaImageVersion`, `capabilities`를 등록하면 [Gradle settings](../settings.gradle.kts)가 `:apps:<id>`를 포함한다. 앱은 자기 소스·테스트·Flyway·설정·산출물을 소유한다. 앱 간 Gradle 의존을 만들지 않는다.
+
+`apps/<id>/deploy/release-mode`를 생략하면 새 앱은 검증 전용(`off`)이다. 운영 전환 전에 하네스에 같은 이름·이미지 경로의 워크로드가 있어야 한다.
 
 - `architecture-tests`는 공통 ArchUnit·DDD·BC 검사기를 연결한다. 앱이 자기 루트 패키지·시작 클래스·BC·어그리게이트를 등록한다.
 - `thymeleaf-kit`은 공통 정적 자원·템플릿과 UI 검사에 사용한다. 두 앱이 선택한다.

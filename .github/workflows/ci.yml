@@ -6,9 +6,23 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Verify all apps, transfer one existing workload, or rebuild one auto app
+        type: choice
+        default: verify
+        options: [verify, bootstrap, rebuild]
+      app:
+        description: Registered app ID for bootstrap or rebuild
+        type: string
 
 permissions:
   contents: read
+
+env:
+  REGISTRY_HOST: registry.homelab.robinjoon.xyz
+  OPERATION: ${{ inputs.operation }}
+  REQUESTED_APP: ${{ inputs.app }}
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
@@ -19,6 +33,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       targets: ${{ steps.matrix.outputs.targets }}
+      releases: ${{ steps.matrix.outputs.releases }}
     steps:
       - name: Check out the event commit and its history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,9 +47,14 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           MERGE_SHA: ${{ github.event_name == 'pull_request' && github.sha || '' }}
+          GH_TOKEN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.token || '' }}
         run: |
           set -euo pipefail
           plan=$(python3 delivery/ci.py select --plan --event "$GITHUB_EVENT_NAME" --base "$BASE_SHA" --head "$SOURCE_SHA" --merge "$MERGE_SHA")
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            plan=$(python3 delivery/deploy.py select <<< "$plan")
+          fi
+          echo "releases=$(jq -c '.releases // []' <<< "$plan")" >> "$GITHUB_OUTPUT"
           targets=$(jq -c '.targets' <<< "$plan")
           revisions=$(jq -r '.revisions | join(" ")' <<< "$plan")
           echo "targets=$targets" >> "$GITHUB_OUTPUT"
@@ -101,12 +121,32 @@ jobs:
           load: true
           push: false
           tags: ${{ env.IMAGE }}
-          labels: org.opencontainers.image.revision=${{ env.REVISION }}
+          labels: |
+            org.opencontainers.image.revision=${{ env.REVISION }}
+            org.opencontainers.image.title=${{ matrix.app }}
+            xyz.robinjoon.ci.run=${{ github.run_id }}
+            xyz.robinjoon.ci.attempt=${{ github.run_attempt }}
           cache-from: type=gha,scope=main-${{ matrix.app }}
           cache-to: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && format('type=gha,mode=max,scope=main-{0}', matrix.app) || '' }}
           provenance: false
       - name: Verify image JAR and runtime trust
         run: bash delivery/verify-runtime-image.sh "$IMAGE" "apps/$APP/build/libs/application.jar"
+      - name: Archive the verified image
+        if: matrix.publish && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          mkdir "$RUNNER_TEMP/image"
+          cd "$RUNNER_TEMP/image"
+          docker save -o image.tar "$IMAGE"
+          sha256sum image.tar > image.sha256
+      - name: Upload the verified image for this run
+        if: matrix.publish && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: image-${{ matrix.app }}-${{ matrix.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/image/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
       - name: Save reports and API documentation
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -119,3 +159,98 @@ jobs:
             platform/*/build/reports/
           if-no-files-found: ignore
           retention-days: 7
+
+  deploy:
+    name: Release ${{ matrix.app }}
+    needs: [select, verify]
+    if: >-
+      github.repository_id == '1490772404' && github.repository_owner_id == '328391212' &&
+      github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      needs.verify.result == 'success' && needs.select.outputs.releases != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.releases) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: release-${{ matrix.app }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      APP_NAME: ${{ matrix.app }}
+      REGISTRY_IMAGE: ${{ matrix.imageRepository }}
+      PREVIOUS_TAG: ${{ matrix.previous }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Check current registration, workload and outstanding releases inside the app queue
+        id: guard
+        run: python3 delivery/deploy.py guard
+      - name: Download the verified image from this run
+        if: steps.guard.outputs.eligible == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+          name: image-${{ matrix.app }}-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/image
+      - name: Set immutable image coordinates
+        if: steps.guard.outputs.eligible == 'true'
+        id: metadata
+        run: python3 delivery/deploy.py metadata
+      - name: Load and identify the verified image
+        if: steps.guard.outputs.eligible == 'true'
+        env:
+          IMAGE: ${{ steps.metadata.outputs.image }}
+        run: bash delivery/publish-image.sh load
+      - name: Load registry credentials
+        if: steps.guard.outputs.eligible == 'true'
+        uses: robinjoon-homelab/Simple-K3S-Herness/.github/actions/load-ci-secrets@v1.0.0
+        with:
+          app: zot
+      - name: Load harness credentials
+        if: steps.guard.outputs.eligible == 'true'
+        uses: robinjoon-homelab/Simple-K3S-Herness/.github/actions/load-ci-secrets@v1.0.0
+        with:
+          app: harness
+      - name: Log in to the registry
+        if: steps.guard.outputs.eligible == 'true'
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ${{ env.REGISTRY_HOST }}
+          username: ${{ env.REGISTRY_USERNAME }}
+          password: ${{ env.REGISTRY_PASSWORD }}
+      - name: Publish and check the single-platform registry manifest
+        if: steps.guard.outputs.eligible == 'true'
+        env:
+          IMAGE: ${{ steps.metadata.outputs.image }}
+        run: bash delivery/publish-image.sh push
+      - name: Record the request before dispatch
+        if: steps.guard.outputs.eligible == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-intent-${{ matrix.app }}
+          path: ${{ runner.temp }}/release.txt
+          if-no-files-found: error
+          retention-days: 90
+      - name: Recheck main, release the existing workload and confirm harness main
+        if: steps.guard.outputs.eligible == 'true'
+        env:
+          IMAGE_TAG: ${{ steps.metadata.outputs.tag }}
+        run: python3 delivery/deploy.py apply
+      - name: Mark the request settled
+        if: steps.guard.outputs.eligible == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-settled-${{ matrix.app }}
+          path: ${{ runner.temp }}/release.txt
+          if-no-files-found: error
+          retention-days: 90

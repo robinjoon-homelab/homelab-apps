@@ -1,6 +1,6 @@
 # 블로그 운영 계약
 
-운영 배포 주체는 기존 `robinjoon-homelab/Notion-Blog` 저장소다. 이 모노레포의 GitHub Actions는 빌드·테스트와 앱 이미지 검증만 수행한다. 모노레포에 push해도 운영 이미지나 GitOps 선언은 바뀌지 않는다. [기존 워크플로](https://github.com/robinjoon-homelab/Notion-Blog/blob/638ecaa9287da3080c4554abb52ab80cc6e2ec5c/.github/workflows/ci.yml) · [기존 배포 절차](https://github.com/robinjoon-homelab/Notion-Blog/blob/638ecaa9287da3080c4554abb52ab80cc6e2ec5c/docs/deployment.md) · [기존 생성 설정](https://github.com/robinjoon-homelab/Notion-Blog/blob/638ecaa9287da3080c4554abb52ab80cc6e2ec5c/.github/deployment.json)
+모노레포의 [앱 배포 모드](../deploy/release-mode)는 초기값이 `off`다. 이 앱의 기존 배포를 종료할 때 [운영 전환·반영 확인·롤백 절차](../../../docs/release.md)를 따른다. 아래 기존 저장소 자료는 전환 전 운영 기준이다. [기존 워크플로](https://github.com/robinjoon-homelab/Notion-Blog/blob/638ecaa9287da3080c4554abb52ab80cc6e2ec5c/.github/workflows/ci.yml) · [기존 배포 절차](https://github.com/robinjoon-homelab/Notion-Blog/blob/638ecaa9287da3080c4554abb52ab80cc6e2ec5c/docs/deployment.md) · [기존 생성 설정](https://github.com/robinjoon-homelab/Notion-Blog/blob/638ecaa9287da3080c4554abb52ab80cc6e2ec5c/.github/deployment.json)
 
 ## 배포 없이 검증
 

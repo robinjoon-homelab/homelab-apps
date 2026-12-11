@@ -12,6 +12,28 @@ import sys
 from urllib.parse import unquote, urlsplit
 
 
+def release_mode(revision, app):
+    path = f"apps/{app}/deploy/release-mode"
+    if revision:
+        entry = subprocess.check_output(["git", "ls-tree", revision, "--", path], text=True)
+        if not entry:
+            return "off"
+        if not entry.startswith("100644 blob "):
+            raise ValueError(f"{path} must be a regular file")
+        content = subprocess.check_output(["git", "show", f"{revision}:{path}"], text=True)
+    else:
+        file = Path(path)
+        if file.is_symlink():
+            raise ValueError(f"{path} must be a regular file")
+        if not file.exists():
+            return "off"
+        content = file.read_text()
+    value = content.removesuffix("\n")
+    if value not in ("auto", "bootstrap", "off"):
+        raise ValueError(f"{path} must contain off, bootstrap or auto")
+    return value
+
+
 def read_apps(revision=None):
     manifest = "delivery/apps.json"
     if revision:
@@ -31,6 +53,7 @@ def read_apps(revision=None):
             raise ValueError(f"{app}: invalid Temurin version")
         if not re.fullmatch(r"[a-z0-9]+(?:[._/-][a-z0-9]+)*", settings["imageRepository"]):
             raise ValueError(f"{app}: invalid image repository")
+        settings["releaseMode"] = release_mode(revision, app)
     return apps
 
 
@@ -123,6 +146,10 @@ def changed_paths(event, mode, base, revision):
             return None
         ancestor.check_returncode()
         base = ancestor.stdout.decode().strip()
+    return git_paths(base, revision)
+
+
+def git_paths(base, revision):
     # Disabling rename detection reports a move as two paths, even across apps.
     diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, revision, "--"])
     return os.fsdecode(diff).split("\0")[:-1]
@@ -164,12 +191,16 @@ def verification_plan(event, base, head, merge):
         # Without --head, local previews use the working copy of the manifest.
         apps = read_apps(revision if head else None)
         for app in selected_apps(apps, paths):
-            targets.append({
-                "app": app, "mode": mode, "sha": revision,
-                "imageRepository": apps[app]["imageRepository"],
-                "javaImageVersion": apps[app]["javaImageVersion"],
-            })
+            targets.append(verification_target(apps, app, revision, mode))
     return {"revisions": list(revisions.values()), "targets": targets}
+
+
+def verification_target(apps, app, revision, mode="source"):
+    return {
+        "app": app, "mode": mode, "sha": revision,
+        "imageRepository": apps[app]["imageRepository"],
+        "javaImageVersion": apps[app]["javaImageVersion"],
+    }
 
 
 def prepare_context(apps, app, destination):

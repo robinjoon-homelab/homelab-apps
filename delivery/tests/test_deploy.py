@@ -7,7 +7,6 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
-from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import deploy
@@ -148,35 +147,6 @@ class DeploymentTests(unittest.TestCase):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 deploy.creation_payload(self.target, tag)
 
-    def test_new_workload_returns_its_values_after_creation_commits(self):
-        api = Mock()
-        api.request.side_effect = [None, {"runId": 42}, {"state": "running"}, {"state": "committed"}, self.values]
-        with patch.object(deploy.time, "sleep"):
-            actual = deploy.deploy(api, self.target, self.tag, Mock())
-        self.assertEqual(actual, self.values)
-
-    def test_existing_workload_returns_once_the_released_tag_is_observed(self):
-        old = copy.deepcopy(self.values)
-        old["workload"]["containers"][0]["image"]["tag"] = "sha-previous"
-        api = Mock()
-        api.request.side_effect = [old, old, self.values]
-        with patch.object(deploy.time, "sleep"):
-            actual = deploy.deploy(api, self.target, self.tag, Mock())
-        self.assertEqual(actual, self.values)
-
-    def test_existing_workload_ignores_bootstrap_changes_and_preserves_its_settings(self):
-        original = copy.deepcopy(self.values)
-        original["database"] = {"name": "existing_database"}
-        original["workload"]["serviceAccountName"] = "existing-account"
-        original["ingresses"][0]["rules"][0]["host"] = "blog.homelab.robinjoon.xyz"
-        old = copy.deepcopy(original)
-        old["workload"]["containers"][0]["image"]["tag"] = "previous"
-        target = self.configuration({"database": "different", "host": "different.example", "env": [], "serviceAccountName": "different"})
-        api = Mock()
-        api.request.side_effect = [old, original]
-        actual = deploy.deploy(api, target, self.tag, Mock())
-        self.assertEqual(actual, original)
-        self.assertEqual(deploy.application_urls(actual), ["https://blog.homelab.robinjoon.xyz"])
 
     def test_summary_does_not_invent_an_address_for_an_internal_workload(self):
         self.assertEqual(deploy.application_urls({}), [])
@@ -196,72 +166,47 @@ class DeploymentTests(unittest.TestCase):
             with self.subTest(values=values), self.assertRaisesRegex(RuntimeError, "refusing"):
                 deploy.current_image(values, self.target)
 
-    def test_creation_success_without_a_workload_is_not_reported_as_success(self):
-        api = Mock()
-        api.request.side_effect = [None, {"runId": 42}, {"state": "committed"}, None]
-        with self.assertRaisesRegex(RuntimeError, "workload is missing"):
-            deploy.deploy(api, self.target, self.tag, Mock())
-
-    def test_existing_unrelated_image_is_refused(self):
+    def test_missing_workload_or_wrong_image_cannot_be_created_or_released(self):
         self.values["workload"]["containers"][0]["image"]["repository"] = "another/image"
-        api = Mock()
-        api.request.return_value = self.values
-        with self.assertRaisesRegex(RuntimeError, "refusing"):
-            deploy.deploy(api, self.target, self.tag, Mock())
+        settings = {"imageRepository": self.environment["REGISTRY_IMAGE"]}
+        environment = {**self.environment, "GH_TOKEN": "read-only-fixture"}
+        def read_only(args, token):
+            self.assertEqual(args[1], f"repos/{deploy.HARNESS}/contents/workloads/my-app/values.json?ref=main")
+            return self.response
+        with patch.dict(os.environ, environment), patch.object(deploy, "gh", side_effect=read_only):
+            for self.response in ["null", json.dumps(self.values), "{}"]:
+                with self.assertRaisesRegex(RuntimeError, "refusing"):
+                    deploy.harness_tag("my-app", settings)
+            with patch.object(deploy, "gh", side_effect=RuntimeError("HTTP 404")), self.assertRaisesRegex(RuntimeError, "404"):
+                deploy.harness_tag("my-app", settings)
 
-    def test_failed_creation_is_not_reported_as_success(self):
-        api = Mock()
-        api.request.side_effect = [None, {"runId": 42}, {"state": "failed", "message": "upstream detail"}]
-        with self.assertRaisesRegex(RuntimeError, "creation failed"):
-            deploy.deploy(api, self.target, self.tag, Mock())
+    def release_environment(self):
+        return {**self.environment, "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/main",
+                "GITHUB_REPOSITORY_ID": "1490772404", "GITHUB_REPOSITORY_OWNER_ID": "328391212",
+                "GITHUB_REPOSITORY": "example/repo", "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "42",
+                "GITHUB_RUN_ATTEMPT": "1", "HARNESS_ACTIONS_TOKEN": "harness-fixture", "GH_TOKEN": "read-fixture"}
 
-    def test_invalid_creation_status_raises_a_controlled_error(self):
-        for state in [None, [], {}]:
-            api = Mock()
-            api.request.return_value = {"state": state}
-            with self.subTest(state=state), self.assertRaisesRegex(RuntimeError, "invalid status"):
-                deploy.wait_for_creation(api, 42)
-
-    def test_polling_has_a_finite_timeout(self):
-        api = Mock()
-        api.request.return_value = {"state": "running"}
-        with patch.object(deploy, "POLL_ATTEMPTS", 2), patch.object(deploy.time, "sleep"):
-            with self.assertRaisesRegex(RuntimeError, "Timed out"):
-                deploy.wait_for_creation(api, 42)
-
-    def test_only_missing_workload_is_treated_as_absent(self):
-        api = deploy.DeployApi("dummy-token")
-        for code in [401, 403, 409, 500]:
-            api.opener = Mock()
-            api.opener.open.side_effect = HTTPError("https://example.invalid", code, "error", {}, io.BytesIO(b"secret-response"))
-            with self.subTest(code=code), self.assertRaisesRegex(RuntimeError, f"HTTP {code}") as raised:
-                api.request("GET", "/v1/apps/example")
-            self.assertNotIn("dummy-token", str(raised.exception))
-            self.assertNotIn("secret-response", str(raised.exception))
-        api.opener.open.side_effect = HTTPError("https://example.invalid", 404, "error", {}, io.BytesIO())
-        self.assertIsNone(api.request("GET", "/v1/apps/example"))
-        with self.assertRaises(RuntimeError):
-            api.request("GET", "/v1/runs/42")
-
-    def test_redirect_never_forwards_token(self):
-        self.assertIsNone(deploy.NoRedirect().redirect_request(None, None, 302, "", {}, "https://example.invalid"))
-
-    def test_success_response_with_invalid_json_shape_is_not_treated_as_missing(self):
-        api = deploy.DeployApi("dummy-token")
-        for body in [b"null", b"[]", b"not-json"]:
-            api.opener = Mock()
-            api.opener.open.return_value = io.BytesIO(body)
-            with self.subTest(body=body), self.assertRaisesRegex(RuntimeError, "failed"):
-                api.request("GET", "/v1/apps/my-app")
-
-    def test_release_without_observed_tag_has_a_finite_timeout(self):
-        old = copy.deepcopy(self.values)
-        old["workload"]["containers"][0]["image"]["tag"] = "previous"
-        api = Mock()
-        api.request.return_value = old
-        with patch.object(deploy, "POLL_ATTEMPTS", 2), patch.object(deploy.time, "sleep"):
-            with self.assertRaisesRegex(RuntimeError, "Timed out"):
-                deploy.deploy(api, self.target, self.tag, Mock())
+    def test_request_receipt_blocks_unsettled_main_runs_and_requires_current_intent_to_dispatch(self):
+        def artifact(run):
+            return {"workflow_run": {"id": run, "head_branch": "main", "head_repository_id": 1490772404},
+                    "expired": False}
+        def read(args, token):
+            url = args[-1]
+            if "release-intent-my-app" in url:
+                return json.dumps([{"artifacts": [artifact(n) for n in intents]}])
+            if "release-settled-my-app" in url:
+                return json.dumps([{"artifacts": [artifact(n) for n in settled]}])
+            return json.dumps({"event": "pull_request" if url.endswith("/2") else "push", "path": ".github/workflows/ci.yml"})
+        intents, settled = [1, 2], []
+        with patch.dict(os.environ, self.release_environment()), patch.object(deploy, "gh", side_effect=read):
+            with self.assertRaisesRegex(RuntimeError, "unresolved.*1"):
+                deploy.check_requests("my-app")
+            settled.append(1)
+            deploy.check_requests("my-app")
+            with self.assertRaisesRegex(RuntimeError, "not visible"):
+                deploy.check_requests("my-app", require_current=True)
+            intents.append(42)
+            deploy.check_requests("my-app", require_current=True)
 
     def test_pr_cannot_trigger_deployment(self):
         with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/heads/main"}, clear=True):
@@ -273,35 +218,56 @@ class DeploymentTests(unittest.TestCase):
             with patch.object(deploy, "gh"), self.assertRaisesRegex(RuntimeError, "restricted"):
                 deploy.apply(self.target, self.tag)
 
-    def test_manual_execution_reports_the_released_image_and_observed_ingress(self):
-        environment = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REPOSITORY": "example/repo", "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1", "GH_TOKEN": "source-token", "HARNESS_ACTIONS_TOKEN": "harness-token"}
-        tag = deploy.image_tag(environment)
+    def test_dispatch_confirms_exact_remote_run_and_workload_without_changing_bootstrap_settings(self):
+        env = self.release_environment()
+        tag = deploy.image_tag(env)
+        self.values["workload"]["containers"][0]["image"]["tag"] = tag
         self.values["ingresses"][0]["rules"][0]["host"] = "observed.example"
-        for branch in ["main", "master"]:
-            with self.subTest(branch=branch), patch.dict(os.environ, {**environment, "GITHUB_REF": f"refs/heads/{branch}"}, clear=True):
-                with patch.object(deploy, "gh", return_value=environment["GITHUB_SHA"]), patch.object(deploy, "DeployApi"):
-                    with patch.object(deploy, "deploy", return_value=self.values), patch("sys.stdout", new_callable=io.StringIO) as output:
-                        deploy.apply(self.target, tag)
-                self.assertIn(f"Harness main now records `{self.target['repository']}:{tag}`.", output.getvalue())
-                self.assertIn("https://observed.example", output.getvalue())
-                self.assertNotIn(self.target["url"], output.getvalue())
-                self.assertIn("not verified by this job", output.getvalue())
+        def github(args, token):
+            if "POST" in args:
+                self.assertIn(f"repos/{deploy.HARNESS}/actions/workflows/release-workload-image.yml/dispatches", args)
+                for field in ["inputs[app]=my-app", "inputs[container]=app", f"inputs[tag]={tag}", "ref=main"]:
+                    self.assertIn(field, args)
+                self.assertEqual(token, "harness-fixture")
+                return '{"workflow_run_id": 12}'
+            if args[1].endswith("/actions/runs/12"):
+                self.assertEqual(token, "read-fixture")
+                return '{"status":"completed","conclusion":"success"}'
+            self.assertEqual(token, "read-fixture")
+            return json.dumps(self.values)
+        with patch.dict(os.environ, env), patch.object(deploy, "check_requests"), patch.object(deploy, "gh", side_effect=github):
+            with patch.object(deploy.release_policy, "recheck", return_value=True), patch("sys.stdout", new_callable=io.StringIO) as output:
+                deploy.apply(self.target, tag)
+            self.assertIn(f"Harness main records `{self.target['repository']}:{tag}`", output.getvalue())
+            self.assertIn("https://observed.example", output.getvalue())
+            self.assertIn("/actions/runs/12", output.getvalue())
 
-    def test_stale_push_reports_a_skipped_deployment(self):
-        environment = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "example/My_App", "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1", "GH_TOKEN": "dummy"}
-        with patch.dict(os.environ, environment, clear=True), patch.object(deploy, "gh", return_value="b" * 40):
-            with patch.object(deploy, "DeployApi"), patch("sys.stdout", new_callable=io.StringIO) as output:
-                deploy.apply(self.target, deploy.image_tag(environment))
-        self.assertIn("Skipping deployment because this commit is no longer the branch head.", output.getvalue())
+    def test_ambiguous_dispatch_failed_run_timeouts_and_unobserved_tags_are_not_retried(self):
+        env = self.release_environment()
+        tag = deploy.image_tag(env)
+        failures = [
+            ([TimeoutError("uncertain")], TimeoutError),
+            (["{}"], KeyError),
+            (['{"workflow_run_id": true}'], RuntimeError),
+            (['{"workflow_run_id": 12}', '{"status":"completed","conclusion":"failure"}'], RuntimeError),
+            (['{"workflow_run_id": 12}', '{"status":"in_progress"}'], RuntimeError),
+            (['{"workflow_run_id": 12}', '{"status":"completed","conclusion":"success"}', json.dumps(self.values)], RuntimeError),
+        ]
+        with patch.dict(os.environ, env), patch.object(deploy, "check_requests"), patch.object(deploy.time, "sleep"):
+            with patch.object(deploy.release_policy, "recheck", return_value=True), patch.object(deploy, "POLL_ATTEMPTS", 1):
+                for responses, error in failures:
+                    with self.subTest(responses=responses), patch.object(deploy, "gh", side_effect=responses) as api:
+                        with self.assertRaises(error):
+                            deploy.apply(self.target, tag)
+                        self.assertEqual(sum("POST" in call.args[0] for call in api.call_args_list), 1)
 
     def test_mismatched_commit_run_or_attempt_is_rejected(self):
-        environment = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}
+        environment = self.release_environment()
         tags = ["sha-previous", "sha-" + "b" * 40 + "-run-42-1", "sha-" + "a" * 40 + "-run-43-1", "sha-" + "a" * 40 + "-run-42-2"]
         for tag in tags:
             with self.subTest(tag=tag), patch.dict(os.environ, environment, clear=True):
-                with patch.object(deploy, "gh"), patch.object(deploy, "DeployApi"):
-                    with self.assertRaisesRegex(ValueError, "IMAGE_TAG must match"):
-                        deploy.apply(self.target, tag)
+                with self.assertRaisesRegex(ValueError, "IMAGE_TAG must match"):
+                    deploy.apply(self.target, tag)
 
     def test_image_tags_reject_invalid_run_counters_and_excessive_length(self):
         environment = {"GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}
