@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import time
+from urllib.request import urlopen
 
 import ci
 import release_policy
@@ -190,6 +191,13 @@ def harness_tag(app, settings):
     return current_image(harness_values(app), target)
 
 
+def source_run(run_id, attempt):
+    # Public run metadata also works in the selection job with contents:read only.
+    url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run_id}/attempts/{attempt}"
+    with urlopen(url, timeout=30) as response:
+        return json.load(response)
+
+
 def latest_main():
     subprocess.run(["git", "fetch", "--quiet", "--no-tags", "origin", "refs/heads/main"], check=True)
     return ci.commit_sha(subprocess.check_output(["git", "rev-parse", "FETCH_HEAD"], text=True).strip())
@@ -230,7 +238,7 @@ def apply(target, tag):
         raise RuntimeError("Deployment is restricted to trusted main")
     if tag != image_tag(os.environ):
         raise ValueError("IMAGE_TAG must match this GitHub commit, run ID and attempt.")
-    if not release_policy.recheck(os.environ, harness_tag, latest_main):
+    if not release_policy.recheck(os.environ, harness_tag, latest_main, source_run):
         summary("Skipping release after rechecking main and the workload.")
         return
     token = os.environ.get("HARNESS_ACTIONS_TOKEN")
@@ -247,17 +255,17 @@ def apply(target, tag):
     if type(run_id) is not int or run_id <= 0:
         raise RuntimeError("Dispatch response has no valid run ID; inspect the harness before retrying")
     summary(f"Harness run: https://github.com/{HARNESS}/actions/runs/{run_id}")
-    values = wait_for_release(run_id, target, tag)
+    values = wait_for_release(run_id, token, target, tag)
     summary(f"Harness main records `{target['repository']}:{tag}`. Verify Argo CD and Pod readiness in the cluster.")
     for url in application_urls(values):
         summary(url)
 
 
-def wait_for_release(run_id, target, tag):
+def wait_for_release(run_id, token, target, tag):
     completed = False
     for _ in range(POLL_ATTEMPTS):
         if not completed:
-            run = json.loads(gh(["api", f"repos/{HARNESS}/actions/runs/{run_id}"], os.environ["GH_TOKEN"]))
+            run = json.loads(gh(["api", f"repos/{HARNESS}/actions/runs/{run_id}"], token))
             completed = run["status"] == "completed"
             if completed and run["conclusion"] != "success":
                 raise RuntimeError(f"Harness run {run_id} ended with {run['conclusion']}")
@@ -290,12 +298,13 @@ def main():
     parser.add_argument("command", choices=["metadata", "plan", "select", "guard", "apply"])
     arguments = parser.parse_args()
     if arguments.command == "select":
-        plan = release_policy.add_releases(json.load(sys.stdin), os.environ, harness_tag,
-                                           lambda: subprocess.check_output(["git", "rev-parse", "origin/main"], text=True).strip())
+        plan = release_policy.add_releases(
+            json.load(sys.stdin), os.environ, harness_tag,
+            lambda: subprocess.check_output(["git", "rev-parse", "origin/main"], text=True).strip(), source_run)
         print(json.dumps(plan, separators=(",", ":")))
         return
     if arguments.command == "guard":
-        eligible = release_policy.recheck(os.environ, harness_tag, latest_main)
+        eligible = release_policy.recheck(os.environ, harness_tag, latest_main, source_run)
         if eligible:
             check_requests(os.environ["APP_NAME"])
         else:

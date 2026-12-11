@@ -12,9 +12,11 @@
 
 기본 수동 실행은 `operation=verify`, 앱 입력은 공란이다. 전체 앱을 검증한다. PR·포크·다른 브랜치에는 운영 자격을 발급하지 않는다. 두 앱이 모두 `off`면 하네스 조회·SMS 호출·레지스트리 게시 없이 기존 검증만 실행한다.
 
-각 `auto` 앱의 하네스 `main:workloads/<app>/values.json`에서 컨테이너 `app`의 저장소와 태그 `sha-<40자리 SHA>-run-<실행 ID>-<시도>`를 읽는다. 그 SHA부터 후보까지 `git diff --no-renames --name-only -z`로 비교한다. `apps/<등록 앱>/` 아래 경로는 해당 앱, 나머지는 루트 Markdown과 `platform/`을 포함해 모든 활성 앱에 해당한다. 삭제·이동은 양쪽 경로를 고려한다. 운영 SHA가 모노레포의 해당 앱에 속해야 한다. 단일 앱 이력의 태그는 첫 수동 전환에서만 허용한다.
+각 `auto` 앱의 하네스 `main:workloads/<app>/values.json`에서 컨테이너 `app`의 저장소와 태그 `sha-<40자리 SHA>-run-<실행 ID>-<시도>`를 읽는다. 그 SHA부터 후보까지 `git diff --no-renames --name-only -z`로 비교한다. `apps/<등록 앱>/` 아래 경로는 해당 앱, 나머지는 루트 Markdown과 `platform/`을 포함해 모든 활성 앱에 해당한다. 삭제·이동은 양쪽 경로를 고려한다. 운영 SHA가 모노레포의 해당 앱에 속해야 한다. 첫 수동 전환에서는 배포 후보의 조상으로 이관된 단일 앱 커밋도 허용한다.
 
 배포 대상은 push 자체의 일반 검증 대상과 함께 빌드한다. 모든 검증이 성공하면 앱별 큐에서 최신 `main`의 등록·모드·변경과 하네스 태그를 다시 확인한다. 다른 앱만 앞섰으면 진행하고, 같은 앱·공통 경로가 앞섰거나 같은 소스 또는 더 새 소스가 이미 반영됐으면 건너뛴다. 판독할 수 없는 기준·분기된 이력·저장소 불일치는 실패 처리한다. [선택과 재확인](../delivery/release_policy.py) · [CI](../.github/workflows/ci.yml)
+
+동일 SHA 수동 재빌드는 이미 배포된 실행의 재시도면 건너뛴다. 별도 실행이면 태그의 실행 ID·시도로 공개 실행 기록을 읽고, 같은 저장소·워크플로 ID·`main`·SHA에서 현재 실행의 `run_number`가 더 클 때만 게시한다. 기록이 없거나 신원을 확인할 수 없으면 중단한다.
 
 ## 한 앱씩 전환
 
@@ -52,7 +54,7 @@
    done
    ```
 
-3. 블로그의 `apps/notion-blog/deploy/release-mode`만 `bootstrap`으로 바꿔 `main`에 반영한다. 기존 워크로드와 이미지 저장소가 맞는지 확인하고 한 번 실행한다. 실행 요약에서 게시한 이미지 태그·manifest digest·하네스 실행 URL을 기록한다.
+3. 블로그의 `apps/notion-blog/deploy/release-mode`만 `bootstrap`으로 바꿔 `main`에 반영한다. 기존 워크로드·이미지 저장소를 대조하고, 태그에서 읽은 40자리 SHA가 배포 후보의 조상인지 `git merge-base --is-ancestor "$DEPLOYED_SHA" "$CANDIDATE_SHA"`로 확인한다. 커밋이 없거나 분기됐으면 기존 운영 코드와 이력을 먼저 확인·이관한다. 조건이 맞으면 한 번 실행하고 요약에서 이미지 태그·manifest digest·하네스 실행 URL을 기록한다.
 
    ```bash
    gh workflow run ci.yml --repo "$APPS" --ref main -f operation=bootstrap -f app="$APP"
@@ -64,7 +66,7 @@
 
 ## 운영 반영 확인
 
-CI는 검증 job이 만든 `linux/amd64` 이미지를 같은 실행의 아티팩트에서 읽는다. 파일 체크섬, 앱·SHA·실행 레이블, 게시한 manifest의 config digest와 로드한 이미지 ID를 대조한다. 하네스 원격 실행의 성공과 `main` 태그까지 확인한다. **실제 운영 성공은 운영자가 기존 읽기 권한으로 Argo CD의 Synced·Healthy, 대상 Pod의 Ready와 manifest digest 일치를 확인한 시점이다.** 클러스터 자격은 CI에 넣지 않는다.
+CI는 검증 job이 만든 `linux/amd64` 이미지를 같은 실행의 아티팩트에서 읽는다. 파일 체크섬과 앱·SHA·실행 레이블을 확인한다. 게시한 manifest의 config digest가 검증한 `docker save` 아카이브에서 해당 태그의 config 바이트를 해시한 값과 일치해야 릴리스를 요청한다. 하네스 원격 실행의 성공과 `main` 태그까지 확인한다. **실제 운영 성공은 운영자가 기존 읽기 권한으로 Argo CD의 Synced·Healthy, 대상 Pod의 Ready와 manifest digest 일치를 확인한 시점이다.** 클러스터 자격은 CI에 넣지 않는다.
 
 `APP`, `HARNESS`는 위 값을 사용한다. `TAG`와 `DIGEST`는 확인할 실행 요약에 기록된 태그와 단일 플랫폼 manifest digest로 설정한다. 롤백 확인에는 복원 대상의 정상값을 쓴다. 각 명령이 성공해야 한다.
 

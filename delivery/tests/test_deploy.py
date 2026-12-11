@@ -231,7 +231,7 @@ class DeploymentTests(unittest.TestCase):
                 self.assertEqual(token, "harness-fixture")
                 return '{"workflow_run_id": 12}'
             if args[1].endswith("/actions/runs/12"):
-                self.assertEqual(token, "read-fixture")
+                self.assertEqual(token, "harness-fixture")
                 return '{"status":"completed","conclusion":"success"}'
             self.assertEqual(token, "read-fixture")
             return json.dumps(self.values)

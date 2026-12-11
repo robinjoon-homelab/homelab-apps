@@ -24,12 +24,13 @@ class ReleaseTests(GitFixture):
         self.environment = {
             "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main",
             "GITHUB_REPOSITORY_ID": "1490772404", "GITHUB_REPOSITORY_OWNER_ID": "328391212",
-            "GITHUB_RUN_ID": "9",
+            "GITHUB_RUN_ID": "9", "GITHUB_RUN_NUMBER": "20", "GITHUB_RUN_ATTEMPT": "1",
         }
         for app in self.apps:
             self.set_mode(app, "auto")
         self.enabled = self.commit()
         self.tags = {app: tag(self.enabled) for app in self.apps}
+        self.runs = {}
 
     def set_mode(self, app, mode):
         self.write(f"apps/{app}/deploy/release-mode", mode + "\n")
@@ -41,12 +42,20 @@ class ReleaseTests(GitFixture):
     def plan(self, base, sha, latest=None, **environment):
         env = {**self.environment, "GITHUB_SHA": sha, **environment}
         plan = ci.verification_plan(env["GITHUB_EVENT_NAME"], base, sha, "")
-        return policy.add_releases(plan, env, lambda app, _: self.tags[app], lambda: latest or sha)
+        return policy.add_releases(plan, env, lambda app, _: self.tags[app], lambda: latest or sha, self.read_run)
 
     def eligible(self, candidate, latest, app=BLOG, **environment):
         env = {**self.environment, "GITHUB_SHA": candidate, "APP_NAME": app,
                "REGISTRY_IMAGE": self.apps[app]["imageRepository"], **environment}
-        return policy.recheck(env, lambda app, _: self.tags[app], lambda: latest)
+        return policy.recheck(env, lambda app, _: self.tags[app], lambda: latest, self.read_run)
+
+    def read_run(self, run_id, attempt):
+        return self.runs[int(run_id), int(attempt)]
+
+    def run_metadata(self, run_id, number, attempt=1, event="workflow_dispatch"):
+        return {"id": run_id, "run_attempt": attempt, "run_number": number, "workflow_id": 700,
+                "path": ".github/workflows/ci.yml", "event": event, "head_branch": "main", "head_sha": self.enabled,
+                "repository": {"id": 1490772404}, "head_repository": {"id": 1490772404}}
 
     def assert_selection(self, plan, releases, verify):
         self.assertCountEqual([row["app"] for row in plan["releases"]], releases)
@@ -128,10 +137,33 @@ class ReleaseTests(GitFixture):
 
     def test_rebuild_same_sha_is_scoped_and_an_older_or_retried_run_cannot_overwrite(self):
         manual = {"GITHUB_EVENT_NAME": "workflow_dispatch", "OPERATION": "rebuild", "REQUESTED_APP": BLOG}
+        self.runs[9, 1] = self.run_metadata(9, 20)
+        self.runs[80, 1] = self.run_metadata(80, 19, event="push")
+        self.tags[BLOG] = tag(self.enabled, 80)
         self.assert_selection(self.plan("", self.enabled, **manual), [BLOG], [BLOG])
-        for deployed_run in (9, 10):
-            self.tags[BLOG] = tag(self.enabled, deployed_run)
-            self.assertFalse(self.eligible(self.enabled, self.enabled, **manual))
+        self.assertTrue(self.eligible(self.enabled, self.enabled, **manual))
+        self.runs[2, 2] = self.run_metadata(2, 21, attempt=2)
+        self.tags[BLOG] = f"sha-{self.enabled}-run-2-2"
+        self.assertFalse(self.eligible(self.enabled, self.enabled, **manual))
+        self.runs[9, 2] = self.run_metadata(9, 20, attempt=2)
+        self.assertFalse(self.eligible(self.enabled, self.enabled, GITHUB_RUN_ATTEMPT="2", **manual))
+        self.tags[BLOG] = tag(self.enabled, 9)
+        self.assertFalse(self.eligible(self.enabled, self.enabled, GITHUB_RUN_ATTEMPT="2", **manual))
+
+    def test_same_sha_rebuild_refuses_mismatched_run_identity_or_unavailable_metadata(self):
+        manual = {"GITHUB_EVENT_NAME": "workflow_dispatch", "OPERATION": "rebuild", "REQUESTED_APP": BLOG}
+        self.runs[9, 1] = self.run_metadata(9, 20)
+        self.tags[BLOG] = tag(self.enabled)
+        for field, value in [("id", 19), ("run_attempt", 2), ("workflow_id", 701), ("head_sha", self.base),
+                             ("head_branch", "topic"), ("path", ".github/workflows/other.yml"),
+                             ("event", "pull_request"), ("run_number", 0), ("repository", {"id": 8}),
+                             ("head_repository", {"id": 8})]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.runs[1, 1] = {**self.run_metadata(1, 19), field: value}
+                self.eligible(self.enabled, self.enabled, **manual)
+        self.runs.clear()
+        with self.assertRaises(KeyError):
+            self.plan("", self.enabled, **manual)
 
     def test_select_guard_and_apply_use_local_main_and_an_existing_harness_workload(self):
         sha = self.change(f"apps/{BLOG}/source.kt")
@@ -156,6 +188,7 @@ if "POST" in args:
     Path("deployed").write_text(tag)
     print('{"workflow_run_id": 42}')
 elif args[-1].endswith("/actions/runs/42"):
+    assert os.environ["GH_TOKEN"] == "fixture-harness"
     print('{"status":"completed","conclusion":"success"}')
 elif "artifacts?" in args[-1]:
     active = "release-intent" in args[-1] and Path("intent").exists()
@@ -184,22 +217,30 @@ else:
         self.assertEqual(deployed.read_text(), tag(sha, 9))
         self.assertIn("Skipping", run("apply"))
 
-    def test_imported_single_repo_tree_and_missing_sha_only_allowed_for_stable_manual_bootstrap(self):
+    def test_bootstrap_requires_stable_imported_operating_commit(self):
         self.git("switch", "-q", "--orphan", "legacy")
         self.write("legacy.kt", "old standalone app")
         legacy = self.commit()
+        unmerged = self.change("legacy.kt")
         self.git("checkout", "-q", "--detach", self.enabled)
         self.git("merge", "--allow-unrelated-histories", "-qm", "Import legacy history", legacy)
         sha = self.change(f"apps/{BLOG}/candidate")
         manual = {"GITHUB_EVENT_NAME": "workflow_dispatch", "OPERATION": "bootstrap", "REQUESTED_APP": BLOG}
-        for base in [legacy, "f" * 40]:
-            self.tags[BLOG] = tag(base)
-            with self.assertRaisesRegex(ValueError, "no monorepo"):
-                self.plan("", sha)
+        self.tags[BLOG] = tag(legacy)
+        with self.assertRaisesRegex(ValueError, "no monorepo"):
+            self.plan("", sha)
         self.set_mode(BLOG, "bootstrap")
         candidate = self.commit()
+        for base in ["f" * 40, unmerged]:
+            self.tags[BLOG] = tag(base)
+            with self.subTest(base=base), self.assertRaises(ValueError):
+                self.plan("", candidate, **manual)
+            with self.assertRaises(ValueError):
+                self.eligible(candidate, candidate, PREVIOUS_TAG=tag(legacy), **manual)
+        self.tags[BLOG] = tag(legacy)
         self.assert_selection(self.plan("", candidate, **manual), [BLOG], [BLOG])
         self.assertTrue(self.eligible(candidate, candidate, PREVIOUS_TAG=self.tags[BLOG], **manual))
+        self.tags[BLOG] = tag(legacy, 2)
         with self.assertRaisesRegex(ValueError, "changed since selection"):
             self.eligible(candidate, candidate, PREVIOUS_TAG=tag(legacy), **manual)
         self.tags[BLOG] = tag(candidate, 9)

@@ -60,7 +60,33 @@ def current_registration(app, operation, candidate, latest):
     return apps
 
 
-def should_release(app, apps, operation, candidate, latest, tag, run_id):
+def newer_rebuild(environment, previous_id, previous_attempt, read_run):
+    current_id = environment["GITHUB_RUN_ID"]
+    if current_id == previous_id:
+        return False  # Rerunning a deployed workflow keeps its run number.
+
+    def verified_attempt(run_id, attempt):
+        run = read_run(run_id, attempt)
+        if (str(run["id"]) != run_id or str(run["run_attempt"]) != attempt
+                or str(run["repository"]["id"]) != environment["GITHUB_REPOSITORY_ID"]
+                or str(run["head_repository"]["id"]) != environment["GITHUB_REPOSITORY_ID"]
+                or run["path"] not in (".github/workflows/ci.yml", ".github/workflows/ci.yml@refs/heads/main")
+                or run["event"] not in ("push", "workflow_dispatch") or run["head_branch"] != "main"
+                or run["head_sha"] != environment["GITHUB_SHA"]
+                or type(run["workflow_id"]) is not int or run["workflow_id"] <= 0
+                or type(run["run_number"]) is not int or run["run_number"] <= 0):
+            raise ValueError(f"Cannot verify CI identity for run {run_id}, attempt {attempt}")
+        return run
+
+    current = verified_attempt(current_id, environment["GITHUB_RUN_ATTEMPT"])
+    previous = verified_attempt(previous_id, previous_attempt)
+    if (current["event"] != "workflow_dispatch" or current["workflow_id"] != previous["workflow_id"]
+            or str(current["run_number"]) != environment["GITHUB_RUN_NUMBER"]):
+        raise ValueError("Cannot compare rebuilds across workflow identities")
+    return current["run_number"] > previous["run_number"]
+
+
+def should_release(app, apps, operation, candidate, latest, tag, environment, read_run):
     parsed = TAG.fullmatch(tag)
     if not parsed or len(tag) > 128 or parsed[1] == "0" * 40:
         raise ValueError(f"{app}: invalid deployed image tag")
@@ -68,19 +94,21 @@ def should_release(app, apps, operation, candidate, latest, tag, run_id):
     # The import preserved single-repo commits, so ancestry alone is insufficient.
     kind = subprocess.check_output(["git", "cat-file", "--batch-check=%(objecttype)"],
                                    input=base + "\n", text=True).strip()
-    if kind not in ("commit", f"{base} missing"):
-        raise ValueError(f"{app}: deployed SHA must identify a commit")
-    if kind != "commit" or not subprocess.check_output(["git", "ls-tree", base, "--", "delivery/apps.json"]):
-        if operation == "bootstrap":
-            return True
-        raise ValueError(f"{app}: deployed SHA has no monorepo registration")
+    if kind != "commit":
+        raise ValueError(f"{app}: deployed SHA is not a known commit; verify and import the deployed code first")
+    if not subprocess.check_output(["git", "ls-tree", base, "--", "delivery/apps.json"]):
+        if operation != "bootstrap":
+            raise ValueError(f"{app}: deployed SHA has no monorepo registration")
+        if not ancestor(base, candidate):
+            raise ValueError(f"{app}: deployed SHA is outside the candidate history; verify and import the deployed code first")
+        return True
     previous = ci.read_apps(base).get(app)
     if (not previous or previous["imageRepository"] != apps[app]["imageRepository"]
             or previous["releaseMode"] not in ("bootstrap", "auto") or not ancestor(base, latest)):
         raise ValueError(f"{app}: deployed SHA is not an enabled app in this main history")
     if base == candidate:
         # Only a fresh explicit rebuild can replace an already deployed SHA.
-        return operation == "rebuild" and int(run_id) > int(parsed[2])
+        return operation == "rebuild" and newer_rebuild(environment, parsed[2], parsed[3], read_run)
     if ancestor(candidate, base):
         return False
     if not ancestor(base, candidate):
@@ -90,7 +118,7 @@ def should_release(app, apps, operation, candidate, latest, tag, run_id):
     return operation == "rebuild" or affects(app, apps, base, candidate)
 
 
-def add_releases(plan, environment, read_tag, latest_main):
+def add_releases(plan, environment, read_tag, latest_main, read_run):
     candidate = ci.commit_sha(environment["GITHUB_SHA"])
     apps = ci.read_apps(candidate)
     requested = requested_apps(apps, environment)
@@ -104,7 +132,7 @@ def add_releases(plan, environment, read_tag, latest_main):
             if not current_registration(app, operation, candidate, latest):
                 continue
             tag = read_tag(app, apps[app])
-            if should_release(app, apps, operation, candidate, latest, tag, environment["GITHUB_RUN_ID"]):
+            if should_release(app, apps, operation, candidate, latest, tag, environment, read_run):
                 row = targets.setdefault(app, ci.verification_target(apps, app, candidate))
                 row["publish"] = True
                 releases.append({"app": app, "imageRepository": row["imageRepository"], "previous": tag})
@@ -113,7 +141,7 @@ def add_releases(plan, environment, read_tag, latest_main):
     return plan
 
 
-def recheck(environment, read_tag, latest_main):
+def recheck(environment, read_tag, latest_main, read_run):
     app = environment["APP_NAME"]
     candidate = ci.commit_sha(environment["GITHUB_SHA"])
     requested = requested_apps(ci.read_apps(candidate), environment)
@@ -127,7 +155,7 @@ def recheck(environment, read_tag, latest_main):
     if apps[app]["imageRepository"] != environment["REGISTRY_IMAGE"]:
         raise ValueError("Image repository differs from the registered app")
     tag = read_tag(app, apps[app])
-    eligible = should_release(app, apps, operation, candidate, latest, tag, environment["GITHUB_RUN_ID"])
+    eligible = should_release(app, apps, operation, candidate, latest, tag, environment, read_run)
     if eligible and operation == "bootstrap" and tag != environment["PREVIOUS_TAG"]:
         raise ValueError("Bootstrap workload changed since selection")
     return eligible

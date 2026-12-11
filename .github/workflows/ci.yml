@@ -191,6 +191,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+          persist-credentials: false
       - name: Check current registration, workload and outstanding releases inside the app queue
         id: guard
         run: python3 delivery/deploy.py guard
