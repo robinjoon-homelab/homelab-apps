@@ -10,10 +10,11 @@ import re
 import subprocess
 import sys
 import time
-from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import urlopen
 
-DEPLOY_API = "https://deploy.homelab.robinjoon.xyz"
+import ci
+import release_policy
+
 HARNESS = "robinjoon-homelab/Simple-K3S-Herness"
 POLL_ATTEMPTS = 60
 POLL_INTERVAL = 10
@@ -148,56 +149,6 @@ def creation_payload(target, tag):
     return payload
 
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        # Never forward the harness token to a redirect destination.
-        return None
-
-
-class DeployApi:
-    def __init__(self, token):
-        self.token = token
-        self.opener = build_opener(NoRedirect())
-
-    def request(self, method, path, payload=None):
-        body = None if payload is None else json.dumps(payload).encode()
-        request = Request(
-            DEPLOY_API + path,
-            data=body,
-            method=method,
-            headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
-        )
-        try:
-            with self.opener.open(request, timeout=30) as response:
-                result = json.load(response)
-                if not isinstance(result, dict):
-                    raise ValueError("Expected a JSON object.")
-                return result
-        except HTTPError as error:
-            error.close()
-            if method == "GET" and path.startswith("/v1/apps/") and error.code == 404:
-                return None
-            raise RuntimeError(f"Deploy API {method} {path} returned HTTP {error.code}.") from None
-        except (URLError, TimeoutError, ValueError):
-            raise RuntimeError(f"Deploy API {method} {path} failed; check availability and authentication.") from None
-
-
-def wait_for_creation(api, run_id):
-    if not isinstance(run_id, int) or isinstance(run_id, bool) or run_id <= 0:
-        raise RuntimeError("Deploy API returned an invalid workflow run ID.")
-    for _ in range(POLL_ATTEMPTS):
-        result = api.request("GET", f"/v1/runs/{run_id}")
-        state = result.get("state")
-        if not isinstance(state, str):
-            raise RuntimeError(f"Workload creation returned an invalid status; inspect harness Actions run {run_id}.")
-        if state in {"committed", "unchanged"}:
-            return
-        if state != "running":
-            raise RuntimeError(f"Workload creation failed; inspect harness Actions run {run_id}.")
-        time.sleep(POLL_INTERVAL)
-    raise RuntimeError(f"Timed out waiting for workload creation; inspect harness Actions run {run_id}.")
-
-
 def current_image(values, target):
     workload = values.get("workload") if isinstance(values, dict) else None
     if not isinstance(workload, dict) or not isinstance(workload.get("containers"), list):
@@ -215,26 +166,6 @@ def current_image(values, target):
     return image["tag"]
 
 
-def deploy(api, target, tag, release):
-    path = f"/v1/apps/{target['app']}"
-    values = api.request("GET", path)
-    if values is None:
-        result = api.request("POST", path, creation_payload(target, tag))
-        wait_for_creation(api, result.get("runId"))
-        values = api.request("GET", path)
-        if values is None:
-            raise RuntimeError("Creation finished but the workload is missing from harness main.")
-    if current_image(values, target) == tag:
-        return values
-    release(target["app"], tag)
-    for _ in range(POLL_ATTEMPTS):
-        values = api.request("GET", path)
-        if values is not None and current_image(values, target) == tag:
-            return values
-        time.sleep(POLL_INTERVAL)
-    raise RuntimeError("Timed out waiting for the image tag commit; inspect the harness release workflow.")
-
-
 def gh(arguments, token):
     result = subprocess.run(
         ["gh", *arguments],
@@ -248,34 +179,102 @@ def gh(arguments, token):
     return result.stdout.strip()
 
 
+def harness_values(app):
+    # The Contents API resolves main for each GET. A missing workload fails closed.
+    data = gh(["api", f"repos/{HARNESS}/contents/workloads/{app}/values.json?ref=main",
+               "-H", "Accept: application/vnd.github.raw+json"], os.environ["GH_TOKEN"])
+    return json.loads(data)
+
+
+def harness_tag(app, settings):
+    target = identity({**os.environ, "APP_NAME": app, "REGISTRY_IMAGE": settings["imageRepository"]})
+    return current_image(harness_values(app), target)
+
+
+def source_run(run_id, attempt):
+    # Public run metadata also works in the selection job with contents:read only.
+    url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run_id}/attempts/{attempt}"
+    with urlopen(url, timeout=30) as response:
+        return json.load(response)
+
+
+def latest_main():
+    subprocess.run(["git", "fetch", "--quiet", "--no-tags", "origin", "refs/heads/main"], check=True)
+    return ci.commit_sha(subprocess.check_output(["git", "rev-parse", "FETCH_HEAD"], text=True).strip())
+
+
+def check_requests(app, require_current=False):
+    # An immutable intent precedes each POST. Even a cancelled runner leaves it behind.
+    token = os.environ["GH_TOKEN"]
+    repo = os.environ["GITHUB_REPOSITORY"]
+
+    def runs_with_artifact(name):
+        pages = json.loads(gh(["api", "--paginate", "--slurp",
+                               f"repos/{repo}/actions/artifacts?name={name}-{app}&per_page=100"], token))
+        return {artifact["workflow_run"]["id"] for page in pages for artifact in page["artifacts"]
+                if not artifact["expired"] and artifact["workflow_run"]["head_branch"] == "main"
+                and str(artifact["workflow_run"]["head_repository_id"]) == os.environ["GITHUB_REPOSITORY_ID"]}
+    pending = runs_with_artifact("release-intent") - runs_with_artifact("release-settled")
+    if require_current:
+        current = int(os.environ["GITHUB_RUN_ID"])
+        if current not in pending:
+            raise RuntimeError("The request receipt is not visible; inspect the run before retrying")
+        pending.remove(current)
+    for run_id in pending:
+        run = json.loads(gh(["api", f"repos/{repo}/actions/runs/{run_id}"], token))
+        if run["event"] in ("push", "workflow_dispatch") and run["path"].split("@")[0] == ".github/workflows/ci.yml":
+            raise RuntimeError(f"{app}: unresolved release intent in source run {run_id}; follow the recovery runbook")
+
+
+def summary(message):
+    print(message, flush=True)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as output:
+            print(message, file=output)
+
+
 def apply(target, tag):
-    if os.environ.get("GITHUB_EVENT_NAME") not in {"push", "workflow_dispatch"} or os.environ.get("GITHUB_REF") not in {"refs/heads/main", "refs/heads/master"}:
-        raise RuntimeError("Deployment is restricted to push or manual jobs on main or master.")
+    if not release_policy.trusted(os.environ):
+        raise RuntimeError("Deployment is restricted to trusted main")
     if tag != image_tag(os.environ):
         raise ValueError("IMAGE_TAG must match this GitHub commit, run ID and attempt.")
-    branch = os.environ["GITHUB_REF"].removeprefix("refs/heads/")
-    latest = gh(["api", f"repos/{os.environ['GITHUB_REPOSITORY']}/git/ref/heads/{branch}", "--jq", ".object.sha"], os.environ["GH_TOKEN"])
-    if latest != os.environ.get("GITHUB_SHA"):
-        print("Skipping deployment because this commit is no longer the branch head.")
+    if not release_policy.recheck(os.environ, harness_tag, latest_main, source_run):
+        summary("Skipping release after rechecking main and the workload.")
         return
-    token = os.environ.get("HARNESS_ACTIONS_TOKEN", "")
+    token = os.environ.get("HARNESS_ACTIONS_TOKEN")
     if not token:
-        raise RuntimeError("HARNESS_ACTIONS_TOKEN is missing; configure this workflow's harness credentials.")
+        raise ValueError("SMS did not provide HARNESS_ACTIONS_TOKEN")
+    check_requests(target["app"], require_current=True)
+    workflow = f"repos/{HARNESS}/actions/workflows/release-workload-image.yml"
+    # Request the exact remote run ID. Never retry the POST on an ambiguous response.
+    result = json.loads(gh(["api", "--method", "POST", f"{workflow}/dispatches",
+                            "-H", "X-GitHub-Api-Version: 2022-11-28", "-f", "ref=main",
+                            "-F", "return_run_details=true", "-f", f"inputs[app]={target['app']}",
+                            "-f", "inputs[container]=app", "-f", f"inputs[tag]={tag}"], token))
+    run_id = result["workflow_run_id"]
+    if type(run_id) is not int or run_id <= 0:
+        raise RuntimeError("Dispatch response has no valid run ID; inspect the harness before retrying")
+    summary(f"Harness run: https://github.com/{HARNESS}/actions/runs/{run_id}")
+    values = wait_for_release(run_id, token, target, tag)
+    summary(f"Harness main records `{target['repository']}:{tag}`. Verify Argo CD and Pod readiness in the cluster.")
+    for url in application_urls(values):
+        summary(url)
 
-    def release(app, image_tag):
-        gh([
-            "workflow", "run", "release-workload-image.yml", "--repo", HARNESS, "--ref", "main",
-            "-f", f"app={app}", "-f", "container=app", "-f", f"tag={image_tag}",
-        ], token)
 
-    values = deploy(DeployApi(token), target, tag, release)
-    urls = application_urls(values)
-    address = "Application URLs: " + ", ".join(urls) if urls else "No public ingress is declared."
-    message = f"Harness main now records `{target['repository']}:{tag}`.\n\n{address}\n\nArgo CD synchronization, DNS/TLS and Pod readiness are not verified by this job.\n"
-    print(message)
-    if os.environ.get("GITHUB_STEP_SUMMARY"):
-        with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
-            summary.write(message)
+def wait_for_release(run_id, token, target, tag):
+    completed = False
+    for _ in range(POLL_ATTEMPTS):
+        if not completed:
+            run = json.loads(gh(["api", f"repos/{HARNESS}/actions/runs/{run_id}"], token))
+            completed = run["status"] == "completed"
+            if completed and run["conclusion"] != "success":
+                raise RuntimeError(f"Harness run {run_id} ended with {run['conclusion']}")
+        if completed:
+            values = harness_values(target["app"])
+            if current_image(values, target) == tag:
+                return values
+        time.sleep(POLL_INTERVAL)
+    raise RuntimeError(f"Timed out confirming harness run {run_id} and the workload tag; inspect before retrying")
 
 
 def application_urls(values):
@@ -296,9 +295,24 @@ def application_urls(values):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["metadata", "plan", "apply"])
+    parser.add_argument("command", choices=["metadata", "plan", "select", "guard", "apply"])
     arguments = parser.parse_args()
-    target = configuration(os.environ)
+    if arguments.command == "select":
+        plan = release_policy.add_releases(
+            json.load(sys.stdin), os.environ, harness_tag,
+            lambda: subprocess.check_output(["git", "rev-parse", "origin/main"], text=True).strip(), source_run)
+        print(json.dumps(plan, separators=(",", ":")))
+        return
+    if arguments.command == "guard":
+        eligible = release_policy.recheck(os.environ, harness_tag, latest_main, source_run)
+        if eligible:
+            check_requests(os.environ["APP_NAME"])
+        else:
+            summary("Skipping release after rechecking main and the workload.")
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+            print(f"eligible={str(eligible).lower()}", file=output)
+        return
+    target = configuration(os.environ) if arguments.command == "plan" else identity(os.environ)
     if arguments.command == "plan":
         print(json.dumps(creation_payload(target, os.environ.get("IMAGE_TAG", "preview")), indent=2))
     elif arguments.command == "metadata":
@@ -309,13 +323,12 @@ def main():
                 output.write(f"{key}={value}\n")
     else:
         tag = os.environ.get("IMAGE_TAG", "")
-        creation_payload(target, tag)
         apply(target, tag)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (KeyError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+    except (KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         print(f"Deployment failed: {error}", file=sys.stderr)
         sys.exit(1)

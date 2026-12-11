@@ -12,7 +12,7 @@ BLOG = "notion-blog"
 SCRAPER = "scraping-platform"
 
 
-class CiTests(unittest.TestCase):
+class GitFixture(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -61,6 +61,8 @@ class CiTests(unittest.TestCase):
                           "--head", source, "--merge", merge)
         return merge, json.loads(result.stdout)
 
+
+class CiTests(GitFixture):
     def test_app_changes_and_deletions_use_both_push_endpoints(self):
         base = self.base
         for app in self.apps:

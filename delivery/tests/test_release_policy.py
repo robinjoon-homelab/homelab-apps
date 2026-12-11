@@ -1,0 +1,264 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from test_ci import BLOG, SCRAPER, DELIVERY, GitFixture
+
+sys.path.insert(0, str(DELIVERY))
+import ci
+import release_policy as policy
+
+
+def tag(sha, run=1):
+    return f"sha-{sha}-run-{run}-1"
+
+
+class ReleaseTests(GitFixture):
+    def setUp(self):
+        super().setUp()
+        cwd = os.getcwd()
+        os.chdir(self.root)
+        self.addCleanup(os.chdir, cwd)
+        self.environment = {
+            "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main",
+            "GITHUB_REPOSITORY_ID": "1490772404", "GITHUB_REPOSITORY_OWNER_ID": "328391212",
+            "GITHUB_RUN_ID": "9", "GITHUB_RUN_NUMBER": "20", "GITHUB_RUN_ATTEMPT": "1",
+        }
+        for app in self.apps:
+            self.set_mode(app, "auto")
+        self.enabled = self.commit()
+        self.tags = {app: tag(self.enabled) for app in self.apps}
+        self.runs = {}
+
+    def set_mode(self, app, mode):
+        self.write(f"apps/{app}/deploy/release-mode", mode + "\n")
+
+    def change(self, path):
+        self.write(path, self.git("rev-parse", "HEAD"))
+        return self.commit()
+
+    def plan(self, base, sha, latest=None, **environment):
+        env = {**self.environment, "GITHUB_SHA": sha, **environment}
+        plan = ci.verification_plan(env["GITHUB_EVENT_NAME"], base, sha, "")
+        return policy.add_releases(plan, env, lambda app, _: self.tags[app], lambda: latest or sha, self.read_run)
+
+    def eligible(self, candidate, latest, app=BLOG, **environment):
+        env = {**self.environment, "GITHUB_SHA": candidate, "APP_NAME": app,
+               "REGISTRY_IMAGE": self.apps[app]["imageRepository"], **environment}
+        return policy.recheck(env, lambda app, _: self.tags[app], lambda: latest, self.read_run)
+
+    def read_run(self, run_id, attempt):
+        return self.runs[int(run_id), int(attempt)]
+
+    def run_metadata(self, run_id, number, attempt=1, event="workflow_dispatch"):
+        return {"id": run_id, "run_attempt": attempt, "run_number": number, "workflow_id": 700,
+                "path": ".github/workflows/ci.yml", "event": event, "head_branch": "main", "head_sha": self.enabled,
+                "repository": {"id": 1490772404}, "head_repository": {"id": 1490772404}}
+
+    def assert_selection(self, plan, releases, verify):
+        self.assertCountEqual([row["app"] for row in plan["releases"]], releases)
+        self.assertCountEqual([row["app"] for row in plan["targets"] if row.get("publish")], releases)
+        self.assertCountEqual([row["app"] for row in plan["targets"]], verify)
+
+    def test_release_paths_include_guides_shared_unknown_paths_and_both_sides_of_a_move(self):
+        previous = self.enabled
+        for path, owners in [
+            (f"apps/{BLOG}/README.md", [BLOG]), (f"apps/{SCRAPER}/docs/howto.md", [SCRAPER]),
+            ("docs/guide.md", [BLOG, SCRAPER]), ("README.md", [BLOG, SCRAPER]),
+            ("platform/postgres-test-support/x", [BLOG, SCRAPER]), ("apps/unregistered/a", [BLOG, SCRAPER]),
+            ("new-directory/nested", [BLOG, SCRAPER]),
+        ]:
+            with self.subTest(path=path):
+                sha = self.change(path)
+                self.assert_selection(self.plan(previous, sha), owners, owners)
+                self.tags.update({owner: tag(sha) for owner in owners})
+                previous = sha
+        self.git("mv", f"apps/{BLOG}/source.kt", f"apps/{SCRAPER}/moved\nsource.kt")
+        self.assert_selection(self.plan(previous, self.commit()), [BLOG, SCRAPER], [BLOG, SCRAPER])
+
+    def test_backlog_is_verified_and_other_app_push_does_not_cancel_the_first_release(self):
+        a = self.change(f"apps/{BLOG}/source.kt")
+        b = self.change(f"apps/{SCRAPER}/source.kt")
+        self.assert_selection(self.plan(a, b), [BLOG, SCRAPER], [BLOG, SCRAPER])
+        self.assertTrue(self.eligible(a, b))
+        self.tags[BLOG] = tag(a)
+        self.assert_selection(self.plan(a, b), [SCRAPER], [SCRAPER])
+        self.tags[BLOG] = tag(b)
+        self.assertFalse(self.eligible(a, b))
+        self.tags[SCRAPER] = tag(b)
+        self.assert_selection(self.plan(a, b), [], [SCRAPER])
+
+    def test_newer_relevant_commit_shutdown_and_removed_registration_skip_before_harness_read(self):
+        a = self.change(f"apps/{BLOG}/source.kt")
+        self.tags.clear()
+        for path in [f"apps/{BLOG}/new", "root-file"]:
+            self.assertFalse(self.eligible(a, self.change(path)))
+        self.set_mode(BLOG, "off")
+        self.assertFalse(self.eligible(a, self.commit()))
+        self.write("delivery/apps.json", json.dumps({SCRAPER: self.apps[SCRAPER]}))
+        self.assertFalse(self.eligible(a, self.commit()))
+
+    def test_mode_switch_of_one_app_leaves_other_active_app_alone(self):
+        for state in ["off", "bootstrap", "auto"]:
+            before = self.git("rev-parse", "HEAD")
+            self.set_mode(SCRAPER, state)
+            after = self.commit()
+            releases = [SCRAPER] if state == "auto" else []
+            self.assert_selection(self.plan(before, after), releases, [SCRAPER])
+            if state == "bootstrap":
+                self.tags[SCRAPER] = tag(after)
+
+    def test_pr_forks_other_branches_verify_only_and_all_off_never_lookup_workloads(self):
+        self.tags.clear()
+        sha = self.change(f"apps/{BLOG}/source.kt")
+        for environment in [{"GITHUB_EVENT_NAME": "pull_request"}, {"GITHUB_REF": "refs/heads/master"},
+                            {"GITHUB_REPOSITORY_ID": "42"}, {"GITHUB_REPOSITORY_OWNER_ID": "42"}]:
+            self.assert_selection(self.plan(self.enabled, sha, **environment), [], [BLOG])
+        self.assert_selection(self.plan(self.enabled, sha, GITHUB_EVENT_NAME="workflow_dispatch"), [], [BLOG, SCRAPER])
+        # The fixture's first tree contains no release-mode files.
+        self.assert_selection(self.plan("", self.base), [], [BLOG, SCRAPER])
+        for app in self.apps:
+            self.set_mode(app, "off")
+        self.assert_selection(self.plan(sha, self.commit()), [], [BLOG, SCRAPER])
+
+    def test_invalid_modes_inputs_and_untrusted_manual_requests_fail_closed(self):
+        self.tags.clear()
+        dispatch = {"GITHUB_EVENT_NAME": "workflow_dispatch", "OPERATION": "rebuild", "REQUESTED_APP": BLOG}
+        for override in [{"REQUESTED_APP": "undeclared"}, {"OPERATION": "other"}, {"OPERATION": "verify"},
+                         {"OPERATION": "bootstrap"}, {"GITHUB_REF": "refs/heads/topic"},
+                         {"GITHUB_EVENT_NAME": "push"}, {"GITHUB_REPOSITORY_ID": "1"}]:
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                self.plan("", self.enabled, **{**dispatch, **override})
+        self.set_mode(BLOG, "automatic")
+        with self.assertRaises(ValueError):
+            self.plan("", self.commit())
+
+    def test_rebuild_same_sha_is_scoped_and_an_older_or_retried_run_cannot_overwrite(self):
+        manual = {"GITHUB_EVENT_NAME": "workflow_dispatch", "OPERATION": "rebuild", "REQUESTED_APP": BLOG}
+        self.runs[9, 1] = self.run_metadata(9, 20)
+        self.runs[80, 1] = self.run_metadata(80, 19, event="push")
+        self.tags[BLOG] = tag(self.enabled, 80)
+        self.assert_selection(self.plan("", self.enabled, **manual), [BLOG], [BLOG])
+        self.assertTrue(self.eligible(self.enabled, self.enabled, **manual))
+        self.runs[2, 2] = self.run_metadata(2, 21, attempt=2)
+        self.tags[BLOG] = f"sha-{self.enabled}-run-2-2"
+        self.assertFalse(self.eligible(self.enabled, self.enabled, **manual))
+        self.runs[9, 2] = self.run_metadata(9, 20, attempt=2)
+        self.assertFalse(self.eligible(self.enabled, self.enabled, GITHUB_RUN_ATTEMPT="2", **manual))
+        self.tags[BLOG] = tag(self.enabled, 9)
+        self.assertFalse(self.eligible(self.enabled, self.enabled, GITHUB_RUN_ATTEMPT="2", **manual))
+
+    def test_same_sha_rebuild_refuses_mismatched_run_identity_or_unavailable_metadata(self):
+        manual = {"GITHUB_EVENT_NAME": "workflow_dispatch", "OPERATION": "rebuild", "REQUESTED_APP": BLOG}
+        self.runs[9, 1] = self.run_metadata(9, 20)
+        self.tags[BLOG] = tag(self.enabled)
+        for field, value in [("id", 19), ("run_attempt", 2), ("workflow_id", 701), ("head_sha", self.base),
+                             ("head_branch", "topic"), ("path", ".github/workflows/other.yml"),
+                             ("event", "pull_request"), ("run_number", 0), ("repository", {"id": 8}),
+                             ("head_repository", {"id": 8})]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.runs[1, 1] = {**self.run_metadata(1, 19), field: value}
+                self.eligible(self.enabled, self.enabled, **manual)
+        self.runs.clear()
+        with self.assertRaises(KeyError):
+            self.plan("", self.enabled, **manual)
+
+    def test_select_guard_and_apply_use_local_main_and_an_existing_harness_workload(self):
+        sha = self.change(f"apps/{BLOG}/source.kt")
+        self.git("branch", "-M", "main")
+        self.git("remote", "add", "origin", str(self.root))
+        self.git("fetch", "-q", "origin", "main")
+        env = {**os.environ, **self.environment, "GITHUB_SHA": sha, "GITHUB_RUN_ATTEMPT": "1",
+               "GITHUB_REPOSITORY": "fixture/apps", "REGISTRY_HOST": "registry.example",
+               "APP_NAME": BLOG, "REGISTRY_IMAGE": self.apps[BLOG]["imageRepository"],
+               "GH_TOKEN": "fixture-read", "HARNESS_ACTIONS_TOKEN": "fixture-harness",
+               "GITHUB_OUTPUT": str(self.root / "outputs"), "PATH": f"{self.root}:{os.environ['PATH']}"}
+        gh = self.root / "gh"
+        gh.write_text("""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+if "POST" in args:
+    assert os.environ["GH_TOKEN"] == "fixture-harness"
+    assert "inputs[app]=notion-blog" in args and "inputs[container]=app" in args
+    tag = next(arg.split("=", 1)[1] for arg in args if arg.startswith("inputs[tag]="))
+    assert tag == os.environ["IMAGE_TAG"]
+    Path("deployed").write_text(tag)
+    print('{"workflow_run_id": 42}')
+elif args[-1].endswith("/actions/runs/42"):
+    assert os.environ["GH_TOKEN"] == "fixture-harness"
+    print('{"status":"completed","conclusion":"success"}')
+elif "artifacts?" in args[-1]:
+    active = "release-intent" in args[-1] and Path("intent").exists()
+    run = {"id": 9, "head_branch": "main", "head_repository_id": 1490772404}
+    print(json.dumps([{"artifacts": [{"expired": False, "workflow_run": run}] if active else []}]))
+else:
+    assert os.environ["GH_TOKEN"] == "fixture-read" and args[0] == "api"
+    app = args[1].split("/workloads/")[1].split("/")[0]
+    image = {"repository": "registry.example/apps/" + app, "tag": Path("deployed").read_text()}
+    print(json.dumps({"workload": {"containers": [{"name": "app", "image": image}]}}))
+""")
+        gh.chmod(0o755)
+        deployed = Path("deployed")
+        deployed.write_text(tag(self.enabled))
+        def run(command, source=None):
+            return subprocess.run([sys.executable, DELIVERY / "deploy.py", command], env=env,
+                                  capture_output=True, text=True, input=source, check=True).stdout
+        plan = ci.verification_plan("push", self.enabled, sha, "")
+        selected = json.loads(run("select", json.dumps(plan)))
+        self.assert_selection(selected, [BLOG], [BLOG])
+        env.update(PREVIOUS_TAG=selected["releases"][0]["previous"], IMAGE_TAG=tag(sha, 9))
+        run("guard")
+        self.assertEqual(Path("outputs").read_text(), "eligible=true\n")
+        Path("intent").touch()
+        self.assertIn("actions/runs/42", run("apply"))
+        self.assertEqual(deployed.read_text(), tag(sha, 9))
+        self.assertIn("Skipping", run("apply"))
+
+    def test_bootstrap_requires_stable_imported_operating_commit(self):
+        self.git("switch", "-q", "--orphan", "legacy")
+        self.write("legacy.kt", "old standalone app")
+        legacy = self.commit()
+        unmerged = self.change("legacy.kt")
+        self.git("checkout", "-q", "--detach", self.enabled)
+        self.git("merge", "--allow-unrelated-histories", "-qm", "Import legacy history", legacy)
+        sha = self.change(f"apps/{BLOG}/candidate")
+        manual = {"GITHUB_EVENT_NAME": "workflow_dispatch", "OPERATION": "bootstrap", "REQUESTED_APP": BLOG}
+        self.tags[BLOG] = tag(legacy)
+        with self.assertRaisesRegex(ValueError, "no monorepo"):
+            self.plan("", sha)
+        self.set_mode(BLOG, "bootstrap")
+        candidate = self.commit()
+        for base in ["f" * 40, unmerged]:
+            self.tags[BLOG] = tag(base)
+            with self.subTest(base=base), self.assertRaises(ValueError):
+                self.plan("", candidate, **manual)
+            with self.assertRaises(ValueError):
+                self.eligible(candidate, candidate, PREVIOUS_TAG=tag(legacy), **manual)
+        self.tags[BLOG] = tag(legacy)
+        self.assert_selection(self.plan("", candidate, **manual), [BLOG], [BLOG])
+        self.assertTrue(self.eligible(candidate, candidate, PREVIOUS_TAG=self.tags[BLOG], **manual))
+        self.tags[BLOG] = tag(legacy, 2)
+        with self.assertRaisesRegex(ValueError, "changed since selection"):
+            self.eligible(candidate, candidate, PREVIOUS_TAG=tag(legacy), **manual)
+        self.tags[BLOG] = tag(candidate, 9)
+        self.assertFalse(self.eligible(candidate, candidate, PREVIOUS_TAG=tag(legacy), **manual))
+
+    def test_invalid_tag_wrong_repository_off_tree_and_divergent_history_fail_closed(self):
+        sha = self.change(f"apps/{BLOG}/source.kt")
+        for invalid in ["latest", "sha-xxx", tag("0" * 40), tag(self.git("rev-parse", "HEAD^{tree}")), tag(self.base)]:
+            self.tags[BLOG] = invalid
+            with self.assertRaises(ValueError):
+                self.eligible(sha, sha)
+        self.tags[BLOG] = tag(self.enabled)
+        with self.assertRaisesRegex(ValueError, "repository"):
+            self.eligible(sha, sha, REGISTRY_IMAGE="another/image")
+        self.git("checkout", "-q", "--detach", self.enabled)
+        other = self.change(f"apps/{BLOG}/fork")
+        self.tags[BLOG] = tag(other)
+        with self.assertRaisesRegex(ValueError, "history"):
+            self.eligible(sha, sha)
+        with self.assertRaisesRegex(ValueError, "outside"):
+            self.eligible(sha, other)
