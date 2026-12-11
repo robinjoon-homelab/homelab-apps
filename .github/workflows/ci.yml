@@ -8,12 +8,12 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Verify all apps, transfer one existing workload, or rebuild one auto app
+        description: Verify all apps or rebuild one auto app
         type: choice
         default: verify
-        options: [verify, bootstrap, rebuild]
+        options: [verify, rebuild]
       app:
-        description: Registered app ID for bootstrap or rebuild
+        description: Registered app ID for rebuild
         type: string
 
 permissions:
@@ -184,7 +184,6 @@ jobs:
     env:
       APP_NAME: ${{ matrix.app }}
       REGISTRY_IMAGE: ${{ matrix.imageRepository }}
-      PREVIOUS_TAG: ${{ matrix.previous }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -192,7 +191,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Check current registration, workload and outstanding releases inside the app queue
+      - name: Check current registration and workload inside the app queue
         id: guard
         run: python3 delivery/deploy.py guard
       - name: Download the verified image from this run
@@ -234,20 +233,12 @@ jobs:
         env:
           IMAGE: ${{ steps.metadata.outputs.image }}
         run: bash delivery/publish-image.sh push
-      - name: Record the request before dispatch
-        if: steps.guard.outputs.eligible == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: release-intent-${{ matrix.app }}
-          path: ${{ runner.temp }}/release.txt
-          if-no-files-found: error
-          retention-days: 90
       - name: Recheck main, release the existing workload and confirm harness main
         if: steps.guard.outputs.eligible == 'true'
         env:
           IMAGE_TAG: ${{ steps.metadata.outputs.tag }}
         run: python3 delivery/deploy.py apply
-      - name: Mark the request settled
+      - name: Save published image and digest as release evidence
         if: steps.guard.outputs.eligible == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

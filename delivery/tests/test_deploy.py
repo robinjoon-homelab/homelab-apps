@@ -186,27 +186,43 @@ class DeploymentTests(unittest.TestCase):
                 "GITHUB_REPOSITORY": "example/repo", "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "42",
                 "GITHUB_RUN_ATTEMPT": "1", "HARNESS_ACTIONS_TOKEN": "harness-fixture", "GH_TOKEN": "read-fixture"}
 
-    def test_request_receipt_blocks_unsettled_main_runs_and_requires_current_intent_to_dispatch(self):
-        def artifact(run):
-            return {"workflow_run": {"id": run, "head_branch": "main", "head_repository_id": 1490772404},
-                    "expired": False}
-        def read(args, token):
-            url = args[-1]
-            if "release-intent-my-app" in url:
-                return json.dumps([{"artifacts": [artifact(n) for n in intents]}])
-            if "release-settled-my-app" in url:
-                return json.dumps([{"artifacts": [artifact(n) for n in settled]}])
-            return json.dumps({"event": "pull_request" if url.endswith("/2") else "push", "path": ".github/workflows/ci.yml"})
-        intents, settled = [1, 2], []
-        with patch.dict(os.environ, self.release_environment()), patch.object(deploy, "gh", side_effect=read):
-            with self.assertRaisesRegex(RuntimeError, "unresolved.*1"):
-                deploy.check_requests("my-app")
-            settled.append(1)
-            deploy.check_requests("my-app")
-            with self.assertRaisesRegex(RuntimeError, "not visible"):
-                deploy.check_requests("my-app", require_current=True)
-            intents.append(42)
-            deploy.check_requests("my-app", require_current=True)
+    def test_confirmation_retries_only_the_exact_run_and_workload_reads_and_reports_safe_status(self):
+        env = self.release_environment()
+        tag = deploy.image_tag(env)
+        self.values["workload"]["containers"][0]["image"]["tag"] = tag
+        accepted = Mock(returncode=0, stdout='{"workflow_run_id": 12}')
+        completed = Mock(returncode=0, stdout='{"status":"completed","conclusion":"success"}')
+        observed = Mock(returncode=0, stdout=json.dumps(self.values))
+        unavailable = Mock(returncode=1, stderr="sensitive-body (HTTP 503)")
+        missing = Mock(returncode=1, stderr="sensitive-body (HTTP 404)")
+        forbidden = Mock(returncode=1, stderr="sensitive-body (HTTP 403)")
+        post = f"repos/{deploy.HARNESS}/actions/workflows/release-workload-image.yml/dispatches"
+        run = f"repos/{deploy.HARNESS}/actions/runs/12"
+        workload = f"repos/{deploy.HARNESS}/contents/workloads/my-app/values.json?ref=main"
+        cases = [
+            ([accepted, missing, completed, unavailable, observed], [post, run, run, workload, workload], None),
+            ([accepted, missing, missing, missing], [post, run, run, run], "run status.*HTTP 404"),
+            ([accepted, completed, missing], [post, run, workload], "workload tag.*HTTP 404"),
+            ([accepted, unavailable, unavailable, unavailable], [post, run, run, run], "HTTP 503"),
+            ([accepted, forbidden], [post, run], "HTTP 403"),
+            ([unavailable], [post], "HTTP 503"),
+        ]
+        with patch.dict(os.environ, env, clear=True), patch.object(deploy.release_policy, "recheck", return_value=True):
+            for responses, endpoints, failure in cases:
+                with (self.subTest(endpoints=endpoints), patch.object(deploy.subprocess, "run", side_effect=responses) as cli,
+                      patch.object(deploy.time, "sleep"), patch("sys.stderr", new_callable=io.StringIO) as log):
+                    if failure:
+                        with self.assertRaisesRegex(RuntimeError, failure) as raised:
+                            deploy.apply(self.target, tag)
+                        self.assertNotIn("sensitive-body", str(raised.exception))
+                    else:
+                        deploy.apply(self.target, tag)
+                        self.assertIn("HTTP 404", log.getvalue())
+                        self.assertIn("HTTP 503", log.getvalue())
+                    self.assertNotIn("sensitive-body", log.getvalue())
+                    commands = [call.args[0] for call in cli.call_args_list]
+                    self.assertEqual(sum("POST" in args for args in commands), 1)
+                    self.assertEqual([next(arg for arg in args if arg.startswith("repos/")) for args in commands], endpoints)
 
     def test_pr_cannot_trigger_deployment(self):
         with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/heads/main"}, clear=True):
@@ -235,7 +251,7 @@ class DeploymentTests(unittest.TestCase):
                 return '{"status":"completed","conclusion":"success"}'
             self.assertEqual(token, "read-fixture")
             return json.dumps(self.values)
-        with patch.dict(os.environ, env, clear=True), patch.object(deploy, "check_requests"), patch.object(deploy, "gh", side_effect=github):
+        with patch.dict(os.environ, env, clear=True), patch.object(deploy, "gh", side_effect=github):
             with patch.object(deploy.release_policy, "recheck", return_value=True), patch("sys.stdout", new_callable=io.StringIO) as output:
                 deploy.apply(self.target, tag)
             self.assertIn(f"Harness main records `{self.target['repository']}:{tag}`", output.getvalue())
@@ -253,7 +269,7 @@ class DeploymentTests(unittest.TestCase):
             (['{"workflow_run_id": 12}', '{"status":"in_progress"}'], RuntimeError),
             (['{"workflow_run_id": 12}', '{"status":"completed","conclusion":"success"}', json.dumps(self.values)], RuntimeError),
         ]
-        with patch.dict(os.environ, env, clear=True), patch.object(deploy, "check_requests"), patch.object(deploy.time, "sleep"):
+        with patch.dict(os.environ, env, clear=True), patch.object(deploy.time, "sleep"):
             with patch.object(deploy.release_policy, "recheck", return_value=True), patch.object(deploy, "POLL_ATTEMPTS", 1):
                 for responses, error in failures:
                     with self.subTest(responses=responses), patch.object(deploy, "gh", side_effect=responses) as api:

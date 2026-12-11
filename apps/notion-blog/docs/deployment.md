@@ -1,6 +1,6 @@
 # 블로그 운영 계약
 
-모노레포의 [앱 배포 모드](../deploy/release-mode)는 초기값이 `off`다. 이 앱의 기존 배포를 종료할 때 [운영 전환·반영 확인·롤백 절차](../../../docs/release.md)를 따른다. 아래 기존 저장소 자료는 전환 전 운영 기준이다. [기존 워크플로](https://github.com/robinjoon-homelab/Notion-Blog/blob/638ecaa9287da3080c4554abb52ab80cc6e2ec5c/.github/workflows/ci.yml) · [기존 배포 절차](https://github.com/robinjoon-homelab/Notion-Blog/blob/638ecaa9287da3080c4554abb52ab80cc6e2ec5c/docs/deployment.md) · [기존 생성 설정](https://github.com/robinjoon-homelab/Notion-Blog/blob/638ecaa9287da3080c4554abb52ab80cc6e2ec5c/.github/deployment.json)
+모노레포의 [앱 배포 모드](../deploy/release-mode)는 `auto`다. 이 앱 또는 공통 경로의 변경을 `main`에 병합하면 검증을 통과한 이미지가 배포된다. [자동 배포·운영 반영 확인·롤백](../../../docs/release.md) 아래 기존 저장소 자료는 전환 전 운영 기준이다. [기존 워크플로](https://github.com/robinjoon-homelab/Notion-Blog/blob/638ecaa9287da3080c4554abb52ab80cc6e2ec5c/.github/workflows/ci.yml) · [기존 배포 절차](https://github.com/robinjoon-homelab/Notion-Blog/blob/638ecaa9287da3080c4554abb52ab80cc6e2ec5c/docs/deployment.md) · [기존 생성 설정](https://github.com/robinjoon-homelab/Notion-Blog/blob/638ecaa9287da3080c4554abb52ab80cc6e2ec5c/.github/deployment.json)
 
 ## 배포 없이 검증
 

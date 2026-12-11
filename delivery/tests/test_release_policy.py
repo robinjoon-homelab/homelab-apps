@@ -166,8 +166,8 @@ class ReleaseTests(GitFixture):
         with self.assertRaises(KeyError):
             self.plan("", self.enabled, **manual)
 
-    @patch.dict(os.environ, OPERATION="bootstrap", REQUESTED_APP=BLOG, GITHUB_TOKEN="parent-workflow-fixture")
-    def test_select_guard_and_apply_use_local_main_and_an_existing_harness_workload(self):
+    @patch.dict(os.environ, OPERATION="rebuild", REQUESTED_APP=BLOG, GITHUB_TOKEN="parent-workflow-fixture")
+    def test_select_guard_and_apply_release_despite_a_failed_run_with_an_unsettled_artifact(self):
         sha = self.change(f"apps/{BLOG}/source.kt")
         self.git("branch", "-M", "main")
         self.git("remote", "add", "origin", str(self.root))
@@ -194,9 +194,11 @@ elif args[-1].endswith("/actions/runs/42"):
     assert os.environ["GH_TOKEN"] == "fixture-harness"
     print('{"status":"completed","conclusion":"success"}')
 elif "artifacts?" in args[-1]:
-    active = "release-intent" in args[-1] and Path("intent").exists()
-    run = {"id": 9, "head_branch": "main", "head_repository_id": 1490772404}
+    active = "release-intent" in args[-1]
+    run = {"id": 8, "head_branch": "main", "head_repository_id": 1490772404}
     print(json.dumps([{"artifacts": [{"expired": False, "workflow_run": run}] if active else []}]))
+elif args[-1].endswith("/actions/runs/8"):
+    print('{"event":"push","path":".github/workflows/ci.yml","status":"completed","conclusion":"failure"}')
 else:
     assert os.environ["GH_TOKEN"] == "fixture-read" and args[0] == "api"
     app = args[1].split("/workloads/")[1].split("/")[0]
@@ -212,42 +214,34 @@ else:
         plan = ci.verification_plan("push", self.enabled, sha, "")
         selected = json.loads(run("select", json.dumps(plan)))
         self.assert_selection(selected, [BLOG], [BLOG])
-        env.update(PREVIOUS_TAG=selected["releases"][0]["previous"], IMAGE_TAG=tag(sha, 9))
+        env["IMAGE_TAG"] = tag(sha, 9)
         run("guard")
         self.assertEqual(Path("outputs").read_text(), "eligible=true\n")
-        Path("intent").touch()
         self.assertIn("actions/runs/42", run("apply"))
         self.assertEqual(deployed.read_text(), tag(sha, 9))
         self.assertIn("Skipping", run("apply"))
 
-    def test_bootstrap_requires_stable_imported_operating_commit(self):
+    def test_first_auto_push_releases_an_imported_ancestor_and_rejects_unknown_or_divergent_history(self):
         self.git("switch", "-q", "--orphan", "legacy")
         self.write("legacy.kt", "old standalone app")
         legacy = self.commit()
         unmerged = self.change("legacy.kt")
-        self.git("checkout", "-q", "--detach", self.enabled)
+        self.git("checkout", "-q", "--detach", self.base)
         self.git("merge", "--allow-unrelated-histories", "-qm", "Import legacy history", legacy)
-        sha = self.change(f"apps/{BLOG}/candidate")
-        manual = {"GITHUB_EVENT_NAME": "workflow_dispatch", "OPERATION": "bootstrap", "REQUESTED_APP": BLOG}
-        self.tags[BLOG] = tag(legacy)
-        with self.assertRaisesRegex(ValueError, "no monorepo"):
-            self.plan("", sha)
-        self.set_mode(BLOG, "bootstrap")
+        before = self.git("rev-parse", "HEAD")
+        self.set_mode(BLOG, "auto")
         candidate = self.commit()
         for base in ["f" * 40, unmerged]:
             self.tags[BLOG] = tag(base)
             with self.subTest(base=base), self.assertRaises(ValueError):
-                self.plan("", candidate, **manual)
+                self.plan(before, candidate)
             with self.assertRaises(ValueError):
-                self.eligible(candidate, candidate, PREVIOUS_TAG=tag(legacy), **manual)
+                self.eligible(candidate, candidate)
         self.tags[BLOG] = tag(legacy)
-        self.assert_selection(self.plan("", candidate, **manual), [BLOG], [BLOG])
-        self.assertTrue(self.eligible(candidate, candidate, PREVIOUS_TAG=self.tags[BLOG], **manual))
-        self.tags[BLOG] = tag(legacy, 2)
-        with self.assertRaisesRegex(ValueError, "changed since selection"):
-            self.eligible(candidate, candidate, PREVIOUS_TAG=tag(legacy), **manual)
+        self.assert_selection(self.plan(before, candidate), [BLOG], [BLOG])
+        self.assertTrue(self.eligible(candidate, candidate))
         self.tags[BLOG] = tag(candidate, 9)
-        self.assertFalse(self.eligible(candidate, candidate, PREVIOUS_TAG=tag(legacy), **manual))
+        self.assertFalse(self.eligible(candidate, candidate))
 
     def test_invalid_tag_wrong_repository_off_tree_and_divergent_history_fail_closed(self):
         sha = self.change(f"apps/{BLOG}/source.kt")

@@ -20,14 +20,13 @@ def requested_apps(apps, environment):
     event = environment["GITHUB_EVENT_NAME"]
     operation = environment.get("OPERATION") or "verify"
     app = environment.get("REQUESTED_APP", "")
-    if operation not in ("verify", "bootstrap", "rebuild") or (operation == "verify") != (not app):
-        raise ValueError("Choose verify alone, or bootstrap/rebuild with one registered app")
-    if operation != "verify":
+    if operation not in ("verify", "rebuild") or (operation == "verify") != (not app):
+        raise ValueError("Choose verify alone, or rebuild with one registered app")
+    if operation == "rebuild":
         if not trusted(environment) or event != "workflow_dispatch" or app not in apps:
             raise ValueError("A targeted release requires a registered app on trusted main")
-        required = "bootstrap" if operation == "bootstrap" else "auto"
-        if apps[app]["releaseMode"] != required:
-            raise ValueError(f"{app} must be in {required} mode for {operation}")
+        if apps[app]["releaseMode"] != "auto":
+            raise ValueError(f"{app} must be in auto mode for rebuild")
         return {app: operation}
     if trusted(environment) and event == "push":
         return {name: "push" for name in apps if apps[name]["releaseMode"] == "auto"}
@@ -50,12 +49,11 @@ def ancestor(older, newer):
     return True
 
 
-def current_registration(app, operation, candidate, latest):
+def current_registration(app, candidate, latest):
     if not ancestor(candidate, latest):
         raise ValueError("Candidate is outside the current main history")
     apps = ci.read_apps(latest)
-    expected = "bootstrap" if operation == "bootstrap" else "auto"
-    if app not in apps or apps[app]["releaseMode"] != expected:
+    if app not in apps or apps[app]["releaseMode"] != "auto":
         return None
     return apps
 
@@ -91,14 +89,12 @@ def should_release(app, apps, operation, candidate, latest, tag, environment, re
     if not parsed or len(tag) > 128 or parsed[1] == "0" * 40:
         raise ValueError(f"{app}: invalid deployed image tag")
     base = parsed[1]
-    # The import preserved single-repo commits, so ancestry alone is insufficient.
     kind = subprocess.check_output(["git", "cat-file", "--batch-check=%(objecttype)"],
                                    input=base + "\n", text=True).strip()
     if kind != "commit":
         raise ValueError(f"{app}: deployed SHA is not a known commit; verify and import the deployed code first")
     if not subprocess.check_output(["git", "ls-tree", base, "--", "delivery/apps.json"]):
-        if operation != "bootstrap":
-            raise ValueError(f"{app}: deployed SHA has no monorepo registration")
+        # Imported standalone commits predate the manifest. The workload image was checked by read_tag.
         if not ancestor(base, candidate):
             raise ValueError(f"{app}: deployed SHA is outside the candidate history; verify and import the deployed code first")
         return True
@@ -113,8 +109,6 @@ def should_release(app, apps, operation, candidate, latest, tag, environment, re
         return False
     if not ancestor(base, candidate):
         raise ValueError(f"{app}: deployed and candidate histories diverged")
-    if operation == "bootstrap":
-        return False  # First monorepo release already recorded.
     return operation == "rebuild" or affects(app, apps, base, candidate)
 
 
@@ -129,13 +123,13 @@ def add_releases(plan, environment, read_tag, latest_main, read_run):
         if environment["GITHUB_EVENT_NAME"] == "workflow_dispatch":
             targets = {app: targets[app] for app in requested}
         for app, operation in requested.items():
-            if not current_registration(app, operation, candidate, latest):
+            if not current_registration(app, candidate, latest):
                 continue
             tag = read_tag(app, apps[app])
             if should_release(app, apps, operation, candidate, latest, tag, environment, read_run):
                 row = targets.setdefault(app, ci.verification_target(apps, app, candidate))
                 row["publish"] = True
-                releases.append({"app": app, "imageRepository": row["imageRepository"], "previous": tag})
+                releases.append({"app": app, "imageRepository": row["imageRepository"]})
         plan["targets"] = [targets[name] for name in sorted(targets)]
     plan["releases"] = releases
     return plan
@@ -149,13 +143,10 @@ def recheck(environment, read_tag, latest_main, read_run):
         raise ValueError("Release restricted to enabled apps on trusted main")
     operation = requested[app]
     latest = latest_main()
-    apps = current_registration(app, operation, candidate, latest)
+    apps = current_registration(app, candidate, latest)
     if not apps or affects(app, apps, candidate, latest):
         return False
     if apps[app]["imageRepository"] != environment["REGISTRY_IMAGE"]:
         raise ValueError("Image repository differs from the registered app")
     tag = read_tag(app, apps[app])
-    eligible = should_release(app, apps, operation, candidate, latest, tag, environment, read_run)
-    if eligible and operation == "bootstrap" and tag != environment["PREVIOUS_TAG"]:
-        raise ValueError("Bootstrap workload changed since selection")
-    return eligible
+    return should_release(app, apps, operation, candidate, latest, tag, environment, read_run)
