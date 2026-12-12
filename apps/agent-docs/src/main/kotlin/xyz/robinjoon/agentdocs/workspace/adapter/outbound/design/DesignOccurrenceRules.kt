@@ -1,6 +1,8 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.outbound.design
 
 import tools.jackson.databind.JsonNode
+import xyz.robinjoon.agentdocs.workspace.application.model.DesignReference
+import xyz.robinjoon.agentdocs.workspace.application.model.DesignReferenceHistory
 import xyz.robinjoon.agentdocs.workspace.application.model.DesignValidationWarning
 import xyz.robinjoon.agentdocs.workspace.domain.document.InvalidDocumentException
 
@@ -10,13 +12,9 @@ internal object DesignOccurrenceRules {
         previous: JsonNode?,
     ): List<DesignValidationWarning> {
         val prior = previous?.let { collect(it, DesignInputFacts(null)) }.orEmpty()
-        val warnings = linkedSetOf<DesignValidationWarning>()
-        val facts =
-            DesignInputFacts(prior) { fact, reason ->
-                warnings.add(DesignValidationWarning(fact.site.first(), "orphanedReference", "${fact.site.joinToString("/")}: $reason"))
-            }
+        val facts = DesignInputFacts(DesignReferenceHistory(prior))
         collect(root, facts)
-        return warnings.toList()
+        return facts.warnings()
     }
 
     private fun collect(
@@ -33,15 +31,12 @@ internal object DesignOccurrenceRules {
     }
 }
 
-internal data class DesignInputFact(
-    val site: List<String>,
-    val value: JsonNode,
-)
+internal typealias DesignInputFact = DesignReference<JsonNode>
 
 internal class DesignInputFacts(
-    private val previous: Set<DesignInputFact>?,
-    private val retained: (DesignInputFact, String) -> Unit = { _, _ -> },
+    private val history: DesignReferenceHistory<JsonNode>?,
 ) {
+    private val unresolved = linkedSetOf<DesignValidationWarning>()
     private val seen = HashSet<DesignInputFact>()
 
     fun track(
@@ -49,7 +44,7 @@ internal class DesignInputFacts(
         value: JsonNode,
     ): DesignInputFact {
         val fact = DesignInputFact(site, value)
-        if (previous == null) seen.add(fact)
+        if (history == null) seen.add(fact.copy(value = value.deepCopy()))
         return fact
     }
 
@@ -57,20 +52,18 @@ internal class DesignInputFacts(
         fact: DesignInputFact,
         reason: String,
     ) {
-        if (previous == null) return
-        if (fact !in previous) reject(reason)
-        retained(fact, reason)
+        if (history != null) unresolved.add(history.missing(fact, reason))
     }
 
-    val checking: Boolean get() = previous != null
+    val checking: Boolean get() = history != null
 
     fun collected(): Set<DesignInputFact> = seen
 
-    fun invalid(reason: String) {
-        if (previous != null) reject(reason)
-    }
+    fun warnings(): List<DesignValidationWarning> = unresolved.toList()
 
-    private fun reject(reason: String): Nothing = throw InvalidDocumentException(reason)
+    fun invalid(reason: String) {
+        if (checking) throw InvalidDocumentException(reason)
+    }
 }
 
 internal fun JsonNode.designString(name: String): String = path(name).asString("")
