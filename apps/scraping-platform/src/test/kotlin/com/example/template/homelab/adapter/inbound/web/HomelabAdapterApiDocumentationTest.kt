@@ -1,17 +1,16 @@
 package com.example.template.homelab.adapter.inbound.web
 
 import ch.qos.logback.classic.Level
-import ch.qos.logback.classic.Logger
-import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.core.read.ListAppender
 import com.example.template.homelab.adapterSettings
 import com.example.template.homelab.application.model.AppOutputCatalog
 import com.example.template.homelab.application.port.input.AdapterUseCase
+import com.example.template.homelab.domain.adapter.AdapterRuleViolation
 import com.example.template.homelab.domain.adapter.AppColumnType
 import com.example.template.homelab.domain.adapter.AppOutputColumn
 import com.example.template.homelab.domain.adapter.AppOutputTable
 import com.example.template.homelab.domain.adapter.HomelabAdapter
 import com.example.template.homelab.domain.adapter.PostgresCredentialRef
+import com.example.template.homelab.domain.adapter.SettingsConflictException
 import com.example.template.support.web.RestDocsWebTest
 import com.example.template.support.web.documented
 import com.example.template.support.web.problemFields
@@ -24,7 +23,6 @@ import org.junit.jupiter.api.parallel.ResourceLock
 import org.junit.jupiter.api.parallel.Resources
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType.APPLICATION_JSON
 import org.springframework.restdocs.mockmvc.RestDocumentationRequestBuilders.get
 import org.springframework.restdocs.mockmvc.RestDocumentationRequestBuilders.post
@@ -33,6 +31,7 @@ import org.springframework.restdocs.payload.PayloadDocumentation.fieldWithPath
 import org.springframework.restdocs.payload.PayloadDocumentation.requestFields
 import org.springframework.restdocs.payload.PayloadDocumentation.responseFields
 import org.springframework.restdocs.payload.PayloadDocumentation.subsectionWithPath
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.web.servlet.mvc.method.annotation.RequestResponseBodyMethodProcessor
@@ -111,7 +110,7 @@ class HomelabAdapterApiDocumentationTest : RestDocsWebTest() {
     }
 
     @Test
-    fun `new table preflight responds without creating a table`() {
+    fun `new table preflight responds with no content`() {
         val table = AppOutputTable("probe", listOf(AppOutputColumn("id", AppColumnType.BIGSERIAL)))
         justRun { useCase.validateNewTable(table) }
         mvc
@@ -151,31 +150,66 @@ class HomelabAdapterApiDocumentationTest : RestDocsWebTest() {
     @ResourceLock(Resources.GLOBAL)
     fun `MVC logs mask the submitted connection password`(logLevel: String) {
         val password = "fixture-${UUID.randomUUID()}"
-        val settings = adapterSettings()
+        val sample = adapterSettings()
+        val connection = sample.output.externalConnection().copy(passwordEnv = null)
+        val settings = sample.copy(output = sample.output.copy(connection = connection))
+        val id = UUID.randomUUID()
+        val registered = settings.copy(output = settings.output.copy(credentialRef = PostgresCredentialRef(UUID.randomUUID(), id)))
+        val adapter = HomelabAdapter.create(id, registered, Instant.EPOCH)
         val body = """{"password":"$password","settings":${mapper.writeValueAsString(settings)}}"""
-        every { useCase.create(settings, password) } returns HomelabAdapter.create(UUID.randomUUID(), settings, Instant.EPOCH)
-        val logger = checkNotNull(LoggerFactory.getLogger(RequestResponseBodyMethodProcessor::class.java) as? Logger)
-        val previousLevel = logger.level
-        val previousAdditivity = logger.isAdditive
-        val captured = ListAppender<ILoggingEvent>()
+        every { useCase.create(settings, password) } returns adapter
+        every { useCase.save(id, 1, any()) } returns adapter
+        justRun { useCase.checkConnection(null, connection, password) }
         val level = Level.toLevel(logLevel)
+        val base = "/admin/adapters/data"
+        val edit = mapper.writeValueAsString(SettingsEdit(1, settings, password))
+        val check = mapper.writeValueAsString(ConnectionCheck(null, connection, password))
+        assertPasswordHidden(post(base).content(body), 201, level, password)
+        assertPasswordHidden(post("$base/{id}/settings", id).content(edit), 200, level, password)
+        assertPasswordHidden(post("$base/connection-check").content(check), 204, level, password)
 
-        try {
-            captured.start()
-            logger.isAdditive = false
-            logger.level = level
-            logger.addAppender(captured)
-            mvc
-                .perform(post("/admin/adapters/data").contentType(APPLICATION_JSON).content(body))
-                .andExpect(status().isCreated)
-            assertThat(captured.list.any { it.level == level }).describedAs("MVC emitted a %s event during the request", logLevel).isTrue()
-            assertThat(captured.list.none { password in it.formattedMessage }).describedAs("MVC log excludes the fixture password").isTrue()
-        } finally {
-            logger.detachAppender(captured)
-            logger.level = previousLevel
-            logger.isAdditive = previousAdditivity
-            captured.stop()
+        val invalid = AdapterRuleViolation("output.connection.password", "DB 비밀번호를 확인하세요.", IllegalArgumentException(password))
+        every { useCase.create(settings, password) } throws invalid
+        every { useCase.save(id, 1, any()) } throws invalid
+        every { useCase.checkConnection(null, connection, password) } throws invalid
+        assertPasswordHidden(post(base).content(body), 422, level, password)
+        assertPasswordHidden(post("$base/{id}/settings", id).content(edit), 422, level, password)
+        assertPasswordHidden(post("$base/connection-check").content(check), 422, level, password)
+    }
+
+    private fun assertPasswordHidden(
+        request: MockHttpServletRequestBuilder,
+        expectedStatus: Int,
+        level: Level,
+        password: String,
+    ) {
+        val source = RequestResponseBodyMethodProcessor::class.java
+        val (response, events) =
+            captureRequest(source, level) {
+                mvc.perform(request.contentType(APPLICATION_JSON)).andReturn().response
+            }
+        assertThat(response.status).isEqualTo(expectedStatus)
+        when (expectedStatus) {
+            204 -> assertThat(response.contentAsString).isEmpty()
+            422 -> assertThat(response.contentAsString).contains("output.connection.password", "DB 비밀번호를 확인하세요.")
+            else -> assertThat(response.contentAsString).contains("credentialRef", "versions", "current")
         }
+        assertThat(events.any { it.loggerName == source.name && it.level == level && "application/json" in it.formattedMessage })
+            .describedAs("MVC logged this JSON submission at %s", level)
+            .isTrue()
+        assertPrivate(response, events, password)
+    }
+
+    @Test
+    fun `legacy version conflict explains why restore is unavailable`() {
+        val id = UUID.randomUUID()
+        val reason = "기존 설정 이력이 5개를 초과해 새 버전을 만들 수 없습니다."
+        every { useCase.restore(id, 6, 1) } throws SettingsConflictException(reason)
+        mvc
+            .perform(post("/admin/adapters/data/{id}/restore", id).contentType(APPLICATION_JSON).content("""{"version":6,"source":1}"""))
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.detail").value(reason))
+            .andExpect(jsonPath("$.versions").doesNotExist())
     }
 
     @Test
