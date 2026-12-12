@@ -47,14 +47,14 @@ detekt는 분석 전에 컴파일된 규칙 JAR를 플러그인으로 읽으므�
 공용 규칙과 Java·Kotlin fixture는 [platform/architecture-tests](../platform/architecture-tests)에 있다. 앱의 `HexagonalArchitectureTest`는 소유 패키지와 허용 목록을 선언하고 자기 운영 클래스에 검사기를 적용한다.
 
 - 공통 검사기에 앱 이름을 넣지 않는다. 앱별 값은 `ArchitectureRules`의 루트 패키지·시작 클래스명(블로그 `BlogApplication`, 수집 플랫폼 `TemplateApplication`, Agent Docs `AgentDocsApplication`)·추가 운영 타입 인자로 전달한다.
-- **새 규칙은 해당 `all()`에도 포함한다.**
+- 새 `ArchRule`은 고유한 설명을 붙여 프로퍼티나 인자 없는 함수로 선언하고 해당 `all()`에 한 번만 등록한다. `ProductionArchitectureChecksTest`가 컴파일된 선언과 앱의 실제 동적 검사 목록을 대조한다.
 
 | 구성 | 책임 |
 | --- | --- |
 | `ArchitecturePackages` | 기능 경로·계층·역할 해석 |
 | `ArchitectureRules` | 공통 헥사고날 검사 |
 | `DddArchitectureRules` | 도메인 비공개·어그리게이트 검사 |
-| `BoundedContextArchitectureRules` | BC 코어 격리·공용 코드 독립 검사 |
+| `BoundedContextArchitectureRules` | BC 코어·어댑터 격리와 공용 코드의 역참조 검사 |
 
 ### 패키지 해석과 범용 레이아웃
 
@@ -91,15 +91,15 @@ detekt는 분석 전에 컴파일된 규칙 JAR를 플러그인으로 읽으므�
 
 ### BC 검사
 
-- 하위 기능은 등록 경로 중 가장 구체적인 BC에 귀속시킨다. 세 앱은 **모든 업무 기능·루트를 명시 목록과 대조**한다.
-- BC 코어는 자기 BC·공용 타입만 사용한다. 같은 BC 내부와 어댑터·`config`·미등록 기능에도 공통·DDD 검사를 적용한다. 공용 애플리케이션·어댑터는 업무 기능 타입에 의존하지 않는다.
-- 함수 값·`invokedynamic` 람다·반사·인라인·value class 소거를 거친 의존, `config` 조립 내용, 업무 의미, 다른 BC 모델을 참조하는 어댑터는 각 앱의 BC 경계로 리뷰한다.
+- 범용 검사기는 하위 기능을 등록 경로 중 가장 구체적인 BC에 귀속시킨다. `ProductionArchitectureTest`는 최상위 BC만 등록하도록 하고 운영 클래스에서 발견한 업무 기능·루트와 등록 목록을 양방향으로 대조한다.
+- [BC 간 연동](architecture.md#bc-간-연동)에 따라 코어와 양방향 어댑터의 타 BC 타입 직접 참조, 공용 애플리케이션·어댑터의 업무 타입 참조를 차단한다. 자기 BC·루트 공용 계약 참조와 `config` 조립은 정상 fixture로 유지한다. 모든 계층에 공통·DDD 검사도 적용한다.
+- 함수 값·`invokedynamic` 람다·반사·인라인·value class 소거를 거친 의존, `config` 조립 내용과 업무 의미는 리뷰한다.
 - 새 전달 방식은 각 앱의 연동 계약과 검사를 함께 설계한다.
 
 ### fixture 규약
 
 - ArchUnit은 컴파일된 바이트코드를 검사하고 Kotlin은 기본 인자·`copy`·companion 같은 합성 멤버와 의존을 추가하므로, 기대 의존만 남기도록 fixture는 Java로 `src/test/java/architecturefixtures/`에 두는 것이 기본이다. Kotlin 생성 멤버를 검증하거나 그 멤버가 필요한 fixture는 `src/test/kotlin/architecturefixtures/`에 둔다.
-- 운영 스캔에 fixture가 섞이지 않게 한다.
-- 정상 fixture는 해당 `all()`을 통과해야 한다. 위반 fixture는 정확한 클래스를 찾고, 기대 규칙이 `all()`에 포함되어 실제로 실패하는지 확인한다.
+- 임시 클래스 출력에서 경로 속성 누락·공백·빈 스캔·fixture 혼입, 미등록·중첩 BC, 코드가 없는 등록과 루트 불일치를 각각 재현한다.
+- 정상 fixture는 해당 `all()`을 통과해야 한다. 위반 fixture는 정확한 클래스를 찾고 `all()`에서 꺼낸 규칙을 실행해 실패 이유를 확인한다. 역할을 맞춘 구현이 다른 어댑터 그룹을 참조하면 역할 검사는 통과하고 그룹 격리 검사가 실패해야 한다.
 - 한 BC의 여러 루트와 독립 BC에 공통·DDD·BC 검사를 함께 적용한다. ID 참조 허용 사례는 value class 소거로 빈 검사가 되지 않게 실제 바이트코드 의존을 단언한다.
 - 루트 밖 클래스 위치, 고립된 순환, 직접·합성·상속 트랜잭션, 데이터 계약, Kotlin 생성 멤버를 회귀 사례로 유지한다.
