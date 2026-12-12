@@ -17,8 +17,14 @@ class HomelabRequestPageControllerTest {
         assertThat(page.select("main [role=status]").text()).contains("불러오는 중")
         assertThat(page.select("main").text()).contains("300건", "20건")
         assertThat(page.select("main select").eachAttr("name")).containsExactly("adapterId", "status")
-        assertThat(page.select("select[name=status] option").eachText())
-            .containsExactly("전체 상태", "출력 대기", "재시도 중", "저장 완료", "처리 실패")
+        assertThat(page.select("select[name=status] option").map { it.attr("value") to it.text() })
+            .containsExactly(
+                "" to "전체 상태",
+                "PENDING" to "출력 대기",
+                "RETRYING" to "재시도 중",
+                "STORED" to "저장 완료",
+                "FAILED" to "처리 실패",
+            )
         assertThat(page.select("th[scope=col]").eachText())
             .containsExactly("수신 시각", "어댑터 · 경로", "수신 응답", "처리 상태", "단계와 사유", "요청 ID", "상세")
         assertThat(page.select("th[aria-sort=descending]").text()).isEqualTo("수신 시각")
