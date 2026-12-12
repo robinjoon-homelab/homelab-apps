@@ -1,6 +1,13 @@
 # 코드 품질 규칙
 
-계층·BC·주입·트랜잭션은 각 앱의 아키텍처 문서에서 확인한다. 검증은 [공통 테스트 기준](testing.md)과 [검사기 유지보수](quality-maintenance.md)를 따른다. [블로그 아키텍처](../apps/notion-blog/docs/ddd-architecture.md) · [수집 아키텍처](../apps/scraping-platform/docs/ddd-architecture.md) · [Agent Docs 아키텍처](../apps/agent-docs/docs/ddd-architecture.md)
+계층·BC·주입·트랜잭션은 [서버 아키텍처](architecture.md), 검증은 [공통 테스트 기준](testing.md)과 [검사기 유지보수](quality-maintenance.md)를 따른다.
+
+## 검사와 리뷰의 역할
+
+- 같은 동작을 인라인으로 바꿨을 때 테스트 대상 판정이 뒤집히거나 규칙끼리 충돌하면 원칙과 허용·거부 예시를 먼저 바로잡는다. 원칙이 명확한데 위반이 통과하면 검사나 테스트를 보완한다. 구현이 원칙을 위반하면 운영 코드와 회귀 테스트를 함께 고친다.
+- 구조 검사 변경은 [실제 규칙 묶음](quality-maintenance.md#fixture-규약)에서 정상 사례의 통과와 반례의 실패 이유를 확인한다. BC 누락·타 BC 모델 참조, 공용 코드의 역참조, 어댑터의 직접·합성 트랜잭션, 공개 루트 생성자·복사 메서드, 포트 역할 불일치와 코어 직접 I/O를 구분한다. 규칙 등록 누락이나 빈 운영 클래스 스캔을 성공으로 처리하지 않는다.
+- [내부 호출 검증](testing.md#결과를-검증하는-방법)을 자동 검사할 때는 Kotlin 테스트 소스의 MockK 호출을 타입 분석하는 detekt 규칙과 React 테스트 소스의 호출 기록 단언을 찾는 ESLint 규칙을 쓴다. 동명의 업무 메서드, `every` 응답 준비, DOM 크기 설정용 spy, 공개 HTTP 계약은 정상 사례다. 문자열 검색만으로 실패시키지 않는다.
+- 수제 호출 기록으로 내부 구현을 고정하는지, 누가 업무를 결정하는지, 숨은 부작용이 있는지는 리뷰한다. 실제 불변식과 실패 결과는 동작 테스트로 증명한다.
 
 ## 크기와 복잡도
 
@@ -32,7 +39,7 @@
 ## 이름과 표현
 
 - 클래스는 `PascalCase`, 함수·변수는 `camelCase`, 패키지는 소문자, 상수는 `UPPER_SNAKE_CASE`를 쓴다.
-- `*Controller`, `*Config`, 포트 접미사의 역할과 위치는 각 앱 아키텍처의 ‘역할과 위치’를 따른다.
+- `*Controller`, `*Config`, 포트 접미사는 [역할과 위치](architecture.md#역할과-위치)를 따른다.
 - `id`, `url`, 짧은 반복문의 `i`, 타입 매개변수 `T`를 허용한다. 이름 길이에 일률적인 최솟값·최댓값을 두지 않는다.
 - 이름은 업무 의미와 책임을 드러낸다. `Manager`, `Helper`, `Utils`, `Impl`은 더 구체적인 이름을 검토하는 신호이며 금지 접미사가 아니다.
 - Boolean은 긍정적인 의미를 우선한다. 접두사 규칙 때문에 `completed` 같은 기존 API 계약을 바꾸지 않는다.
@@ -42,8 +49,9 @@
 - 운영 코드에서 `!!`와 `lateinit`을 쓰지 않는다. 생성 시 값을 받거나 nullable을 명시적으로 처리한다.
 - DTO·`data class`의 프로퍼티와 다시 대입하지 않는 지역 변수는 `val`로 쓴다. 일반 클래스 DTO의 불변성도 리뷰한다.
 - `public`·`protected` 프로퍼티, 함수 인자·반환값·확장 수신자에 `MutableCollection`·`MutableList`·`MutableMap`·`MutableSet` 등 변경 가능한 컬렉션을 노출하지 않는다. 추론 타입·중첩 제네릭·상속·타입 매개변수 상한·공개 타입 별칭·클래스·인터페이스 선언과 `ArrayList`·사용자 정의 하위 타입으로 감춘 경우도 실패한다. `private`·`internal` 구현은 허용하되 외부 공유를 리뷰한다.
-- 외부에서 받은 컬렉션을 보관하면 방어적 복사와 요소의 변경 가능성을 확인한다.
+- `val`과 읽기 전용 타입만으로 외부 변경을 막을 수 없다. 생성·복원·복사 때 외부의 변경 가능한 컬렉션을 방어적으로 복사하고 중첩 목록·맵·요소까지 소유권을 확인한다. 반환한 참조로도 내부 상태를 바꿀 수 없게 한다. [불변성 검증](testing.md#판정-예시)
 - 운영 코드에서 `TODO()`, `NotImplementedError`, `printStackTrace`, 직접 표준 출력을 쓰지 않는다. Kotlin과 Java `PrintStream`의 `print`·`println`·`printf`·`write` 사용도 확인한다. 로거에 맥락을 남기고 민감한 값은 출력하지 않는다.
+- 실패를 기록할 때는 업무상 필요한 유형·수준과 안전한 식별 정보만 쓴다. 인증 정보·문서 경로·입력 원문이 예외 메시지나 스택을 통해 노출되지 않게 한다. [실패 응답과 로그](testing.md#실패-응답과-로그)
 - `System.exit`, `Runtime.exit`·`halt`, `exitProcess`를 쓰지 않고 Spring 정상 종료 흐름을 쓴다.
 - 빈 `catch`, 원인을 잃는 예외 변환, 무분별한 `catch (Exception)`·`catch (Throwable)`, `finally` 안의 반환을 쓰지 않는다. HTTP 최종 오류 처리는 [허용 예외](#허용-예외)의 위치에만 둔다.
 - 예외 변수를 `ignored`로 바꾸거나 `InterruptedException`을 삼키지 않는다. 재전파하거나 필요한 정리 후 중단 상태를 복구한다. 로그만 남기고 끝내지 않는다.

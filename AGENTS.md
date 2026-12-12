@@ -7,13 +7,13 @@
 | 블로그 동작·HTTP·화면·DB | [블로그 AGENTS.md](apps/notion-blog/AGENTS.md) |
 | 수집 어댑터·저장·처리 이력 | [수집 플랫폼 AGENTS.md](apps/scraping-platform/AGENTS.md) |
 | 문서 서버·React 화면·adocs CLI | [Agent Docs AGENTS.md](apps/agent-docs/AGENTS.md) |
-| 코드·테스트 기준, 예외 | [코드 품질](docs/code-quality.md) · [테스트 범위](docs/testing.md) |
+| 경계·역할·일관성, 코드·테스트 기준과 예외 | [공통 아키텍처](docs/architecture.md) · [코드 품질](docs/code-quality.md) · [공개 동작에 따른 테스트 범위](docs/testing.md) |
 | 검사 규칙·fixture·빌드 연결 | [검사기 유지보수](docs/quality-maintenance.md) |
 | CI·이미지 검증·앱 등록 | [루트 빌드](README.md#빌드) · [CI와 새 앱](docs/verification.md) · [운영 원본](docs/provenance.md) |
 
 요청을 확인할 수 있는 완료 조건으로 바꾸고 관련 코드와 테스트를 읽는다. 결과를 바꾸는 업무 사실이 빠졌으면 질문한다. 여러 유형의 변경에는 해당 기준을 함께 적용한다. 문서만 바꾸면 연결된 원본과 경로·규격 조건을 대조한다.
 
-도메인·HTTP·DB 마이그레이션·테스트 데이터는 앱 소유다. 다른 앱을 Gradle 의존성으로 사용하거나 그 앱의 스키마에 직접 접근하지 않는다. 공통 도구를 고칠 때는 [버전 카탈로그](gradle/libs.versions.toml), [빌드 관례 플러그인](build-logic/src/main/kotlin), [앱별 capability](delivery/apps.json)를 확인한다.
+[앱별 소유권과 의존 경계](docs/architecture.md)를 지킨다. 공통 도구를 고칠 때는 [버전 카탈로그](gradle/libs.versions.toml), [빌드 관례 플러그인](build-logic/src/main/kotlin), [앱별 capability](delivery/apps.json)를 확인한다.
 
 ## 작업 원칙
 
