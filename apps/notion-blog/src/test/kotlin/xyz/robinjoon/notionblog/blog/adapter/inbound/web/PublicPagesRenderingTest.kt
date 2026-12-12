@@ -1,5 +1,6 @@
 package xyz.robinjoon.notionblog.blog.adapter.inbound.web
 
+import homelab.thymeleaf.saveRenderedPage
 import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
@@ -28,7 +29,6 @@ import xyz.robinjoon.notionblog.blog.domain.home.HomePostOrder
 import xyz.robinjoon.notionblog.blog.domain.post.PostId
 import xyz.robinjoon.notionblog.blog.domain.post.PostProperties
 import xyz.robinjoon.notionblog.blog.domain.post.block.media.MediaSource
-import xyz.robinjoon.notionblog.support.web.saveRenderedPage
 import java.net.URI
 import java.time.Clock
 import java.time.Instant

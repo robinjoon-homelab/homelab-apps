@@ -1,4 +1,4 @@
-package com.example.template.support.web
+package homelab.thymeleaf
 
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc

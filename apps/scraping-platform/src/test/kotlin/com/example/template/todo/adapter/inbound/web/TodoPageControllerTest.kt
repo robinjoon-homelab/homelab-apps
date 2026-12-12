@@ -1,13 +1,13 @@
 package com.example.template.todo.adapter.inbound.web
 
-import com.example.template.support.web.pageMockMvc
-import com.example.template.support.web.renderedPage
-import com.example.template.support.web.saveRenderedPage
 import com.example.template.todo.application.port.input.TodoNotFoundException
 import com.example.template.todo.application.port.input.TodoUseCase
 import com.example.template.todo.domain.todo.InvalidTodoTitleException
 import com.example.template.todo.domain.todo.Todo
 import com.example.template.todo.domain.todo.TodoId
+import homelab.thymeleaf.pageMockMvc
+import homelab.thymeleaf.renderedPage
+import homelab.thymeleaf.saveRenderedPage
 import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat

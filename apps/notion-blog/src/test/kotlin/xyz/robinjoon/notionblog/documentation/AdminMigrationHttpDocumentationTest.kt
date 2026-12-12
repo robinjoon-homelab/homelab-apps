@@ -1,5 +1,8 @@
 package xyz.robinjoon.notionblog.documentation
 
+import homelab.thymeleaf.pageMockMvc
+import homelab.thymeleaf.renderedPage
+import homelab.thymeleaf.saveRenderedPage
 import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
@@ -60,9 +63,6 @@ import xyz.robinjoon.notionblog.blog.domain.SourceDocumentRef
 import xyz.robinjoon.notionblog.blog.domain.SourceId
 import xyz.robinjoon.notionblog.blog.domain.post.PostId
 import xyz.robinjoon.notionblog.blog.domain.sync.SyncFailureKind
-import xyz.robinjoon.notionblog.support.web.pageMockMvc
-import xyz.robinjoon.notionblog.support.web.renderedPage
-import xyz.robinjoon.notionblog.support.web.saveRenderedPage
 import java.time.Instant
 import java.util.UUID
 

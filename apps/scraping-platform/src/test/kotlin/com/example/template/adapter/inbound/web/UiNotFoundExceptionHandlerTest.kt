@@ -1,6 +1,6 @@
 package com.example.template.adapter.inbound.web
 
-import com.example.template.support.web.pageMockMvc
+import homelab.thymeleaf.pageMockMvc
 import jakarta.servlet.http.HttpServletRequest
 import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.not

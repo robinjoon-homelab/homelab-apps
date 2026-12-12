@@ -1,5 +1,6 @@
 package xyz.robinjoon.notionblog.blog.adapter.inbound.web
 
+import homelab.thymeleaf.saveRenderedPage
 import org.assertj.core.api.Assertions.assertThat
 import org.jsoup.Jsoup
 import org.junit.jupiter.api.Test
@@ -25,7 +26,6 @@ import xyz.robinjoon.notionblog.blog.domain.post.block.style.BlockStyle
 import xyz.robinjoon.notionblog.blog.domain.post.block.style.ColorToken
 import xyz.robinjoon.notionblog.blog.domain.post.block.style.StyleVariant
 import xyz.robinjoon.notionblog.blog.domain.post.block.style.WidthToken
-import xyz.robinjoon.notionblog.support.web.saveRenderedPage
 import java.net.URI
 
 class PostPageTextBlockViewTest {
