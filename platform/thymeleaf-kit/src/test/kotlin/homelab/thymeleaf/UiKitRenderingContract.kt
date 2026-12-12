@@ -1,6 +1,7 @@
 package homelab.thymeleaf
 
 import org.assertj.core.api.Assertions.assertThat
+import org.jsoup.Jsoup
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -24,29 +25,33 @@ abstract class UiKitRenderingContract(
     fun `login page shows the form without a notice`() {
         val html = mockMvc.renderedPage("/preview/login", "login")
 
-        assertThat(html).contains(
-            "로그인",
-            "name=\"username\"",
-            "name=\"password\"",
-            "autocomplete=\"current-password\"",
-            "action=\"$loginAction\"",
-        )
+        val page = Jsoup.parse(html)
+        val form = page.expectFirst("main form[method=post]")
+        assertThat(form.attr("action")).isEqualTo(loginAction)
+        assertThat(form.select("button[type=submit]").eachText()).containsExactly("로그인")
+        assertThat(form.select("label[for=username]").text()).isEqualTo("아이디")
+        assertThat(form.select("label[for=password]").text()).isEqualTo("비밀번호")
+        assertThat(form.select("#username[name=username][type=text][autocomplete=username][required]")).hasSize(1)
+        assertThat(form.select("#password[name=password][type=password][autocomplete=current-password][required]")).hasSize(1)
+        assertThat(form.select("input[type=password][value]")).isEmpty()
+        assertThat(page.select("[role=status], [role=alert], form[aria-describedby]")).isEmpty()
         assertThat(html).doesNotContain(FAILED_NOTICE, LOCKED_NOTICE, LOGGED_OUT_NOTICE)
     }
 
-    @Test
-    fun `failed login shows why the login was rejected`() {
-        assertThat(mockMvc.renderedPage("/preview/login?error", "login-error")).contains(FAILED_NOTICE)
-    }
+    @ParameterizedTest
+    @CsvSource("error, $FAILED_NOTICE", "locked, $LOCKED_NOTICE", "logout, $LOGGED_OUT_NOTICE")
+    fun `login form describes the outcome and never echoes a password`(
+        outcome: String,
+        message: String,
+    ) {
+        val html = mockMvc.renderedPage("/preview/login?$outcome&password=private-input", "login-$outcome")
+        val page = Jsoup.parse(html)
+        val form = page.expectFirst("main form[method=post]")
 
-    @Test
-    fun `locked login tells the user to wait`() {
-        assertThat(mockMvc.renderedPage("/preview/login?locked", "login-locked")).contains(LOCKED_NOTICE)
-    }
-
-    @Test
-    fun `after logout the login page confirms it`() {
-        assertThat(mockMvc.renderedPage("/preview/login?logout", "login-logout")).contains(LOGGED_OUT_NOTICE)
+        assertThat(page.select("[role=status], [role=alert]").eachText()).containsExactly(message)
+        assertThat(page.getElementById(form.attr("aria-describedby"))?.text()).isEqualTo(message)
+        assertThat(form.select("input[type=password][value]")).isEmpty()
+        assertThat(html).doesNotContain("private-input")
     }
 
     @ParameterizedTest
@@ -62,22 +67,32 @@ abstract class UiKitRenderingContract(
     ) {
         val html = mockMvc.renderedPage("/preview/error/$name", "error-$name")
 
-        assertThat(html).contains(message)
+        val page = Jsoup.parse(html)
+        assertThat(page.select("main h1").eachText()).containsExactly(message)
+        assertThat(page.select("main").text()).contains(name.replace('x', '0'))
+        assertThat(page.select("form")).isEmpty()
+        assertThat(page.select("meta[name=_csrf], meta[name=_csrf_header]")).isEmpty()
         assertThat(html).doesNotContain(INTERNAL_DETAIL)
     }
 
     @Test
     fun `shared components render through the shell`() {
-        val html = mockMvc.renderedPage("/preview/components", "components")
+        val page = Jsoup.parse(mockMvc.renderedPage("/preview/components", "components"))
 
-        assertThat(html).contains(
-            "aria-current=\"page\"",
-            "role=\"status\"",
-            "ui-notice-error",
-            "ui-badge-success",
-            "ui-empty",
-            "action=\"$logoutAction\"",
-        )
+        val firstLink = page.expectFirst("body a[href]")
+        val target = page.expectFirst("main[id][tabindex=-1]")
+        assertThat(page.select("meta[name=_csrf]").eachAttr("content")).containsExactly("preview-value")
+        assertThat(page.select("meta[name=_csrf_header]").eachAttr("content")).containsExactly("X-Preview")
+        assertThat(firstLink.attr("href")).isEqualTo("#${target.id()}")
+        assertThat(firstLink.text()).isEqualTo("본문 바로가기")
+        assertThat(page.select("header nav[aria-label] a[aria-current=page][href]")).hasSize(1)
+        assertThat(page.select("header form[method=post]").eachAttr("action")).containsExactly(logoutAction)
+        assertThat(page.select("main [role=status]").eachText()).containsExactly("저장했습니다.", "저장하지 못했습니다.")
+        assertThat(page.select("main .ui-empty").text()).contains("항목이 없습니다", "새 항목을 추가하면 여기에 표시됩니다.")
+        assertThat(page.select("main .ui-notice-error").eachText()).containsExactly("저장하지 못했습니다.")
+        assertThat(page.select("main .ui-badge-success").eachText()).containsOnly("완료")
+        assertThat(page.select("main .ui-badge-warning").eachText()).containsExactly("대기")
+        assertThat(page.select("main .ui-badge-danger").eachText()).containsExactly("실패")
     }
 }
 
@@ -87,7 +102,10 @@ class UiKitPreviewController {
     fun login(): String = "app/login"
 
     @GetMapping("/preview/components")
-    fun components(): String = "preview/components"
+    fun components(model: Model): String {
+        model.addAttribute("_csrf", mapOf("token" to "preview-value", "headerName" to "X-Preview"))
+        return "preview/components"
+    }
 
     // Carries the attributes Spring Boot exposes to real error views, so leaking any of them fails the test.
     @GetMapping("/preview/error/{name}")
