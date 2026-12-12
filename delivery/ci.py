@@ -12,14 +12,11 @@ import sys
 from urllib.parse import unquote, urlsplit
 
 
-CAPABILITIES = {"thymeleaf-kit", "postgres-test-support", "react-vite", "kotlin-cli"}
+OPTIONAL_MODULES = {"thymeleaf-kit", "postgres-test-support", "h2-test-support", "admin-login"}
+CAPABILITIES = OPTIONAL_MODULES | {"react-vite", "kotlin-cli"}
 SAMPLE = "samples/architecture/"
 SHARED_BY_ALL = {"architecture-tests", "quality-rules", "server-versions", "design-tokens"}
-# These dependencies are declared by the consuming projects, outside the app registry.
-PROJECT_CONSUMERS = {
-    "h2-test-support": {"scraping-platform", "agent-docs"},
-    "admin-login": {"notion-blog", "scraping-platform"},
-}
+SAMPLE_CHECKS = SHARED_BY_ALL | {"thymeleaf-kit", "h2-test-support", "admin-login"}
 
 
 def release_mode(revision, app):
@@ -91,7 +88,7 @@ def check_projects(apps, revision):
                   if re.fullmatch(r"apps/[^/]+/(?:cli/)?build\.gradle\.kts", path)}
     else:
         builds = {str(path) for suffix in ("*/build.gradle.kts", "*/cli/build.gradle.kts")
-                  for path in Path("apps").glob(suffix)}
+                  for path in Path("apps").glob(suffix) if path.is_file()}
     if builds != expected:
         raise ValueError(f"Project mismatch with delivery/apps.json: {sorted(builds ^ expected)}")
 
@@ -205,9 +202,7 @@ def git_paths(base, revision):
 def platform_consumers(apps, module):
     if module in SHARED_BY_ALL:
         return apps.keys()
-    if module in PROJECT_CONSUMERS:
-        return PROJECT_CONSUMERS[module] & apps.keys()
-    if module in {"thymeleaf-kit", "postgres-test-support"}:
+    if module in OPTIONAL_MODULES:
         return {app for app, settings in apps.items() if module in settings["capabilities"]}
     return None
 
@@ -235,7 +230,7 @@ def selected_scopes(apps, paths):
             if consumers is None:
                 return full_build
             selected.update(dict.fromkeys(consumers, False))
-            sample |= parts[1] in SHARED_BY_ALL or parts[1] == "thymeleaf-kit"
+            sample |= parts[1] in SAMPLE_CHECKS
         else:
             return full_build
     return selected, sample, False

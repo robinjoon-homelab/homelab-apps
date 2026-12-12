@@ -104,11 +104,12 @@ class ReleaseTests(GitFixture):
                 self.tags[SCRAPER] = tag(head)
                 previous = head
 
-    def test_shared_changes_release_all_three_even_when_the_sample_does_not_consume_them(self):
+    def test_shared_changes_release_all_three_independently_of_optional_consumers(self):
         self.register_agent_docs()
         self.set_mode(AGENT_DOCS, "auto")
         previous = self.commit()
-        for path, sample in [("platform/admin-login/x", False), ("platform/h2-test-support/x", False),
+        for path, sample in [("platform/admin-login/x", True), ("platform/h2-test-support/x", True),
+                             ("platform/postgres-test-support/x", False),
                              ("platform/thymeleaf-kit/x", True), ("platform/design-tokens/x", True),
                              ("samples/architecture-other/x", True)]:
             with self.subTest(path=path):
@@ -302,6 +303,8 @@ if "POST" in args:
     assert "inputs[app]=notion-blog" in args and "inputs[container]=app" in args
     tag = next(arg.split("=", 1)[1] for arg in args if arg.startswith("inputs[tag]="))
     assert tag == os.environ["IMAGE_TAG"]
+    with Path("accepted").open("a") as requests:
+        print(tag, file=requests)
     Path("deployed").write_text(tag)
     print('{"workflow_run_id": 42}')
 elif args[-1].endswith("/actions/runs/42"):
@@ -328,12 +331,14 @@ else:
         plan = ci.verification_plan("push", self.enabled, sha, "")
         selected = json.loads(run("select", json.dumps(plan)))
         self.assert_selection(selected, [BLOG], [BLOG])
+        self.assertEqual(selected["revisions"], [checks(sha)])
         env["IMAGE_TAG"] = tag(sha, 9)
         run("guard")
         self.assertEqual(Path("outputs").read_text(), "eligible=true\n")
         self.assertIn("actions/runs/42", run("apply"))
         self.assertEqual(deployed.read_text(), tag(sha, 9))
         self.assertIn("Skipping", run("apply"))
+        self.assertEqual(Path("accepted").read_text().splitlines(), [tag(sha, 9)])
 
     def test_first_auto_push_releases_an_imported_ancestor_and_rejects_unknown_or_divergent_history(self):
         self.git("switch", "-q", "--orphan", "legacy")
