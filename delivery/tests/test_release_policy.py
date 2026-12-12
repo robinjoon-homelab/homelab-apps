@@ -136,6 +136,38 @@ class ReleaseTests(GitFixture):
             if state == "bootstrap":
                 self.tags[SCRAPER] = tag(after)
 
+    def test_old_workloads_can_cross_the_architecture_tests_transition_only_as_a_baseline(self):
+        self.set_mode(BLOG, "bootstrap")
+        for settings in self.apps.values():
+            settings["capabilities"].append("architecture-tests")
+        self.write("delivery/apps.json", json.dumps(self.apps))
+        old = self.commit()
+        self.tags = dict.fromkeys(self.apps, tag(old))
+        self.set_mode(BLOG, "auto")
+        for settings in self.apps.values():
+            settings["capabilities"].remove("architecture-tests")
+        self.write("delivery/apps.json", json.dumps(self.apps))
+        current = self.commit()
+        self.assert_selection(self.plan(old, current), self.apps, self.apps)
+        for app in self.apps:
+            self.assertTrue(self.eligible(current, current, app))
+            with self.assertRaisesRegex(ValueError, "capability"):
+                self.eligible(old, current, app)
+        self.tags = dict.fromkeys(self.apps, tag(current))
+        self.assert_selection(self.plan(current, current), [], [])
+
+    def test_unknown_and_duplicate_capabilities_in_the_deployed_registry_fail_closed(self):
+        for capability in ("unknown", "thymeleaf-kit"):
+            self.apps[BLOG]["capabilities"].append(capability)
+            self.write("delivery/apps.json", json.dumps(self.apps))
+            old = self.commit()
+            self.tags = dict.fromkeys(self.apps, tag(old))
+            self.apps[BLOG]["capabilities"].pop()
+            self.write("delivery/apps.json", json.dumps(self.apps))
+            current = self.commit()
+            with self.subTest(capability=capability), self.assertRaisesRegex(ValueError, "capability"):
+                self.plan(old, current)
+
     def test_pr_forks_other_branches_verify_only_and_all_off_never_lookup_workloads(self):
         self.tags.clear()
         sha = self.change(f"apps/{BLOG}/source.kt")

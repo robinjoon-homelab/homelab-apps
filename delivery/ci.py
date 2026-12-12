@@ -12,6 +12,9 @@ import sys
 from urllib.parse import unquote, urlsplit
 
 
+CAPABILITIES = {"thymeleaf-kit", "postgres-test-support", "react-vite", "kotlin-cli"}
+
+
 def release_mode(revision, app):
     path = f"apps/{app}/deploy/release-mode"
     if revision:
@@ -34,27 +37,57 @@ def release_mode(revision, app):
     return value
 
 
-def read_apps(revision=None):
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate app ID or field in delivery/apps.json")
+    return fields
+
+
+def read_apps(revision=None, *, deployed=False):
     manifest = "delivery/apps.json"
     if revision:
         content = subprocess.check_output(["git", "show", f"{revision}:{manifest}"])
     else:
         content = Path(manifest).read_bytes()
-    apps = json.loads(content)
+    apps = json.loads(content, object_pairs_hook=unique_fields)
     if not isinstance(apps, dict) or not apps:
         raise ValueError("delivery/apps.json must register at least one app")
+    # The previous workload can still point at a commit from before the default changed.
+    allowed = CAPABILITIES | {"architecture-tests"} if deployed and revision else CAPABILITIES
     for app, settings in apps.items():
-        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?", app):
+        if len(app) > 50 or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", app):
             raise ValueError("Invalid registered app ID")
+        if not isinstance(settings, dict) or set(settings) != {"capabilities", "imageRepository", "javaImageVersion"}:
+            raise ValueError(f"{app}: invalid app registration fields")
         capabilities = settings["capabilities"]
         if not isinstance(capabilities, list) or not all(isinstance(cap, str) for cap in capabilities):
             raise ValueError(f"{app}: capabilities must be a list of names")
-        if not re.fullmatch(r"[0-9]+(?:[._][0-9]+)*", settings["javaImageVersion"]):
+        if len(set(capabilities)) != len(capabilities) or not set(capabilities) <= allowed:
+            raise ValueError(f"{app}: unknown or duplicate capability")
+        version = settings["javaImageVersion"]
+        if not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:[._][0-9]+)*", version):
             raise ValueError(f"{app}: invalid Temurin version")
-        if not re.fullmatch(r"[a-z0-9]+(?:[._/-][a-z0-9]+)*", settings["imageRepository"]):
+        image = settings["imageRepository"]
+        if not isinstance(image, str) or len(image) > 253 or not re.fullmatch(r"[a-z0-9]+(?:[._/-][a-z0-9]+)*", image):
             raise ValueError(f"{app}: invalid image repository")
         settings["releaseMode"] = release_mode(revision, app)
     return apps
+
+
+def check_projects(apps, revision):
+    expected = {f"apps/{app}/build.gradle.kts" for app in apps}
+    expected.update(f"apps/{app}/cli/build.gradle.kts" for app, settings in apps.items()
+                    if "kotlin-cli" in settings["capabilities"])
+    if revision:
+        files = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", "-z", revision, "--", "apps"])
+        builds = {path for path in os.fsdecode(files).split("\0")
+                  if re.fullmatch(r"apps/[^/]+/(?:cli/)?build\.gradle\.kts", path)}
+    else:
+        builds = {str(path) for suffix in ("*/build.gradle.kts", "*/cli/build.gradle.kts")
+                  for path in Path("apps").glob(suffix)}
+    if builds != expected:
+        raise ValueError(f"Project mismatch with delivery/apps.json: {sorted(builds ^ expected)}")
 
 
 def commit_sha(value):
@@ -200,7 +233,9 @@ def verification_plan(event, base, head, merge):
     for mode, revision in revisions.items():
         paths = changed_paths(event, mode, base, revision)
         # Without --head, local previews use the working copy of the manifest.
-        apps = read_apps(revision if head else None)
+        tree = revision if head else None
+        apps = read_apps(tree)
+        check_projects(apps, tree)
         for app, cli_only in sorted(selected_scopes(apps, paths).items()):
             targets.append(verification_target(apps, app, revision, mode, cli_only))
     return {"revisions": list(revisions.values()), "targets": targets}

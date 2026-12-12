@@ -100,7 +100,7 @@ def should_release(app, apps, operation, candidate, latest, tag, environment, re
         if not ancestor(base, candidate):
             raise ValueError(f"{app}: deployed SHA is outside the candidate history; verify and import the deployed code first")
         return True
-    previous = ci.read_apps(base).get(app)
+    previous = ci.read_apps(base, deployed=True).get(app)
     if (not previous or previous["imageRepository"] != apps[app]["imageRepository"]
             or previous["releaseMode"] not in ("bootstrap", "auto") or not ancestor(base, latest)):
         raise ValueError(f"{app}: deployed SHA is not an enabled app in this main history")

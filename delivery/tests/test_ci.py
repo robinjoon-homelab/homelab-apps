@@ -19,14 +19,15 @@ class GitFixture(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.apps = {
-            BLOG: {"capabilities": ["architecture-tests", "thymeleaf-kit", "postgres-test-support"],
+            BLOG: {"capabilities": ["thymeleaf-kit", "postgres-test-support"],
                    "javaImageVersion": "25.0.5.1_2", "imageRepository": "apps/notion-blog"},
-            SCRAPER: {"capabilities": ["architecture-tests", "thymeleaf-kit"],
+            SCRAPER: {"capabilities": ["thymeleaf-kit"],
                       "javaImageVersion": "25", "imageRepository": "apps/scraping-platform"},
         }
         self.write("delivery/apps.json", json.dumps(self.apps))
         self.git("init", "-q")
         for app in self.apps:
+            self.write(f"apps/{app}/build.gradle.kts", "")
             self.write(f"apps/{app}/source.kt", app)
         self.base = self.commit()
 
@@ -59,9 +60,11 @@ class GitFixture(unittest.TestCase):
 
     def register_agent_docs(self):
         self.apps[AGENT_DOCS] = {
-            "capabilities": ["architecture-tests", "react-vite", "kotlin-cli"],
+            "capabilities": ["react-vite", "kotlin-cli"],
             "javaImageVersion": "25.0.5.1_2", "imageRepository": "apps/agent-docs",
         }
+        self.write(f"apps/{AGENT_DOCS}/build.gradle.kts", "")
+        self.write(f"apps/{AGENT_DOCS}/cli/build.gradle.kts", "")
         self.write("delivery/apps.json", json.dumps(self.apps))
 
     def pr_plan(self, base, source):
@@ -209,8 +212,9 @@ class CiTests(GitFixture):
         self.assertEqual(self.select(self.base, self.base), [])
 
     def test_capability_consumers_and_a_third_app_are_discovered_from_the_manifest(self):
-        self.apps["third"] = {"capabilities": ["architecture-tests"], "javaImageVersion": "25",
+        self.apps["third"] = {"capabilities": [], "javaImageVersion": "25",
                               "imageRepository": "services/third"}
+        self.write("apps/third/build.gradle.kts", "")
         self.write("delivery/apps.json", json.dumps(self.apps))
         base = self.commit()
         all_apps = [BLOG, SCRAPER, "third"]
@@ -287,6 +291,46 @@ class CiTests(GitFixture):
             result = self.cli("select", "--event", "workflow_dispatch", check=False)
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(result.stdout)
+
+    def test_invalid_registry_is_rejected_before_a_matrix_is_emitted(self):
+        manifest = json.dumps(self.apps)
+        cases = [
+            (manifest[:-1] + f', "{BLOG}": {json.dumps(self.apps[BLOG])}}}', "Duplicate app ID"),
+            (manifest.replace('"capabilities":', '"capabilities": [], "capabilities":'), "Duplicate"),
+            (manifest.replace(BLOG, "broken--id"), "Invalid registered app ID"),
+            (manifest.replace('"thymeleaf-kit"', '"architecture-tests"'), "capability"),
+            (manifest.replace('"thymeleaf-kit"', '"unknown"'), "capability"),
+            (manifest.replace('"thymeleaf-kit"', '"thymeleaf-kit", "thymeleaf-kit"'), "capability"),
+            (manifest.replace('"thymeleaf-kit"', 'false'), "list of names"),
+            (manifest.replace('"imageRepository"', '"releaseMode": "auto", "imageRepository"'), "fields"),
+        ]
+        for invalid, reason in cases:
+            self.write("delivery/apps.json", invalid)
+            head = self.commit()
+            for args in [[], ["--head", head]]:
+                with self.subTest(reason=reason, args=args):
+                    result = self.cli("select", "--event", "workflow_dispatch", *args, check=False)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(reason, result.stderr)
+                    self.assertFalse(result.stdout)
+
+    def test_app_and_cli_build_files_must_match_the_registry_at_the_selected_revision(self):
+        self.register_agent_docs()
+        registered = self.commit()
+        for path in [f"apps/{AGENT_DOCS}/build.gradle.kts", f"apps/{AGENT_DOCS}/cli/build.gradle.kts",
+                     "apps/unregistered/build.gradle.kts", f"apps/{BLOG}/cli/build.gradle.kts"]:
+            with self.subTest(path=path):
+                file = self.root / path
+                if file.exists():
+                    file.unlink()
+                else:
+                    self.write(path, "")
+                head = self.commit()
+                self.git("checkout", "-q", "--detach", registered)
+                result = self.cli("select", "--event", "push", "--head", head, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(path, result.stderr)
+                self.assertFalse(result.stdout)
 
     def test_each_new_context_contains_only_its_jar_and_the_trust_build_inputs(self):
         for path in ["Dockerfile", ".dockerignore", "security/RuntimeTrust.java"]:
