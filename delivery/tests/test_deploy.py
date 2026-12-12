@@ -3,13 +3,49 @@ import io
 import json
 import os
 from pathlib import Path
+from subprocess import CompletedProcess, TimeoutExpired
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import deploy
+
+
+class LocalHarness:
+    def __init__(self, values, *, dispatch=None, run=None, run_errors=(), workload_errors=()):
+        self.values = values
+        self.dispatch = {"workflow_run_id": 12} if dispatch is None else dispatch
+        self.run = run or {"status": "completed", "conclusion": "success"}
+        self.run_errors = iter(run_errors)
+        self.workload_errors = iter(workload_errors)
+        self.accepted = []
+
+    def request(self, args, *, env, **kwargs):
+        if args[:2] != ["gh", "api"]:
+            raise AssertionError("Expected a GitHub API request")
+        endpoint = next(arg for arg in args if arg.startswith("repos/"))
+        token = env["GH_TOKEN"]
+        if "POST" in args:
+            if endpoint != f"repos/{deploy.HARNESS}/actions/workflows/release-workload-image.yml/dispatches":
+                raise AssertionError("Unexpected workflow")
+            if token != "harness-fixture":
+                raise AssertionError("Missing release credentials")
+            # The request can be accepted even when the caller never gets a valid response.
+            self.accepted.append(dict(arg.split("=", 1) for arg in args if "=" in arg))
+            response = self.dispatch
+        elif endpoint == f"repos/{deploy.HARNESS}/actions/runs/12" and token == "harness-fixture":
+            response = next(self.run_errors, self.run)
+        elif endpoint == f"repos/{deploy.HARNESS}/contents/workloads/my-app/values.json?ref=main" and token == "read-fixture":
+            response = next(self.workload_errors, self.values)
+        else:
+            raise AssertionError("Unknown endpoint or invalid read credentials")
+        if isinstance(response, Exception):
+            raise response
+        if isinstance(response, int):
+            return CompletedProcess(args, 1, stderr=f"sensitive-body (HTTP {response})")
+        return CompletedProcess(args, 0, stdout=json.dumps(response))
 
 
 class DeploymentTests(unittest.TestCase):
@@ -186,43 +222,43 @@ class DeploymentTests(unittest.TestCase):
                 "GITHUB_REPOSITORY": "example/repo", "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "42",
                 "GITHUB_RUN_ATTEMPT": "1", "HARNESS_ACTIONS_TOKEN": "harness-fixture", "GH_TOKEN": "read-fixture"}
 
+    def assert_one_release(self, harness, tag):
+        self.assertEqual(harness.accepted, [{
+            "ref": "main", "return_run_details": "true", "inputs[app]": "my-app",
+            "inputs[container]": "app", "inputs[tag]": tag,
+        }])
+
     def test_confirmation_retries_only_the_exact_run_and_workload_reads_and_reports_safe_status(self):
         env = self.release_environment()
         tag = deploy.image_tag(env)
         self.values["workload"]["containers"][0]["image"]["tag"] = tag
-        accepted = Mock(returncode=0, stdout='{"workflow_run_id": 12}')
-        completed = Mock(returncode=0, stdout='{"status":"completed","conclusion":"success"}')
-        observed = Mock(returncode=0, stdout=json.dumps(self.values))
-        unavailable = Mock(returncode=1, stderr="sensitive-body (HTTP 503)")
-        missing = Mock(returncode=1, stderr="sensitive-body (HTTP 404)")
-        forbidden = Mock(returncode=1, stderr="sensitive-body (HTTP 403)")
-        post = f"repos/{deploy.HARNESS}/actions/workflows/release-workload-image.yml/dispatches"
-        run = f"repos/{deploy.HARNESS}/actions/runs/12"
-        workload = f"repos/{deploy.HARNESS}/contents/workloads/my-app/values.json?ref=main"
         cases = [
-            ([accepted, missing, completed, unavailable, observed], [post, run, run, workload, workload], None),
-            ([accepted, missing, missing, missing], [post, run, run, run], "run status.*HTTP 404"),
-            ([accepted, completed, missing], [post, run, workload], "workload tag.*HTTP 404"),
-            ([accepted, unavailable, unavailable, unavailable], [post, run, run, run], "HTTP 503"),
-            ([accepted, forbidden], [post, run], "HTTP 403"),
-            ([unavailable], [post], "HTTP 503"),
+            ({"run_errors": [404], "workload_errors": [503]}, None),
+            ({"run_errors": [404, 404, 404]}, "run status.*HTTP 404"),
+            ({"workload_errors": [404]}, "workload tag.*HTTP 404"),
+            ({"run_errors": [503, 503, 503]}, "run status.*HTTP 503"),
+            ({"run_errors": [403]}, "run status.*HTTP 403"),
+            ({"run_errors": [408, 429], "workload_errors": [503]}, "workload tag.*HTTP 503"),
+            ({"dispatch": 503}, "HTTP 503"),
         ]
         with patch.dict(os.environ, env, clear=True), patch.object(deploy.release_policy, "recheck", return_value=True):
-            for responses, endpoints, failure in cases:
-                with (self.subTest(endpoints=endpoints), patch.object(deploy.subprocess, "run", side_effect=responses) as cli,
-                      patch.object(deploy.time, "sleep"), patch("sys.stderr", new_callable=io.StringIO) as log):
+            for faults, failure in cases:
+                harness = LocalHarness(self.values, **faults)
+                with (self.subTest(faults=faults), patch.object(deploy.subprocess, "run", harness.request),
+                      patch.object(deploy.time, "sleep"), patch("sys.stderr", new_callable=io.StringIO) as log,
+                      patch("sys.stdout", new_callable=io.StringIO) as output):
                     if failure:
                         with self.assertRaisesRegex(RuntimeError, failure) as raised:
                             deploy.apply(self.target, tag)
                         self.assertNotIn("sensitive-body", str(raised.exception))
+                        self.assertNotIn("Harness main records", output.getvalue())
                     else:
                         deploy.apply(self.target, tag)
                         self.assertIn("HTTP 404", log.getvalue())
                         self.assertIn("HTTP 503", log.getvalue())
-                    self.assertNotIn("sensitive-body", log.getvalue())
-                    commands = [call.args[0] for call in cli.call_args_list]
-                    self.assertEqual(sum("POST" in args for args in commands), 1)
-                    self.assertEqual([next(arg for arg in args if arg.startswith("repos/")) for args in commands], endpoints)
+                        self.assertIn(f"Harness main records `{self.target['repository']}:{tag}`", output.getvalue())
+                    self.assertNotIn("sensitive-body", log.getvalue() + output.getvalue())
+                    self.assert_one_release(harness, tag)
 
     def test_pr_cannot_trigger_deployment(self):
         with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/heads/main"}, clear=True):
@@ -239,21 +275,11 @@ class DeploymentTests(unittest.TestCase):
         tag = deploy.image_tag(env)
         self.values["workload"]["containers"][0]["image"]["tag"] = tag
         self.values["ingresses"][0]["rules"][0]["host"] = "observed.example"
-        def github(args, token):
-            if "POST" in args:
-                self.assertIn(f"repos/{deploy.HARNESS}/actions/workflows/release-workload-image.yml/dispatches", args)
-                for field in ["inputs[app]=my-app", "inputs[container]=app", f"inputs[tag]={tag}", "ref=main"]:
-                    self.assertIn(field, args)
-                self.assertEqual(token, "harness-fixture")
-                return '{"workflow_run_id": 12}'
-            if args[1].endswith("/actions/runs/12"):
-                self.assertEqual(token, "harness-fixture")
-                return '{"status":"completed","conclusion":"success"}'
-            self.assertEqual(token, "read-fixture")
-            return json.dumps(self.values)
-        with patch.dict(os.environ, env, clear=True), patch.object(deploy, "gh", side_effect=github):
+        harness = LocalHarness(self.values)
+        with patch.dict(os.environ, env, clear=True), patch.object(deploy.subprocess, "run", harness.request):
             with patch.object(deploy.release_policy, "recheck", return_value=True), patch("sys.stdout", new_callable=io.StringIO) as output:
                 deploy.apply(self.target, tag)
+            self.assert_one_release(harness, tag)
             self.assertIn(f"Harness main records `{self.target['repository']}:{tag}`", output.getvalue())
             self.assertIn("https://observed.example", output.getvalue())
             self.assertIn("/actions/runs/12", output.getvalue())
@@ -262,20 +288,24 @@ class DeploymentTests(unittest.TestCase):
         env = self.release_environment()
         tag = deploy.image_tag(env)
         failures = [
-            ([TimeoutError("uncertain")], TimeoutError),
-            (["{}"], KeyError),
-            (['{"workflow_run_id": true}'], RuntimeError),
-            (['{"workflow_run_id": 12}', '{"status":"completed","conclusion":"failure"}'], RuntimeError),
-            (['{"workflow_run_id": 12}', '{"status":"in_progress"}'], RuntimeError),
-            (['{"workflow_run_id": 12}', '{"status":"completed","conclusion":"success"}', json.dumps(self.values)], RuntimeError),
+            ({"dispatch": TimeoutError("uncertain")}, TimeoutError, "uncertain"),
+            ({"dispatch": TimeoutExpired("gh", 60)}, deploy.GitHubRequestError, "timed out"),
+            ({"dispatch": {}}, KeyError, "workflow_run_id"),
+            ({"dispatch": {"workflow_run_id": True}}, RuntimeError, "no valid run ID"),
+            ({"run": {"status": "completed", "conclusion": "failure"}}, RuntimeError, "ended with failure"),
+            ({"run": {"status": "in_progress"}}, RuntimeError, "Timed out"),
+            ({}, RuntimeError, "Timed out"),
         ]
         with patch.dict(os.environ, env, clear=True), patch.object(deploy.time, "sleep"):
             with patch.object(deploy.release_policy, "recheck", return_value=True), patch.object(deploy, "POLL_ATTEMPTS", 1):
-                for responses, error in failures:
-                    with self.subTest(responses=responses), patch.object(deploy, "gh", side_effect=responses) as api:
-                        with self.assertRaises(error):
+                for faults, error, reason in failures:
+                    harness = LocalHarness(self.values, **faults)
+                    with (self.subTest(faults=faults), patch.object(deploy.subprocess, "run", harness.request),
+                          patch("sys.stdout", new_callable=io.StringIO) as output):
+                        with self.assertRaisesRegex(error, reason):
                             deploy.apply(self.target, tag)
-                        self.assertEqual(sum("POST" in call.args[0] for call in api.call_args_list), 1)
+                        self.assert_one_release(harness, tag)
+                        self.assertNotIn("Harness main records", output.getvalue())
 
     def test_mismatched_commit_run_or_attempt_is_rejected(self):
         environment = self.release_environment()

@@ -303,6 +303,8 @@ if "POST" in args:
     assert "inputs[app]=notion-blog" in args and "inputs[container]=app" in args
     tag = next(arg.split("=", 1)[1] for arg in args if arg.startswith("inputs[tag]="))
     assert tag == os.environ["IMAGE_TAG"]
+    with Path("accepted").open("a") as requests:
+        print(tag, file=requests)
     Path("deployed").write_text(tag)
     print('{"workflow_run_id": 42}')
 elif args[-1].endswith("/actions/runs/42"):
@@ -329,12 +331,14 @@ else:
         plan = ci.verification_plan("push", self.enabled, sha, "")
         selected = json.loads(run("select", json.dumps(plan)))
         self.assert_selection(selected, [BLOG], [BLOG])
+        self.assertEqual(selected["revisions"], [checks(sha)])
         env["IMAGE_TAG"] = tag(sha, 9)
         run("guard")
         self.assertEqual(Path("outputs").read_text(), "eligible=true\n")
         self.assertIn("actions/runs/42", run("apply"))
         self.assertEqual(deployed.read_text(), tag(sha, 9))
         self.assertIn("Skipping", run("apply"))
+        self.assertEqual(Path("accepted").read_text().splitlines(), [tag(sha, 9)])
 
     def test_first_auto_push_releases_an_imported_ancestor_and_rejects_unknown_or_divergent_history(self):
         self.git("switch", "-q", "--orphan", "legacy")
