@@ -125,3 +125,23 @@ describe('document thread refresh', () => {
     expect(result.current.threads).toEqual([latest]);
   });
 });
+
+it('keeps a rejected comment visible through a background refresh and clears the reason on recovery', async () => {
+  let online = false;
+  const api = service(() => Promise.resolve([]), {
+    start: () => (online ? Promise.resolve(ok(thread())) : Promise.reject(new Error('연결이 끊어졌습니다.'))),
+  });
+  const { result } = renderHook(() => useThreadState('doc-1', [], api));
+  await act(async () => {
+    await result.current.start({ kind: 'document' }, '질문');
+    await result.current.reload();
+  });
+  expect(result.current.actionError).toBe('연결이 끊어졌습니다.');
+  expect(result.current.threads).toEqual([]);
+  online = true;
+  await act(async () => {
+    await result.current.start({ kind: 'document' }, '질문');
+  });
+  expect(result.current.actionError).toBeNull();
+  expect(result.current.threads).toEqual([thread()]);
+});

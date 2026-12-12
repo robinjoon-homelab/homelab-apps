@@ -41,7 +41,20 @@ function SpaceSwitcher({ current, spaces }: { current: Space | null; spaces: rea
   }, [open]);
 
   return (
-    <div ref={ref} style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+    <div
+      ref={ref}
+      className="space-switcher-menu"
+      onKeyDown={(event) => {
+        if (open && event.key === 'Escape' && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          setOpen(false);
+          event.currentTarget.querySelector('button')?.focus();
+        }
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
       <button
         type="button"
         className="nav-item space-switcher"
@@ -54,7 +67,7 @@ function SpaceSwitcher({ current, spaces }: { current: Space | null; spaces: rea
         <Icon name="chevron-down" size={14} />
       </button>
       {open ? (
-        <div className="popover" role="menu" style={{ top: 36, left: 0, right: 0 }}>
+        <div className="popover" role="menu" aria-label="스페이스 선택">
           {pickableSpaces(spaces).map((space) => (
             <Link
               key={space.id}
@@ -479,6 +492,7 @@ export function Sidebar({
         <button
           type="button"
           className="icon-btn"
+          data-drawer-close
           onClick={onCollapse}
           aria-label="사이드바 접기"
           title="사이드바 접기"

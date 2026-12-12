@@ -724,6 +724,30 @@ describe('closing writes while edit permission changes', () => {
     expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(A, 'mine')]);
   });
 
+  it.each(['comment', 'read', 'unauthenticated', 'not_found'] as const)(
+    'preserves both local paragraphs when the conflict check first reports %s',
+    async (permission) => {
+      const server = new FakeDocumentServer(
+        document({ version: 1, blocks: [stored(paragraph(A, 'one')), stored(paragraph(B, 'two'))] }),
+      );
+      const session = open(server);
+      server.agentWrites({ blocks: [paragraph(A, 'agent'), paragraph(B, 'two')] });
+      const mine = [paragraph(A, 'mine'), paragraph(B, 'also mine')];
+      expect(await session.saveContent(mine)).toBe('conflict');
+      if (permission === 'read' || permission === 'comment') server.doc = { ...server.doc, permission };
+      else
+        server.get = () =>
+          Promise.reject(
+            new ApiError(permission, permission === 'unauthenticated' ? 401 : 404, 'unavailable'),
+          );
+      const resolved = await session.resolveConflicts(new Map([[A, 'theirs' as const]]));
+      expect(resolved).toEqual({ blocks: mine, outcome: 'error' });
+      expect(session.isWritable()).toBe(false);
+      expect(session.currentBlocks()).toEqual(mine);
+      expect(session.getState().status).toBe('conflict');
+      expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(A, 'agent'), paragraph(B, 'two')]);
+    },
+  );
   it('neither finalizes nor resolves a conflict while writes are closed', async () => {
     const server = new FakeDocumentServer(document({ version: 1, revision: 1 }));
     const session = open(server);

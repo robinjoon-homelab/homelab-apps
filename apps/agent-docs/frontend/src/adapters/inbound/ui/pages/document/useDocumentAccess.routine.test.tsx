@@ -148,7 +148,7 @@ function Probe({
         value={drawing}
         onChange={(event) => setDrawing(event.target.value)}
       />
-      <DocumentAccessBanner access={access} onCopy={() => {}} />
+      <DocumentAccessBanner access={access} session={session} />
       {state.status === 'conflict' && access.verified ? (
         <ConflictPanel
           conflicts={state.conflicts}
@@ -263,6 +263,7 @@ it('keeps UI and session writable after a recovered conflict save fails and retr
   fireEvent.click(screen.getByRole('radio', { name: /내 버전/ }));
   fireEvent.click(screen.getByRole('button', { name: '선택대로 저장' }));
   await screen.findByRole('button', { name: '다시 저장' });
+  expect(screen.getByRole('alert').textContent).toContain('서버에 연결할 수 없습니다');
   expect(session.getState().status).toBe('error');
   expect(session.isWritable()).toBe(true);
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '본문' }).readOnly).toBe(false);
@@ -410,4 +411,60 @@ it('drops a routine merge still waiting behind a save once access is revoked', a
   expect(session.getState()).toMatchObject({ version: initial.version + 1, meta: { title: initial.title } });
   expect(session.currentBlocks()).toEqual(draft);
   expect(hook.result.current.revoked).toBe('not_found');
+});
+
+it('requires a fresh decision after a concurrent edit and saves the untouched local second paragraph', async () => {
+  const server = new Server();
+  const { initial, session } = open(server);
+  session.markEdited([paragraph('aaaaaaaaaa', '첫 문단 수정'), paragraph('bbbbbbbbbb', '둘째 문단 수정')]);
+  show(initial, session, server, { stage: null });
+  server.doc = {
+    ...server.doc,
+    version: 4,
+    blocks: [stored(paragraph('aaaaaaaaaa', '다른 수정')), stored(paragraph('bbbbbbbbbb', 'other'))],
+  };
+  fireEvent.click(screen.getByRole('button', { name: '원격 새로고침' }));
+  await screen.findByRole('alert', { name: '저장 충돌' });
+  const confirm = () => screen.getByRole<HTMLButtonElement>('button', { name: '선택대로 저장' });
+  expect(screen.queryByRole('radio', { checked: true })).toBeNull();
+  expect(confirm().disabled).toBe(true);
+  fireEvent.click(screen.getByRole('radio', { name: /내 버전/ }));
+  expect(confirm().disabled).toBe(false);
+  server.doc = {
+    ...server.doc,
+    version: 5,
+    blocks: [stored(paragraph('aaaaaaaaaa', '다시 바뀐 문단')), stored(paragraph('bbbbbbbbbb', 'other'))],
+  };
+  fireEvent.click(confirm());
+  await screen.findByText('다시 바뀐 문단');
+  expect(server.doc.version).toBe(5);
+  expect(confirm().disabled).toBe(true);
+  expect(screen.queryByRole('radio', { checked: true })).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: /현재 저장된 버전/ }));
+  fireEvent.click(confirm());
+  await waitFor(() => expect(server.doc.version).toBe(6));
+  expect(server.doc.blocks).toMatchObject([
+    paragraph('aaaaaaaaaa', '다시 바뀐 문단'),
+    paragraph('bbbbbbbbbb', '둘째 문단 수정'),
+  ]);
+});
+
+it('keeps the unsaved metadata and both blocks available for manual copying after downgrade', async () => {
+  const server = new Server();
+  const { initial, session } = open(server);
+  session.markMetaEdited({ title: '저장 전 제목', tags: ['아직 입력 중'] });
+  show(initial, session, server, { stage: null });
+  server.doc = { ...server.doc, permission: 'comment' };
+  fireEvent.click(screen.getByRole('button', { name: '댓글만' }));
+  await waitFor(() => expect(screen.getByTestId('verified').textContent).toBe('true'));
+  expect(screen.getByText(/댓글은 남길 수 있지만/)).toBeDefined();
+  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: '문서 상태' }).disabled).toBe(true);
+  expect(screen.queryByRole('button', { name: '다시 저장' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '입력 복사' }));
+  const copy = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: /자동 복사에 실패/ });
+  expect(copy.readOnly).toBe(true);
+  expect(JSON.parse(copy.value)).toMatchObject({
+    metadata: { title: '저장 전 제목', tags: ['아직 입력 중'] },
+    blocks: [paragraph('aaaaaaaaaa', 'local draft'), paragraph('bbbbbbbbbb', 'other')],
+  });
 });

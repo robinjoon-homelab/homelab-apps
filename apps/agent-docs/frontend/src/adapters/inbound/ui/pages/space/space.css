@@ -21,12 +21,13 @@
 
 .space-title-text {
   flex: 1;
-  min-width: 200px;
+  min-width: min(200px, 100%);
+  overflow-wrap: anywhere;
 }
 
 .space-title-text h1 {
   margin: 0;
-  font-size: 26px;
+  font-size: clamp(26px, 3vw, 30px);
 }
 
 .space-title-text p {
@@ -47,6 +48,13 @@
   list-style: none;
 }
 
+.space-links li,
+.space-links .chip {
+  max-width: 100%;
+}
+.space-links .space-link-copy {
+  flex: none;
+}
 .space-links a.chip:hover {
   border-color: var(--border-strong);
   color: var(--text);
@@ -196,8 +204,34 @@
 }
 
 @media (max-width: 640px) {
+  .space-list .list-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px;
+    padding: 12px;
+  }
+  .space-list .row-main {
+    grid-column: 1/-1;
+  }
+  .space-list .row-title,
+  .space-list .row-sub,
+  .space-thread-head .row-title,
+  .space-thread-excerpt {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
   .space-row-actor {
-    display: none;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .space-row-actor .actor {
+    flex-wrap: wrap;
+  }
+  .space-thread-link {
+    min-height: 44px;
+  }
+  .space-link-copy {
+    min-height: 40px;
   }
 
   .links-editor-row {

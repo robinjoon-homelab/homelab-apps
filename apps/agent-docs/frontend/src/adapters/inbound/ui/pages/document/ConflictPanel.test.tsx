@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ListStyle } from '../../../../../domain/document/block';
 import { ConflictPanel } from './ConflictPanel';
@@ -115,4 +115,35 @@ describe('conflict version previews', () => {
       '',
     ]);
   });
+});
+
+it('requires both content and order decisions and offers the same bulk actions for both sides', () => {
+  const mine = [
+    { id: 'p000000001', type: 'paragraph' as const, text: '한글' },
+    { id: 'p000000002', type: 'paragraph' as const, text: '둘' },
+  ];
+  const remote = [...mine].reverse();
+  render(
+    <ConflictPanel
+      mine={mine}
+      orderConflict={remote}
+      conflicts={mine.map((block) => ({
+        blockId: block.id,
+        currentHash: 'abc',
+        current: { ...block, text: block.text + ' 수정' },
+        currentMarkdown: null,
+      }))}
+      onResolve={onResolve}
+    />,
+  );
+  const confirm = screen.getByRole<HTMLButtonElement>('button', { name: '선택대로 저장' });
+  expect(confirm.disabled).toBe(true);
+  for (const radio of screen.getAllByRole('radio', { name: /내 버전/ })) fireEvent.click(radio);
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('radio', { name: /현재 순서/ }));
+  expect(confirm.disabled).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: '모두 내 버전으로' }));
+  expect(screen.getAllByRole('radio', { name: /내 (순서|버전)/, checked: true })).toHaveLength(3);
+  fireEvent.click(screen.getByRole('button', { name: '모두 현재 버전으로' }));
+  expect(screen.getAllByRole('radio', { name: /현재 (순서|저장된 버전)/, checked: true })).toHaveLength(3);
 });

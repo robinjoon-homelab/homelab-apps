@@ -31,17 +31,20 @@ export function useThreadState(
 ) {
   const toast = useToast();
   const [threads, setThreads] = useState<readonly Thread[]>(initial);
+  const [actionError, setActionError] = useState<string | null>(null);
   const mutationGeneration = useRef(0);
   const listGeneration = useRef(0);
   const commit = (change: (current: readonly Thread[]) => readonly Thread[]) => {
+    setActionError(null);
     mutationGeneration.current += 1;
     setThreads(change);
   };
   const guard = useCallback(
-    async <T>(work: () => Promise<T>): Promise<T | null> => {
+    async <T>(work: () => Promise<T>, background = false): Promise<T | null> => {
       try {
         return await work();
       } catch (error) {
+        if (!background) setActionError(errorMessage(error));
         toast(errorMessage(error));
         return null;
       }
@@ -71,7 +74,7 @@ export function useThreadState(
       update(() => service.suggest(thread.id, { anchor: thread.anchor, before, after })),
     decide: async (commentId, accept) => {
       const done = await update(() => service.decide(commentId, accept));
-      if (done && accept) await guard(async () => onDocumentChanged?.());
+      if (done && accept) await guard(async () => onDocumentChanged?.(), true);
     },
     reply: async (thread: Thread, body: string) => {
       const result = await guard(() => service.reply(thread, body));
@@ -101,7 +104,7 @@ export function useThreadState(
     async function reloadLatest(): Promise<void> {
       const mutation = mutationGeneration.current;
       const request = ++listGeneration.current;
-      const current = await guard(() => service.list(documentId, true));
+      const current = await guard(() => service.list(documentId, true), true);
       if (current === null || request !== listGeneration.current) return;
       if (mutation !== mutationGeneration.current) {
         await reloadLatest();
@@ -112,5 +115,5 @@ export function useThreadState(
     [documentId, guard, service],
   );
 
-  return { threads, start, update, actions, reload };
+  return { threads, start, update, actions, reload, actionError };
 }

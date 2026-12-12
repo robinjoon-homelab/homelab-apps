@@ -90,6 +90,18 @@ function metaOf(document: CurrentDocument): DocumentMeta {
   };
 }
 
+function sameBlock(a: Block | null | undefined, b: Block | null | undefined): boolean {
+  return a && b ? blocksEqual(a, b) : a === b;
+}
+
+function sameOrder(before: readonly Block[] | null, after: readonly Block[]): boolean {
+  return (
+    before !== null &&
+    before.length === after.length &&
+    before.every((block, index) => block.id === after[index]?.id)
+  );
+}
+
 function sameBlocks(a: readonly Block[], b: readonly Block[]): boolean {
   return a.length === b.length && a.every((block, index) => blocksEqual(block, b[index] as Block));
 }
@@ -113,7 +125,7 @@ const WRITES_CLOSED = '편집 권한을 확인하는 동안에는 저장하지 �
 function errorText(error: unknown, fallback: string): string {
   if (isApiError(error, 'conflict'))
     return '다른 변경과 겹쳐 저장하지 못했습니다. 새로고침 후 다시 시도하세요.';
-  if (isApiError(error, 'network')) return '서버에 연결할 수 없습니다. 연결되면 다시 저장합니다.';
+  if (isApiError(error, 'network')) return '서버에 연결할 수 없습니다. 연결 상태를 확인하세요.';
   return error instanceof Error && error.message !== '' ? error.message : fallback;
 }
 
@@ -301,6 +313,8 @@ export class DocumentEditorSession {
     this.lastInputAt = this.clock.now();
     this.editedSinceSend = true;
     if (this.state.status === 'saved') this.update({ status: 'pending' });
+    // 충돌 화면도 저장 지연을 기다리지 않고 사용자가 지금 고를 내용을 보여 준다.
+    else if (this.state.status === 'conflict' && blocks !== undefined) this.update({});
   }
 
   saveContent(blocks: readonly Block[], options: ContentSaveOptions = {}): Promise<SaveOutcome> {
@@ -455,12 +469,54 @@ export class DocumentEditorSession {
     });
   }
 
+  // 최신 조회가 권한 변경 알림보다 먼저 도착할 수 있다. 선택한 버전을 반영하기 전에 초안을 보호한다.
+  private async readForResolution(): Promise<AgentDocument | null> {
+    try {
+      const current = await this.gateway.get(this.documentId);
+      if (!this.isWritable()) return null;
+      if (current.permission === undefined || canEdit(current.permission)) return current;
+      this.closeWrites({ permission: current.permission });
+    } catch (error) {
+      if (!this.isWritable()) return null;
+      if (isApiError(error, 'unauthenticated')) this.closeWrites({ revoked: 'unauthenticated' });
+      else if (isNotVisible(error)) this.closeWrites({ revoked: 'not_found' });
+      else throw error;
+    }
+    return null;
+  }
+
+  private applicableChoices(
+    reviewed: readonly Block[],
+    submitted: readonly Block[],
+    theirs: readonly Block[],
+    choices: ReadonlyMap<string, ConflictChoice>,
+  ) {
+    const shown = new Map(this.state.conflicts.map(({ blockId, current }) => [blockId, current]));
+    const latest = new Map(theirs.map((block) => [block.id, block]));
+    const before = new Map(reviewed.map((block) => [block.id, block]));
+    const after = new Map(submitted.map((block) => [block.id, block]));
+    const applicable = new Map<string, ConflictChoice>();
+    // 같은 ID라도 선택 뒤 다시 바뀐 문단을 이전 선택으로 덮어쓰지 않는다.
+    for (const id of conflictingBlocks(this.base, submitted, theirs)) {
+      const choice = choices.get(id);
+      if (
+        !choice ||
+        !sameBlock(before.get(id), after.get(id)) ||
+        !sameBlock(shown.get(id), latest.get(id) ?? null)
+      )
+        return null;
+      applicable.set(id, choice);
+    }
+    return applicable;
+  }
+
   /** 충돌한 블록마다 사용자가 고른 쪽을 적용하고 병합 결과를 저장한다. */
   async resolveConflicts(
     choices: ReadonlyMap<string, ConflictChoice>,
     orderChoice?: ConflictChoice,
   ): Promise<{ readonly blocks: readonly Block[]; readonly outcome: SaveOutcome }> {
     if (!this.writable) return { blocks: this.currentBlocks(), outcome: 'error' };
+    const reviewed = this.currentBlocks();
     const resolution: { merged: readonly Block[] | null; needsChoice: boolean } = {
       merged: null,
       needsChoice: false,
@@ -469,24 +525,20 @@ export class DocumentEditorSession {
       // 호출한 뒤 대기열이 여기 오기 전에, 또는 저장된 본문을 읽는 동안 쓰기가 닫힐 수 있다. 그러면 아무것도 읽거나
       // 바꾸지 않고, 충돌과 그 블록, 기준을 그대로 둔다.
       if (!this.isWritable()) return;
-      const current = await this.gateway.get(this.documentId);
-      if (!this.isWritable()) return;
+      const current = await this.readForResolution();
+      if (!current || !this.isWritable()) return;
       const theirs = current.blocks.map(withoutHash);
       const submitted = this.currentBlocks();
-      const previousOrder = this.state.orderConflict;
-      const orderChanged =
-        previousOrder === null ||
-        previousOrder.length !== theirs.length ||
-        previousOrder.some((block, index) => block.id !== theirs[index]?.id);
+      const orderChanged = !sameOrder(reviewed, submitted) || !sameOrder(this.state.orderConflict, theirs);
       const newOrderConflict =
         hasOrderConflict(this.base, submitted, theirs) && (orderChoice === undefined || orderChanged);
-      const newBlockConflict = conflictingBlocks(this.base, submitted, theirs).some((id) => !choices.has(id));
-      if (newOrderConflict || newBlockConflict) {
+      const relevant = this.applicableChoices(reviewed, submitted, theirs, choices);
+      if (newOrderConflict || !relevant) {
         this.recordConflicts(this.base, current, theirs);
         resolution.needsChoice = true;
         return;
       }
-      const merged = mergeAfterConflict(this.base, submitted, theirs, choices, orderChoice);
+      const merged = mergeAfterConflict(this.base, submitted, theirs, relevant, orderChoice);
       resolution.merged = merged;
       for (const listener of this.mergeListeners) listener({ submitted, server: merged });
       this.base = theirs;

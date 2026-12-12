@@ -101,6 +101,7 @@ export type DocumentEditorHandle = {
   readonly blockTop: (blockId: string) => number | null;
   readonly scrollToThread: (threadId: string) => void;
   readonly scrollToBlock: (blockId: string) => void;
+  readonly resumeEditing: () => void;
   readonly commentOnSelection: () => void;
   /** An open drawing dialog holds something the server has not accepted (changed, saving, or kept while read-only). */
   readonly hasDrawingDraft: () => boolean;
@@ -522,6 +523,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
     setDrawing(null);
   };
 
+  const composing = useRef(false);
   const save = (): void => {
     const editor = editorRef.current;
     if (editor === null || editor.isDestroyed) return;
@@ -662,13 +664,20 @@ export function DocumentEditor(props: DocumentEditorProps) {
       content: initialContent,
       editable,
       editorProps: {
-        attributes: { class: 'doc-editor', 'aria-label': '문서 본문', spellcheck: 'true' },
+        attributes: {
+          class: 'doc-editor',
+          'aria-label': '문서 본문',
+          'aria-multiline': 'true',
+          tabindex: '0',
+          spellcheck: 'true',
+        },
         clipboardTextSerializer: (slice) =>
           clipboardMarkdown(
             slice,
             (assetId) => new URL(services.assets.contentUrl(assetId), window.location.href).href,
           ),
         handleKeyDown: (_view, event) => {
+          if (event.isComposing) return false;
           if (!latest.current.onDraftChange && hasMod(event) && event.altKey && event.code === 'KeyM') {
             requestComment(latest.current.reanchoring);
             return true;
@@ -676,6 +685,16 @@ export function DocumentEditor(props: DocumentEditorProps) {
           return false;
         },
         handleDOMEvents: {
+          compositionstart: () => {
+            composing.current = true;
+            autosave.cancel();
+            return false;
+          },
+          compositionend: () => {
+            composing.current = false;
+            if (!latest.current.onDraftChange && session.getState().status !== 'saved') autosave.call();
+            return false;
+          },
           copy: (view) => {
             if (!view.editable) selectionFromDom(view);
             return false;
@@ -689,7 +708,11 @@ export function DocumentEditor(props: DocumentEditorProps) {
             }
             const mark = target.closest('[data-thread-id]');
             const threadId = mark?.getAttribute('data-thread-id');
-            if (threadId !== null && threadId !== undefined) latest.current.onActivateThread(threadId);
+            if (threadId !== null && threadId !== undefined) {
+              // Closing the drawer should return to the same editor and selection, even for a read-only cell.
+              view.dom.focus({ preventScroll: true });
+              latest.current.onActivateThread(threadId);
+            }
             return false;
           },
           mouseup: (view) => {
@@ -754,7 +777,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
         }
         if (transaction.getMeta(DRAWING_APPLY_META) !== true) latest.current.onInput?.();
         session.markEdited(savableBlocks(editor, session));
-        autosave.call();
+        if (!composing.current) autosave.call();
         latest.current.onContentChange();
       },
     },
@@ -771,7 +794,8 @@ export function DocumentEditor(props: DocumentEditorProps) {
   }, [editor, bridge, props.github]);
 
   useEffect(() => {
-    if (editor.isEditable !== editable) editor.setEditable(editable);
+    editor.view.dom.setAttribute('aria-readonly', String(!editable));
+    if (editor.isEditable !== editable) editor.setEditable(editable, false);
   }, [editor, editable]);
 
   const activePendingUrl =
@@ -846,6 +870,9 @@ export function DocumentEditor(props: DocumentEditorProps) {
           block: 'center',
           behavior: 'smooth',
         }),
+      resumeEditing: () => {
+        if (!editor.isDestroyed && editor.isEditable && session.isWritable()) editor.view.focus();
+      },
       commentOnSelection: () => requestComment(false),
       hasDrawingDraft: () => drawingDraft.current,
     };
