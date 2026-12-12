@@ -55,9 +55,8 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
             plan=$(python3 delivery/deploy.py select <<< "$plan")
           fi
-          echo "releases=$(jq -c '.releases // []' <<< "$plan")" >> "$GITHUB_OUTPUT"
-          echo "targets=$(jq -c '.targets' <<< "$plan")" >> "$GITHUB_OUTPUT"
-          echo "revisions=$(jq -c '.revisions' <<< "$plan")" >> "$GITHUB_OUTPUT"
+          jq -er '"releases=\(.releases // [])", "targets=\(.targets)", "revisions=\(.revisions)"' \
+            <<< "$plan" >> "$GITHUB_OUTPUT"
 
   # Every revision has guide and tooling checks. Skipping the sample step keeps this job successful.
   checks:
@@ -157,9 +156,11 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
       - name: Build, test and generate REST Docs
+        id: server
         if: ${{ !matrix.cliOnly }}
         run: ./gradlew ":apps:${APP}:build" --no-daemon
       - name: Test and install the CLI
+        id: cli
         if: matrix.cliOnly
         run: ./gradlew ":apps:${APP}:cli:check" --no-daemon
       - name: Require committed formatting changes

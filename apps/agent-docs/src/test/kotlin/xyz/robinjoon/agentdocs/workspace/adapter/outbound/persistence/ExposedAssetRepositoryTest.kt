@@ -18,7 +18,6 @@ import java.util.UUID
 class ExposedAssetRepositoryTest {
     private val database = MigratedH2Database()
     private val repository = ExposedAssetRepository()
-    private val spaces = ExposedSpaceRepository()
     private val content = AssetContent.of(AssetMediaType.WEBP, byteArrayOf(9, 8, 7))
 
     @AfterEach
@@ -26,7 +25,7 @@ class ExposedAssetRepositoryTest {
 
     @Test
     fun `an asset round trips and several assets may share the same bytes`() {
-        val docs = database.inTransaction { spaces.add(space("docs")) }
+        val docs = database.inTransaction { insertSpace(space("docs")) }
         val first = asset(docs.id, "https://example.com/a.webp")
         val again = asset(docs.id, "https://mirror.example.com/a.webp")
 

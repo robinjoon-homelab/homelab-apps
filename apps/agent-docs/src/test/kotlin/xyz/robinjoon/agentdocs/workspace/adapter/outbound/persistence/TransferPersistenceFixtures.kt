@@ -1,6 +1,5 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence
 
-import org.jetbrains.exposed.v1.jdbc.insert
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
 import xyz.robinjoon.agentdocs.workspace.domain.asset.Asset
 import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetContent
@@ -21,18 +20,21 @@ import java.util.UUID
 internal class TransferPersistenceFixtures(
     private val database: MigratedH2Database,
 ) {
-    val source = database.inTransaction { ExposedSpaceRepository().add(PersistenceFixtures.space("source")) }
-    val target = database.inTransaction { ExposedSpaceRepository().add(PersistenceFixtures.space("target")) }
+    val source = database.inTransaction { insertSpace(PersistenceFixtures.space("source")) }
+    val target = database.inTransaction { insertSpace(PersistenceFixtures.space("target")) }
 
-    fun asset(space: Space): Asset {
+    fun asset(
+        space: Space,
+        mediaType: AssetMediaType = AssetMediaType.PNG,
+    ): Asset {
         val asset =
             Asset.upload(
                 AssetId(UUID.randomUUID()),
                 space.id,
-                AssetContent.of(AssetMediaType.PNG, byteArrayOf(1)),
-                AssetOrigin("image.png", null, PersistenceFixtures.person, PersistenceFixtures.at),
+                AssetContent.of(mediaType, byteArrayOf(1)),
+                AssetOrigin("image.${mediaType.extension}", null, PersistenceFixtures.person, PersistenceFixtures.at),
             )
-        return database.inTransaction { ExposedAssetRepository().add(asset) }
+        return database.inTransaction { insertAsset(asset) }
     }
 
     fun document(
@@ -42,15 +44,8 @@ internal class TransferPersistenceFixtures(
         history: Boolean = true,
     ): Document {
         val doc = PersistenceFixtures.document(space.id, path, MarkdownReader.readBlocks(markdown).map { it.block })
-        database.inTransaction {
-            DocumentsTable.insert {
-                it[id] = doc.id.value
-                it[createdAt] = doc.lifecycle.createdAt.utc()
-                DocumentRows.write(it, doc)
-            }
-            if (history) RevisionRows.insert(PersistenceFixtures.revisionOf(doc))
-        }
-        return doc
+        val revision = if (history) PersistenceFixtures.revisionOf(doc) else null
+        return database.inTransaction { insertDocument(doc, revision) }
     }
 
     fun comment(
@@ -82,14 +77,7 @@ internal class TransferPersistenceFixtures(
                     PersistenceFixtures.at.plusSeconds(1),
                 )
             }
-        database.inTransaction {
-            ThreadsTable.insert {
-                it[id] = edited.id.value
-                it[createdAt] = PersistenceFixtures.at.utc()
-                ThreadRows.write(it, edited)
-            }
-            ThreadRows.writeChildren(edited)
-        }
+        database.inTransaction { insertThread(edited) }
         return edited
     }
 }

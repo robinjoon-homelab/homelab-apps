@@ -8,7 +8,6 @@ import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.Persistenc
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.at
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.document
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.person
-import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.revisionOf
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.application.model.ThreadCriteria
 import xyz.robinjoon.agentdocs.workspace.application.model.ThreadQuery
@@ -27,10 +26,10 @@ import java.util.UUID
 class ExposedThreadRepositoryTest {
     private val database = MigratedH2Database()
     private val repository = ExposedThreadRepository()
-    private val space = database.inTransaction { ExposedSpaceRepository().add(space("agent-docs")) }
+    private val space = database.inTransaction { insertSpace(space("agent-docs")) }
     private val document =
         document(space.id, "notes", emptyList()).also { created ->
-            database.inTransaction { ExposedDocumentRepository().add(created, revisionOf(created)) }
+            database.inTransaction { insertDocument(created) }
         }
 
     @AfterEach

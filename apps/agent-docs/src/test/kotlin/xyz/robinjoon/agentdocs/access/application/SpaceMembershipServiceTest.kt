@@ -15,8 +15,6 @@ import xyz.robinjoon.agentdocs.access.application.AccessFixtures.now
 import xyz.robinjoon.agentdocs.access.application.AccessFixtures.owner
 import xyz.robinjoon.agentdocs.access.application.AccessFixtures.ownerId
 import xyz.robinjoon.agentdocs.access.application.AccessFixtures.space
-import xyz.robinjoon.agentdocs.access.application.model.Caller
-import xyz.robinjoon.agentdocs.access.application.model.CallerScope
 import xyz.robinjoon.agentdocs.access.application.model.MembershipInvite
 import xyz.robinjoon.agentdocs.access.application.port.input.OwnerOnlyException
 import xyz.robinjoon.agentdocs.access.application.port.input.SpaceMembershipNotFoundException
@@ -33,6 +31,8 @@ import xyz.robinjoon.agentdocs.access.domain.user.GitHubAccount
 import xyz.robinjoon.agentdocs.access.domain.user.User
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
 import xyz.robinjoon.agentdocs.access.domain.user.UserProfile
+import xyz.robinjoon.agentdocs.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.CallerScope
 import xyz.robinjoon.agentdocs.application.port.output.ActivityReporter
 import java.util.UUID
 

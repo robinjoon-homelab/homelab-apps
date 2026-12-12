@@ -76,10 +76,11 @@ class DddArchitectureRulesTest {
         DynamicTest.dynamicTest("$name: ${rule.description}") {
             val subject = fixture(name)
             assertThat(subject).hasSize(1)
-            assertThat(badRules.all().map { it.description }).contains(rule.description)
-            assertThat(rule.allowEmptyShould(true).evaluate(subject).hasViolation())
+            val result = badRules.all().evaluateInstalled(rule, subject)
+            assertThat(result.hasViolation())
                 .describedAs("$name must violate ${rule.description}")
                 .isTrue()
+            assertThat(result.failureReport.details.joinToString()).contains(subject.single().name)
         }
 
     private fun violations(): List<Pair<ArchRule, List<String>>> =

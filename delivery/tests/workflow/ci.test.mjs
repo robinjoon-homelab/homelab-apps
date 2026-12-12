@@ -47,8 +47,8 @@ function rows(job, needs, github = main) {
     return evaluate(job.strategy.matrix.include, context);
 }
 
-function enabled(id, matrix) {
-    const step = checks.steps.find((step) => step.id === id);
+function enabled(id, matrix, job = checks) {
+    const step = job.steps.find((step) => step.id === id);
     return !step.if || evaluate(step.if, { matrix });
 }
 
@@ -74,6 +74,22 @@ test("a sample-only push has no image or release and retains read-only permissio
     needs.checks = { result: "success" };
     needs.verify = { result: "skipped" };
     assert.deepEqual(rows(deploy, needs), []);
+});
+
+test("CLI verification skips server and Docker builds until an outstanding release promotes it", () => {
+    const cli = { ...app, mode: "source", sha: revision.sha, cliOnly: true };
+    const docker = verify.steps.filter((step) => step.uses?.startsWith("docker/"));
+    assert.ok(docker.length);
+    for (const target of [cli, image]) {
+        const pending = target === image;
+        const needs = { select: selection([revision], [target], pending ? [app] : []) };
+        const [matrix] = rows(verify, needs);
+        assert.equal(Boolean(enabled("cli", matrix, verify)), !pending);
+        assert.equal(enabled("server", matrix, verify), pending);
+        for (const step of docker) assert.equal(evaluate(step.if, { matrix }), pending);
+        needs.checks = needs.verify = { result: "success" };
+        assert.deepEqual(rows(deploy, needs), pending ? [app] : []);
+    }
 });
 
 test("source and merge revisions retain separate sample and plugin checks", () => {

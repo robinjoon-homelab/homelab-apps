@@ -1,10 +1,10 @@
 package xyz.robinjoon.agentdocs.access.application.service
 
-import xyz.robinjoon.agentdocs.access.application.model.Caller
 import xyz.robinjoon.agentdocs.application.model.ActivityActor
 import xyz.robinjoon.agentdocs.application.model.ActivityActorKind
 import xyz.robinjoon.agentdocs.application.model.ActivityRecord
 import xyz.robinjoon.agentdocs.application.model.ActivitySubject
+import xyz.robinjoon.agentdocs.application.model.Caller
 import xyz.robinjoon.agentdocs.application.port.output.ActivityReporter
 import java.time.Clock
 import java.time.Instant

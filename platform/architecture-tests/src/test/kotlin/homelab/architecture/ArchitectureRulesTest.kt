@@ -15,8 +15,7 @@ class ArchitectureRulesTest {
     fun `architecture rules reject intentional violations`(): List<DynamicTest> =
         negativeCases().map { (rule, expectedClasses) ->
             DynamicTest.dynamicTest(rule.description) {
-                assertThat(badRules.all().map { it.description }).contains(rule.description)
-                val result = rule.evaluate(badClasses)
+                val result = badRules.all().evaluateInstalled(rule, badClasses)
                 assertThat(result.hasViolation()).isTrue()
                 assertThat(result.failureReport.details.joinToString("\n")).contains(*expectedClasses.toTypedArray())
             }
@@ -40,7 +39,7 @@ class ArchitectureRulesTest {
                 val target = badClasses.that(DescribedPredicate.describe(name) { it.simpleName == name })
                 assertThat(target).hasSize(1)
 
-                val result = badRules.adapterTransactions.evaluate(target)
+                val result = badRules.all().evaluateInstalled(badRules.adapterTransactions, target)
                 assertThat(result.hasViolation()).isTrue()
                 assertThat(result.failureReport.details.joinToString("\n")).contains(name)
             }
@@ -55,7 +54,7 @@ class ArchitectureRulesTest {
     @Test
     fun `class outside the root package cannot escape location checks`() {
         val outsideClasses = ClassFileImporter().importPackages("$FIXTURES.outside")
-        val result = badRules.approvedLocations.evaluate(outsideClasses)
+        val result = badRules.all().evaluateInstalled(badRules.approvedLocations, outsideClasses)
         assertThat(result.hasViolation()).isTrue()
         assertThat(result.failureReport.details.joinToString()).contains("EscapedClass")
     }
@@ -81,12 +80,21 @@ class ArchitectureRulesTest {
 
         val ioDomain = badClasses.that(DescribedPredicate.describe("domain I/O fixture") { it.simpleName == "IoDomain" })
         assertThat(ioDomain).hasSize(1)
-        val domainResult = badRules.noCoreIo.evaluate(ioDomain)
-        assertThat(domainResult.failureReport.details.joinToString("\n")).contains("java.net.URL")
+        val domainResult = badRules.all().evaluateInstalled(badRules.noCoreIo, ioDomain)
+        assertThat(domainResult.failureReport.details.joinToString("\n")).contains(
+            "java.io.File",
+            "java.net.Socket",
+            "java.net.URL",
+            "java.nio.file.Path",
+            "java.nio.channels.SocketChannel",
+            "kotlin.io.FileWalkDirection",
+            "java.sql.Connection",
+            "javax.sql.DataSource",
+        )
 
         val networkModel = badClasses.that(DescribedPredicate.describe("network model") { it.simpleName == "NetworkModel" })
         assertThat(networkModel).hasSize(1)
-        val result = badRules.noCoreIo.evaluate(networkModel)
+        val result = badRules.all().evaluateInstalled(badRules.noCoreIo, networkModel)
         assertThat(result.hasViolation()).isTrue()
         assertThat(result.failureReport.details.joinToString("\n")).contains("java.net.URL", "java.net.Socket")
     }
@@ -99,7 +107,7 @@ class ArchitectureRulesTest {
             )
         assertThat(domainClasses.map { it.simpleName }).contains("Alpha", "Beta", "IoDomain", "ApplicationDependency")
 
-        val result = badRules.acyclicPackages.evaluate(domainClasses)
+        val result = badRules.all().evaluateInstalled(badRules.acyclicPackages, domainClasses)
         assertThat(result.hasViolation()).isTrue()
         assertThat(result.failureReport.details.joinToString("\n")).contains("Alpha", "Beta")
     }

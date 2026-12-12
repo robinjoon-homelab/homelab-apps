@@ -46,7 +46,18 @@ data class PresentationProfile private constructor(
 }
 
 // Trusted style sheets and scripts in the order the page loads them.
-data class PresentationAssets(
+@ConsistentCopyVisibility
+data class PresentationAssets private constructor(
     val styleSheets: List<PresentationAssetRef>,
     val scripts: List<PresentationAssetRef>,
-)
+) {
+    constructor(
+        styleSheets: Collection<PresentationAssetRef>,
+        scripts: Collection<PresentationAssetRef>,
+    ) : this(java.util.List.copyOf(styleSheets), java.util.List.copyOf(scripts))
+
+    fun copy(
+        styleSheets: Collection<PresentationAssetRef> = this.styleSheets,
+        scripts: Collection<PresentationAssetRef> = this.scripts,
+    ): PresentationAssets = PresentationAssets(styleSheets, scripts)
+}

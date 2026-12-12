@@ -2,17 +2,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
-import type {
-  DocumentGateway,
-  SaveContentResult,
-} from '../../../../application/document/ports/DocumentGateway';
-import { DocumentEditorSession } from '../../../../application/document/editorSession';
 import type { Asset } from '../../../../domain/asset/asset';
-import type { Block, StoredBlock } from '../../../../domain/document/block';
+import type { StoredBlock } from '../../../../domain/document/block';
 import { fakeServicesOf } from '../../../../config/fakeServices';
 import { ServicesProvider } from '../../../../config/ServicesContext';
 import { document as docFixture, paragraph, stored } from '../../../../test-support/fixtures';
-import { MemoryDocumentGateway } from '../../../outbound/memory/document/MemoryDocumentGateway';
 import { MemoryStore } from '../../../outbound/memory/shared/store';
 import type { DocumentEditorHandle } from './DocumentEditor';
 import { DocumentEditor } from './DocumentEditor';
@@ -36,79 +30,38 @@ function setupEditor(initialBlocks: readonly StoredBlock[] = [stored(paragraph('
     },
   ];
   const baseServices = fakeServicesOf(store, 'UTC');
-  const importedUrls: string[] = [];
-  const uploadedFiles: { readonly name: string; readonly type: string }[] = [];
-  const messages: string[] = [];
-  let savedBlocks: readonly Block[] = [];
   const editorRef: { current: DocumentEditorHandle | null } = { current: null };
+  const doc = docFixture({
+    space: { id: 'space-1', slug: 'agent-docs', name: 'Agent Docs' },
+    permission: 'edit',
+    blocks: initialBlocks,
+  });
+  store.documents.set(doc.id, doc);
+  const session = baseServices.openEditor(doc);
+  session.setWritable(true);
 
   const services = {
     ...baseServices,
     assets: {
       ...baseServices.assets,
-      importUrl: (_spaceSlug: string, url: string): Promise<Asset> => {
-        importedUrls.push(url);
-        return Promise.resolve({
-          id: 'asset-url-1',
-          mediaType: 'image/png',
-          size: 120,
-          fileName: 'imported.png',
-          contentUrl: '/api/assets/asset-url-1/content',
-        });
-      },
-      upload: (
-        _spaceSlug: string,
-        file: { readonly name: string; readonly type: string; readonly size: number; readonly data: Blob },
-      ) => {
-        uploadedFiles.push({ name: file.name, type: file.type });
-        return Promise.resolve({
-          ok: true as const,
-          value: {
-            id: 'asset-html-1',
-            mediaType: file.type,
-            size: file.size,
-            fileName: file.name,
-            contentUrl: '/api/assets/asset-html-1/content',
-          },
-        });
+      // The preview gateway has no image decoder and returns image/* for every URL.
+      importUrl: async (space: string, url: string) => ({
+        ...(await baseServices.assets.importUrl(space, url)),
+        mediaType: 'image/png',
+      }),
+      upload: (_space: string, file: Parameters<typeof baseServices.assets.upload>[1]) => {
+        const asset: Asset = {
+          id: store.nextId('asset'),
+          mediaType: file.type,
+          size: file.size,
+          fileName: file.name,
+          contentUrl: '/api/assets/mockup/content',
+        };
+        store.assets.set(asset.id, { asset, url: asset.contentUrl });
+        return Promise.resolve({ ok: true as const, value: asset });
       },
     },
   };
-
-  const doc = docFixture({
-    permission: 'edit',
-    blocks: [...initialBlocks],
-  });
-  const memoryDocs = new MemoryDocumentGateway(store);
-  const gateway: DocumentGateway = {
-    listInSpace: (spaceSlug, filter) => memoryDocs.listInSpace(spaceSlug, filter),
-    listTrash: (spaceSlug) => memoryDocs.listTrash(spaceSlug),
-    create: (spaceSlug, newDoc) => memoryDocs.create(spaceSlug, newDoc),
-    get: () => Promise.resolve(doc),
-    saveContent: (_id: string, _base: number, blocks: readonly Block[]): Promise<SaveContentResult> => {
-      savedBlocks = blocks;
-      return Promise.resolve({
-        kind: 'saved',
-        version: 2,
-        revision: 1,
-        blocks: blocks.map((block) => stored(block)),
-      });
-    },
-    patch: (id, base, patch) => memoryDocs.patch(id, base, patch),
-    transfer: (id, base, space, path) => memoryDocs.transfer(id, base, space, path),
-    finalize: (id, base) => memoryDocs.finalize(id, base),
-    trash: (id) => memoryDocs.trash(id),
-    untrash: (id) => memoryDocs.untrash(id),
-    destroy: (id) => memoryDocs.destroy(id),
-    revisions: (id, filter) => memoryDocs.revisions(id, filter),
-    revision: (id, rev) => memoryDocs.revision(id, rev),
-    diff: (id, from, to) => memoryDocs.diff(id, from, to),
-    restore: (id, rev, base) => memoryDocs.restore(id, rev, base),
-    nameRevision: (id, rev, name) => memoryDocs.nameRevision(id, rev, name),
-    restoreBlock: (id, rev, blockId, base) => memoryDocs.restoreBlock(id, rev, blockId, base),
-  };
-  const session = new DocumentEditorSession(gateway, { now: () => new Date() }, doc);
-  session.setWritable(true);
 
   render(
     <MemoryRouter>
@@ -126,15 +79,18 @@ function setupEditor(initialBlocks: readonly StoredBlock[] = [stored(paragraph('
           onRequestComment={() => undefined}
           onReanchor={() => undefined}
           onContentChange={() => undefined}
-          onMessage={(message) => {
-            messages.push(message);
-          }}
+          onMessage={() => undefined}
         />
       </ServicesProvider>
     </MemoryRouter>,
   );
 
-  return { importedUrls, uploadedFiles, messages, session, editorRef, getSavedBlocks: () => savedBlocks };
+  const saved = () => store.document(doc.id).blocks;
+  const flush = () =>
+    act(async () => {
+      await editorRef.current?.flushSave();
+    });
+  return { assets: store.assets, session, saved, flush };
 }
 
 function dispatchPaste(target: Element, options: { text?: string; html?: string; files?: File[] }) {
@@ -159,100 +115,88 @@ function dispatchPaste(target: Element, options: { text?: string; html?: string;
 }
 
 describe('DocumentEditor paste workflow', () => {
-  it('offers explicit import for extensionless public URLs without auto-fetching on paste', async () => {
-    const { importedUrls, editorRef, getSavedBlocks } = setupEditor();
+  it('imports the pasted public URL only after the user chooses to replace it', async () => {
+    const { assets, saved, flush } = setupEditor();
     const textbox = await screen.findByRole('textbox', { name: '문서 본문' });
     const url = 'https://images.example.com/photo/123?auto=format';
 
     dispatchPaste(textbox, { text: url });
-    expect(importedUrls).toEqual([]);
-
     const importButton = await screen.findByRole('button', { name: '이미지로 가져오기' });
-    await act(async () => {
-      fireEvent.click(importButton);
-      await Promise.resolve();
-    });
+    await flush();
+    expect(saved()).toMatchObject([{ type: 'paragraph', text: `[${url}](${url})` }]);
+    expect(assets.size).toBe(0);
 
-    await waitFor(() => {
-      expect(importedUrls).toEqual([url]);
-    });
-    await act(async () => {
-      await editorRef.current?.flushSave();
-    });
-    expect(getSavedBlocks()).toEqual([expect.objectContaining({ type: 'image', assetId: 'asset-url-1' })]);
+    fireEvent.click(importButton);
+    await waitFor(() => expect(screen.queryByRole('button', { name: '가져오는 중…' })).toBeNull());
+    await flush();
+    const [image] = saved();
+    if (image?.type !== 'image') throw new Error('Missing imported image');
+    expect(saved()).toHaveLength(1);
+    expect(assets.get(image.assetId)?.url).toBe(url);
   });
 
-  it('does not replace an unrelated earlier paragraph holding the same URL and ignores late resolve after losing access', async () => {
+  it('keeps an earlier paragraph containing the same URL', async () => {
     const url = 'https://images.example.com/photo/123?auto=format';
-    const { session, editorRef, getSavedBlocks } = setupEditor([
+    const { saved, flush } = setupEditor([
       stored(paragraph('para000001', '')),
       stored(paragraph('para000000', url)),
     ]);
     const textbox = await screen.findByRole('textbox', { name: '문서 본문' });
 
     dispatchPaste(textbox, { text: url });
-    const importButton = await screen.findByRole('button', { name: '이미지로 가져오기' });
-    await act(async () => {
-      fireEvent.click(importButton);
-      await Promise.resolve();
-    });
-
-    await waitFor(async () => {
-      await act(async () => {
-        await editorRef.current?.flushSave();
-      });
-      expect(getSavedBlocks().some((block) => block.type === 'image')).toBe(true);
-    });
-    expect(getSavedBlocks().find((block) => block.id === 'para000000')).toMatchObject({
+    fireEvent.click(await screen.findByRole('button', { name: '이미지로 가져오기' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '가져오는 중…' })).toBeNull());
+    await flush();
+    expect(saved().some((block) => block.type === 'image')).toBe(true);
+    expect(saved().find((block) => block.id === 'para000000')).toMatchObject({
       id: 'para000000',
       type: 'paragraph',
       text: url,
     });
-
-    session.setWritable(false);
-    dispatchPaste(textbox, { text: 'https://images.example.com/photo/456' });
-    const secondButton = await screen.findByRole('button', { name: '이미지로 가져오기' });
-    const beforeCount = getSavedBlocks().length;
-    await act(async () => {
-      fireEvent.click(secondButton);
-      await Promise.resolve();
-    });
-    await act(async () => {
-      await editorRef.current?.flushSave();
-    });
-    expect(getSavedBlocks().length).toBe(beforeCount);
   });
 
-  it('uploads pasted HTML files through asset upload while ignoring arbitrary clipboard HTML', async () => {
-    const { uploadedFiles, editorRef, getSavedBlocks } = setupEditor();
+  it.each(['before', 'during'])('keeps the URL draft when write access closes %s import', async (when) => {
+    const { assets, session, saved, flush } = setupEditor();
+    const textbox = await screen.findByRole('textbox', { name: '문서 본문' });
+    const url = 'https://images.example.com/photo/456';
+    const before = saved();
+    if (when === 'before') session.setWritable(false);
+    dispatchPaste(textbox, { text: url });
+    const draft = session.currentBlocks();
+    fireEvent.click(await screen.findByRole('button', { name: '이미지로 가져오기' }));
+    if (when === 'during') {
+      expect(screen.getByRole('button', { name: '가져오는 중…' })).toBeDefined();
+      session.setWritable(false);
+    }
+    await waitFor(() => expect(screen.queryByRole('button', { name: '가져오는 중…' })).toBeNull());
+    await flush();
+    expect(saved()).toEqual(before);
+    expect(session.currentBlocks()).toEqual(draft);
+    expect(textbox.textContent).toContain(url);
+    if (when === 'before') expect(assets.size).toBe(0);
+  });
+
+  it('stores a pasted HTML file as a mockup but keeps arbitrary clipboard HTML as plain text', async () => {
+    const { assets, saved, flush } = setupEditor();
     const textbox = await screen.findByRole('textbox', { name: '문서 본문' });
 
     dispatchPaste(textbox, { html: '<div onclick="alert(1)">hello</div>', text: 'hello' });
-    expect(uploadedFiles).toEqual([]);
-
+    expect(assets.size).toBe(0);
     const htmlFile = new File(['<h1>Mockup</h1>'], 'login.html', { type: 'text/html' });
     dispatchPaste(textbox, { files: [htmlFile] });
-
-    await waitFor(() => {
-      expect(uploadedFiles).toEqual([{ name: 'login.html', type: 'text/html' }]);
-    });
     await waitFor(async () => {
-      await act(async () => {
-        await editorRef.current?.flushSave();
-      });
-      expect(getSavedBlocks()).toEqual([
-        expect.objectContaining({
-          id: 'para000001',
-          type: 'paragraph',
-          text: 'hello',
-        }),
-        expect.objectContaining({
-          type: 'image',
-          assetId: 'asset-html-1',
-          alt: 'login.html',
-          caption: 'mockup',
-        }),
+      await flush();
+      expect(saved()).toMatchObject([
+        { id: 'para000001', type: 'paragraph', text: 'hello' },
+        { type: 'image', alt: 'login.html', caption: 'mockup' },
       ]);
+    });
+    const image = saved()[1];
+    if (image?.type !== 'image') throw new Error('Missing HTML mockup');
+    expect(assets.get(image.assetId)?.asset).toMatchObject({
+      fileName: 'login.html',
+      mediaType: 'text/html',
+      size: htmlFile.size,
     });
   });
 });

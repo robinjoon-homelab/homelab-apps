@@ -6,7 +6,7 @@
 
 - 같은 동작을 인라인으로 바꿨을 때 테스트 대상 판정이 뒤집히거나 규칙끼리 충돌하면 원칙과 허용·거부 예시를 먼저 바로잡는다. 원칙이 명확한데 위반이 통과하면 검사나 테스트를 보완한다. 구현이 원칙을 위반하면 운영 코드와 회귀 테스트를 함께 고친다.
 - 구조 검사 변경은 [실제 규칙 묶음](quality-maintenance.md#fixture-규약)에서 정상 사례의 통과와 반례의 실패 이유를 확인한다. BC 누락·타 BC 모델 참조, 공용 코드의 역참조, 어댑터의 직접·합성 트랜잭션, 공개 루트 생성자·복사 메서드, 포트 역할 불일치와 코어 직접 I/O를 구분한다. 규칙 등록 누락이나 빈 운영 클래스 스캔을 성공으로 처리하지 않는다.
-- [내부 호출 검증](testing.md#결과를-검증하는-방법)을 자동 검사할 때는 Kotlin 테스트 소스의 MockK 호출을 타입 분석하는 detekt 규칙과 React 테스트 소스의 호출 기록 단언을 찾는 ESLint 규칙을 쓴다. 동명의 업무 메서드, `every` 응답 준비, DOM 크기 설정용 spy, 공개 HTTP 계약은 정상 사례다. 문자열 검색만으로 실패시키지 않는다.
+- [내부 호출 검증](testing.md#결과를-검증하는-방법)은 Kotlin의 [`NoMockKVerification`](../platform/quality-rules/src/main/kotlin/homelab/quality/NoMockKVerification.kt)과 React의 [`agent-docs/no-mock-history`](../apps/agent-docs/frontend/eslint/noMockHistory.js)로 테스트 코드에서 검사한다. 동명의 업무 메서드, `every` 응답 준비, DOM 크기 설정용 spy, 공개 HTTP 계약은 정상 사례다. 문자열 검색만으로 실패시키지 않는다.
 - 수제 호출 기록으로 내부 구현을 고정하는지, 누가 업무를 결정하는지, 숨은 부작용이 있는지는 리뷰한다. 실제 불변식과 실패 결과는 동작 테스트로 증명한다.
 
 ## 크기와 복잡도

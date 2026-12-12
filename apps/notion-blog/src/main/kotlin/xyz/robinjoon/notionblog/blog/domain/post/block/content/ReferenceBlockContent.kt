@@ -28,9 +28,14 @@ sealed interface ReferenceBlockContent : BlockContent {
         }
     }
 
-    data class Breadcrumb(
+    @ConsistentCopyVisibility
+    data class Breadcrumb private constructor(
         val items: List<LinkTarget>,
-    ) : ReferenceBlockContent
+    ) : ReferenceBlockContent {
+        constructor(items: Collection<LinkTarget>) : this(java.util.List.copyOf(items))
+
+        fun copy(items: Collection<LinkTarget> = this.items): Breadcrumb = Breadcrumb(items)
+    }
 
     data object TableOfContents : ReferenceBlockContent
 }

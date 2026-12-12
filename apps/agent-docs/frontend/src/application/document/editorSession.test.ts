@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 import type { Block } from '../../domain/document/block';
 import { withoutHash } from '../../domain/document/block';
 import type { AgentDocument } from '../../domain/document/document';
-import type { InputTraceBatch } from '../../domain/statistics/statistics';
+import { mergeAfterConflict } from '../../domain/document/merge';
+import {
+  mergeInputIntervals,
+  type InputInterval,
+  type InputTraceBatch,
+} from '../../domain/statistics/statistics';
 import { document, paragraph, stored } from '../../test-support/fixtures';
 import type { Clock } from '../shared/ports/Clock';
 import { StaleDocumentError } from './ports/DocumentGateway';
 import { ApiError } from '../shared/ports/errors';
 import type { DocumentGateway, MetaPatch, SavedContent, SaveContentResult } from './ports/DocumentGateway';
-import type { ServerMerge } from './editorSession';
 import { DocumentEditorSession } from './editorSession';
 
 const clock: Clock = { now: () => new Date('2026-10-18T10:00:00Z') };
@@ -17,7 +21,7 @@ class FakeDocumentServer implements Partial<DocumentGateway> {
   doc: AgentDocument;
   failNext = false;
   /** 서버가 받아들인 메타데이터 쓰기의 입력 기록을 서버 통계가 세는 방식대로 모은다. */
-  traces: InputTraceBatch[] = [];
+  inputByTab = new Map<string, readonly InputInterval[]>();
 
   constructor(doc: AgentDocument) {
     this.doc = doc;
@@ -68,7 +72,9 @@ class FakeDocumentServer implements Partial<DocumentGateway> {
       return Promise.reject(new StaleDocumentError(this.doc.version, this.doc));
     }
     this.doc = { ...this.doc, ...patch, version: this.doc.version + 1 };
-    if (trace !== undefined) this.traces.push(trace);
+    for (const { tabId, intervals } of trace?.traces ?? []) {
+      this.inputByTab.set(tabId, mergeInputIntervals([...(this.inputByTab.get(tabId) ?? []), ...intervals]));
+    }
     return Promise.resolve(this.doc);
   };
 
@@ -192,17 +198,19 @@ describe('DocumentEditorSession', () => {
       document({ revision: 5, blocks: [stored(paragraph(A, 'one')), stored(paragraph(B, 'two'))] }),
     );
     const session = open(server);
-    const merges: ServerMerge[] = [];
-    session.onServerMerge((merge) => merges.push(merge));
+    let draft = [paragraph(A, 'one by me'), paragraph(B, 'two')];
+    session.onServerMerge(({ submitted, server }) => {
+      draft = mergeAfterConflict(submitted, draft, server, new Map());
+    });
     server.agentWrites({ blocks: [paragraph(A, 'one'), paragraph(B, 'two by agent')] });
 
-    await session.saveContent([paragraph(A, 'one by me'), paragraph(B, 'two')]);
+    await session.saveContent(draft);
     expect(session.currentBlocks()).toEqual([paragraph(A, 'one by me'), paragraph(B, 'two by agent')]);
-    expect(merges.map((merge) => merge.server)).toEqual([
-      [paragraph(A, 'one'), paragraph(B, 'two by agent')],
-    ]);
+    expect(draft).toEqual(session.currentBlocks());
 
-    await session.saveContent([paragraph(A, 'one by me again'), paragraph(B, 'two by agent')]);
+    await session.saveContent(
+      draft.map((block) => (block.id === A ? paragraph(A, 'one by me again') : block)),
+    );
     expect(server.doc.blocks.map(withoutHash)).toEqual([
       paragraph(A, 'one by me again'),
       paragraph(B, 'two by agent'),
@@ -624,7 +632,11 @@ describe('closing writes while edit permission changes', () => {
   it('does not retry a safe stale title save once writes closed while its first request waited', async () => {
     const server = new FakeDocumentServer(document({ title: 'A', version: 1 }));
     const session = open(server);
-    const trace: InputTraceBatch = { batchId: 'title-batch', traces: [] };
+    const interval = { firstInputAt: '2026-10-18T09:59:50Z', lastInputAt: '2026-10-18T09:59:58Z' };
+    const trace: InputTraceBatch = {
+      batchId: 'title-batch',
+      traces: [{ tabId: 'editor', batchId: 'title', ...interval, intervals: [interval] }],
+    };
     session.setInputBatches(() => ({ trace, accepted: () => undefined, unchanged: () => undefined }));
     const patch = server.patch;
     let answer: () => void = () => undefined;
@@ -648,12 +660,12 @@ describe('closing writes while edit permission changes', () => {
     expect(await sending).toBe(false);
     expect(session.getState()).toMatchObject({ version: 1, meta: { title: 'Draft' }, status: 'error' });
     expect(server.doc).toMatchObject({ title: 'A', tags: ['agent'], version: 2 });
-    expect(server.traces).toEqual([]);
+    expect(server.inputByTab.size).toBe(0);
 
     session.setWritable(true);
     expect(await session.flushMeta()).toBe(true);
     expect(server.doc).toMatchObject({ title: 'Draft', tags: ['agent'] });
-    expect(server.traces).toEqual([trace]);
+    expect(server.inputByTab.get('editor')).toEqual([interval]);
   });
 
   it('leaves a conflict untouched when writes close before its queued resolution starts', async () => {

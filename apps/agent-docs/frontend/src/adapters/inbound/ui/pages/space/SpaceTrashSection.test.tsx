@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeServicesOf } from '../../../../../config/fakeServices';
@@ -74,40 +75,48 @@ function setupTrash({ owner }: { owner: boolean }) {
   return { store, services, me };
 }
 
+function TrashPanel({ store, services, me }: ReturnType<typeof setupTrash>) {
+  const [treeVersion, setTreeVersion] = useState(0);
+  return (
+    <MemoryRouter>
+      <ServicesProvider services={services}>
+        <SessionProvider session={{ me, inboxVersion: 0, refreshInbox: () => undefined }}>
+          <ToastProvider>
+            <ShellProvider
+              shell={{
+                spaces: store.spaces,
+                currentSpaceSlug: 'team',
+                refreshSpaces: () => undefined,
+                refreshTree: () => setTreeVersion((version) => version + 1),
+                treeVersion,
+                openPalette: () => undefined,
+                openNewDocument: () => undefined,
+                railCollapsed: false,
+                setRailCollapsed: () => undefined,
+              }}
+            >
+              <TrashSection spaceSlug="team" />
+            </ShellProvider>
+          </ToastProvider>
+        </SessionProvider>
+      </ServicesProvider>
+    </MemoryRouter>
+  );
+}
+
+async function rowFor(title: string) {
+  const row = (await screen.findByText(title)).closest('li');
+  if (!row) throw new Error('Missing trash row for ' + title);
+  return within(row);
+}
+
 describe('TrashSection', () => {
   it('warns about all trashed descendants including separately trashed and shows owner export link', async () => {
     const { store, services, me } = setupTrash({ owner: true });
 
-    render(
-      <MemoryRouter>
-        <ServicesProvider services={services}>
-          <SessionProvider session={{ me, inboxVersion: 0, refreshInbox: () => undefined }}>
-            <ToastProvider>
-              <ShellProvider
-                shell={{
-                  spaces: store.spaces,
-                  currentSpaceSlug: 'team',
-                  refreshSpaces: () => undefined,
-                  refreshTree: () => undefined,
-                  treeVersion: 0,
-                  openPalette: () => undefined,
-                  openNewDocument: () => undefined,
-                  railCollapsed: false,
-                  setRailCollapsed: () => undefined,
-                }}
-              >
-                <TrashSection spaceSlug="team" />
-              </ShellProvider>
-            </ToastProvider>
-          </SessionProvider>
-        </ServicesProvider>
-      </MemoryRouter>,
-    );
-
-    const deleteButtons = await screen.findAllByRole('button', { name: '영구 삭제' });
-    const firstDelete = deleteButtons[0];
-    if (firstDelete === undefined) throw new Error('expected delete button');
-    fireEvent.click(firstDelete);
+    render(<TrashPanel store={store} services={services} me={me} />);
+    const parent = await rowFor('가이드');
+    fireEvent.click(parent.getByRole('button', { name: '영구 삭제' }));
 
     const dialog = screen.getByRole('dialog', { name: '영구 삭제' });
     expect(dialog.textContent).toContain('휴지통에 있는 하위 문서 2개도 함께 지웁니다.');
@@ -118,9 +127,7 @@ describe('TrashSection', () => {
     expect(exportLink.getAttribute('target')).toBe('_blank');
     expect(exportLink.getAttribute('rel')).toBe('noreferrer');
 
-    const confirmButton = dialog.querySelector('button.btn-danger');
-    if (confirmButton === null) throw new Error('expected confirm button');
-    fireEvent.click(confirmButton);
+    fireEvent.click(within(dialog).getByRole('button', { name: '영구 삭제' }));
     await waitFor(() => {
       expect(store.documents.has('doc-parent')).toBe(false);
     });
@@ -128,55 +135,23 @@ describe('TrashSection', () => {
 
   it('hides purge and export suggestion for non-owner editors while preserving restore behavior', async () => {
     const { store, services, me } = setupTrash({ owner: false });
-    const untrashedIds: string[] = [];
-    const trackedServices = {
-      ...services,
-      documents: {
-        ...services.documents,
-        untrash: (id: string) => {
-          untrashedIds.push(id);
-          return services.documents.untrash(id);
-        },
-      },
-    };
-
-    render(
-      <MemoryRouter>
-        <ServicesProvider services={trackedServices}>
-          <SessionProvider session={{ me, inboxVersion: 0, refreshInbox: () => undefined }}>
-            <ToastProvider>
-              <ShellProvider
-                shell={{
-                  spaces: store.spaces,
-                  currentSpaceSlug: 'team',
-                  refreshSpaces: () => undefined,
-                  refreshTree: () => undefined,
-                  treeVersion: 0,
-                  openPalette: () => undefined,
-                  openNewDocument: () => undefined,
-                  railCollapsed: false,
-                  setRailCollapsed: () => undefined,
-                }}
-              >
-                <TrashSection spaceSlug="team" />
-              </ShellProvider>
-            </ToastProvider>
-          </SessionProvider>
-        </ServicesProvider>
-      </MemoryRouter>,
-    );
-
-    const restoreButtons = await screen.findAllByRole('button', { name: '복원' });
+    render(<TrashPanel store={store} services={services} me={me} />);
+    const parent = await rowFor('가이드');
     expect(screen.queryByRole('button', { name: '영구 삭제' })).toBeNull();
     expect(screen.queryByRole('link', { name: '삭제 전에 스페이스 내보내기' })).toBeNull();
 
-    const firstRestore = restoreButtons[0];
-    if (firstRestore === undefined) throw new Error('expected restore button');
-    fireEvent.click(firstRestore);
-    await waitFor(() => {
-      expect(untrashedIds).toEqual(['doc-parent']);
-      expect(store.documents.get('doc-parent')?.trashedAt).toBeNull();
-    });
+    fireEvent.click(parent.getByRole('button', { name: '복원' }));
+    await screen.findByText("'가이드' 문서를 복원했습니다");
+    await screen.findByText('자주 묻는 질문');
+    expect(screen.queryByText('가이드')).toBeNull();
+    expect(screen.queryByText('설치')).toBeNull();
+    expect(screen.getByText('별도 문서')).toBeDefined();
+    expect(screen.getAllByRole('button', { name: '복원' })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: '영구 삭제' })).toBeNull();
+    expect(store.document('doc-parent').trashedAt).toBeNull();
+    expect(store.document('doc-child-same').trashedAt).toBeNull();
+    expect(store.document('doc-child-sep').trashedAt).toBe('2026-10-01T09:00:00Z');
+    expect(store.document('doc-sibling').trashedAt).toBe('2026-10-10T09:00:00Z');
   });
 
   it('does not offer purge confirmation while trash list is unavailable or loading', async () => {
@@ -193,31 +168,7 @@ describe('TrashSection', () => {
       },
     };
 
-    render(
-      <MemoryRouter>
-        <ServicesProvider services={controlledServices}>
-          <SessionProvider session={{ me, inboxVersion: 0, refreshInbox: () => undefined }}>
-            <ToastProvider>
-              <ShellProvider
-                shell={{
-                  spaces: store.spaces,
-                  currentSpaceSlug: 'team',
-                  refreshSpaces: () => undefined,
-                  refreshTree: () => undefined,
-                  treeVersion: 0,
-                  openPalette: () => undefined,
-                  openNewDocument: () => undefined,
-                  railCollapsed: false,
-                  setRailCollapsed: () => undefined,
-                }}
-              >
-                <TrashSection spaceSlug="team" />
-              </ShellProvider>
-            </ToastProvider>
-          </SessionProvider>
-        </ServicesProvider>
-      </MemoryRouter>,
-    );
+    render(<TrashPanel store={store} services={controlledServices} me={me} />);
 
     expect(screen.queryByRole('button', { name: '영구 삭제' })).toBeNull();
     expect(screen.queryByRole('dialog', { name: '영구 삭제' })).toBeNull();

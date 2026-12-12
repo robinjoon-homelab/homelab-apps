@@ -10,8 +10,12 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
+import java.util.jar.Attributes
+import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
+import java.util.jar.Manifest
 
 class BoundaryBuildTest {
     @TempDir lateinit var root: File
@@ -53,6 +57,7 @@ class BoundaryBuildTest {
         for (name in listOf("architecture-tests", "thymeleaf-kit")) {
             write("platform/$name/build.gradle.kts", """plugins { id("homelab.test-support") }""")
         }
+        append("platform/thymeleaf-kit", """configurations.consumable("uiTestClasses")""")
         write(
             "platform/server-versions/build.gradle.kts",
             """
@@ -85,6 +90,8 @@ class BoundaryBuildTest {
         assertTrue("fixture:shared:7" in production, production)
         assertFalse(":platform:architecture-tests" in production)
         assertTrue(":platform:architecture-tests" in tests, tests)
+        assertFalse(":platform:thymeleaf-kit" in production)
+        assertTrue(":platform:thymeleaf-kit" in tests, tests)
         assertEquals(TaskOutcome.SUCCESS, run.task(":apps:one:verifySources")?.outcome)
         assertFalse(run.tasks.any { it.path.startsWith(":apps:two:") })
         val ui = runner(":samples:architecture:tasks", "--all").build()
@@ -98,6 +105,8 @@ class BoundaryBuildTest {
         "apps/one, detektPlugins, apps/two",
         "apps/one, runtimeOnly, platform/architecture-tests",
         "apps/one, implementation, platform/quality-rules",
+        "apps/one, implementation, platform/thymeleaf-kit",
+        "apps/one, testImplementation, platform/thymeleaf-kit",
         "apps/one/cli, implementation, apps/one",
         "apps/one/cli, implementation, platform/server-versions",
         "apps/one, implementation, apps/one/cli",
@@ -220,6 +229,106 @@ class BoundaryBuildTest {
         reject("Expected one pinned version of @eslint/js", "verifyUiTools")
         write(tools, "node=0.0.0")
         reject("Exported Node/pnpm versions", "verifyUiTools")
+    }
+
+    @Test
+    fun `a test contract can be consumed on the test runtime only`() {
+        contractFixture()
+        append(
+            "apps/one",
+            """dependencies { testImplementation(project(path = ":platform:admin-login", configuration = "loginTestContracts")) }""",
+        )
+        val result = runner(":apps:one:verifyTestRuntimeClasspath", "--write-locks").build()
+        assertEquals(TaskOutcome.SUCCESS, result.task(":apps:one:verifyTestRuntimeClasspath")?.outcome)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["implementation", "runtimeOnly", "compileOnly"])
+    fun `a test contract is rejected on a direct production edge`(scope: String) {
+        contractFixture()
+        append("apps/one", """dependencies { $scope(project(path = ":platform:admin-login", configuration = "loginTestContracts")) }""")
+        reject("Forbidden test contract: :apps:one [$scope] -> :platform:admin-login [loginTestContracts]", "help")
+    }
+
+    @Test
+    fun `a test contract cannot be inherited by runtimeClasspath`() {
+        contractFixture()
+        append(
+            "apps/one",
+            """
+            dependencies { testImplementation(project(path = ":platform:admin-login", configuration = "loginTestContracts")) }
+            configurations.runtimeClasspath { extendsFrom(configurations.testImplementation.get()) }
+            """,
+        )
+        reject(
+            "Forbidden test contract: :apps:one [runtimeClasspath] -> :platform:admin-login [loginTestContracts]",
+            ":apps:one:verifyRuntimeClasspath",
+            "--write-locks",
+        )
+    }
+
+    @Test
+    fun `a renamed test contract behind another variant fails the resolved file check`() {
+        contractFixture()
+        append(
+            "apps/one",
+            """dependencies { runtimeOnly(project(path = ":platform:admin-login", configuration = "mirror")) }""",
+        )
+        reject("Test contract artifact in production: :apps:one:verifyRuntimeClasspath", ":apps:one:verifyRuntimeClasspath", "--write-locks")
+    }
+
+    @Test
+    fun `a test contract fails package verification even if it was in the expected libraries`() {
+        val contract = contractFixture()
+        val archive = root.resolve("apps/one/application.jar")
+        JarOutputStream(archive.outputStream()).use {
+            it.putNextEntry(JarEntry("BOOT-INF/lib/${contract.name}"))
+            it.write(contract.readBytes())
+        }
+        append(
+            "apps/one",
+            """
+            tasks.register<homelab.VerifyApplicationJar>("verifyFixtureJar") {
+                archive.set(layout.projectDirectory.file("application.jar"))
+                bootVersion.set("fixture")
+                libraries.from(layout.projectDirectory.file("../../platform/admin-login/renamed.jar"))
+            }
+            """,
+        )
+        reject("Test contract artifact in production: :apps:one:verifyFixtureJar", ":apps:one:verifyFixtureJar")
+    }
+
+    private fun contractFixture(): File {
+        val manifest = root.resolve("delivery/apps.json")
+        manifest.writeText(manifest.readText().replace("\"kotlin-cli\"", "\"kotlin-cli\",\"admin-login\""))
+        root.resolve("settings.gradle").appendText("homelab.platform('admin-login', Role.LIBRARY)\n")
+        write("gradle.properties", "kotlin.stdlib.default.dependency=false")
+        write(
+            "platform/admin-login/build.gradle.kts",
+            """
+            plugins { id("homelab.quality") }
+            for (name in listOf("loginTestContracts", "mirror")) {
+                configurations.consumable(name)
+                artifacts.add(name, file("renamed.jar"))
+            }
+            """,
+        )
+        // Keep this offline fixture focused on the selected variant and its real artifact.
+        append(
+            "apps/one",
+            """
+            configurations.testImplementation { setExtendsFrom(emptyList()); dependencies.clear() }
+            configurations.testRuntimeClasspath { setExtendsFrom(listOf(configurations.testImplementation.get())) }
+            configurations.runtimeClasspath { setExtendsFrom(listOf(configurations.runtimeOnly.get())) }
+            configurations.runtimeOnly { dependencies.clear() }
+            """,
+        )
+        val file = root.resolve("platform/admin-login/renamed.jar")
+        val attributes = Manifest()
+        attributes.mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
+        attributes.mainAttributes.putValue(TEST_CONTRACT_MARKER, "true")
+        JarOutputStream(file.outputStream(), attributes).close()
+        return file
     }
 
     private fun publish(

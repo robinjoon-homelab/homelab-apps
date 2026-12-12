@@ -32,7 +32,7 @@
 
 1. 테스트마다 독립 DB에 앱의 운영 Flyway 마이그레이션과 초기 데이터를 적용한다. `SchemaUtils.create`나 테스트용 DDL 복제로 대신하지 않는다. 준비에는 고정 데이터·SQL을 쓴다.
 2. 어댑터 하나의 저장·조회·매핑·제약·예외 변환을 검증한다. 공개 반환값이나 SQL로 직접 읽은 행·제약을 확인한다. 다른 업무 어댑터가 성공해야만 성립하는 검증은 분리한다. SQL 생성 함수의 반환값만으로 실제 저장을 보장하지 않는다.
-3. 수집 플랫폼·Agent Docs의 H2 호환 SQL은 `MigratedH2Database`로 앱별 모드를 유지한다. 블로그와 PostgreSQL 전용 DDL·쿼리에는 `MigratedPostgresDatabase`를 쓴다. 일반 사용자 권한으로 테스트 JVM에 임시 PostgreSQL 17을 띄우므로 Docker나 운영 DB 자격은 필요 없다. `use` 또는 `@AfterEach`에서 닫는다.
+3. 수집 플랫폼·Agent Docs·[독립 예제](../samples/architecture/README.md#검증)는 H2 호환 SQL에 [공통 H2 도우미](../platform/h2-test-support/src/main/kotlin/homelab/testing/h2/MigratedH2Database.kt)를 쓰고 각 모듈의 마이그레이션과 호환 모드를 유지한다. 블로그와 PostgreSQL 전용 DDL·쿼리에는 `MigratedPostgresDatabase`를 쓴다. 일반 사용자 권한으로 테스트 JVM에 임시 PostgreSQL 17을 띄우므로 Docker나 운영 DB 자격은 필요 없다. `use` 또는 `@AfterEach`에서 닫는다.
 4. 기본 생성자로 최신 스키마를 확인한다. 업그레이드는 `target`을 이전 버전으로 정해 `execute`로 과거 행을 넣고 `migrate()`한 뒤 `inTransaction`에서 보존·변환된 결과를 확인한다.
 
 [PostgreSQL 도우미](../platform/postgres-test-support/src/main/kotlin/homelab/testing/postgres/MigratedPostgresDatabase.kt) · [블로그](../apps/notion-blog/docs/development.md#테스트-범위) · [수집 플랫폼](../apps/scraping-platform/docs/development.md#테스트-범위) · [Agent Docs](../apps/agent-docs/docs/development.md#테스트-범위)
@@ -44,4 +44,4 @@
 
 ## 검사 범위
 
-공통 ArchUnit·DDD·BC 검사, detekt와 fixture 테스트를 기본 빌드에 유지한다. 앱별 소스 정규식, HTTP 경로 전체 허용 목록, CI 파일의 문구·단계 순서를 고정한 테스트를 추가하지 않는다. 범위 밖 테스트를 `@Disabled`·태그 제외로 남기지 않는다. [검사와 리뷰의 역할](code-quality.md#검사와-리뷰의-역할) · [검사기 유지보수](quality-maintenance.md)
+[공통 구조 검사](architecture.md#자동-검사와-완료-조건), detekt와 fixture 테스트를 기본 빌드에 유지한다. 앱별 소스 정규식, HTTP 경로 전체 허용 목록, CI 파일의 문구·단계 순서를 고정한 테스트를 추가하지 않는다. 범위 밖 테스트를 `@Disabled`·태그 제외로 남기지 않는다. [검사와 리뷰의 역할](code-quality.md#검사와-리뷰의-역할) · [검사기 유지보수](quality-maintenance.md)

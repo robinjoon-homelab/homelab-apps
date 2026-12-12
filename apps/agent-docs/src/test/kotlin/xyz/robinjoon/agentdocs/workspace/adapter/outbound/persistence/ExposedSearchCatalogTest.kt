@@ -8,7 +8,6 @@ import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.Persistenc
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.document
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.paragraph
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.person
-import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.revisionOf
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
 import xyz.robinjoon.agentdocs.workspace.domain.thread.Anchor
@@ -22,9 +21,8 @@ import java.util.UUID
 class ExposedSearchCatalogTest {
     private val database = MigratedH2Database()
     private val catalog = ExposedSearchCatalog()
-    private val documents = ExposedDocumentRepository()
-    private val space = database.inTransaction { ExposedSpaceRepository().add(space("docs")) }
-    private val other = database.inTransaction { ExposedSpaceRepository().add(space("other")) }
+    private val space = database.inTransaction { insertSpace(space("docs")) }
+    private val other = database.inTransaction { insertSpace(space("other")) }
 
     @AfterEach
     fun closeDatabase() = database.close()
@@ -43,13 +41,13 @@ class ExposedSearchCatalogTest {
     @Test
     fun `trashed documents and their comments are not found, titles match on their own`() {
         val live = add(document(space.id, "live", emptyList()))
-        val gone = add(document(space.id, "gone", emptyList()))
+        val gone = document(space.id, "gone", emptyList())
         val trashed = requireNotNull(gone.trash(at))
-        database.inTransaction { documents.update(trashed, revisionOf(trashed), amended = false) }
+        add(trashed)
         listOf(live, gone).forEach { target ->
             val comment = Comment.write(CommentId(UUID.randomUUID()), person, "지연 시간은?", at)
             database.inTransaction {
-                ExposedThreadRepository().add(
+                insertThread(
                     CommentThread.open(ThreadId(UUID.randomUUID()), ThreadLocation(space.id, target.id, Anchor.Document, 1), comment, at),
                 )
             }
@@ -59,5 +57,5 @@ class ExposedSearchCatalogTest {
         assertThat(database.inTransaction { catalog.comments(setOf(space.id), "지연", 10) }.map { it.documentId }).containsExactly(live.id)
     }
 
-    private fun add(document: Document): Document = database.inTransaction { documents.add(document, revisionOf(document)) }
+    private fun add(document: Document): Document = database.inTransaction { insertDocument(document) }
 }

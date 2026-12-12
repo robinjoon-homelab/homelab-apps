@@ -1,7 +1,6 @@
 package xyz.robinjoon.agentdocs.access.application.service
 
 import org.springframework.transaction.annotation.Transactional
-import xyz.robinjoon.agentdocs.access.application.model.Caller
 import xyz.robinjoon.agentdocs.access.application.model.SessionCaller
 import xyz.robinjoon.agentdocs.access.application.port.input.WebSessionUseCase
 import xyz.robinjoon.agentdocs.access.application.port.output.SecretSource
@@ -14,6 +13,7 @@ import xyz.robinjoon.agentdocs.access.domain.session.WebSessionId
 import xyz.robinjoon.agentdocs.access.domain.user.Allowlist
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
 import xyz.robinjoon.agentdocs.access.domain.user.UserRole
+import xyz.robinjoon.agentdocs.application.model.Caller
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID

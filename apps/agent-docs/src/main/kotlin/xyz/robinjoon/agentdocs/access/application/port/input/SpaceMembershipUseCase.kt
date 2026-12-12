@@ -1,10 +1,10 @@
 package xyz.robinjoon.agentdocs.access.application.port.input
 
-import xyz.robinjoon.agentdocs.access.application.model.Caller
 import xyz.robinjoon.agentdocs.access.application.model.MembershipInvite
 import xyz.robinjoon.agentdocs.access.application.model.MembershipView
 import xyz.robinjoon.agentdocs.access.domain.membership.SpaceMembershipId
 import xyz.robinjoon.agentdocs.access.domain.membership.SpaceRole
+import xyz.robinjoon.agentdocs.application.model.Caller
 import java.util.UUID
 
 // Who may enter which space. The human owner only; anyone else, an agent of the owner included, fails with

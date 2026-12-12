@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ServicesProvider, type Services } from '../../../../../../config/ServicesContext';
@@ -11,6 +12,8 @@ import type {
 } from '../../../../../../application/document/ports/DocumentGateway';
 import type { Block } from '../../../../../../domain/document/block';
 import type { FlowDesignBlock } from '../../../../../../domain/document/designBlock';
+import { flowAnchorLocation } from '../../../../../../domain/flow/flowAnchorLocation';
+import type { Anchor } from '../../../../../../domain/thread/thread';
 import { document as fixture, stored } from '../../../../../../test-support/fixtures';
 import { DesignFlowDocument } from './DesignFlowDocument';
 afterEach(cleanup);
@@ -73,7 +76,23 @@ class Server {
   }
 }
 const services = { assets: { contentUrl: (id: string) => '/assets/' + id } } as unknown as Services;
-function open(path: string, editable: boolean, server = new Server(), request?: (id: string) => void) {
+function CommentableDesign({ session }: { session: DocumentEditorSession }) {
+  const [pending, setPending] = useState<Anchor | null>(null);
+  const target =
+    pending?.kind === 'block' ? flowAnchorLocation(session.currentBlocks(), pending.blockId) : null;
+  return (
+    <DesignFlowDocument
+      session={session}
+      editable={false}
+      onInput={() => undefined}
+      onRequestComment={setPending}
+      pendingComment={pending}
+      commentRail={() => target && <h3>{target.name}에 댓글 쓰기</h3>}
+    />
+  );
+}
+
+function open(path: string, editable: boolean | 'comment', server = new Server()) {
   const session = new DocumentEditorSession(
     server as unknown as DocumentGateway,
     { now: () => new Date() },
@@ -82,12 +101,11 @@ function open(path: string, editable: boolean, server = new Server(), request?: 
   const result = render(
     <ServicesProvider services={services}>
       <MemoryRouter initialEntries={[path]}>
-        <DesignFlowDocument
-          session={session}
-          editable={editable}
-          onInput={() => undefined}
-          onRequestComment={request ? (a) => request(a.kind === 'block' ? a.blockId : '') : undefined}
-        />
+        {editable === 'comment' ? (
+          <CommentableDesign session={session} />
+        ) : (
+          <DesignFlowDocument session={session} editable={editable} onInput={() => undefined} />
+        )}
       </MemoryRouter>
     </ServicesProvider>,
   );
@@ -413,12 +431,10 @@ describe('v4 디자인 문서 보기·편집', () => {
     expect(panel().queryByText(/기본 화면 따름/)).toBeNull();
   });
   it('저장 블록 ID로 댓글을 열고 잘못된 상태 링크는 다른 상태를 대신 보여주지 않는다', () => {
-    let anchor = '';
-    const view = open('/doc?flowScreen=scr0000001&flowElement=label', false, new Server(), (id) => {
-      anchor = id;
-    });
+    const view = open('/doc?flowScreen=scr0000001&flowElement=label', 'comment');
     fireEvent.click(screen.getByRole('button', { name: '요소에 댓글 달기' }));
-    expect(anchor).toBe('ann0000001');
+    expect(panel().getByRole('button', { name: '댓글 0' }).getAttribute('aria-pressed')).toBe('true');
+    expect(panel().getByRole('heading', { name: '라벨 설명에 댓글 쓰기' })).toBeDefined();
     view.unmount();
     open('/doc?flowScreen=scr0000001&flowState=wrong', false);
     expect(screen.getByRole('alert').textContent).toContain('찾을 수 없습니다');

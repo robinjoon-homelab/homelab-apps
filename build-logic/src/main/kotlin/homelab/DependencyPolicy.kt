@@ -3,8 +3,19 @@ package homelab
 import org.gradle.api.artifacts.component.ComponentIdentifier
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.attributes.Attribute
 import java.io.File
 import java.io.Serializable
+import java.util.jar.JarFile
+
+const val TEST_CONTRACT_MARKER = "Homelab-Test-Contracts"
+internal val testContractVariant = Attribute.of("homelab.test-contracts", String::class.java)
+
+internal fun JarFile.requireProductionArtifact(scope: String) {
+    require(manifest?.mainAttributes?.getValue(TEST_CONTRACT_MARKER) == null) {
+        "Test contract artifact in production: $scope -> $name"
+    }
+}
 
 internal class DependencyPolicy(
     val source: String,
@@ -20,8 +31,14 @@ internal class DependencyPolicy(
     fun project(
         scope: String,
         target: String,
+        targetConfiguration: String? = null,
     ) {
         val destination = modules[target]
+        if (targetConfiguration?.endsWith("TestContracts") == true) {
+            require(destination?.role == Role.LIBRARY && scope in testScopes) {
+                "Forbidden test contract: $source [$scope] -> $target [$targetConfiguration]"
+            }
+        }
         val enabled = target.substringAfterLast(':') in module?.capabilities.orEmpty()
         val server = module?.spring == true
         val allowed =

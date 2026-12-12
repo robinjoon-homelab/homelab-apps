@@ -7,7 +7,6 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.document
-import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.revisionOf
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import java.util.UUID
@@ -20,10 +19,10 @@ class ExposedDocumentEventCatalogTest {
     fun closeDatabase() = database.close()
 
     @Test
-    fun `projection observes committed versions without loading content or creating revisions`() {
-        val space = database.inTransaction { ExposedSpaceRepository().add(space("events")) }
+    fun `a newer content version with the same revision changes the document projection`() {
+        val space = database.inTransaction { insertSpace(space("events")) }
         val document = document(space.id, "page", emptyList())
-        database.inTransaction { ExposedDocumentRepository().add(document, revisionOf(document)) }
+        database.inTransaction { insertDocument(document) }
         val initial = database.inTransaction { requireNotNull(catalog.snapshot(document.id)) }
         database.inTransaction {
             DocumentsTable.update({ DocumentsTable.id eq document.id.value }) { it[DocumentsTable.version] = initial.version + 1 }

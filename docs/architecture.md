@@ -7,8 +7,9 @@
 ## 빌드와 실행 경계
 
 - [운영 앱 등록부](../delivery/apps.json)는 서버와 선택한 CLI를 등록한다. [Gradle 설정](../settings.gradle.kts)은 [모듈 역할](../build-logic/src/main/kotlin/homelab/ModuleRegistry.kt)에 따라 공통 모듈과 예제를 별도로 등록한다. 운영 앱과 예제 모두 `homelab.spring-app`으로 구조 검사를 적용한다. `architecture-tests`를 선택 기능에 넣지 않는다.
-- [아키텍처 예제](../samples/architecture/README.md)는 `Role.SAMPLE`로 `thymeleaf-kit`을 사용한다. 운영 앱과 예제 사이에 양방향으로 소스·리소스·테스트·산출물 의존을 두지 않는다. [예제의 고정 SQL 사본](../samples/architecture/README.md#검증)은 전용 H2에만 적용한다. 정상 업무 예제와 [검사기 반례](quality-maintenance.md#fixture-규약)를 구분한다.
+- [아키텍처 예제](../samples/architecture/README.md)는 `Role.SAMPLE`로 `thymeleaf-kit`과 `h2-test-support`를 선택한다. 운영 앱과 예제 사이에 양방향으로 소스·리소스·테스트·산출물 의존을 두지 않는다. [예제의 고정 SQL 사본](../samples/architecture/README.md#검증)은 전용 H2에만 적용한다. 정상 업무 예제와 [검사기 반례](quality-maintenance.md#fixture-규약)를 구분한다.
 - 공통 모듈에서 앱이나 예제를 참조하지 않는다. 테스트 지원은 테스트 구성에, 품질 규칙은 분석 도구 구성에만 둔다. 다른 프로젝트의 출력 폴더나 로컬 JAR로 우회하지 않는다. 단독 빌드에서 다른 앱과 예제의 컴파일·테스트·패키징이 실행되지 않는지 확인한다.
+- 운영 라이브러리에서 별도 테스트 계약을 배포할 때는 `*TestContracts` 구성과 `Homelab-Test-Contracts` JAR 매니페스트 표식을 함께 쓴다. [로그인 계약](../platform/admin-login/build.gradle.kts)처럼 소비 앱의 테스트에만 연결하고, 운영 구성에서 직접·간접으로 선택되거나 실행 JAR에 포함되면 실패해야 한다.
 - 직접 선택한 버전은 [카탈로그](../gradle/libs.versions.toml)에서 관리한다. [서버 플랫폼](../platform/server-versions/build.gradle.kts)은 Boot BOM과 공통 버전 제약을 제공한다. 라이브러리 포함 여부는 서버 관례와 앱별 기능으로 결정한다. CLI는 자체 의존성만 선택한다.
 - 버전을 바꾸면 모듈별 `compileClasspath`·`runtimeClasspath`·`testCompileClasspath`·`testRuntimeClasspath`와 실행 JAR 또는 설치본을 비교한다. 요청과 선택 버전 차이는 `dependencyInsight`로 확인한다. 런타임과 테스트 런타임 잠금 파일은 Gradle로 갱신하고 직접 편집하지 않는다.
 
@@ -101,5 +102,6 @@ config/                              빈 조립·기술 설정
 ## 자동 검사와 완료 조건
 
 - Gradle 프로젝트는 빌드 단위다. 서버 내부 BC·루트 목록은 앱별로 한 번 등록한다. 시작 클래스와 루트 기술 패키지를 구분한 뒤 운영 클래스와 양방향으로 대조한다. 빈 스캔, 미등록 BC·루트, 코드가 없는 등록, 예상 밖의 최상위 패키지, 테스트 클래스 혼입을 허용하지 않는다.
-- ArchUnit 공통·DDD·BC 규칙을 모두 적용한다. 코어 순수성, 포트 방향과 역할, 어댑터 그룹, BC 직접 참조, 루트·저장소, 트랜잭션 소유권을 확인한다. Spring Modulith 도입 시 같은 목록을 테스트에서만 사용해 앱별 BC의 순환·비공개 타입 접근을 검사한다. 진단 후 위반을 해소한 변경에서 `verify()`를 필수로 전환한다. 모듈 전체 개방이나 위반 무시 목록을 쓰지 않는다. 모듈 최상위 타입에도 [BC 간 연동](#bc-간-연동) 규칙을 적용한다.
+- ArchUnit 공통·DDD·BC 규칙을 모두 적용한다. 코어 순수성, 포트 방향과 역할, 어댑터 그룹, BC 직접 참조, 루트·저장소, 트랜잭션 소유권을 확인한다. 모듈 최상위 타입에도 [BC 간 연동](#bc-간-연동) 규칙을 적용한다.
+- 세 서버와 예제는 [같은 BC 등록 목록](../platform/architecture-tests/src/main/kotlin/homelab/architecture/ProductionArchitectureTest.kt)으로 Spring Modulith의 [`ApplicationModules.verify()`](../platform/architecture-tests/src/main/kotlin/homelab/architecture/BusinessModules.kt)를 실행한다. 각 모듈의 운영 클래스만 대상으로 BC 이름·패키지를 먼저 대조하고 순환과 비공개 타입 참조를 검사한다. 모듈 전체 개방이나 위반 무시 목록을 쓰지 않는다. Modulith는 테스트에만 둔다.
 - [검사기 유지보수](quality-maintenance.md)에 따라 정상·위반 사례를 확인한다. 누락된 루트 표식, 함수 값·반사·인라인·값 클래스 소거를 통한 결합, 조립 내용과 실제 쓰기 대상은 코드 검토로 확인한다. 불변식과 실패 경로는 [테스트](testing.md)로 확인하고 해당 빌드를 통과한다.

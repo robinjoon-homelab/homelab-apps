@@ -1,5 +1,6 @@
 package xyz.robinjoon.notionblog.config
 
+import homelab.admin.login.AdminSecurityProperties
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test

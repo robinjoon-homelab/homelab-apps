@@ -16,11 +16,11 @@ import org.springframework.restdocs.request.RequestDocumentation.pathParameters
 import org.springframework.restdocs.request.RequestDocumentation.queryParameters
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
-import xyz.robinjoon.agentdocs.access.adapter.inbound.web.CallerAuthentication
-import xyz.robinjoon.agentdocs.access.application.model.Caller
-import xyz.robinjoon.agentdocs.access.application.model.CallerAgent
-import xyz.robinjoon.agentdocs.access.application.model.CallerScope
+import xyz.robinjoon.agentdocs.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.CallerAgent
+import xyz.robinjoon.agentdocs.application.model.CallerScope
 import xyz.robinjoon.agentdocs.support.web.RestDocsWebTest
+import xyz.robinjoon.agentdocs.support.web.authenticated
 import xyz.robinjoon.agentdocs.support.web.documented
 import xyz.robinjoon.agentdocs.support.web.problemFields
 import xyz.robinjoon.agentdocs.webhook.application.model.EndpointRegistration
@@ -52,7 +52,7 @@ class WebhookApiDocumentationTest : RestDocsWebTest() {
     private val webhooks = mockk<WebhookEndpointUseCase>()
     private val mockMvc = restDocsMockMvc(WebhookController(webhooks), WebhookExceptionHandler())
     private val userId = UUID.fromString("11111111-1111-4111-8111-111111111111")
-    private val owner = CallerAuthentication(Caller(userId, "robinjoon", true, null, null, CallerScope.OWNER))
+    private val owner = authenticated(Caller(userId, "robinjoon", true, null, null, CallerScope.OWNER))
     private val operator = WebhookOperator(userId, "robinjoon", owner = true, agent = false)
     private val at = Instant.parse("2026-11-16T03:00:00Z")
     private val secret = WebhookSecret.parse("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw")
@@ -165,9 +165,20 @@ class WebhookApiDocumentationTest : RestDocsWebTest() {
     @Test
     fun `agents and members are refused, bad input is invalid, and a stopped endpoint keeps its secret`() {
         val agent =
-            CallerAuthentication(
-                Caller(userId, "robinjoon", false, CallerAgent(UUID.randomUUID(), "Claude Code"), emptyMap(), CallerScope.EDIT),
+            authenticated(
+                Caller(
+                    userId,
+                    "robinjoon",
+                    false,
+                    CallerAgent(UUID.randomUUID(), "adocs", cli = true, manageGlobalLibrary = true),
+                    emptyMap(),
+                    CallerScope.EDIT,
+                ),
             )
+        val memberId = UUID.randomUUID()
+        val member = authenticated(Caller(memberId, "member", false, null, emptyMap(), CallerScope.READ))
+        every { webhooks.list(WebhookOperator(memberId, "member", owner = false, agent = false)) } throws
+            WebhookOwnerOnlyException("listing webhooks")
         val agentOperator = WebhookOperator(userId, "robinjoon", owner = false, agent = true)
         every { webhooks.list(agentOperator) } throws WebhookOwnerOnlyException("listing webhooks")
         every { webhooks.register(operator, any()) } throws InvalidWebhookException("url must not carry a user name or password")
@@ -179,6 +190,10 @@ class WebhookApiDocumentationTest : RestDocsWebTest() {
             .andExpect(status().isForbidden)
             .andExpect(jsonPath("$.code").value("forbidden"))
             .andDo(documented("webhooks-forbidden", responseFields(*problemFields(), *codeFields())))
+        mockMvc
+            .perform(get("/api/webhooks").principal(member))
+            .andExpect(status().isForbidden)
+            .andExpect(jsonPath("$.code").value("forbidden"))
         mockMvc
             .perform(
                 post("/api/webhooks")
@@ -192,7 +207,10 @@ class WebhookApiDocumentationTest : RestDocsWebTest() {
             .andExpect(status().isConflict)
             .andExpect(jsonPath("$.code").value("endpoint_stopped"))
         mockMvc.perform(post("/api/webhooks/{id}/stop", userId).principal(owner)).andExpect(status().isNotFound)
-        mockMvc.perform(get("/api/webhooks")).andExpect(status().isUnauthorized)
+        mockMvc
+            .perform(get("/api/webhooks"))
+            .andExpect(status().isUnauthorized)
+            .andExpect(jsonPath("$.code").value("unauthenticated"))
     }
 
     private fun endpointFields(prefix: String): Array<FieldDescriptor> =

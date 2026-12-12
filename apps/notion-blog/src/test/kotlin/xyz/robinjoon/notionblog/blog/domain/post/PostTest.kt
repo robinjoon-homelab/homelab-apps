@@ -28,24 +28,22 @@ class PostTest {
     }
 
     @Test
-    fun `recording a revision changes only the latest draft`() {
-        val published = PostFixtures.publicPost(postId, published = first, generation = 3)
-
-        val updated = published.recordRevision(second)
-
-        assertThat(updated.latestRevisionId).isEqualTo(second)
-        assertThat(updated.publication).isEqualTo(published.publication)
-    }
-
-    @Test
-    fun `publishing records the first publication once across unpublish and later publications`() {
-        val draft = Post.register(postId, PostFixtures.document("doc")).recordRevision(first)
+    fun `a new draft leaves the reviewed revision public until the next publication`() {
+        val draft = PostFixtures.privatePost(postId, latest = first, generation = 2)
 
         val published = draft.publish(first, firstPublication)
-        val republished = published.unpublish().recordRevision(second).publish(second, laterPublication)
+        val updated = published.recordRevision(second)
 
         assertThat(published.publication.isPublic).isTrue()
+        assertThat(published.publication.generation).isEqualTo(3)
         assertThat(published.firstPublishedAt).isEqualTo(firstPublication)
+        assertThat(updated.latestRevisionId).isEqualTo(second)
+        assertThat(updated.publication).isEqualTo(published.publication)
+        assertThat(updated.publication.publishedRevisionId).isEqualTo(first)
+
+        val republished = updated.unpublish().publish(second, laterPublication)
+
+        assertThat(republished.publication.isPublic).isTrue()
         assertThat(republished.publication.publishedRevisionId).isEqualTo(second)
         assertThat(republished.firstPublishedAt).isEqualTo(firstPublication)
     }

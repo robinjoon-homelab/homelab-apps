@@ -18,6 +18,7 @@ import xyz.robinjoon.agentdocs.workspace.application.model.OperationResultState
 import xyz.robinjoon.agentdocs.workspace.application.model.PatchedDesignTarget
 import xyz.robinjoon.agentdocs.workspace.application.model.RelatedChange
 import xyz.robinjoon.agentdocs.workspace.application.model.RelatedWrite
+import xyz.robinjoon.agentdocs.workspace.application.model.RevisionLabel
 import xyz.robinjoon.agentdocs.workspace.application.model.SpaceReference
 import xyz.robinjoon.agentdocs.workspace.application.model.ThreadContext
 import xyz.robinjoon.agentdocs.workspace.application.model.ThreadView
@@ -44,6 +45,21 @@ class ExposedOperationStoreTest {
 
     @AfterEach
     fun closeDatabase() = database.close()
+
+    @Test
+    fun `label operation snapshots replay the original label and are removed with their document`() {
+        val document = PersistenceFixtures.document(SpaceId(UUID.randomUUID()), "one", emptyList())
+        val key = OperationKey("writer", "label")
+        val label = RevisionLabel(document.id, 2, "Original")
+        val record = OperationRecord("revision.name", document.id.value, 2, state = OperationResultState.AVAILABLE, revisionLabel = label)
+        database.inTransaction { store.save(key, record, PersistenceFixtures.at) }
+        assertThat(database.inTransaction { store.find(key) }).isEqualTo(record)
+        database.inTransaction { store.removeDocumentResults(mapOf(document.id to document.spaceId)) }
+        val removed = database.inTransaction { store.find(key) }
+        assertThat(removed?.purgedFrom).isEqualTo(document.spaceId)
+        assertThat(removed?.state).isEqualTo(OperationResultState.REMOVED)
+        assertThat(removed?.revisionLabel).isNull()
+    }
 
     @Test
     fun `an operation id is remembered per writer and cannot be stored twice`() {

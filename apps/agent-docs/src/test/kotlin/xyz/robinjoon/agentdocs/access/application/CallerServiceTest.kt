@@ -9,18 +9,22 @@ import xyz.robinjoon.agentdocs.access.application.AccessFixtures.connection
 import xyz.robinjoon.agentdocs.access.application.AccessFixtures.now
 import xyz.robinjoon.agentdocs.access.application.AccessFixtures.ownerId
 import xyz.robinjoon.agentdocs.access.application.AccessFixtures.space
-import xyz.robinjoon.agentdocs.access.application.model.CallerScope
-import xyz.robinjoon.agentdocs.access.application.model.UploadToken
 import xyz.robinjoon.agentdocs.access.application.port.output.ConnectionRepository
 import xyz.robinjoon.agentdocs.access.application.port.output.UserRepository
 import xyz.robinjoon.agentdocs.access.application.service.CallerService
 import xyz.robinjoon.agentdocs.access.domain.TokenHash
+import xyz.robinjoon.agentdocs.access.domain.connection.Connection
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionId
+import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionScope
+import xyz.robinjoon.agentdocs.access.domain.connection.Grant
 import xyz.robinjoon.agentdocs.access.domain.user.Allowlist
 import xyz.robinjoon.agentdocs.access.domain.user.GitHubAccount
 import xyz.robinjoon.agentdocs.access.domain.user.User
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
 import xyz.robinjoon.agentdocs.access.domain.user.UserProfile
+import xyz.robinjoon.agentdocs.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.CallerScope
+import xyz.robinjoon.agentdocs.application.model.UploadToken
 import java.util.UUID
 
 class CallerServiceTest {
@@ -40,8 +44,7 @@ class CallerServiceTest {
                         .ClientRef(id, "adocs", "docs.example.com"),
             )
         val cli =
-            xyz.robinjoon.agentdocs.access.domain.connection.Connection
-                .restore(existing.id, owner, existing.grant, existing.state)
+            Connection.restore(existing.id, owner, existing.grant, existing.state)
         every { connections.findByAccessHash(TokenHash.of("adt_a_cli")) } returns cli
         every { users.findById(UserId(ownerId)) } returns user
         every { connections.recordUse(any(), any()) } returns Unit
@@ -107,6 +110,35 @@ class CallerServiceTest {
         assertThat(caller.agent?.connectionId).isEqualTo(active.id.value)
         assertThat(caller.spaces).containsExactlyEntriesOf(mapOf(space to CallerScope.EDIT))
         assertThat(caller.scope).isEqualTo(CallerScope.EDIT)
+    }
+
+    @Test
+    fun `both token types pick up a reduced grant and revocation on the next request`() {
+        val token = "adt_a_agent"
+        val active = connection(token, null).regrant(Grant.of(setOf(space, AccessFixtures.otherSpace), ConnectionScope.EDIT, true))
+        val upload = UploadToken.of(active.id.value, "secret")
+        val narrowed = active.regrant(Grant.of(setOf(space), ConnectionScope.COMMENT))
+        val revoked = requireNotNull(narrowed.revoke(now))
+        every { users.findById(UserId(ownerId)) } returns user
+        every { connections.recordUse(any(), any()) } returns Unit
+
+        fun currentCaller(current: Connection): Caller? {
+            every { connections.findByAccessHash(TokenHash.of(token)) } returns current
+            every { connections.findById(active.id) } returns current
+            val caller = service.callerFor(token)
+            assertThat(service.callerForUpload(upload)).isEqualTo(caller)
+            return caller
+        }
+
+        val initial = requireNotNull(currentCaller(active))
+        assertThat(initial.agent?.manageGlobalLibrary).isTrue()
+        assertThat(initial.spaces).containsOnlyKeys(space, AccessFixtures.otherSpace)
+        assertThat(initial.scope).isEqualTo(CallerScope.EDIT)
+        val reduced = requireNotNull(currentCaller(narrowed))
+        assertThat(reduced.agent?.manageGlobalLibrary).isFalse()
+        assertThat(reduced.spaces).containsExactlyEntriesOf(mapOf(space to CallerScope.COMMENT))
+        assertThat(reduced.scope).isEqualTo(CallerScope.COMMENT)
+        assertThat(currentCaller(revoked)).isNull()
     }
 
     @Test

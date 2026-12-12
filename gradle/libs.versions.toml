@@ -1,10 +1,10 @@
 [versions]
 kotlin = "2.3.21"
 spring-boot = "4.1.3"
+spring-modulith = "2.1.3"
 detekt = "2.0.0-alpha.6"
 ktlint-plugin = "14.2.0"
 ktlint-engine = "1.8.0"
-asciidoctor-plugin = "4.0.5"
 node-plugin = "7.1.0"
 exposed = "1.6.1"
 tomcat = "11.0.29"
@@ -19,10 +19,12 @@ spring-compiler-plugin = { module = "org.jetbrains.kotlin:kotlin-allopen", versi
 boot-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }
 detekt-plugin = { module = "dev.detekt:detekt-gradle-plugin", version.ref = "detekt" }
 ktlint-plugin = { module = "org.jlleitschuh.gradle:ktlint-gradle", version.ref = "ktlint-plugin" }
-asciidoctor-plugin = { module = "org.asciidoctor:asciidoctor-gradle-jvm", version.ref = "asciidoctor-plugin" }
+asciidoctor-cli = { module = "org.asciidoctor:asciidoctorj-cli", version.ref = "asciidoctorj" }
 node-plugin = { module = "com.github.node-gradle:gradle-node-plugin", version.ref = "node-plugin" }
 
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+spring-modulith-bom = { module = "org.springframework.modulith:spring-modulith-bom", version.ref = "spring-modulith" }
+spring-modulith-core = { module = "org.springframework.modulith:spring-modulith-core" }
 junit-bom = { module = "org.junit:junit-bom", version = "6.0.3" }
 exposed-core = { module = "org.jetbrains.exposed:exposed-core", version.ref = "exposed" }
 exposed-dao = { module = "org.jetbrains.exposed:exposed-dao", version.ref = "exposed" }

@@ -38,6 +38,5 @@ dependencies {
     implementation(libs.boot.plugin)
     implementation(libs.detekt.plugin)
     implementation(libs.ktlint.plugin)
-    implementation(libs.asciidoctor.plugin)
     implementation(libs.node.plugin)
 }

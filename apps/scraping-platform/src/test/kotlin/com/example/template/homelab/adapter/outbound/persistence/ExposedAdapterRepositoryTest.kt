@@ -19,12 +19,16 @@ class ExposedAdapterRepositoryTest {
     private val id = UUID.randomUUID()
 
     @ParameterizedTest
-    @ValueSource(ints = [1, 5, 6])
+    @ValueSource(ints = [1, 5, 6, 7])
     fun `legacy settings survive migration reads and switching on and off byte for byte`(count: Int) {
         MigratedH2Database(target = "5").use { db ->
             val json = (count downTo 1).joinToString(",\n", "[", "]", transform = ::legacyVersion)
             db.inTransaction {
-                fixtureJdbc().update("INSERT INTO homelab_adapters (id, slug, active, versions) VALUES (?, 'lab', FALSE, ?)", id.toString(), json)
+                fixtureJdbc().update(
+                    "INSERT INTO homelab_adapters (id, slug, active, versions) VALUES (?, 'lab', FALSE, ?)",
+                    id.toString(),
+                    json,
+                )
             }
             db.migrate()
             val saved = db.inTransaction { repository.list().single() }

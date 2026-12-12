@@ -4,10 +4,10 @@ import org.springframework.restdocs.payload.FieldDescriptor
 import org.springframework.restdocs.payload.JsonFieldType
 import org.springframework.restdocs.payload.PayloadDocumentation.fieldWithPath
 import org.springframework.restdocs.payload.PayloadDocumentation.subsectionWithPath
-import xyz.robinjoon.agentdocs.access.adapter.inbound.web.CallerAuthentication
-import xyz.robinjoon.agentdocs.access.application.model.Caller
-import xyz.robinjoon.agentdocs.access.application.model.CallerAgent
-import xyz.robinjoon.agentdocs.access.application.model.CallerScope
+import xyz.robinjoon.agentdocs.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.CallerAgent
+import xyz.robinjoon.agentdocs.application.model.CallerScope
+import xyz.robinjoon.agentdocs.support.web.authenticated
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.domain.Access
 import xyz.robinjoon.agentdocs.workspace.domain.Actor
@@ -46,7 +46,7 @@ object WebFixtures {
     val userId: UUID = UUID.fromString("11111111-1111-4111-8111-111111111111")
     val connectionId: UUID = UUID.fromString("22222222-2222-4222-8222-222222222222")
     val ownerCaller = Caller(userId, "robinjoon", true, null, null, CallerScope.OWNER)
-    val owner = CallerAuthentication(ownerCaller)
+    val owner = authenticated(ownerCaller)
     val agentCaller =
         Caller(
             userId,
@@ -56,7 +56,7 @@ object WebFixtures {
             mapOf(UUID.fromString("33333333-3333-4333-8333-333333333333") to CallerScope.EDIT),
             CallerScope.EDIT,
         )
-    val agent = CallerAuthentication(agentCaller)
+    val agent = authenticated(agentCaller)
     val ownerAccess = Access(Actor.human(userId, "robinjoon"), SpaceScope.AllSpaces, Permission.OWNER)
     val agentActor = Actor.agent(userId, "robinjoon", AgentIdentity(connectionId, "Claude Code"))
     val agentAccess =
@@ -78,7 +78,7 @@ object WebFixtures {
             mapOf(spaceId.value to CallerScope.COMMENT),
             CallerScope.COMMENT,
         )
-    val member = CallerAuthentication(memberCaller)
+    val member = authenticated(memberCaller)
     val space =
         Space.create(
             spaceId,
