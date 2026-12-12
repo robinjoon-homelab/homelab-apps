@@ -1,0 +1,68 @@
+.space-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 116px;
+  color: inherit;
+}
+
+.space-card:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+  text-decoration: none;
+}
+
+.space-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.space-card-icon {
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
+}
+
+.space-card-name {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-card-description {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.space-card-meta {
+  display: flex;
+  gap: 4px;
+  margin-top: auto;
+}
+
+.home-list {
+  padding: 0;
+}
+
+.home-row-time {
+  flex: none;
+  min-width: 56px;
+  text-align: right;
+}
+
+@media (max-width: 640px) {
+  .home-row-actor {
+    display: none;
+  }
+}
+
+.space-cards-archived .space-card {
+  opacity: 0.7;
+}
