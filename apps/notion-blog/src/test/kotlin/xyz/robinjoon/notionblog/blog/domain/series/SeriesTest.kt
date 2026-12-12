@@ -33,11 +33,14 @@ class SeriesTest {
     }
 
     @Test
-    fun `updating replaces the order and is not affected by later changes to the caller's list`() {
-        val order = arrayListOf(post(2), post(1))
-        val updated = Series.create(id, "DDD", "").update(" Kotlin ", "", order)
+    fun `restoring and updating preserve each chosen order when the caller reuses its list`() {
+        val order = arrayListOf(post(1), post(2))
+        val restored = Series.restore(id, "DDD", "", order)
+        order.reverse()
+        val updated = restored.update(" Kotlin ", "", order)
         order.add(post(3))
 
+        assertThat(restored.postIds).containsExactly(post(1), post(2))
         assertThat(updated).isEqualTo(Series.restore(id, "Kotlin", "", listOf(post(2), post(1))))
     }
 
