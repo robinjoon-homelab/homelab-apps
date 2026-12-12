@@ -5,7 +5,7 @@ import homelab.samples.architecture.ordering.domain.order.Order
 import homelab.samples.architecture.ordering.domain.order.OrderId
 import homelab.samples.architecture.ordering.domain.order.OrderLine
 import homelab.samples.architecture.ordering.domain.order.OrderStatus
-import homelab.samples.architecture.support.persistence.MigratedH2Database
+import homelab.testing.h2.MigratedH2Database
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test

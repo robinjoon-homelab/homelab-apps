@@ -5,7 +5,7 @@ import homelab.samples.architecture.ordering.domain.offer.DuplicateOfferExceptio
 import homelab.samples.architecture.ordering.domain.offer.Offer
 import homelab.samples.architecture.ordering.domain.offer.OfferId
 import homelab.samples.architecture.ordering.domain.offer.OfferStatus
-import homelab.samples.architecture.support.persistence.MigratedH2Database
+import homelab.testing.h2.MigratedH2Database
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatIllegalStateException
 import org.assertj.core.api.Assertions.assertThatThrownBy

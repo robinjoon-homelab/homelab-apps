@@ -3,7 +3,7 @@ package homelab.samples.architecture.inventory.adapter.outbound.persistence
 import homelab.samples.architecture.inventory.domain.stock.DuplicateSkuException
 import homelab.samples.architecture.inventory.domain.stock.Sku
 import homelab.samples.architecture.inventory.domain.stock.StockItem
-import homelab.samples.architecture.support.persistence.MigratedH2Database
+import homelab.testing.h2.MigratedH2Database
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatIllegalStateException
 import org.assertj.core.api.Assertions.assertThatThrownBy

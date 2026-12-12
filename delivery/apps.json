@@ -5,12 +5,12 @@
     "javaImageVersion": "25.0.5.1_2"
   },
   "scraping-platform": {
-    "capabilities": ["thymeleaf-kit"],
+    "capabilities": ["thymeleaf-kit", "h2-test-support", "postgres-test-support"],
     "imageRepository": "apps/scraping-platform",
     "javaImageVersion": "25"
   },
   "agent-docs": {
-    "capabilities": ["react-vite", "kotlin-cli"],
+    "capabilities": ["react-vite", "kotlin-cli", "h2-test-support"],
     "imageRepository": "apps/agent-docs",
     "javaImageVersion": "25.0.5.1_2"
   }

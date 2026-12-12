@@ -32,7 +32,8 @@ homelab {
     platform("server-versions", Role.VERSIONS)
     platform("quality-rules", Role.RULES)
     platform("architecture-tests", Role.TEST_SUPPORT)
+    platform("h2-test-support", Role.TEST_SUPPORT)
     platform("postgres-test-support", Role.TEST_SUPPORT)
     platform("thymeleaf-kit", Role.UI)
-    sample("architecture", "thymeleaf-kit")
+    sample("architecture", "thymeleaf-kit", "h2-test-support")
 }
