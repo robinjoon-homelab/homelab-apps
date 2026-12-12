@@ -15,10 +15,11 @@ class HomelabAdapterTest {
         assertThrows<IllegalArgumentException> { HomelabAdapter.rehydrate(UUID.randomUUID(), true, emptyList()) }
     }
 
-    @Test
-    fun `legacy overflow is readable but cannot lose versions on save or restore`() {
+    @ParameterizedTest
+    @ValueSource(ints = [6, 7])
+    fun `legacy overflow is readable but cannot lose versions on save or restore`(count: Int) {
         val settings = adapterSettings()
-        val versions = (6 downTo 1).map { SettingsVersion(it, Instant.EPOCH, settings.copy(name = "설정 $it")) }
+        val versions = (count downTo 1).map { SettingsVersion(it, Instant.EPOCH, settings.copy(name = "설정 $it")) }
         val adapter = HomelabAdapter.rehydrate(UUID.randomUUID(), false, versions).changeState(true)
 
         assertThat(adapter.active).isTrue()

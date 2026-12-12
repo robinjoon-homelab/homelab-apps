@@ -19,7 +19,7 @@ class ExposedAdapterRepositoryTest {
     private val id = UUID.randomUUID()
 
     @ParameterizedTest
-    @ValueSource(ints = [1, 5, 6])
+    @ValueSource(ints = [1, 5, 6, 7])
     fun `legacy settings survive migration reads and switching on and off byte for byte`(count: Int) {
         MigratedH2Database(target = "5").use { db ->
             val json = (count downTo 1).joinToString(",\n", "[", "]", transform = ::legacyVersion)
