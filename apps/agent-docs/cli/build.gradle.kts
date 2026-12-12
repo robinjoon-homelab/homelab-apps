@@ -1,4 +1,5 @@
 import dev.detekt.gradle.Detekt
+import homelab.VerifyClasspath
 
 plugins {
     id("homelab.quality")
@@ -32,3 +33,7 @@ val installedHelp =
         commandLine(if (windows) listOf("cmd", "/c", executable.path, "help") else listOf(executable.path, "help"))
     }
 tasks.check { dependsOn(installedHelp) }
+
+tasks.named<VerifyClasspath>("verifyRuntimeClasspath") {
+    requiredModules.add(libs.jackson.databind.map { it.toString() })
+}

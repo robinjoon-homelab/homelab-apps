@@ -21,6 +21,7 @@ class HomelabSettings : Plugin<Settings> {
                         }
                     }
                 }
+                enforceBoundaries(modules)
                 modules[path]?.let { module ->
                     extensions.add("homelabModule", module)
                 }
@@ -31,6 +32,7 @@ class HomelabSettings : Plugin<Settings> {
                     require(pluginManager.hasPlugin(module.role.convention)) {
                         "$path requires ${module.role.convention}"
                     }
+                    if (module.spring || module.role == Role.CLI) verifyPackaging(module)
                 } else {
                     require(path == ":" || modules.keys.any { it.startsWith("$path:") }) { "Unregistered module $path" }
                 }

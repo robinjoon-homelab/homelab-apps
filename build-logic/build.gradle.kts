@@ -22,6 +22,9 @@ gradlePlugin {
 
 tasks.test {
     useJUnitPlatform()
+    val catalog = layout.projectDirectory.file("../gradle/libs.versions.toml")
+    inputs.file(catalog)
+    systemProperty("homelab.catalog", catalog.asFile.absolutePath)
 }
 
 dependencies {

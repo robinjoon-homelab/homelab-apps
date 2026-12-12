@@ -96,14 +96,9 @@ val uiHtmlCheck =
     tasks.register<PnpmTask>("uiHtmlCheck") {
         dependsOn("pnpmInstall", prepareUiConfig, tasks.test)
         args.set(listOf("exec", "html-validate", "--config", "config/ui/htmlvalidate.json", "${renderedUi.get().asFile}/**/*.html"))
+        val rendered = renderedUi.get().asFile
         doFirst {
-            check(
-                renderedUi
-                    .get()
-                    .asFile
-                    .walkTopDown()
-                    .any { it.isFile && it.extension == "html" },
-            ) {
+            check(rendered.walkTopDown().any { it.isFile && it.extension == "html" }) {
                 "No rendered UI pages to validate."
             }
         }

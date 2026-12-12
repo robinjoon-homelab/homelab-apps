@@ -1,4 +1,5 @@
 import dev.detekt.gradle.extensions.FailOnSeverity
+import homelab.VerifyClasspath
 
 plugins {
     id("homelab.spring-app")
@@ -31,4 +32,9 @@ dependencies {
 
 detekt {
     failOnSeverity.set(FailOnSeverity.Warning)
+}
+
+tasks.named<VerifyClasspath>("verifyRuntimeClasspath") {
+    forbiddenModules.add(libs.exposed.dao.map { it.module.toString() })
+    requiredModules.add(libs.exposed.json.map { it.toString() })
 }
