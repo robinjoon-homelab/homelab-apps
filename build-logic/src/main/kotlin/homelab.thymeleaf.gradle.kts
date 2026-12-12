@@ -28,7 +28,8 @@ dependencies {
 tasks.processResources {
     from(kitAssets) { include("static/ui/**", "templates/ui/**", "templates/error/**") }
 }
-node { nodeProjectDir.set(uiWorkspace) }
+// Keep the generated package out of PnpmInstallTask's configuration-time file probes.
+tasks.withType<PnpmTask>().configureEach { workingDir.set(uiWorkspace) }
 
 // The install owns node_modules. Sync only the source subtrees so a deleted input vanishes on the next run.
 val prepareUiPackage =
@@ -49,21 +50,32 @@ val prepareUiSources =
         duplicatesStrategy = DuplicatesStrategy.FAIL
     }
 tasks.named("pnpmSetup") { dependsOn(prepareUiPackage) }
+
+val installUiDependencies =
+    tasks.register<PnpmTask>("installUiDependencies") {
+        dependsOn(prepareUiPackage, ":verifyUiTools")
+        pnpmCommand.set(listOf("install"))
+        args.set(listOf("--frozen-lockfile"))
+        inputs.file(uiWorkspace.map { it.file("package.json") })
+        inputs.file(uiWorkspace.map { it.file("pnpm-lock.yaml") })
+        outputs.dir(uiWorkspace.map { it.dir("node_modules") })
+    }
+
+// The plugin's pnpm_* commands depend on pnpmInstall. Keep that entry point with a single installer.
 tasks.named<PnpmInstallTask>("pnpmInstall") {
-    dependsOn(prepareUiPackage)
-    inputs.file(kit.file("pnpm-lock.yaml"))
-    args.set(listOf("--frozen-lockfile"))
+    dependsOn(installUiDependencies)
+    enabled = false
 }
 
 val uiLint =
     tasks.register<PnpmTask>("uiLint") {
-        dependsOn("pnpmInstall", prepareUiConfig, prepareUiSources)
+        dependsOn(installUiDependencies, prepareUiConfig, prepareUiSources)
         args.set(listOf("check"))
     }
 
 // The explicit format command edits the originals. uiCheck only reads them.
 tasks.register<PnpmTask>("pnpm_format") {
-    dependsOn("pnpmInstall")
+    dependsOn(installUiDependencies)
     args.set(
         listOf(
             "exec",
@@ -97,7 +109,7 @@ tasks.test {
 
 val uiHtmlCheck =
     tasks.register<PnpmTask>("uiHtmlCheck") {
-        dependsOn("pnpmInstall", prepareUiConfig, tasks.test)
+        dependsOn(installUiDependencies, prepareUiConfig, tasks.test)
         args.set(listOf("exec", "html-validate", "--config", "config/ui/htmlvalidate.json", "${renderedUi.get().asFile}/**/*.html"))
         val rendered = renderedUi.get().asFile
         doFirst {

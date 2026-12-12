@@ -1,6 +1,7 @@
 import homelab.Module
 import homelab.Role
 import homelab.VerifyArchitecture
+import org.springframework.boot.gradle.plugin.ResolveMainClassName
 
 plugins {
     id("homelab.quality")
@@ -144,7 +145,20 @@ val verifyArchitecture =
     }
 tasks.check { dependsOn(verifyArchitecture) }
 
+// Boot 4.1 checks which output directories exist while wiring its default provider.
+// Keep Boot's discovery task and read its result only after compilation.
+val resolvedMainClass =
+    tasks
+        .named<ResolveMainClassName>("resolveMainClassName")
+        .flatMap { it.outputFile }
+        .map { file ->
+            file.asFile.readText().also { require(it.isNotBlank()) { "No main class found. Set springBoot.mainClass." } }
+        }
+
+tasks.bootRun { mainClass.convention(resolvedMainClass) }
 tasks.bootJar {
+    val startClass = providers.provider { manifest.attributes["Start-Class"] as? String }
+    mainClass.convention(startClass.orElse(resolvedMainClass))
     dependsOn(verifyArchitecture)
     archiveFileName.set("application.jar")
     from(asciidoctor) { into("BOOT-INF/classes/static/docs") }
