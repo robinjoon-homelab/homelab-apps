@@ -31,6 +31,7 @@ include::{snippets}/homelab-create/response-fields.adoc[]
 |===
 
 설정 변경과 복원은 편집 기준이 이전 버전이면 409를 반환합니다. 동일 설정을 제출하거나 등록된 대상·계정의 비밀번호만 교체하면 현재 버전을 반환합니다.
+설정 이력은 현재 버전 포함 최대 5개입니다. 이미 6개 이상인 과거 이력은 조회와 상태 전환 시 모두 보존합니다. 이 경우 새 버전을 만드는 저장·복원은 이력 손실을 막기 위해 409로 거절합니다.
 호스트·포트·DB·사용자·TLS 설정이 달라지면 새 비밀번호가 필요합니다. 읽기·이력·복원 응답에는 비밀번호 원문이 없습니다.
 기존에 저장된 `passwordEnv` 참조는 그 설정과 관련 대기 요청에서 계속 사용할 수 있습니다.
 이미 할당된 수신 경로는 409입니다. 설정 규칙이나 출력 확인에 실패하면 수정할 필드와 함께 422를 반환합니다.
@@ -68,7 +69,14 @@ include::{snippets}/homelab-app-output-preflight/http-response.adoc[]
 === 샘플 미리보기
 
 `POST /admin/adapters/data/preview`는 계산 결과를 JSON 문자열 `json`으로 반환합니다.
-샘플의 숫자 정밀도를 유지한 채 표시할 수 있습니다. 오류가 발생하면 결과가 비워지고 수정 위치를 반환합니다.
+실제 수신과 같은 입력 스키마와 시퀀스를 적용합니다. `includeOutput=false`이면 컬럼 매핑이 미완성이어도 최종 변환 결과를 볼 수 있습니다.
+`true`이면 실제 수신과 같이 원본과 변환 결과에서 매핑된 행을 계산합니다. 숫자 정밀도를 유지하며 오류가 있으면 422와 수정 위치를 반환합니다.
+미리보기에는 미저장 설정과 생성 예정인 앱 DB 테이블을 사용할 수 있습니다. 외부 DB 접속 자격은 필요 없습니다.
+앱 DB는 테이블 정의와 매핑을 확인합니다. 실제 PostgreSQL 값 변환 검사는 접수할 때 수행합니다. 미리보기는 테이블 생성, 대기열 적재, 출력 행 저장을 하지 않습니다.
+
+include::{snippets}/homelab-preview/http-request.adoc[]
+include::{snippets}/homelab-preview/http-response.adoc[]
+include::{snippets}/homelab-preview/response-fields.adoc[]
 
 include::{snippets}/homelab-invalid-preview/http-request.adoc[]
 include::{snippets}/homelab-invalid-preview/request-fields.adoc[]
@@ -77,13 +85,38 @@ include::{snippets}/homelab-invalid-preview/response-fields.adoc[]
 
 === HTTP 수신
 
-`POST /ingest/{slug}`로 최대 1 MiB의 UTF-8 JSON 객체를 전송합니다. 활성 어댑터에는
-`Authorization: Bearer <token>`과 `Content-Type: application/json`이 필요합니다.
-내구성 있는 대기열 저장을 완료하면 202와 접수 ID `{"id":"<uuid>"}`를 반환합니다.
-비활성 또는 미등록 경로는 본문을 읽기 전에 404를 반환합니다.
-본문·스키마·변환·매핑 오류는 400, 자격 오류는 401, 본문 크기 초과는 413, 미지원 미디어 타입은 415입니다.
+`POST /ingest/{slug}`로 UTF-8 JSON 객체를 최대 1 MiB(1,048,576바이트)까지 전송합니다. 중복 키나 객체 뒤에 다른 JSON 값이 있으면 거절합니다.
+활성 경로와 인증을 통과하면 실패 응답에도 `X-Request-Id`가 있습니다.
+202는 대기열 접수입니다. 출력 DB 저장 완료는 최근 요청의 `STORED`로 확인합니다.
 
-활성 경로와 인증을 통과한 요청에는 `X-Request-Id`를 부여하며, 202 본문의 ID와 같습니다. 큐 저장에 실패하거나 결과를 확인하지 못하면 500을 반환합니다.
+include::{snippets}/homelab-ingest/http-request.adoc[]
+include::{snippets}/homelab-ingest/path-parameters.adoc[]
+include::{snippets}/homelab-ingest/request-headers.adoc[]
+include::{snippets}/homelab-ingest/http-response.adoc[]
+include::{snippets}/homelab-ingest/response-headers.adoc[]
+include::{snippets}/homelab-ingest/response-fields.adoc[]
+
+==== 수신 실패
+
+[cols="1,3,1,1"]
+|===
+|응답 |조건 |요청 ID |본문
+|404 |비활성 또는 미등록 경로 |없음 |없음
+|500 |활성 경로를 조회할 수 없음 |없음 |없음
+|401 |송신 토큰 미설정, 누락 또는 인증 실패 |없음 |없음
+|415 |`Content-Type`이 `application/json`이 아님 |있음 |없음
+|413 |본문이 1 MiB 초과 |있음 |없음
+|400 |본문 읽기, UTF-8, JSON, 스키마, 변환, 매핑 또는 앱 DB 타입 변환 오류 |있음 |`field`, `detail`
+|500 |앱 DB 타입 확인 또는 대기열 저장 실패, 저장 결과 미확인 |있음 |`field`, `detail`
+|===
+
+include::{snippets}/homelab-ingest-invalid/http-request.adoc[]
+include::{snippets}/homelab-ingest-invalid/http-response.adoc[]
+include::{snippets}/homelab-ingest-invalid/response-headers.adoc[]
+include::{snippets}/homelab-ingest-invalid/response-fields.adoc[]
+include::{snippets}/homelab-ingest-failed/http-response.adoc[]
+include::{snippets}/homelab-ingest-failed/response-headers.adoc[]
+include::{snippets}/homelab-ingest-failed/response-fields.adoc[]
 
 === 최근 요청
 
