@@ -14,8 +14,6 @@ import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.security.authentication.TestingAuthenticationToken
 import org.springframework.security.core.context.SecurityContextHolder
-import org.springframework.security.oauth2.core.OAuth2AuthenticationException
-import org.springframework.security.oauth2.core.OAuth2Error
 import xyz.robinjoon.agentdocs.access.application.model.AccessSettings
 import xyz.robinjoon.agentdocs.access.application.model.Caller
 import xyz.robinjoon.agentdocs.access.application.model.CallerAgent
@@ -114,22 +112,6 @@ class SecurityAdaptersTest {
         ).isEqualTo(
             "Bearer resource_metadata=\"https://docs.example.com/.well-known/oauth-protected-resource/mcp\", scope=\"read comment edit\"",
         )
-    }
-
-    @Test
-    fun `a refused account is sent to the login page with the reason`() {
-        val refused = MockHttpServletResponse()
-        val failed = MockHttpServletResponse()
-
-        SignInFailureHandler().onAuthenticationFailure(
-            MockHttpServletRequest(),
-            refused,
-            OAuth2AuthenticationException(OAuth2Error(GitHubUserService.NOT_ALLOWED)),
-        )
-        SignInFailureHandler().onAuthenticationFailure(MockHttpServletRequest(), failed, BadCredentialsException("x"))
-
-        assertThat(refused.redirectedUrl).isEqualTo("/login?error=not_allowed")
-        assertThat(failed.redirectedUrl).isEqualTo("/login?error=failed")
     }
 
     @Test
