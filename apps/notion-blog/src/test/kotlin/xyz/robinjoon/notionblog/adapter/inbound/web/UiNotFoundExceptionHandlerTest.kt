@@ -1,5 +1,6 @@
 package xyz.robinjoon.notionblog.adapter.inbound.web
 
+import homelab.thymeleaf.pageMockMvc
 import jakarta.servlet.http.HttpServletRequest
 import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.not
@@ -16,7 +17,6 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.servlet.resource.NoResourceFoundException
-import xyz.robinjoon.notionblog.support.web.pageMockMvc
 
 private const val BROWSER_ACCEPT = "text/html,application/xhtml+xml,*/*;q=0.8"
 private const val NOT_FOUND_MESSAGE = "페이지를 찾을 수 없습니다"

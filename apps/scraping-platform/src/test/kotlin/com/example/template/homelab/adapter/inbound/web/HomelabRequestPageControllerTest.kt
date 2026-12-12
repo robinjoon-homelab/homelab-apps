@@ -1,7 +1,7 @@
 package com.example.template.homelab.adapter.inbound.web
 
-import com.example.template.support.web.pageMockMvc
-import com.example.template.support.web.renderedPage
+import homelab.thymeleaf.pageMockMvc
+import homelab.thymeleaf.renderedPage
 import org.assertj.core.api.Assertions.assertThat
 import org.jsoup.Jsoup
 import org.junit.jupiter.api.Test
