@@ -1,56 +1,34 @@
 import dev.detekt.gradle.Detekt
-import dev.detekt.gradle.extensions.FailOnSeverity
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
-import org.jlleitschuh.gradle.ktlint.tasks.KtLintCheckTask
 
 plugins {
-    kotlin("jvm")
+    id("homelab.quality")
     application
-    id("org.jlleitschuh.gradle.ktlint")
-    id("dev.detekt")
 }
 
-repositories { mavenCentral() }
-kotlin { jvmToolchain(25) }
 application {
     applicationName = "adocs"
     mainClass.set("xyz.robinjoon.adocs.MainKt")
 }
+
 dependencies {
-    implementation("tools.jackson.core:jackson-databind:3.1.5")
-    testImplementation("org.junit.jupiter:junit-jupiter:6.0.3")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.0.3")
-    detektPlugins(project(":quality-rules"))
+    implementation(libs.jackson.databind)
+    testImplementation(platform(libs.junit.bom))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
-ktlint { version.set("1.8.0") }
-detekt {
-    toolVersion.set("2.0.0-alpha.6")
-    config.setFrom(rootProject.files("config/detekt/detekt.yml"))
-    buildUponDefaultConfig.set(false)
-    ignoreFailures.set(false)
-    failOnSeverity.set(FailOnSeverity.Error)
-}
+
+val cliDetektConfig = layout.projectDirectory.file("detekt.yml")
 tasks.withType<Detekt>().configureEach {
-    baseline.unset()
-    baseline.unsetConvention()
+    config.from(cliDetektConfig)
 }
-tasks.named<Detekt>("detektTest") {
-    config.setFrom(rootProject.files("config/detekt/detekt.yml", "config/detekt/test.yml"))
-    classpath.setFrom(configurations.testCompileClasspath, sourceSets.main.get().output, sourceSets.test.get().output)
-    friendPaths.setFrom(
-        sourceSets.main
-            .get()
-            .output.classesDirs,
-    )
-}
-tasks.named<Detekt>("detekt") {
-    setSource(files())
-    dependsOn("detektMain", "detektTest")
-}
-tasks.withType<KtLintCheckTask>().configureEach { dependsOn(tasks.ktlintFormat) }
-tasks.withType<KotlinCompile>().configureEach { dependsOn(tasks.ktlintCheck) }
-tasks.withType<Test>().configureEach {
-    dependsOn(tasks.ktlintCheck, "detektMain", "detektTest", ":quality-rules:test")
-    useJUnitPlatform()
-}
-tasks.check { dependsOn("detektMain", "detektTest", ":quality-rules:test") }
+
+val cliName = application.applicationName
+val cliBin = layout.buildDirectory.dir("install/$cliName/bin")
+val windows = System.getProperty("os.name").startsWith("Windows")
+val installedHelp =
+    tasks.register<Exec>("installedHelp") {
+        dependsOn(tasks.installDist)
+        val executable = cliBin.get().file(if (windows) "$cliName.bat" else cliName).asFile
+        commandLine(if (windows) listOf("cmd", "/c", executable.path, "help") else listOf(executable.path, "help"))
+    }
+tasks.check { dependsOn(installedHelp) }

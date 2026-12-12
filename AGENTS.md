@@ -1,18 +1,19 @@
 # 모노레포 에이전트 지침
 
-`git status --short`로 기존 변경을 확인하고 작업 디렉터리로 대상 앱을 선택한다. 두 앱은 같은 Git 원격을 쓰므로 원격만으로 앱별 Agent Docs 공간을 결정할 수 없다.
+`git status --short`로 기존 변경을 확인하고 작업 디렉터리로 대상 앱을 선택한다. 세 앱이 같은 Git 원격을 사용한다. [이관 출처](docs/provenance.md#기획과-운영-원본)에서 앱별 Agent Docs 공간을 확인한다.
 
 | 작업 | 첫 문서 |
 | --- | --- |
 | 블로그 동작·HTTP·화면·DB | [블로그 AGENTS.md](apps/notion-blog/AGENTS.md) |
 | 수집 어댑터·저장·처리 이력 | [수집 플랫폼 AGENTS.md](apps/scraping-platform/AGENTS.md) |
+| 문서 서버·React 화면·adocs CLI | [Agent Docs AGENTS.md](apps/agent-docs/AGENTS.md) |
 | 코드·테스트 기준, 예외 | [코드 품질](docs/code-quality.md) · [테스트 범위](docs/testing.md) |
 | 검사 규칙·fixture·빌드 연결 | [검사기 유지보수](docs/quality-maintenance.md) |
 | CI·이미지 검증·앱 등록 | [루트 빌드](README.md#빌드) · [CI와 새 앱](docs/verification.md) · [운영 원본](docs/provenance.md) |
 
 요청을 확인할 수 있는 완료 조건으로 바꾸고 관련 코드와 테스트를 읽는다. 결과를 바꾸는 업무 사실이 빠졌으면 질문한다. 여러 유형의 변경에는 해당 기준을 함께 적용한다. 문서만 바꾸면 연결된 원본과 경로·규격 조건을 대조한다.
 
-도메인·HTTP·DB 마이그레이션·테스트 데이터는 앱 소유다. 다른 앱을 Gradle 의존성으로 사용하거나 그 앱의 스키마에 직접 접근하지 않는다. 공통 도구를 고칠 때는 [버전 카탈로그](gradle/libs.versions.toml), [Kotlin](build-logic/src/main/kotlin/homelab.kotlin.gradle.kts)·[Spring 앱](build-logic/src/main/kotlin/homelab.spring-app.gradle.kts)·[Thymeleaf](build-logic/src/main/kotlin/homelab.thymeleaf.gradle.kts) 관례 플러그인, [앱별 capability](delivery/apps.json)를 확인한다.
+도메인·HTTP·DB 마이그레이션·테스트 데이터는 앱 소유다. 다른 앱을 Gradle 의존성으로 사용하거나 그 앱의 스키마에 직접 접근하지 않는다. 공통 도구를 고칠 때는 [버전 카탈로그](gradle/libs.versions.toml), [빌드 관례 플러그인](build-logic/src/main/kotlin), [앱별 capability](delivery/apps.json)를 확인한다.
 
 ## 작업 원칙
 

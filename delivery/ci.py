@@ -67,7 +67,13 @@ def is_guide(path, apps):
     parts = path.split("/", 2)
     if len(parts) == 3 and parts[0] == "apps" and parts[1] in apps:
         path = parts[2]
+        if path == "cli/README.md" and is_cli_path(apps[parts[1]], path):
+            return True
     return path in {"README.md", "AGENTS.md", "CLAUDE.md"} or (path.startswith("docs/") and path.endswith(".md"))
+
+
+def is_cli_path(settings, path):
+    return "kotlin-cli" in settings["capabilities"] and path.startswith("cli/")
 
 
 def guide_links(markdown):
@@ -155,24 +161,29 @@ def git_paths(base, revision):
     return os.fsdecode(diff).split("\0")[:-1]
 
 
-def selected_apps(apps, paths):
+def selected_scopes(apps, paths):
+    full_builds = dict.fromkeys(apps, False)
     if paths is None:
-        return sorted(apps)
-    selected = set()
+        return full_builds
+    selected = {}
     for path in paths:
-        if is_guide(path, apps):
-            continue
         parts = path.split("/", 2)
         if len(parts) == 3 and parts[0] == "apps" and parts[1] in apps:
-            selected.add(parts[1])
+            app, relative = parts[1:]
+            if is_cli_path(apps[app], relative):
+                selected.setdefault(app, True)
+            elif not is_guide(path, apps):
+                selected[app] = False
+        elif is_guide(path, apps):
+            continue
         elif len(parts) == 3 and parts[0] == "platform" and parts[1] != "quality-rules":
             consumers = {app for app, settings in apps.items() if parts[1] in settings["capabilities"]}
             if not consumers:
-                return sorted(apps)
-            selected.update(consumers)
+                return full_builds
+            selected.update(dict.fromkeys(consumers, False))
         else:
-            return sorted(apps)
-    return sorted(selected)
+            return full_builds
+    return selected
 
 
 def verification_plan(event, base, head, merge):
@@ -190,17 +201,20 @@ def verification_plan(event, base, head, merge):
         paths = changed_paths(event, mode, base, revision)
         # Without --head, local previews use the working copy of the manifest.
         apps = read_apps(revision if head else None)
-        for app in selected_apps(apps, paths):
-            targets.append(verification_target(apps, app, revision, mode))
+        for app, cli_only in sorted(selected_scopes(apps, paths).items()):
+            targets.append(verification_target(apps, app, revision, mode, cli_only))
     return {"revisions": list(revisions.values()), "targets": targets}
 
 
-def verification_target(apps, app, revision, mode="source"):
-    return {
+def verification_target(apps, app, revision, mode="source", cli_only=False):
+    target = {
         "app": app, "mode": mode, "sha": revision,
         "imageRepository": apps[app]["imageRepository"],
         "javaImageVersion": apps[app]["javaImageVersion"],
     }
+    if cli_only:
+        target["cliOnly"] = True
+    return target
 
 
 def prepare_context(apps, app, destination):

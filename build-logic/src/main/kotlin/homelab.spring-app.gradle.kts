@@ -1,14 +1,11 @@
-import dev.detekt.gradle.Detekt
-import dev.detekt.gradle.extensions.FailOnSeverity
 import org.asciidoctor.gradle.jvm.AsciidoctorTask
 import org.springframework.boot.gradle.plugin.SpringBootPlugin
 
 plugins {
-    id("homelab.kotlin")
+    id("homelab.quality")
     kotlin("plugin.spring")
     id("org.springframework.boot")
     id("org.asciidoctor.jvm.convert")
-    id("dev.detekt")
 }
 
 version = "0.0.1-SNAPSHOT"
@@ -22,12 +19,10 @@ kotlin {
 val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
 val capabilities = extensions.extraProperties["homelabCapabilities"] as Set<*>
 val snippetsDir = layout.buildDirectory.dir("generated-snippets")
-val detektConfig = rootProject.file("config/detekt/detekt.yml")
-val detektTestConfig = rootProject.file("config/detekt/test.yml")
 
 dependencies {
     implementation(platform(SpringBootPlugin.BOM_COORDINATES))
-    // Both production apps use this Tomcat patch above the Spring Boot BOM.
+    // Apply the production Tomcat patch above the Spring Boot BOM.
     constraints {
         val tomcat = catalog.findVersion("tomcat").get()
         listOf("core", "el", "jasper", "websocket").forEach {
@@ -51,12 +46,16 @@ dependencies {
     testImplementation("org.springframework.restdocs:spring-restdocs-mockmvc")
     testImplementation(catalog.findLibrary("mockk").get())
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-    detektPlugins(project(":platform:quality-rules"))
 }
 
 for (capability in capabilities) {
     when (capability) {
         "thymeleaf-kit" -> pluginManager.apply("homelab.thymeleaf")
+        "react-vite" -> pluginManager.apply("homelab.react-vite")
+        "kotlin-cli" -> {
+            val cli = "$path:cli"
+            tasks.check { dependsOn("$cli:check") }
+        }
         "architecture-tests" -> {
             dependencies {
                 testImplementation(project(":platform:architecture-tests"))
@@ -75,32 +74,7 @@ for (capability in capabilities) {
     }
 }
 
-detekt {
-    toolVersion.set(catalog.findVersion("detekt").get().requiredVersion)
-    config.setFrom(detektConfig)
-    buildUponDefaultConfig.set(false)
-    ignoreFailures.set(false)
-    failOnSeverity.set(FailOnSeverity.Error)
-}
-
-tasks.withType<Detekt>().configureEach {
-    baseline.unset()
-    baseline.unsetConvention()
-}
-
-tasks.named<Detekt>("detektTest") {
-    config.setFrom(detektConfig, detektTestConfig)
-    classpath.setFrom(configurations.testCompileClasspath, sourceSets.main.get().output, sourceSets.test.get().output)
-    friendPaths.setFrom(sourceSets.main.get().output.classesDirs)
-}
-
-tasks.named<Detekt>("detekt") {
-    setSource(files())
-    dependsOn("detektMain", "detektTest")
-}
-
 tasks.test {
-    dependsOn("detektMain", "detektTest", ":platform:quality-rules:test")
     workingDir(projectDir)
     outputs.dir(snippetsDir)
     systemProperty("org.springframework.restdocs.outputDir", snippetsDir.get().asFile.absolutePath)

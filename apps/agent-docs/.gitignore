@@ -1,13 +1,2 @@
-.gradle/
-.kotlin/
-build/
-/out/
-.idea/
-*.iml
-.DS_Store
+out/
 data/
-.env
-.env.*
-!.env.example
-__pycache__/
-*.pyc

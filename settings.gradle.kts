@@ -20,7 +20,10 @@ val appCapabilities =
         ":apps:$id" to capabilities.map { it as String }.toSet()
     }
 
-appCapabilities.keys.forEach { include(it) }
+for ((app, capabilities) in appCapabilities) {
+    include(app)
+    if ("kotlin-cli" in capabilities) include("$app:cli")
+}
 gradle.beforeProject {
     appCapabilities[path]?.let { extensions.extraProperties["homelabCapabilities"] = it }
 }

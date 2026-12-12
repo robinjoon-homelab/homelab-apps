@@ -8,7 +8,7 @@
 - 로컬 corepack이 pnpm 12를 실행하지 못하면 `npx pnpm@12.14.0 <명령>`을 쓴다.
 - 타입 검사는 TypeScript 7(`tsgo` 별칭 패키지)로 한다. `typescript` 6.0은 typescript-eslint와 dependency-cruiser 전용이다.
 - 개발 서버는 `/api`, `/oauth2`, `/login/oauth2`, `/logout`, `/oauth/token`, `/mcp`, `/.well-known`을 `http://localhost:8080`으로 프록시한다.
-- 빌드 결과는 `frontend/dist/`다. `./gradlew build`가 Gradle이 내려받은 Node 24.21.0·pnpm 12.14.0으로 `pnpm check`(`frontendCheck` 태스크)를 실행하고 결과를 `application.jar`의 `static/`에 넣는다. 로컬에 Node 24가 없으면 `./gradlew frontendCheck`로 같은 검사를 실행한다.
+- 빌드 결과는 `frontend/dist/`다. `./gradlew :apps:agent-docs:build`가 Gradle이 내려받은 Node 24.21.0·pnpm 12.14.0으로 `pnpm check`(`frontendCheck` 태스크)를 실행하고 결과를 `application.jar`의 `static/`에 넣는다. 로컬에 Node 24가 없으면 `./gradlew :apps:agent-docs:frontendCheck`로 같은 검사를 실행한다.
 - Spring Boot가 `/`에서 정적 파일로 제공하고, 화면 경로에는 `index.html`을 돌려준다. `assets/`의 해시 이름 파일은 1년 동안 캐시하고 나머지는 매번 다시 받는다. 배포 뒤 옛 `index.html`이 사라진 파일을 가리키지 않게 하기 위해서다.
 
 ## 패키지 배치
@@ -111,6 +111,8 @@ UI는 `useServices()`로 받은 유스케이스만 호출한다. 게이트웨이
 종단 간(E2E) 테스트는 작성하지 않는다.
 
 ## 명령
+
+`pnpm` 명령은 `apps/agent-docs/frontend/`, Gradle 명령은 저장소 루트에서 실행한다. Node·pnpm을 올릴 때는 [버전 카탈로그](../../../gradle/libs.versions.toml)와 [패키지 설정](../frontend/package.json)을 함께 갱신한다. Gradle의 설치는 `--frozen-lockfile`을 유지한다.
 
 `frontend/`에서 실행한다.
 

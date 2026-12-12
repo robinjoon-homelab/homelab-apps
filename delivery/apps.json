@@ -8,5 +8,10 @@
     "capabilities": ["architecture-tests", "thymeleaf-kit"],
     "imageRepository": "apps/scraping-platform",
     "javaImageVersion": "25"
+  },
+  "agent-docs": {
+    "capabilities": ["architecture-tests", "react-vite", "kotlin-cli"],
+    "imageRepository": "apps/agent-docs",
+    "javaImageVersion": "25.0.5.1_2"
   }
 }

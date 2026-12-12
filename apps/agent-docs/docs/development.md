@@ -2,8 +2,8 @@
 
 ## 실행 환경
 
-- `JAVA_HOME`을 JDK 25로 설정하고 저장소의 `./gradlew`를 사용한다. 전역 Gradle을 사용하지 않는다.
-- 의존성 변경 전 `build.gradle.kts`와 `gradle/wrapper/gradle-wrapper.properties`의 버전을 확인한다.
+- `JAVA_HOME`을 JDK 25로 설정하고 모노레포 루트에서 `./gradlew`를 실행한다.
+- 의존성 변경 전 [버전 카탈로그](../../../gradle/libs.versions.toml)와 [Gradle Wrapper](../../../gradle/wrapper/gradle-wrapper.properties)의 버전을 확인한다.
 - 로컬 API는 `http://localhost:8080`으로 호출한다. H2 개발 DB를 초기화할 때는 앱을 종료하고 필요한 데이터를 백업한 뒤 `data/`를 삭제한다.
 - 기본 프로필의 DB 연결은 `DB_URL`·`DB_USERNAME`·`DB_PASSWORD` 또는 표준 `SPRING_DATASOURCE_URL`·`SPRING_DATASOURCE_USERNAME`·`SPRING_DATASOURCE_PASSWORD`로 지정한다. H2 외의 DB에는 `DB_DRIVER`도 설정한다.
 - 운영 PostgreSQL에는 [배포 계약](deployment.md#컨테이너와-db-계약)의 `prod` 프로필을 사용한다. DB 파일·자격 증명을 커밋하지 않는다.
@@ -16,7 +16,7 @@
 ## 기능 변경
 
 1. 명령·조회·성공·실패·동시 실행 조건을 확인하고 [경계 선정 절차](ddd-architecture.md#새-기능을-분류하는-절차)로 소유 BC·루트를 정한다.
-2. 도메인 규칙과 [기본 범위](#테스트-범위)의 테스트를 작성한다. 새 BC·루트는 `HexagonalArchitectureTest.contextAggregates`와 아키텍처 문서의 목록에도 등록한다.
+2. 도메인 규칙과 [기본 범위](#테스트-범위)의 테스트를 작성한다. 새 BC·루트는 `HexagonalArchitectureTest`의 `contextAggregates` 인자와 아키텍처 문서의 목록에도 등록한다.
 3. 필요한 입력·출력 포트와 유스케이스를 변경하고 [트랜잭션 계약](ddd-architecture.md#트랜잭션)을 적용한다.
 4. 어댑터와 `config`의 빈 조립을 변경한다. HTTP·DB를 바꾸면 아래 해당 절차도 수행한다.
 5. [변경 설명](ddd-architecture.md#변경-설명에-남길-최소-기록)을 남기고 [변경별 검증과 전체 빌드](#실행과-검증)를 실행한다.
@@ -52,7 +52,7 @@
 - API 변경과 함께 REST Docs 필드 설명을 수정하고 `src/docs/asciidoc/index.adoc`에 생성 스니펫을 연결한다.
 - HTTP 상세를 README·개발 가이드에 재작성하지 않는다. 업무 규칙은 [아키텍처 문서](ddd-architecture.md#업무-규칙)에서 관리한다.
 - `build/generated-snippets`와 `build/docs/asciidoc/index.html`을 직접 편집하지 않는다.
-- 생성 문서는 전체 빌드가 만든 `build/docs/asciidoc/index.html`과 `application.jar`의 `BOOT-INF/classes/static/docs/index.html`로 확인한다. 화면으로 볼 때는 `java -jar build/libs/application.jar`로 실행해 `http://localhost:8080/docs/index.html`만 열고 `bootRun`을 사용하지 않는다. 이 확인은 HTTP 업무 시나리오 검증이 아니다.
+- 생성 문서는 전체 빌드가 만든 `build/docs/asciidoc/index.html`과 `application.jar`의 `BOOT-INF/classes/static/docs/index.html`로 확인한다. 화면에서 확인하려면 `java -jar apps/agent-docs/build/libs/application.jar`로 실행하고 `http://localhost:8080/docs/index.html`을 연다. 이 확인은 HTTP 업무 시나리오 검증이 아니다.
 
 ## 스키마 변경
 
@@ -66,34 +66,28 @@
 
 ```sh
 java -version
-./gradlew bootRun
+./gradlew :apps:agent-docs:bootRun
 ```
 
-변경에 해당하는 검증을 먼저 실행한다. 애플리케이션 테스트를 선별할 때는 `:test` 태스크를 지정한다.
+변경에 해당하는 검증을 먼저 실행한다. 애플리케이션 테스트를 선별할 때는 `:apps:agent-docs:test` 태스크를 지정한다.
 
-- 도메인·유스케이스: `./gradlew :test --tests '*DocumentServiceTest'`처럼 대상 테스트를 지정한다.
-- RDB 어댑터: `./gradlew :test --tests '*ExposedDocumentRepositoryTest'`처럼 대상 어댑터 테스트를 지정한다.
-- HTTP·문서: `./gradlew :test --tests '*ApiDocumentationTest'`.
-- 형식: 수정은 `./gradlew ktlintFormat`, 확인은 `./gradlew ktlintCheck`.
-- 검사 규칙: `./gradlew detektMain detektTest`, `./gradlew :quality-rules:test`. [검사기 지침](quality-maintenance.md)의 회귀 범위도 확인한다.
-- 배포 스크립트: [배포 없이 검증](deployment.md#배포-없이-검증)의 Python 테스트도 실행한다.
-- 웹 화면: `./gradlew frontendCheck`. 전체 빌드도 이 검사를 포함한다.
+- 도메인·유스케이스: `./gradlew :apps:agent-docs:test --tests '*DocumentServiceTest'`처럼 대상 테스트를 지정한다.
+- RDB 어댑터: `./gradlew :apps:agent-docs:test --tests '*ExposedDocumentRepositoryTest'`처럼 대상 어댑터 테스트를 지정한다.
+- HTTP·문서: `./gradlew :apps:agent-docs:test --tests '*ApiDocumentationTest'`.
+- 형식: 수정은 `./gradlew :apps:agent-docs:ktlintFormat`, 확인은 `./gradlew :apps:agent-docs:ktlintCheck`.
+- 검사 규칙: `./gradlew :apps:agent-docs:detekt`, `./gradlew :platform:quality-rules:test`. [검사기 지침](../../../docs/quality-maintenance.md)의 회귀 범위도 확인한다.
+- 배포 스크립트: [CI와 로컬 이미지](../../../docs/verification.md#ci와-로컬-이미지)의 Python 테스트도 실행한다.
+- 웹 화면: `./gradlew :apps:agent-docs:frontendCheck`. 전체 빌드도 이 검사를 포함한다.
+- CLI: `./gradlew :apps:agent-docs:cli:check`로 테스트와 설치본 `help`를 실행한다.
 
 마지막에 전체 빌드와 diff를 확인한다.
 
 ```sh
-./gradlew build
+./gradlew :apps:agent-docs:build
 git diff --check
 git diff
 ```
 
 - 전체 빌드의 규칙 테스트·REST Docs 생성을 생략하지 않는다.
 - 검증 후 ktlint 자동 수정도 검토한다. 커밋할 때 자동 수정 파일을 빠뜨리지 않는다.
-- 실패 시 `build/reports/tests/test/`, `build/reports/detekt/`, `quality-rules/build/reports/tests/test/`를 확인한다.
-
-## 템플릿 적용
-
-1. [Use this template](https://github.com/robinjoon-homelab/kotlin-springboot-exposed-template/generate)로 서비스 저장소를 만들고 복제한다. 첫 `main`·`master` 푸시 전에 [배포 전 설정](deployment.md#배포-전-설정)을 끝낸다.
-2. 프로젝트명·패키지를 바꾸면 `settings.gradle.kts`, 소스·테스트의 선언·경로, `HexagonalArchitectureTest`의 `ROOT`와 시작 클래스 단언, 애플리케이션 이름을 함께 변경한다. 시작 클래스명을 바꾸면 `ArchitectureRules`의 `applicationClass` 인자도 맞춘다.
-3. 공용 배포 파일과 `application.jar` 이름을 유지하고 앱 이름·이미지 경로는 [배포 변수](deployment.md#배포-이름과-이미지-설정)로 지정한다.
-4. `./gradlew build`로 확인한다.
+- 실패 시 각 프로젝트의 `build/reports/tests/test/`·`build/reports/detekt/`를 확인한다.

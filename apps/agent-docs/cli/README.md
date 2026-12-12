@@ -1,15 +1,15 @@
 # adocs CLI
 
-JDK 25가 설치된 macOS/Linux에서 저장소 루트의 Gradle wrapper로 설치한다. 서버 설치·배포와 CLI 설치는 별개이며 release workflow는 없다.
+JDK 25가 설치된 macOS/Linux에서 저장소 루트의 Gradle wrapper로 설치한다. CLI를 독립 설치할 수 있다. CLI 경로만 바뀌면 CI는 테스트와 설치본 `help`를 실행한다.
 
 ```sh
 export JAVA_HOME=$(/usr/libexec/java_home -v 25) # macOS
-./gradlew :cli:installDist
-export PATH="$PWD/cli/build/install/adocs/bin:$PATH"
+./gradlew :apps:agent-docs:cli:installDist
+export PATH="$PWD/apps/agent-docs/cli/build/install/adocs/bin:$PATH"
 adocs help
 ```
 
-Linux에서는 `JAVA_HOME`에 JDK 25 경로를 지정한다. PATH에는 `bin`만 지정하고 배포 디렉터리의 `lib`를 함께 보존한다. 다른 위치에 설치하려면 `cli/build/install/adocs/` 전체를 복사하고 그 `bin`을 PATH에 추가한다. 업데이트는 원하는 커밋을 받은 뒤 같은 `:cli:installDist`를 실행하고 복사 설치라면 배포 디렉터리 전체를 다시 복사한다. JVM과 의존 라이브러리가 함께 필요하므로 `bin/adocs`만 복사하지 않는다.
+Linux에서는 `JAVA_HOME`에 JDK 25 경로를 지정한다. PATH에는 `bin`만 지정하고 배포 디렉터리의 `lib`를 함께 보존한다. 다른 위치에 설치하려면 `apps/agent-docs/cli/build/install/adocs/` 전체를 복사하고 그 `bin`을 PATH에 추가한다. 업데이트는 원하는 커밋을 받은 뒤 같은 `:apps:agent-docs:cli:installDist`를 실행하고 복사 설치라면 배포 디렉터리 전체를 다시 복사한다. JVM과 의존 라이브러리가 함께 필요하므로 `bin/adocs`만 복사하지 않는다.
 
 ```sh
 export ADOCS_HOST=https://docs.example.com
@@ -58,4 +58,4 @@ push 요청은 전송 전에 0600 `.pending.json`에 opId·본문·편집본을 
 
 import-folder는 폴더 파일들을 상대 경로와 함께 서버 가져오기 API로 전달한다. 각 파일은 서버가 created/failed/skipped로 응답하며 전체 폴더가 원자적으로 처리되지는 않는다. 이미 성공한 파일은 실패 시에도 남고 기존 문서를 덮어쓰지 않는다. symlink로 루트 밖을 읽지 않는다. 대형 폴더는 전송 전체를 메모리에 담으므로 나누어 실행한다. 전체 내보내기는 사람 소유자 전용 API이므로 에이전트 토큰 CLI 명령으로 제공하지 않는다.
 
-검증은 `./gradlew :cli:test :cli:check :cli:installDist`로 수행한다. 저장소 전체 검증 절차는 루트 개발 문서를 따른다.
+검증은 `./gradlew :apps:agent-docs:cli:check`로 수행한다. 앱 전체 검증은 [개발 지침](../docs/development.md#실행과-검증)을 따른다.

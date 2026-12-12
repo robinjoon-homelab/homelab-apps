@@ -1,6 +1,6 @@
 # 테스트 범위
 
-두 앱의 단위 테스트 대상과 검증 수준을 정한다.
+앱의 단위 테스트 대상과 검증 수준을 정한다.
 
 - 테스트 대상 함수가 본문에서 서로 다른 함수를 2개 이상 호출할 때만 그 함수의 테스트를 작성한다. 다른 함수 하나에 처리를 넘기는 단순 위임은 작성 대상에서 제외한다.
 - 호출 수는 테스트 코드가 아니라 대상 함수 본문에서 센다. 같은 함수의 반복 호출은 하나로 보고, 테스트 준비·단언에서 부르는 함수는 세지 않는다.
@@ -18,7 +18,7 @@
 | --- | --- |
 | 도메인 모델·값 | 프레임워크와 모킹 없이 순수 단위 테스트로 검증한다. |
 | 순수 Kotlin 객체가 아닌 의존이 필요한 단위(유스케이스 등) | 출력 포트와 외부 효과를 MockK로 대체한다. 도메인 객체·값·`Clock.fixed`는 실제 값을 쓴다. |
-| RDB 출력 어댑터 | 어댑터 하나를 운영 Flyway로 만든 DB에 연결해 저장·조회·매핑·제약·예외 변환을 검증한다. H2 호환 SQL은 수집 앱의 `MigratedH2Database`를 사용하고 PostgreSQL 전용 DDL은 공통 `MigratedPostgresDatabase`를 쓴다. |
+| RDB 출력 어댑터 | 어댑터 하나를 운영 Flyway로 만든 DB에 연결해 저장·조회·매핑·제약·예외 변환을 검증한다. H2 호환 SQL은 수집 플랫폼·Agent Docs의 H2 Flyway fixture를 사용하고 PostgreSQL 전용 DDL은 공통 `MigratedPostgresDatabase`를 쓴다. |
 | HTTP 입력 어댑터·외부 API 어댑터 | 입력 포트·외부 의존을 MockK로 대체하고 MockMvc·REST Docs·MockWebServer 등으로 어댑터 하나의 계약을 검증한다. 실제 Notion API를 호출하지 않는다. |
 
 - PostgreSQL fixture는 일반 사용자로 테스트 JVM에 로컬 PostgreSQL 17을 띄운다. Docker와 운영 DB 자격 없이 사용할 수 있다. 각 테스트는 운영 마이그레이션과 초기 데이터를 적용한 독립 DB를 만들고 `use` 또는 `@AfterEach`에서 닫는다. `SchemaUtils.create`나 테스트용 DDL 복제로 대체하지 않는다. [PostgreSQL fixture](../platform/postgres-test-support/src/main/kotlin/homelab/testing/postgres/MigratedPostgresDatabase.kt) · [H2 fixture](../apps/scraping-platform/src/test/kotlin/com/example/template/support/persistence/MigratedH2Database.kt)
