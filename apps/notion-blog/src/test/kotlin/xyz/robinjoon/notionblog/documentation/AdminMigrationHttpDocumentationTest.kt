@@ -13,6 +13,7 @@ import org.junit.jupiter.api.TestInfo
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import org.slf4j.event.Level
 import org.springframework.boot.test.system.CapturedOutput
 import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.http.MediaType
@@ -60,6 +61,7 @@ import xyz.robinjoon.notionblog.blog.domain.SourceDocumentRef
 import xyz.robinjoon.notionblog.blog.domain.SourceId
 import xyz.robinjoon.notionblog.blog.domain.post.PostId
 import xyz.robinjoon.notionblog.blog.domain.sync.SyncFailureKind
+import xyz.robinjoon.notionblog.support.assertFailureLog
 import xyz.robinjoon.notionblog.support.web.pageMockMvc
 import xyz.robinjoon.notionblog.support.web.renderedPage
 import xyz.robinjoon.notionblog.support.web.saveRenderedPage
@@ -395,25 +397,51 @@ class AdminMigrationRegistrationFailureDocumentationTest {
         val documentation =
             ManualRestDocumentation(System.getProperty("org.springframework.restdocs.outputDir", "build/generated-snippets"))
         val jobs = mockk<MigrationJobsUseCase>()
-        val cause = IllegalStateException("private-notion-title")
-        val failure = if (atCommit) TransactionSystemException("commit reply lost", cause) else MigrationJobStorageException(cause)
+        val privateTitle = "private-notion-title-${UUID.randomUUID()}"
+        val commitDetail = "commit-${UUID.randomUUID()}"
+        val cause = RegistrationFailure(privateTitle)
+        val failure =
+            if (atCommit) {
+                TransactionSystemException(
+                    "commit reply lost $commitDetail",
+                    cause,
+                )
+            } else {
+                MigrationJobStorageException(cause)
+            }
         every { jobs.start(selection) } throws failure
         documentation.beforeTest(javaClass, "registrationUnavailable")
         try {
-            migrationMvc(AdminMigrationController(mockk(), jobs), documentation)
-                .perform(mappingRequest())
-                .andExpect(status().isServiceUnavailable)
-                .andExpect(content().string(containsString("최근 작업 목록을 확인하세요.")))
-                .andExpect(content().string(not(containsString("private-notion-title"))))
-                .andDo(document("admin-migrations-registration-unavailable"))
-                .andDo { saveRenderedPage("admin-migrations-registration-unavailable", it.response.contentAsString) }
+            val response =
+                migrationMvc(AdminMigrationController(mockk(), jobs), documentation)
+                    .perform(mappingRequest())
+                    .andExpect(status().isServiceUnavailable)
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(header().string("Pragma", "no-cache"))
+                    .andExpect(content().string(containsString("최근 작업 목록을 확인하세요.")))
+                    .andDo(document("admin-migrations-registration-unavailable"))
+                    .andReturn()
+                    .response
+            assertThat(response.contentAsString).doesNotContain(privateTitle, commitDetail, "commit reply lost")
+            val headers = response.headerNames + response.headerNames.flatMap(response::getHeaders)
+            assertThat(headers).allSatisfy { assertThat(it).doesNotContain(privateTitle, commitDetail, "commit reply lost") }
+            saveRenderedPage("admin-migrations-registration-unavailable", response.contentAsString)
         } finally {
             documentation.afterTest()
         }
-        assertThat(output.out + output.err)
-            .contains("Migration job storage unavailable", "errorType=${failure.javaClass.name}")
-            .doesNotContain("private-notion-title", "commit reply lost")
+        output.assertFailureLog(
+            Level.WARN,
+            "Migration job storage unavailable",
+            "errorType=${failure.javaClass.name}",
+            "causeType=${cause.javaClass.name}",
+        )
+        assertThat(output.all).doesNotContain(privateTitle, commitDetail, "commit reply lost")
     }
+
+    private class RegistrationFailure(
+        title: String,
+    ) : IllegalStateException(title)
 }
 
 private val databaseId = "00000000-0000-0000-0000-0000000000d1"
