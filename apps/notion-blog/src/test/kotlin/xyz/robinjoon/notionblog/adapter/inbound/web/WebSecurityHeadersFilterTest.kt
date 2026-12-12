@@ -56,7 +56,15 @@ class WebSecurityHeadersFilterTest {
             .build()
 
     @ParameterizedTest
-    @ValueSource(strings = ["/", "/posts/x", "/series", "/series/x", "/feed.xml", "/media/x"])
+    @ValueSource(strings = ["/", "/?q=Kotlin"])
+    fun `only the public home permits same origin search submissions`(path: String) {
+        response(path)
+            .andExpectBrowserHeaders(PUBLIC_CSP.replace("form-action 'none'", "form-action 'self'"))
+            .andExpectCacheable()
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["/posts/x", "/series", "/series/x", "/feed.xml", "/media/x"])
     fun `public blog pages keep the public policy and stay cacheable`(path: String) {
         response(path).andExpectBrowserHeaders(PUBLIC_CSP).andExpectCacheable()
     }

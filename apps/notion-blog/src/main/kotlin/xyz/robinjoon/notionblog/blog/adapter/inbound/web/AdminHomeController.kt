@@ -57,8 +57,8 @@ internal class AdminHomeController(
         val layoutText =
             mapOf(
                 HomeLayout.LIST to ("목록" to "제목과 요약을 한 줄씩 보여 줍니다."),
-                HomeLayout.THUMBNAIL_LIST to ("썸네일 목록" to "왼쪽에 썸네일을 두고 목록으로 보여 줍니다."),
-                HomeLayout.CARDS to ("카드" to "썸네일이 큰 카드를 격자로 보여 줍니다."),
+                HomeLayout.THUMBNAIL_LIST to ("썸네일 목록" to "보관한 표지가 있는 글은 제목 옆에 표지를 보여 줍니다."),
+                HomeLayout.CARDS to ("카드" to "글을 격자로 배치하고 보관한 표지는 제목 위에 보여 줍니다."),
             )
         val orderText =
             mapOf(

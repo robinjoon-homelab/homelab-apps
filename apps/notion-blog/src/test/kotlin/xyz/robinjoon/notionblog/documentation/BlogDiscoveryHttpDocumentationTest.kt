@@ -3,6 +3,7 @@ package xyz.robinjoon.notionblog.documentation
 import io.mockk.every
 import io.mockk.mockk
 import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -18,6 +19,7 @@ import org.springframework.restdocs.request.RequestDocumentation.pathParameters
 import org.springframework.restdocs.request.RequestDocumentation.queryParameters
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.test.web.servlet.setup.StandaloneMockMvcBuilder
@@ -120,7 +122,7 @@ class BlogDiscoveryHttpDocumentationTest {
             .perform(get("/?tag={tag}", category.value.toString()))
             .andExpect(status().isOk)
             .andExpect(content().string(containsString("aria-current=\"true\"")))
-            .andExpect(content().string(containsString("/app/default-post-thumbnail.svg")))
+            .andExpect(content().string(not(containsString("nb-post-thumb"))))
             .andExpect(content().string(containsString("nb-home-cards")))
             .andDo(document("root-tag", homeQueryParameters(), htmlHeaders()))
         mvc
@@ -146,6 +148,7 @@ class BlogDiscoveryHttpDocumentationTest {
         mvc
             .perform(get("/?q={q}", " published "))
             .andExpect(status().isOk)
+            .andExpect(header().string("Content-Security-Policy", containsString("form-action 'self'")))
             .andExpect(content().string(containsString("검색 결과 1개")))
             .andExpect(content().string(containsString("A published article")))
             .andDo(document("root-search", homeQueryParameters(), htmlHeaders()))

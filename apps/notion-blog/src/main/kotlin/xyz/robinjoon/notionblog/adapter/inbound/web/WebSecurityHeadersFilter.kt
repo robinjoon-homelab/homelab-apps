@@ -12,8 +12,8 @@ private const val YOUTUBE_VIMEO_FRAME_SOURCES =
         "https://www.youtube-nocookie.com https://vimeo.com https://www.vimeo.com https://player.vimeo.com"
 
 // 공개 글이 Notion의 외부 이미지·미디어와 YouTube·Vimeo 임베드를 쓰므로 img-src·media-src·frame-src만 외부를 연다.
-private const val PUBLIC_CONTENT_SECURITY_POLICY =
-    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; " +
+private fun publicContentSecurityPolicy(formAction: String): String =
+    "default-src 'none'; base-uri 'none'; form-action '$formAction'; frame-ancestors 'none'; object-src 'none'; " +
         "script-src 'self'; style-src 'self'; img-src 'self' http: https:; media-src 'self' http: https:; font-src 'self'; " +
         "frame-src $YOUTUBE_VIMEO_FRAME_SOURCES; connect-src 'none'"
 
@@ -29,7 +29,11 @@ private const val POST_PREVIEW_CONTENT_SECURITY_POLICY =
         "frame-src $YOUTUBE_VIMEO_FRAME_SOURCES; connect-src 'self'"
 
 private val publicRoots = listOf("/posts", "/series", "/media")
-private val publicPaths = setOf("/", "/series", "/feed.xml")
+
+// 공개 홈의 GET 검색만 같은 출처로 폼을 제출한다. 글과 파일 등에서는 제출을 막는다.
+private val homePolicy = publicContentSecurityPolicy("self")
+private val publicPolicy = publicContentSecurityPolicy("none")
+private val publicPaths = setOf("/series", "/feed.xml")
 
 // /admin/posts/{id}와 /admin/posts/{id}/review만 해당한다. 분류 편집과 명령 경로는 기본 정책을 쓴다.
 private val postPreviewPath = Regex("^/admin/posts/[^/]+(/review)?$")
@@ -63,7 +67,8 @@ class WebSecurityHeadersFilter : OncePerRequestFilter() {
     private fun contentSecurityPolicy(path: String): String =
         when {
             postPreviewPath.matches(path) -> POST_PREVIEW_CONTENT_SECURITY_POLICY
-            isPublicBlogPath(path) -> PUBLIC_CONTENT_SECURITY_POLICY
+            path == "/" -> homePolicy
+            isPublicBlogPath(path) -> publicPolicy
             else -> TEMPLATE_CONTENT_SECURITY_POLICY
         }
 

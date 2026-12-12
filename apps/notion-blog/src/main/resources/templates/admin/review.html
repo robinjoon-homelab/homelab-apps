@@ -29,10 +29,6 @@
     </div>
 
     <div class="ui-panel nb-review-summary">
-        <div class="nb-review-cover">
-            <img th:src="${view.page.properties.coverHref != null ? view.page.properties.coverHref : '/app/default-post-thumbnail.svg'}"
-                 data-fallback-src="/app/default-post-thumbnail.svg" alt="" loading="lazy" decoding="async">
-        </div>
         <div class="nb-info">
             <p class="nb-summary-title" th:text="${view.page.title}">제목</p>
             <p class="ui-muted nb-small" th:if="${view.page.properties.summary != null}" th:text="${view.page.properties.summary}">요약</p>

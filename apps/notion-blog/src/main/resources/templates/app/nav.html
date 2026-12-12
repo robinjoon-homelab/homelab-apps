@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko" xmlns:th="http://www.thymeleaf.org">
 <body>
-<div th:fragment="brand" class="ui-brand">블로그 관리</div>
+<div th:fragment="brand" class="ui-brand"><svg th:replace="~{app/blog/page-fragments :: bird}"></svg>블로그 관리</div>
 
 <nav th:fragment="items(current)" aria-label="주요 메뉴">
     <a class="ui-nav-link" th:href="@{/admin/posts}" th:aria-current="${current == 'posts'} ? 'page'">글 관리</a>

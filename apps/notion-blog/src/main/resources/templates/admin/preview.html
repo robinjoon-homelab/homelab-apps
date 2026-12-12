@@ -9,6 +9,8 @@
     <script th:each="asset : ${view.page.chrome.scripts}" th:src="${asset.publicPath}" th:type="${asset.mediaType}"
             th:integrity="${asset.integrity}" crossorigin="anonymous" defer></script>
 
+    <script th:src="@{/app/thumbnail-fallback.js}" defer></script>
+
     <a class="ui-muted" th:href="@{/admin/posts}">← 글 관리</a>
 
     <p th:replace="~{ui/layout :: notice(${view.notice?.text}, ${view.notice?.error})}"></p>

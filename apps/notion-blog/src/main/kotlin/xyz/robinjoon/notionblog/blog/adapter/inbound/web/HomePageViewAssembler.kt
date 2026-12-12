@@ -12,6 +12,7 @@ import xyz.robinjoon.notionblog.blog.adapter.inbound.web.view.PostListView
 import xyz.robinjoon.notionblog.blog.application.model.PostListEntry
 import xyz.robinjoon.notionblog.blog.application.model.PostListPage
 import xyz.robinjoon.notionblog.blog.domain.home.HomeLayout
+import xyz.robinjoon.notionblog.blog.domain.home.HomePostOrder
 import java.util.Locale
 
 // 내 블로그 홈(글 탭)의 목록·태그 탐색·검색을 화면 모델로 만든다. 태그와 검색어는 쪽 이동 링크에도 유지된다.
@@ -27,7 +28,7 @@ class HomePageViewAssembler(
             tabs = homeTabs(seriesCurrent = false),
             search = searchView(page, input),
             categories = categoryNav(page),
-            list = listView(page),
+            list = listView(page, input),
         )
 
     private fun searchView(
@@ -38,15 +39,26 @@ class HomePageViewAssembler(
             query = input.text,
             categoryId = page.selectedCategoryId?.value?.toString(),
             error = if (input.tooLong) TOO_LONG_MESSAGE else null,
+            clearHref = HomeLinks.home(1, page.selectedCategoryId, null).takeIf { input.text.isNotBlank() },
             resultLabel = page.search?.let { "검색 결과 ${page.entries.totalItems}개" },
         )
 
-    private fun listView(page: PostListPage): PostListView {
+    private fun listView(
+        page: PostListPage,
+        input: HomeSearchInput,
+    ): PostListView {
         val entries = page.entries
         val selected = page.selectedCategoryId
         val locale = pages.locale(page.chrome)
+        val rows = entries.items.map { entryView(it, page, locale) }
+        val unfiltered = selected == null && input.text.isBlank()
+        val opening = unfiltered && !entries.hasPrevious && page.configuration.layout == HomeLayout.THUMBNAIL_LIST
+        val first = rows.firstOrNull()?.takeIf { opening }
+        val lead = first?.takeIf { it.thumbnailHref != null && page.configuration.order == HomePostOrder.NEWEST_FIRST }
         return PostListView(
-            entries = entries.items.map { entryView(it, page, locale) },
+            entries = if (lead == null) rows else rows.drop(1),
+            lead = lead,
+            showLandscape = first != null && first.thumbnailHref == null && page.chrome.header == null,
             pagination =
                 PaginationView(
                     entries.number,
@@ -74,7 +86,7 @@ class HomePageViewAssembler(
             categories =
                 entry.categories
                     .map {
-                        CategoryLinkView(it.name, HomeLinks.category(it.id), null, false)
+                        CategoryLinkView(it.name, HomeLinks.home(1, it.id, page.search), null, false)
                     }.takeIf { details.showCategories }
                     .orEmpty(),
             thumbnailHref = pages.thumbnail(entry, page.references).takeIf { page.configuration.layout != HomeLayout.LIST },
