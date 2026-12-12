@@ -1,3 +1,4 @@
+import homelab.Module
 import org.asciidoctor.gradle.jvm.AsciidoctorTask
 
 plugins {
@@ -16,7 +17,7 @@ kotlin {
 }
 
 val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
-val capabilities = extensions.extraProperties["homelabCapabilities"] as Set<*>
+val capabilities = extensions.getByType<Module>().capabilities
 val snippetsDir = layout.buildDirectory.dir("generated-snippets")
 
 dependencies {
@@ -33,6 +34,8 @@ dependencies {
     runtimeOnly(catalog.findLibrary("postgresql").get())
     runtimeOnly("org.flywaydb:flyway-database-postgresql")
 
+    testImplementation(project(":platform:architecture-tests"))
+    testImplementation(catalog.findLibrary("archunit").get())
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.boot:spring-boot-starter-restdocs")
     testImplementation("org.springframework.boot:spring-boot-starter-security-test")
@@ -43,35 +46,42 @@ dependencies {
 
 for (capability in capabilities) {
     when (capability) {
-        "thymeleaf-kit" -> pluginManager.apply("homelab.thymeleaf")
-        "react-vite" -> pluginManager.apply("homelab.react-vite")
+        "thymeleaf-kit" -> {
+            pluginManager.apply("homelab.thymeleaf")
+        }
+
+        "react-vite" -> {
+            pluginManager.apply("homelab.react-vite")
+        }
+
         "kotlin-cli" -> {
             val cli = "$path:cli"
             tasks.check { dependsOn("$cli:check") }
         }
-        "architecture-tests" -> {
-            dependencies {
-                testImplementation(project(":platform:architecture-tests"))
-                testImplementation(catalog.findLibrary("archunit").get())
-            }
-            tasks.test {
-                dependsOn(":platform:architecture-tests:test")
-                systemProperty("architecture.productionClasses", sourceSets.main.get().output.classesDirs.asPath)
-            }
-        }
+
         "postgres-test-support" -> {
             dependencies { testImplementation(project(":platform:postgres-test-support")) }
             tasks.test { dependsOn(":platform:postgres-test-support:test") }
         }
-        else -> error("Unknown capability '$capability' for $path")
+
+        else -> {
+            error("Unknown capability '$capability' for $path")
+        }
     }
 }
 
+val productionClasses =
+    sourceSets.main
+        .get()
+        .output.classesDirs
 tasks.test {
+    dependsOn(":platform:architecture-tests:test")
+    systemProperty("architecture.productionClasses", productionClasses.asPath)
     workingDir(projectDir)
     outputs.dir(snippetsDir)
     systemProperty("org.springframework.restdocs.outputDir", snippetsDir.get().asFile.absolutePath)
-    doFirst { snippetsDir.get().asFile.deleteRecursively() }
+    val snippets = snippetsDir.get().asFile
+    doFirst { snippets.deleteRecursively() }
 }
 
 asciidoctorj {
@@ -85,7 +95,12 @@ tasks.named<AsciidoctorTask>("asciidoctor") {
     setSourceDir(file("src/docs/asciidoc"))
     sources { include("index.adoc") }
     outputOptions { setSeparateOutputDirs(false) }
-    setOutputDir(layout.buildDirectory.dir("docs/asciidoc").get().asFile)
+    setOutputDir(
+        layout.buildDirectory
+            .dir("docs/asciidoc")
+            .get()
+            .asFile,
+    )
     attributes(mapOf("snippets" to snippetsDir.get().asFile.absolutePath))
 }
 

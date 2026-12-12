@@ -7,8 +7,9 @@ plugins {
 }
 
 val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
-val detektConfig = rootProject.file("config/detekt/detekt.yml")
-val detektTestConfig = rootProject.file("config/detekt/test.yml")
+val configDir = isolated.rootProject.projectDirectory.dir("config/detekt")
+val mainConfig = configDir.file("detekt.yml")
+val testConfig = configDir.file("test.yml")
 
 dependencies {
     detektPlugins(project(":platform:quality-rules"))
@@ -16,7 +17,7 @@ dependencies {
 
 detekt {
     toolVersion.set(catalog.findVersion("detekt").get().requiredVersion)
-    config.setFrom(detektConfig)
+    config.setFrom(mainConfig)
     buildUponDefaultConfig.set(false)
     ignoreFailures.set(false)
     failOnSeverity.set(FailOnSeverity.Error)
@@ -28,9 +29,13 @@ tasks.withType<Detekt>().configureEach {
 }
 
 tasks.named<Detekt>("detektTest") {
-    config.setFrom(detektConfig, detektTestConfig)
+    config.setFrom(mainConfig, testConfig)
     classpath.setFrom(configurations.testCompileClasspath, sourceSets.main.get().output, sourceSets.test.get().output)
-    friendPaths.setFrom(sourceSets.main.get().output.classesDirs)
+    friendPaths.setFrom(
+        sourceSets.main
+            .get()
+            .output.classesDirs,
+    )
 }
 
 tasks.named<Detekt>("detekt") {

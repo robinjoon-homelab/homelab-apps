@@ -11,7 +11,25 @@ java {
 }
 kotlin.compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
 
+gradlePlugin {
+    plugins {
+        register("homelabSettings") {
+            id = "homelab.settings"
+            implementationClass = "homelab.HomelabSettings"
+        }
+    }
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
 dependencies {
+    implementation(libs.jackson.databind)
+    testImplementation(gradleTestKit())
+    testImplementation(platform(libs.junit.bom))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     implementation(libs.kotlin.plugin)
     implementation(libs.spring.compiler.plugin)
     implementation(libs.boot.plugin)
