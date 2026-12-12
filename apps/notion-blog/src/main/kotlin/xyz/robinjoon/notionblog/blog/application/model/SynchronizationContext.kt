@@ -6,6 +6,7 @@ import xyz.robinjoon.notionblog.blog.domain.post.PostId
 import xyz.robinjoon.notionblog.blog.domain.post.PostRevisionId
 import xyz.robinjoon.notionblog.blog.domain.post.block.media.MediaSource
 import xyz.robinjoon.notionblog.blog.domain.post.block.media.SourceMediaKey
+import java.util.Collections
 
 data class PostSynchronizationContext(
     val postId: PostId,
@@ -32,10 +33,24 @@ data class MediaRepairTarget(
 }
 
 // 한 번의 가져오기에서 내려받은 파일이다. 새 리비전의 파일과, 속한 리비전을 키로 하는 레거시 복구 파일로 나뉜다.
-data class CapturedMedia(
+@ConsistentCopyVisibility
+data class CapturedMedia private constructor(
     val newRevision: List<FetchedMedia>,
     val repairs: Map<PostRevisionId, List<FetchedMedia>>,
 ) {
+    constructor(
+        newRevision: Collection<FetchedMedia>,
+        repairs: Map<PostRevisionId, List<FetchedMedia>>,
+    ) : this(
+        java.util.List.copyOf(newRevision),
+        Collections.unmodifiableMap(repairs.mapValues { (_, files) -> java.util.List.copyOf(files) }),
+    )
+
+    fun copy(
+        newRevision: Collection<FetchedMedia> = this.newRevision,
+        repairs: Map<PostRevisionId, List<FetchedMedia>> = this.repairs,
+    ): CapturedMedia = CapturedMedia(newRevision, repairs)
+
     val all: List<FetchedMedia>
         get() = newRevision + repairs.values.flatten()
 

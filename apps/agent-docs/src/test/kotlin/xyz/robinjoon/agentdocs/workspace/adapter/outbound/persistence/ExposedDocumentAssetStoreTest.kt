@@ -3,24 +3,26 @@ package xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence
 import org.assertj.core.api.Assertions.assertThat
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
-import tools.jackson.databind.json.JsonMapper
-import xyz.robinjoon.agentdocs.config.TemplateConfig
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentAssetBinding
+import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetId
+import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetMediaType
 import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
+import xyz.robinjoon.agentdocs.workspace.domain.document.Document
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowAppearance
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowBehavior
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowControls
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDescription
+import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDesignBlock
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowElement
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowPlacement
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowRules
-import xyz.robinjoon.agentdocs.workspace.domain.document.ImageBlock
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
-import xyz.robinjoon.agentdocs.workspace.domain.template.DocumentTemplate
+import java.util.UUID
 
 class ExposedDocumentAssetStoreTest {
     private val database = MigratedH2Database()
@@ -48,10 +50,10 @@ class ExposedDocumentAssetStoreTest {
 
     @Test
     fun `a drawing's SVG and scene both count as references, in the current body and in history`() {
-        val svg = fixture.asset(fixture.source)
-        val scene = fixture.asset(fixture.source)
-        val oldSvg = fixture.asset(fixture.source)
-        val oldScene = fixture.asset(fixture.source)
+        val svg = fixture.asset(fixture.source, AssetMediaType.SVG)
+        val scene = fixture.asset(fixture.source, AssetMediaType.EXCALIDRAW)
+        val oldSvg = fixture.asset(fixture.source, AssetMediaType.SVG)
+        val oldScene = fixture.asset(fixture.source, AssetMediaType.EXCALIDRAW)
         val current = fixture.document(fixture.source, "current", "![흐름](asset:${svg.id} \"excalidraw asset:${scene.id}\")")
         val past = fixture.document(fixture.source, "past", "![흐름](asset:${oldSvg.id} \"excalidraw asset:${oldScene.id}\")")
         database.inTransaction { DocumentsTable.update({ DocumentsTable.id eq past.id.value }) { it[body] = "No current attachment" } }
@@ -111,23 +113,61 @@ class ExposedDocumentAssetStoreTest {
     }
 
     @Test
+    fun `a design icon counts as a document asset reference`() {
+        val icon = fixture.asset(fixture.source, AssetMediaType.SVG)
+        val draft = PersistenceFixtures.document(fixture.source.id, "icons", emptyList())
+        val settings = FlowDesignBlock.parse(BlockId("settings"), """{"kind":"settings","id":"defaults","modelVersion":4}""")
+        val screen =
+            FlowDesignBlock.parse(
+                BlockId("screen01"),
+                """{"kind":"screen","id":"home","code":"F-01","root":{"kind":"icon","id":"search","icon":{"svgAsset":"${icon.id}"}}}""",
+            )
+        val flow = Document.create(draft.id, draft.header.copy(type = "flow"), listOf(settings, screen), PersistenceFixtures.at)
+        database.inTransaction { insertDocument(flow) }
+
+        assertThat(database.inTransaction { store.references(flow.id) }).containsExactly(icon.id)
+    }
+
+    @Test
     fun `sharing includes template assets from the current body and earlier opId results`() {
         val original = fixture.asset(fixture.source)
         val latest = fixture.asset(fixture.source)
         val exclusive = fixture.asset(fixture.source)
         val moving = fixture.document(fixture.source, "moving", "![첨부](asset:${exclusive.id})")
-        val image = ImageBlock(BlockId("photo"), original.id, "", "")
-        val template = DocumentTemplate.create(fixture.source.id, "양식", listOf(image))
-        val updated = template.revise(1, template.name, listOf(image.copy(asset = latest.id)))
-        val templates = TemplateConfig().templateRepository(JsonMapper.builder().build())
-        database.inTransaction {
-            templates.add(template)
-            templates.remember(template)
-            templates.update(updated)
-        }
+        database.inTransaction { insertTemplateReferences(original.id, latest.id) }
 
         val seen = database.inTransaction { store.sharedOutside(setOf(original.id, latest.id, exclusive.id), setOf(moving.id)) }
         assertThat(seen).containsExactlyInAnyOrder(original.id, latest.id)
+    }
+
+    private fun insertTemplateReferences(
+        original: AssetId,
+        latest: AssetId,
+    ) {
+        val template = UUID.randomUUID()
+        DocumentTemplatesTable.insert {
+            it[id] = template
+            it[spaceId] = fixture.source.id.value
+            it[version] = 2
+            it[name] = "양식"
+            it[body] = """[{"id":"photo","type":"image","assetId":"$latest"}]"""
+        }
+        TemplateSaveResultsTable.insert {
+            it[id] = template
+            it[spaceId] = fixture.source.id.value
+            it[version] = 1
+            it[name] = "양식"
+            it[body] = """[{"id":"photo","type":"image","assetId":"$original"}]"""
+        }
+        TemplateAssetReferencesTable.insert {
+            it[templateId] = template
+            it[assetId] = latest.value
+        }
+        TemplateSavedAssetReferencesTable.insert {
+            it[templateId] = template
+            it[version] = 1
+            it[assetId] = original.value
+        }
     }
 
     @Test

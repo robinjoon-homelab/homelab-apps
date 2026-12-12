@@ -1,3 +1,5 @@
+import homelab.VerifyClasspath
+
 plugins {
     id("homelab.spring-app")
 }
@@ -17,10 +19,15 @@ dependencies {
     implementation(libs.json.schema.validator)
     implementation(libs.jsoup)
     implementation(libs.jtokkit)
-    implementation(libs.exposed.starter)
     implementation(libs.mcp.core)
     implementation(libs.mcp.jackson)
     implementation(libs.spring.ai.mcp.webmvc)
 
     runtimeOnly("com.h2database:h2")
+}
+
+tasks.named<VerifyClasspath>("verifyRuntimeClasspath") {
+    requiredModules.add(libs.mcp.core.map { "${it.module}:${it.versionConstraint.strictVersion}" })
+    requiredModules.add(libs.mcp.jackson.map { "${it.module}:${it.versionConstraint.strictVersion}" })
+    forbiddenModules.add("software.amazon.awssdk:netty-nio-client")
 }

@@ -22,7 +22,6 @@ function endpoint(id: string, createdAt: string, active: boolean): WebhookEndpoi
 }
 
 class FakeWebhookGateway implements WebhookGateway {
-  registered: WebhookDraft[] = [];
   readonly endpoints: WebhookEndpoint[];
 
   constructor(endpoints: WebhookEndpoint[]) {
@@ -34,8 +33,9 @@ class FakeWebhookGateway implements WebhookGateway {
   }
 
   register(draft: WebhookDraft): Promise<IssuedWebhook> {
-    this.registered = [...this.registered, draft];
-    return Promise.resolve({ endpoint: endpoint('new', '2026-11-16T04:00:00Z', true), secret: 'whsec_x' });
+    const registered = { ...endpoint('new', '2026-11-16T04:00:00Z', true), ...draft };
+    this.endpoints.push(registered);
+    return Promise.resolve({ endpoint: registered, secret: 'whsec_x' });
   }
 
   stop(endpointId: string): Promise<WebhookEndpoint> {
@@ -65,18 +65,19 @@ describe('webhook use cases', () => {
     expect(ids).toEqual(['new', 'old', 'stopped']);
   });
 
-  it('sends a normalized draft and refuses an invalid one without calling the server', async () => {
+  it('lists only the normalized endpoint and rejects a draft with credentials and no events', async () => {
     const gateway = new FakeWebhookGateway([]);
     const useCases = createWebhookUseCases(gateway);
     const refused = await useCases.register({ url: 'https://u:p@h.example', events: [] });
+    expect(refused).toEqual({ ok: false, error: ['url_credentials', 'no_events'] });
+    expect(await useCases.list()).toEqual([]);
     const issued = await useCases.register({
       url: ' https://h.example ',
       events: ['comment.mentioned', 'comment.created'],
     });
-    expect(refused).toEqual({ ok: false, error: ['url_credentials', 'no_events'] });
     expect(issued.ok && issued.value.secret).toBe('whsec_x');
-    expect(gateway.registered).toEqual([
-      { url: 'https://h.example', events: ['comment.created', 'comment.mentioned'] },
+    expect(await useCases.list()).toMatchObject([
+      { active: true, url: 'https://h.example', events: ['comment.created', 'comment.mentioned'] },
     ]);
   });
 

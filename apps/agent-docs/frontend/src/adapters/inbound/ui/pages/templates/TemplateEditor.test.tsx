@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { ApiError } from '../../../../../application/shared/ports/errors';
 import type { DocumentTemplate } from '../../../../../application/template/ports/TemplateGateway';
 import { ServicesProvider } from '../../../../../config/ServicesContext';
 import { fakeServicesOf } from '../../../../../config/fakeServices';
+import { libraryLabel } from '../../../../../domain/library/libraryScope';
+import type { Space } from '../../../../../domain/space/space';
 import { paragraph } from '../../../../../test-support/fixtures';
 import { seededStore } from '../../../../outbound/memory/shared/seed';
 import { TemplateEditor } from './TemplateEditor';
@@ -26,6 +29,26 @@ if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
 
 afterEach(cleanup);
 
+function TemplateCopy({ space }: { space: Space }) {
+  const [copy, setCopy] = useState<DocumentTemplate>();
+  if (copy)
+    return (
+      <p>
+        {copy.name} · {libraryLabel(copy)}
+      </p>
+    );
+  return (
+    <TemplateEditor
+      space={space}
+      source={{ ...source, scope: 'global' }}
+      copy
+      manageGlobal
+      onClose={() => undefined}
+      onSaved={setCopy}
+    />
+  );
+}
+
 describe('TemplateEditor', () => {
   it('uses the explicit scope when saving a copy and leaves the default local', async () => {
     const store = seededStore();
@@ -40,20 +63,10 @@ describe('TemplateEditor', () => {
           Promise.resolve({ ...source, id: 'copy', name: input.name, scope: input.scope }),
       },
     };
-    let saved: DocumentTemplate | undefined;
     render(
       <ServicesProvider services={services}>
         <MemoryRouter>
-          <TemplateEditor
-            space={space}
-            source={{ ...source, scope: 'global' }}
-            copy
-            manageGlobal
-            onClose={() => undefined}
-            onSaved={(value) => {
-              saved = value;
-            }}
-          />
+          <TemplateCopy space={space} />
         </MemoryRouter>
       </ServicesProvider>,
     );
@@ -64,7 +77,7 @@ describe('TemplateEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: '편집으로 돌아가기' }));
     expect(picker.value).toBe('global');
     fireEvent.click(screen.getByRole('button', { name: '템플릿 저장' }));
-    await vi.waitFor(() => expect(saved?.scope).toBe('global'));
+    expect(await screen.findByText('팀 양식 사본 · 사용자 정의 · 모든 스페이스')).toBeDefined();
   });
 
   it('preserves the draft while the latest saved version is inspected after a conflict', async () => {

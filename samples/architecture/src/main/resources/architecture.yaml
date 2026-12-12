@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: architecture-sample
+  datasource:
+    url: jdbc:h2:mem:architecture-${random.uuid};MODE=PostgreSQL;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  flyway:
+    locations: classpath:db/migration
+  exposed:
+    generate-ddl: false
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  address: 127.0.0.1
+  port: 9090
+  servlet:
+    session:
+      tracking-modes: cookie
+      cookie:
+        name: ARCHITECTURE_SESSION
+        http-only: true
+        same-site: strict

@@ -7,8 +7,10 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.boot.test.system.CapturedOutput
 import org.springframework.boot.test.system.OutputCaptureExtension
+import xyz.robinjoon.notionblog.support.assertSynchronizationFailure
 import java.io.IOException
 import java.lang.reflect.UndeclaredThrowableException
+import java.util.UUID
 
 @ExtendWith(OutputCaptureExtension::class)
 class SynchronizationFailureHandlerTest {
@@ -21,12 +23,12 @@ class SynchronizationFailureHandlerTest {
 
     @Test
     fun `runtime failure is logged by kind and type only and does not propagate`(output: CapturedOutput) {
-        handler.handleError(IllegalStateException("token=do-not-log"))
+        val secret = "token=${UUID.randomUUID()}"
+        handler.handleError(IllegalStateException(secret))
 
         assertThat(Thread.currentThread().isInterrupted).isFalse()
-        assertThat(output.out + output.err)
-            .contains("Synchronization target failed", "targetKind=POST", "errorType=IllegalStateException")
-            .doesNotContain("token=do-not-log")
+        output.assertSynchronizationFailure("POST", "IllegalStateException")
+        assertThat(output.all).doesNotContain(secret)
     }
 
     @Test
@@ -42,12 +44,13 @@ class SynchronizationFailureHandlerTest {
     @Test
     fun `migration logs a checked failure by type without exposing its cause or message`(output: CapturedOutput) {
         val migration = SynchronizationFailureHandler("MIGRATION", isolateCheckedExceptions = true)
+        val url = "signed-url=${UUID.randomUUID()}"
+        val batch = "batch-value=${UUID.randomUUID()}"
 
-        migration.run { throw IOException("signed-url=do-not-log", IllegalStateException("batch-value=private")) }
+        migration.run { throw IOException(url, IllegalStateException(batch)) }
 
-        assertThat(output.out + output.err)
-            .contains("targetKind=MIGRATION", "errorType=IOException")
-            .doesNotContain("signed-url=do-not-log", "batch-value=private")
+        output.assertSynchronizationFailure("MIGRATION", "IOException")
+        assertThat(output.all).doesNotContain(url, batch)
     }
 
     @Test
@@ -77,13 +80,14 @@ class SynchronizationFailureHandlerTest {
 
     @Test
     fun `a cyclic cause chain ends the interruption search`(output: CapturedOutput) {
-        val first = IllegalStateException("first")
-        val second = IllegalStateException("second", first)
+        val first = IllegalStateException("first-${UUID.randomUUID()}")
+        val second = IllegalStateException("second-${UUID.randomUUID()}", first)
         first.initCause(second)
 
         handler.handleError(first)
 
-        assertThat(output.out + output.err).contains("errorType=IllegalStateException")
+        output.assertSynchronizationFailure("POST", "IllegalStateException")
+        assertThat(output.all).doesNotContain(requireNotNull(first.message), requireNotNull(second.message))
     }
 
     @Test
@@ -91,7 +95,7 @@ class SynchronizationFailureHandlerTest {
         handler.run { throw UndeclaredThrowableException(null) }
 
         assertThat(Thread.currentThread().isInterrupted).isFalse()
-        assertThat(output.out + output.err).contains("targetKind=POST", "errorType=UndeclaredThrowableException")
+        output.assertSynchronizationFailure("POST", "UndeclaredThrowableException")
     }
 
     @Test
@@ -112,6 +116,7 @@ class SynchronizationFailureHandlerTest {
         assertThatThrownBy { handler.run { throw fatal } }.isSameAs(fatal)
         handler.run { throw UndeclaredThrowableException(null) }
 
-        assertThat(Regex("errorType=UndeclaredThrowableException").findAll(output.out + output.err).count()).isEqualTo(2)
+        output.assertSynchronizationFailure("POST", "UndeclaredThrowableException")
+        assertThat(Regex("errorType=UndeclaredThrowableException").findAll(output.all).count()).isEqualTo(2)
     }
 }

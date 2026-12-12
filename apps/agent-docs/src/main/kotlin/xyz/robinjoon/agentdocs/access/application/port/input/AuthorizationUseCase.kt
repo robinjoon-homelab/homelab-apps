@@ -4,8 +4,8 @@ import xyz.robinjoon.agentdocs.access.application.model.ApprovalRequest
 import xyz.robinjoon.agentdocs.access.application.model.AuthorizationStart
 import xyz.robinjoon.agentdocs.access.application.model.AuthorizationView
 import xyz.robinjoon.agentdocs.access.application.model.AuthorizeRequest
-import xyz.robinjoon.agentdocs.access.application.model.Caller
 import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationRequestId
+import xyz.robinjoon.agentdocs.application.model.Caller
 
 // The interactive half of the OAuth authorization server: the client starts it, the owner decides on the approval
 // screen, and the browser goes back to the client with a code or an error.

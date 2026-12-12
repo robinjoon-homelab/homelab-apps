@@ -15,36 +15,15 @@
 
 ## 기능 변경
 
-1. 명령·조회·성공·실패·동시 실행 조건을 확인하고 [경계 선정 절차](ddd-architecture.md#새-기능을-분류하는-절차)로 소유 BC·루트를 정한다.
-2. 도메인 규칙과 [기본 범위](#테스트-범위)의 테스트를 작성한다. 새 BC·루트는 `HexagonalArchitectureTest`의 `contextAggregates` 인자와 아키텍처 문서의 목록에도 등록한다.
-3. 필요한 입력·출력 포트와 유스케이스를 변경하고 [트랜잭션 계약](ddd-architecture.md#트랜잭션)을 적용한다.
-4. 어댑터와 `config`의 빈 조립을 변경한다. HTTP·DB를 바꾸면 아래 해당 절차도 수행한다.
-5. [변경 설명](ddd-architecture.md#변경-설명에-남길-최소-기록)을 남기고 [변경별 검증과 전체 빌드](#실행과-검증)를 실행한다.
+[공통 분류 절차](../../../docs/architecture.md#새-기능을-분류하는-절차)에 따라 [Agent Docs 업무 규칙](ddd-architecture.md#업무-규칙)과 [트랜잭션 계약](ddd-architecture.md#트랜잭션)을 확인한다. HTTP·DB를 바꾸면 아래 절차도 수행한다. [선택 근거](../../../docs/architecture.md#변경-설명에-남길-최소-기록)를 남기고 [변경별 검증과 전체 빌드](#실행과-검증)를 실행한다.
 
 ## 테스트 범위
 
-테스트 대상과 수준은 이 절을 원본으로 한다.
+[공통 테스트 기준](../../../docs/testing.md)을 적용하고 다음 계약을 확인한다.
 
-- 테스트 대상 함수가 본문에서 서로 다른 함수를 2개 이상 호출할 때만 그 함수의 테스트를 작성한다. 다른 함수 하나에 처리를 넘기는 단순 위임은 작성 대상에서 제외한다.
-- 호출 수는 테스트 코드가 아니라 대상 함수 본문에서 센다. 같은 함수의 반복 호출은 하나로 보고, 테스트 준비·단언에서 부르는 함수는 세지 않는다.
-- 생성자·`init` 블록에도 같은 기준을 적용한다. 내장·표준·라이브러리 함수와 생성자 호출도 호출로 센다.
-- 트랜잭션 동작은 프레임워크를 신뢰하고 테스트 작성 대상에서 제외한다.
-
-작성 대상은 다음 방식으로 검증한다.
-
-- 사람이 특정 대상의 내부 호출 검증을 명확히 지시한 경우에만 그 검증을 허용한다. 그 외의 테스트는 반환값·예외·공개 상태 변화·저장 결과·HTTP 요청/응답 계약처럼 외부에서 관찰 가능한 결과를 검증한다.
-- 내부의 특정 함수·의존성을 호출했는지, 호출하지 않았는지, 몇 번·어떤 순서·인자로 호출했는지는 검증하지 않는다. MockK의 `verify`·`verifySequence`·`confirmVerified`뿐 아니라 spy·호출 기록·카운터·인자 캡처로 같은 검증을 우회하지 않는다. MockK는 의존성의 입력과 응답을 준비하는 데 사용한다.
-- 기존 테스트에 결과 단언이 있으면 호출 검증만 제거한다. 호출 검증만 있는 테스트는 같은 단위의 결과 검증으로 바꾸고, 변경이 어려우면 삭제한다. 테스트를 유지하려고 운영 계약을 바꾸거나 통합 테스트·가짜 저장소를 추가하지 않는다.
-
-| 대상 | 방식 |
-| --- | --- |
-| 도메인 모델·값 | 프레임워크와 모킹 없이 순수 단위 테스트로 검증한다. |
-| 순수 Kotlin 객체가 아닌 의존이 필요한 단위(유스케이스 등) | 출력 포트와 외부 효과를 MockK로 대체한다. 도메인 객체·값·`Clock.fixed`는 실제 값을 쓴다. |
-| RDB 출력 어댑터 | 어댑터 하나를 H2와 Flyway 스키마에 연결해 저장·조회·매핑·제약을 검증한다. |
-| HTTP 입력 어댑터·외부 API 어댑터 | 입력 포트와 외부 의존을 MockK로 대체하고 MockMvc 등 전용 기술로 어댑터 하나를 검증한다. |
-
-- 그 밖의 통합 시나리오·동시성 테스트는 사람이 명확히 지시할 때만 작성한다.
-- ArchUnit·detekt 규칙과 fixture 테스트는 구조·규칙 단위 검사로 기본 빌드에 유지한다. 범위 밖 테스트를 `@Disabled`·태그 제외로 남기지 않는다.
+- H2 테스트는 PostgreSQL 호환 모드를 기본으로 쓴다. `ExposedLifecycleAssignmentStoreTest`와 `ExposedTemplateRepositoryTest`는 H2 기본 모드를 유지한다. 문서·리비전, 라이프사이클 배정·삭제는 [검증 대상 어댑터](../../../docs/testing.md#rdb-출력-어댑터)가 남긴 행과 제약으로 확인한다.
+- `FolderBackfill`의 경로 충돌·재시도와 `SignInFailureHandler`의 인증 실패는 [실패 응답과 로그](../../../docs/testing.md#실패-응답과-로그)를 따른다. 해당 실패의 WARN을 확인하고 문서 경로와 인증 정보의 원문이 노출되지 않게 한다.
+- [React](frontend-architecture.md#테스트-범위)에서 편집 권한과 저장 후 상태를 검증한다. [CLI](../cli/README.md)는 독립 설치본의 `adocs help`, 충돌 복구와 로컬 편집 보존, 인증 정보 비노출을 확인한다.
 
 ## API 변경
 
@@ -52,7 +31,7 @@
 - API 변경과 함께 REST Docs 필드 설명을 수정하고 `src/docs/asciidoc/index.adoc`에 생성 스니펫을 연결한다.
 - HTTP 상세를 README·개발 가이드에 재작성하지 않는다. 업무 규칙은 [아키텍처 문서](ddd-architecture.md#업무-규칙)에서 관리한다.
 - `build/generated-snippets`와 `build/docs/asciidoc/index.html`을 직접 편집하지 않는다.
-- 생성 문서는 전체 빌드가 만든 `build/docs/asciidoc/index.html`과 `application.jar`의 `BOOT-INF/classes/static/docs/index.html`로 확인한다. 화면에서 확인하려면 `java -jar apps/agent-docs/build/libs/application.jar`로 실행하고 `http://localhost:8080/docs/index.html`을 연다. 이 확인은 HTTP 업무 시나리오 검증이 아니다.
+- 생성 문서는 전체 빌드가 만든 `build/docs/asciidoc/index.html`과 `application.jar`의 `BOOT-INF/classes/static/docs/index.html`로 확인한다. 화면에서 확인하려면 `(cd apps/agent-docs && java -jar build/libs/application.jar)`로 실행하고 `http://localhost:8080/docs/index.html`을 연다. 이 확인은 HTTP 업무 시나리오 검증이 아니다.
 
 ## 스키마 변경
 

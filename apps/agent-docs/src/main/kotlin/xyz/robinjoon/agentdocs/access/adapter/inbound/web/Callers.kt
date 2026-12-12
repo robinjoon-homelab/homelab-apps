@@ -1,7 +1,7 @@
 package xyz.robinjoon.agentdocs.access.adapter.inbound.web
 
 import org.springframework.security.core.Authentication
-import xyz.robinjoon.agentdocs.access.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.Caller
 import java.security.Principal
 
 // Spring MVC resolves java.security.Principal from the request, which works the same with the security filters in

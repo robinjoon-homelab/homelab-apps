@@ -2,7 +2,7 @@ package xyz.robinjoon.agentdocs.access.adapter.inbound.web
 
 import org.springframework.security.authentication.AbstractAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
-import xyz.robinjoon.agentdocs.access.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.Caller
 
 // The authentication every request carries once it is known who is calling: a signed-in person from the session or an
 // agent from its bearer token. Other contexts read the Caller from it and decide permissions themselves; only the

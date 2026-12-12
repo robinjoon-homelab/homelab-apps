@@ -1,4 +1,4 @@
-import groovy.json.JsonSlurper
+import homelab.Role
 
 pluginManagement {
     includeBuild("build-logic")
@@ -8,22 +8,33 @@ pluginManagement {
     }
 }
 
-rootProject.name = "homelab-apps"
-include(":platform:quality-rules", ":platform:architecture-tests", ":platform:postgres-test-support")
-include(":platform:thymeleaf-kit")
-
-val registry = JsonSlurper().parse(file("delivery/apps.json")) as Map<*, *>
-val appCapabilities =
-    registry.entries.associate { (id, entry) ->
-        require(id is String && id.matches(Regex("[a-z0-9]+(-[a-z0-9]+)*"))) { "Invalid app id: $id" }
-        val capabilities = (entry as Map<*, *>)["capabilities"] as List<*>
-        ":apps:$id" to capabilities.map { it as String }.toSet()
-    }
-
-for ((app, capabilities) in appCapabilities) {
-    include(app)
-    if ("kotlin-cli" in capabilities) include("$app:cli")
+plugins {
+    id("homelab.settings")
 }
-gradle.beforeProject {
-    appCapabilities[path]?.let { extensions.extraProperties["homelabCapabilities"] = it }
+
+rootProject.name = "homelab-apps"
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        mavenCentral()
+        ivy {
+            name = "Node.js"
+            url = uri("https://nodejs.org/dist")
+            patternLayout { artifact("v[revision]/[artifact](-v[revision]-[classifier]).[ext]") }
+            metadataSources { artifact() }
+            content { includeModule("org.nodejs", "node") }
+        }
+    }
+}
+
+homelab {
+    platform("server-versions", Role.VERSIONS)
+    platform("admin-login", Role.LIBRARY)
+    platform("quality-rules", Role.RULES)
+    platform("architecture-tests", Role.TEST_SUPPORT)
+    platform("h2-test-support", Role.TEST_SUPPORT)
+    platform("postgres-test-support", Role.TEST_SUPPORT)
+    platform("thymeleaf-kit", Role.UI)
+    sample("architecture", "thymeleaf-kit", "h2-test-support")
 }

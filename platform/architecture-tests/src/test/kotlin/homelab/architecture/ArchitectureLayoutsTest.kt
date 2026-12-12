@@ -6,6 +6,7 @@ import com.tngtech.archunit.core.importer.ClassFileImporter
 import com.tngtech.archunit.lang.ArchRule
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DynamicTest
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 
 class ArchitectureLayoutsTest {
@@ -23,6 +24,14 @@ class ArchitectureLayoutsTest {
     fun `nested packages cannot bypass role feature technology or transaction boundaries`(): List<DynamicTest> =
         violations().flatMap { (rule, names) -> names.map { rejectedFixture(rule, it) } }
 
+    @Test
+    fun `a matching output role still passes when another adapter group is referenced`() {
+        val subject = badClasses.that(DescribedPredicate.describe("Stripe gateway") { it.simpleName == "StripeGateway" })
+        assertThat(subject).hasSize(1)
+        assertThat(badRules.all().evaluateInstalled(badRules.repositoryRoles, subject).hasViolation()).isFalse()
+        assertThat(badRules.all().evaluateInstalled(badRules.independentAdapters, subject).hasViolation()).isTrue()
+    }
+
     private fun rejectedFixture(
         rule: ArchRule,
         name: String,
@@ -30,10 +39,11 @@ class ArchitectureLayoutsTest {
         DynamicTest.dynamicTest("$name: ${rule.description}") {
             val subject = badClasses.that(DescribedPredicate.describe<JavaClass>("have simple name $name") { it.simpleName == name })
             assertThat(subject).hasSize(1)
-            assertThat(badRules.all().map { it.description }).contains(rule.description)
-            assertThat(rule.allowEmptyShould(true).evaluate(subject).hasViolation())
+            val result = badRules.all().evaluateInstalled(rule, subject)
+            assertThat(result.hasViolation())
                 .describedAs("$name must violate ${rule.description}")
                 .isTrue()
+            assertThat(result.failureReport.details.joinToString()).contains(subject.single().name)
         }
 
     private fun violations(): List<Pair<ArchRule, List<String>>> =

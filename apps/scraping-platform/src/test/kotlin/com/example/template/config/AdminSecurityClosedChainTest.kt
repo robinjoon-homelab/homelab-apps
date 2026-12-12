@@ -22,7 +22,7 @@ class AdminSecurityClosedChainTest
         private val mockMvc = securedMockMvc(context)
 
         @ParameterizedTest
-        @ValueSource(strings = ["/admin/probe", "/docs/probe", "/admin/login"])
+        @ValueSource(strings = ["/", "/admin/probe", "/docs/probe", "/admin/login"])
         fun `every protected path is forbidden without credentials`(path: String) {
             mockMvc.perform(get(path)).andExpect(status().isForbidden)
         }
@@ -67,7 +67,7 @@ class AdminSecurityOverLongPasswordChainTest
         private val mockMvc = securedMockMvc(context)
 
         @ParameterizedTest
-        @ValueSource(strings = ["/admin/probe", "/docs/probe", "/admin/login"])
+        @ValueSource(strings = ["/", "/admin/probe", "/docs/probe", "/admin/login"])
         fun `every protected path is forbidden`(path: String) {
             mockMvc.perform(get(path)).andExpect(status().isForbidden)
         }

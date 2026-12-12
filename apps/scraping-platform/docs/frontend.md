@@ -85,7 +85,7 @@ Thymeleaf 화면·공용 UI 키트·관리자 인증을 바꿀 때 읽는다. �
 
 - `uiCheck`는 린트·포맷 확인·`node --test`를 실행하고, 전체 `test`로 만든 렌더링 결과를 html-validate로 검사한다.
 - 포맷 위반은 `pnpm_format`으로 고치고 결과를 검토해 커밋한다. `uiCheck`는 파일을 고치지 않는다.
-- Node와 pnpm은 Gradle이 `platform/thymeleaf-kit/config/ui/tool-versions.properties`의 버전으로 내려받는다. 전역 Node·pnpm을 쓰지 않는다.
+- Gradle이 [버전 카탈로그](../../../gradle/libs.versions.toml)의 Node와 pnpm을 내려받는다. 전역 설치본을 쓰지 않는다. [키트 변경 절차](../../../docs/quality-maintenance.md#ui-검사기)를 따른다.
 
 ## 관리자 자격과 닫힘 동작
 
@@ -96,7 +96,7 @@ Thymeleaf 화면·공용 UI 키트·관리자 인증을 바꿀 때 읽는다. �
 | `/admin/**`, `/docs/**` | 미로그인이면 `/admin/login`으로 302 | 403 |
 | `/api/**`, `/actuator/**`, `/ui/**`, `/app/**` | 보안 체인 없음 | 보안 체인 없음 |
 
-- 예제 화면 경로 `/admin/todos`와 하위 경로는 관리자에게도 403을 반환한다.
+- 과거 경로 `/admin/todos`와 하위 경로는 로그인한 관리자에게도 403을 반환한다. 이 앱에는 해당 컨트롤러와 화면을 등록하지 않는다. [할 일 화면 실행](../../../samples/architecture/README.md#실행)
 - 자격은 환경변수 `ADMIN_USERNAME`, `ADMIN_PASSWORD`로 설정한다. 배포 설정은 [최초 워크로드 생성 설정](deployment.md#최초-워크로드-생성-설정)을 따른다.
 - 둘 중 하나라도 비면 앱은 정상 기동하고 위 표의 닫힌 상태가 된다. 로그인 폼도 표시하지 않는다. 기본 계정을 만들지 않는다.
 - `ADMIN_PASSWORD`는 `{bcrypt}...` 해시를 권장한다. 정확히 `{bcrypt}`로 시작하는 값만 해시로 보고, 그 밖의 값은 다른 `{id}` 접두사를 포함해 모두 평문으로 보아 기동 시 해시로 바꾼다.

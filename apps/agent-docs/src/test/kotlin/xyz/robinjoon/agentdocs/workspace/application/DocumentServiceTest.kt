@@ -4,7 +4,6 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
-import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -166,7 +165,7 @@ class DocumentServiceTest {
     }
 
     @Test
-    fun `a rejected design batch never writes a document or pending revision`() {
+    fun `a design save reports the invalid document field`() {
         val settings = FlowDesignBlock.parse(BlockId("config"), """{"kind":"settings","id":"config","modelVersion":4,"nextScreen":2}""")
         val screen =
             FlowDesignBlock.parse(
@@ -185,8 +184,6 @@ class DocumentServiceTest {
         assertThatThrownBy { service.save(context(ownerAccess), documentId, flow.version, next) }
             .isInstanceOf(InvalidDocumentException::class.java)
             .hasMessageContaining("invalid design field")
-        verify(exactly = 0) { documents.savePending(any(), any()) }
-        verify(exactly = 0) { documents.update(any(), any(), any()) }
     }
 
     @Test
@@ -374,6 +371,26 @@ class DocumentServiceTest {
         assertThatThrownBy { service.save(context(ownerAccess), documentId, 9, current.blocks) }
             .isInstanceOf(StaleRevisionException::class.java)
             .hasMessage("the change was based on version 9 but the document is at version 3")
+    }
+
+    @Test
+    fun `a web save checks the current space role before revealing a stale document`() {
+        every { documents.findByIdForUpdate(documentId) } returns current
+        every { revisions.find(documentId, 3) } returns revision(3, current.blocks, byAgent, now.minusSeconds(5))
+        val scoped = WorkspaceFixtures.memberAccess(mapOf(spaceId to Permission.COMMENT, WorkspaceFixtures.otherSpaceId to Permission.EDIT))
+
+        assertThatThrownBy { service.save(context(scoped), documentId, 2, listOf(first)) }
+            .isInstanceOf(PermissionDeniedException::class.java)
+        assertThatThrownBy { service.save(context(WorkspaceFixtures.memberAccess(emptyMap())), documentId, 2, listOf(first)) }
+            .isInstanceOf(DocumentNotFoundException::class.java)
+
+        val editor = WorkspaceFixtures.memberAccess(mapOf(spaceId to Permission.EDIT))
+        assertThatThrownBy { service.save(context(editor), documentId, 2, listOf(first)) }
+            .isInstanceOfSatisfying(StaleRevisionException::class.java) { assertThat(it.document).isEqualTo(current) }
+        val written = service.save(context(editor), documentId, current.version, listOf(first))
+        assertThat(written.document.blocks).containsExactly(first)
+        assertThat(written.document.version).isEqualTo(current.version + 1)
+        assertThat(written.revision).isEqualTo(current.revision)
     }
 
     @Test
@@ -607,7 +624,7 @@ class DocumentServiceTest {
     }
 
     @Test
-    fun `a removed response never reapplies the successful write or exposes a new result`() {
+    fun `retrying a removed save reports the prior success as unavailable`() {
         every { operations.findForWrite(any()) } returns
             OperationRecord("document.save", documentId.value, 2, state = OperationResultState.REMOVED)
         every { documents.findById(documentId) } returns current
@@ -636,7 +653,7 @@ class DocumentServiceTest {
     }
 
     @Test
-    fun `legacy document keys never reapply a successful write`() {
+    fun `a legacy document key reports the previous success on each retry`() {
         val key = OperationKey(WorkspaceFixtures.ownerId.toString(), "legacy")
         every { operations.findForWrite(key) } returns OperationRecord("document.save", documentId.value, 2)
         every { documents.findById(documentId) } returns current

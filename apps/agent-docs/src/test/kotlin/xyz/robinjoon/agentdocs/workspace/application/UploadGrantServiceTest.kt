@@ -130,9 +130,16 @@ class UploadGrantServiceTest {
 
     @Test
     fun `a used grant is refused`() {
-        every { grants.findBySecretHashForUpdate(hash) } returns grant().used(now.minusSeconds(1))
+        val issued = grant()
+        every { grants.findBySecretHash(hash) } returns issued
+        assertThat(service.admits(connectionId, "secret")).isTrue()
 
+        // An earlier upload can consume the grant between admission and the locked read.
+        val spent = issued.used(now)
+        every { grants.findBySecretHashForUpdate(hash) } returns spent
         assertThatThrownBy { service.upload(editor, "secret", file) }.isInstanceOf(UploadRejectedException::class.java)
+        every { grants.findBySecretHash(hash) } returns spent
+        assertThat(service.admits(connectionId, "secret")).isFalse()
     }
 
     @Test
@@ -144,11 +151,13 @@ class UploadGrantServiceTest {
     }
 
     @Test
-    fun `a file that cannot be kept leaves the grant unused so the agent can send the right one`() {
+    fun `an upload reports a rejected file to the agent`() {
         every { grants.findBySecretHashForUpdate(hash) } returns grant()
         every { assets.upload(editor, space.slug, file, "흐름") } throws InvalidAssetException("only images")
 
-        assertThatThrownBy { service.upload(editor, "secret", file) }.isInstanceOf(InvalidAssetException::class.java)
+        assertThatThrownBy { service.upload(editor, "secret", file) }
+            .isInstanceOf(InvalidAssetException::class.java)
+            .hasMessage("only images")
     }
 
     private fun grant(

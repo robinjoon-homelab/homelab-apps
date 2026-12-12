@@ -1,37 +1,12 @@
-import dev.detekt.gradle.Detekt
 import dev.detekt.gradle.extensions.FailOnSeverity
 
 plugins {
-    id("homelab.kotlin")
-    id("dev.detekt")
+    id("homelab.quality")
 }
 
-dependencies {
-    detektPlugins(project(":platform:quality-rules"))
-}
-
-val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
-
+// Helpers published from src/main follow the same test policy as their fixtures.
+val configDir = isolated.rootProject.projectDirectory.dir("config/detekt")
 detekt {
-    toolVersion.set(catalog.findVersion("detekt").get().requiredVersion)
-    // The helpers published from src/main follow the same test policy as their fixtures.
-    config.setFrom(rootProject.files("config/detekt/detekt.yml", "config/detekt/test.yml"))
-    buildUponDefaultConfig.set(false)
-    ignoreFailures.set(false)
+    config.setFrom(configDir.file("detekt.yml"), configDir.file("test.yml"))
     failOnSeverity.set(FailOnSeverity.Warning)
-}
-
-tasks.withType<Detekt>().configureEach {
-    baseline.unset()
-    baseline.unsetConvention()
-}
-
-tasks.named<Detekt>("detekt") {
-    setSource(files())
-    dependsOn("detektMain", "detektTest")
-}
-
-// App builds already depend on the test task of each support module they consume.
-tasks.test {
-    dependsOn("detekt")
 }

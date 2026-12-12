@@ -1,11 +1,12 @@
-import org.asciidoctor.gradle.jvm.AsciidoctorTask
-import org.springframework.boot.gradle.plugin.SpringBootPlugin
+import homelab.Module
+import homelab.Role
+import homelab.VerifyArchitecture
+import org.springframework.boot.gradle.plugin.ResolveMainClassName
 
 plugins {
     id("homelab.quality")
     kotlin("plugin.spring")
     id("org.springframework.boot")
-    id("org.asciidoctor.jvm.convert")
 }
 
 version = "0.0.1-SNAPSHOT"
@@ -17,18 +18,11 @@ kotlin {
 }
 
 val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
-val capabilities = extensions.extraProperties["homelabCapabilities"] as Set<*>
+val module = extensions.getByType<Module>()
 val snippetsDir = layout.buildDirectory.dir("generated-snippets")
 
 dependencies {
-    implementation(platform(SpringBootPlugin.BOM_COORDINATES))
-    // Apply the production Tomcat patch above the Spring Boot BOM.
-    constraints {
-        val tomcat = catalog.findVersion("tomcat").get()
-        listOf("core", "el", "jasper", "websocket").forEach {
-            implementation("org.apache.tomcat.embed:tomcat-embed-$it:$tomcat")
-        }
-    }
+    implementation(platform(project(":platform:server-versions")))
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
@@ -36,10 +30,13 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("tools.jackson.module:jackson-module-kotlin")
+    implementation(catalog.findLibrary("exposed-starter").get())
     implementation(catalog.findLibrary("exposed-java-time").get())
     runtimeOnly(catalog.findLibrary("postgresql").get())
     runtimeOnly("org.flywaydb:flyway-database-postgresql")
 
+    testImplementation(project(":platform:architecture-tests"))
+    testImplementation(catalog.findLibrary("archunit").get())
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.boot:spring-boot-starter-restdocs")
     testImplementation("org.springframework.boot:spring-boot-starter-security-test")
@@ -48,58 +45,123 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-for (capability in capabilities) {
+for (capability in module.capabilities) {
     when (capability) {
-        "thymeleaf-kit" -> pluginManager.apply("homelab.thymeleaf")
-        "react-vite" -> pluginManager.apply("homelab.react-vite")
+        "thymeleaf-kit" -> {
+            pluginManager.apply("homelab.thymeleaf")
+        }
+
+        "react-vite" -> {
+            pluginManager.apply("homelab.react-vite")
+        }
+
         "kotlin-cli" -> {
             val cli = "$path:cli"
             tasks.check { dependsOn("$cli:check") }
         }
-        "architecture-tests" -> {
-            dependencies {
-                testImplementation(project(":platform:architecture-tests"))
-                testImplementation(catalog.findLibrary("archunit").get())
-            }
-            tasks.test {
-                dependsOn(":platform:architecture-tests:test")
-                systemProperty("architecture.productionClasses", sourceSets.main.get().output.classesDirs.asPath)
+
+        else -> {
+            val feature = ":platform:$capability"
+            when (module.platformFeatures.getValue(capability)) {
+                Role.TEST_SUPPORT -> {
+                    dependencies { testImplementation(project(feature)) }
+                    tasks.test { dependsOn("$feature:test") }
+                }
+
+                Role.LIBRARY -> {
+                    dependencies { implementation(project(feature)) }
+                    tasks.check { dependsOn("$feature:check") }
+                }
+
+                else -> {
+                    error("Unknown capability '$capability' for $path")
+                }
             }
         }
-        "postgres-test-support" -> {
-            dependencies { testImplementation(project(":platform:postgres-test-support")) }
-            tasks.test { dependsOn(":platform:postgres-test-support:test") }
-        }
-        else -> error("Unknown capability '$capability' for $path")
     }
 }
 
+val productionClasses =
+    sourceSets.main
+        .get()
+        .output.classesDirs
 tasks.test {
+    dependsOn(":platform:architecture-tests:test")
+    systemProperty("architecture.productionClasses", productionClasses.asPath)
     workingDir(projectDir)
     outputs.dir(snippetsDir)
     systemProperty("org.springframework.restdocs.outputDir", snippetsDir.get().asFile.absolutePath)
-    doFirst { snippetsDir.get().asFile.deleteRecursively() }
+    val snippets = snippetsDir.get().asFile
+    doFirst { snippets.deleteRecursively() }
 }
 
-asciidoctorj {
-    setVersion("3.0.1")
-    fatalWarnings(missingIncludes())
-}
+// Run the renderer outside Gradle so its JRuby runtime never enters the server classpath.
+val asciidoctorCli by configurations.creating { isCanBeConsumed = false }
+dependencies { asciidoctorCli(catalog.findLibrary("asciidoctor-cli").get()) }
 
-tasks.named<AsciidoctorTask>("asciidoctor") {
-    dependsOn(tasks.test)
-    inputs.dir(snippetsDir)
-    setSourceDir(file("src/docs/asciidoc"))
-    sources { include("index.adoc") }
-    outputOptions { setSeparateOutputDirs(false) }
-    setOutputDir(layout.buildDirectory.dir("docs/asciidoc").get().asFile)
-    attributes(mapOf("snippets" to snippetsDir.get().asFile.absolutePath))
-}
+val asciidoctor =
+    tasks.register<JavaExec>("asciidoctor") {
+        val source = layout.projectDirectory.dir("src/docs/asciidoc")
+        val output =
+            layout.buildDirectory
+                .dir("docs/asciidoc")
+                .get()
+                .asFile
+        dependsOn(tasks.test)
+        inputs.dir(source)
+        inputs.dir(snippetsDir)
+        outputs.dir(output)
+        classpath(asciidoctorCli)
+        mainClass.set("org.asciidoctor.cli.jruby.AsciidoctorInvoker")
+        // Keep the previous empty default language while allowing :lang: in the source.
+        args(
+            "--failure-level",
+            "ERROR",
+            "-a",
+            "lang=@",
+            "-a",
+            "snippets=${snippetsDir.get().asFile.absolutePath}",
+            "-a",
+            "revnumber=${project.version}",
+            "-D",
+            output.absolutePath,
+            source.file("index.adoc").asFile.absolutePath,
+        )
+        doFirst { output.deleteRecursively() }
+        doLast {
+            require(output.resolve("index.html").length() > 0) { "Missing REST Docs index.html" }
+        }
+    }
 
+val verifyArchitecture =
+    tasks.register<VerifyArchitecture>("verifyArchitecture") {
+        results.from(
+            tasks.test.map {
+                it.reports.junitXml.outputLocation
+                    .get()
+            },
+        )
+        dependsOn(tasks.test)
+    }
+tasks.check { dependsOn(verifyArchitecture) }
+
+// Boot 4.1 checks which output directories exist while wiring its default provider.
+// Keep Boot's discovery task and read its result only after compilation.
+val resolvedMainClass =
+    tasks
+        .named<ResolveMainClassName>("resolveMainClassName")
+        .flatMap { it.outputFile }
+        .map { file ->
+            file.asFile.readText().also { require(it.isNotBlank()) { "No main class found. Set springBoot.mainClass." } }
+        }
+
+tasks.bootRun { mainClass.convention(resolvedMainClass) }
 tasks.bootJar {
-    dependsOn(tasks.named("asciidoctor"))
+    val startClass = providers.provider { manifest.attributes["Start-Class"] as? String }
+    mainClass.convention(startClass.orElse(resolvedMainClass))
+    dependsOn(verifyArchitecture)
     archiveFileName.set("application.jar")
-    from(tasks.named("asciidoctor")) { into("BOOT-INF/classes/static/docs") }
+    from(asciidoctor) { into("BOOT-INF/classes/static/docs") }
 }
 
 tasks.jar { enabled = false }

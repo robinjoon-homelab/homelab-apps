@@ -41,7 +41,7 @@ class DrawingAssetGuardTest {
                 AssetContent.of(type, "${type.name}-${UUID.randomUUID()}".toByteArray()),
                 AssetOrigin("draw.${type.extension}", null, PersistenceFixtures.person, PersistenceFixtures.at),
             )
-        return database.inTransaction { ExposedAssetRepository().add(asset) }
+        return database.inTransaction { insertAsset(asset) }
     }
 
     private fun add(
@@ -53,14 +53,34 @@ class DrawingAssetGuardTest {
     }
 
     @Test
+    fun `a retained document cannot add a known asset after exclusive ownership has moved`() {
+        val moved = fixture.asset(fixture.target)
+        val doc =
+            PersistenceFixtures.document(
+                fixture.source.id,
+                "new",
+                listOf(
+                    PersistenceFixtures.paragraph(
+                        "block1",
+                        "[file](asset:${moved.id})",
+                    ),
+                ),
+            )
+        assertThatThrownBy { database.inTransaction { documents.add(doc, PersistenceFixtures.revisionOf(doc)) } }
+            .isInstanceOf(InvalidDocumentException::class.java)
+        assertThat(database.inTransaction { documents.findById(doc.id) }).isNull()
+    }
+
+    @Test
     fun `design icons must be uploaded SVGs within the document space`() {
         val svg = uploaded(fixture.source, AssetMediaType.SVG)
         val png = uploaded(fixture.source, AssetMediaType.PNG)
         val foreign = uploaded(fixture.target, AssetMediaType.SVG)
         val saved = saveDesign(svg.id)
         assertThat(saved.blocks).hasSize(2)
-        val retained = database.inTransaction { ExposedDocumentAssetStore().references(saved.id) }
-        assertThat(retained).containsExactly(svg.id)
+        val stored = database.inTransaction { storedRevisions(saved.id).single() }
+        assertThat(stored[DocumentRevisionsTable.body]).contains(svg.id.toString())
+        assertThat(RevisionRows.revision(stored).content.blocks).isEqualTo(saved.blocks)
         for (id in listOf(png.id, foreign.id, AssetId(UUID.randomUUID()))) {
             assertThatThrownBy { saveDesign(id) }.isInstanceOf(InvalidDocumentException::class.java)
         }

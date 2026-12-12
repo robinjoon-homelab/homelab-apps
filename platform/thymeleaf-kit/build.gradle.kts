@@ -1,19 +1,27 @@
-import org.jlleitschuh.gradle.ktlint.tasks.BaseKtLintCheckTask
-import org.jlleitschuh.gradle.ktlint.tasks.KtLintCheckTask
-
 plugins {
-    base
-    id("org.jlleitschuh.gradle.ktlint")
+    id("homelab.test-support")
 }
 
-repositories { mavenCentral() }
+// Compile once. Each consumer runs these tests in its own working directory.
+kotlin.sourceSets.main { kotlin.srcDir("src/test/kotlin") }
+kotlin.sourceSets.test { kotlin.setSrcDirs(emptyList<String>()) }
+sourceSets.main { resources.setSrcDirs(emptyList<String>()) }
 
-ktlint { version.set(libs.versions.ktlint.engine) }
-
-// Each app compiles and runs these tests. The kit owns their formatting.
-tasks.withType<BaseKtLintCheckTask>().configureEach {
-    source(layout.projectDirectory.dir("src/test/kotlin"))
+dependencies {
+    implementation(platform(project(":platform:server-versions")))
+    implementation("org.junit.jupiter:junit-jupiter")
+    implementation("org.assertj:assertj-core")
+    implementation(libs.jsoup)
+    // The consuming Spring app supplies these libraries when it runs the rendering tests.
+    compileOnly("org.springframework:spring-test")
+    compileOnly("org.springframework:spring-webmvc")
+    compileOnly("org.thymeleaf:thymeleaf-spring6")
+    compileOnly("jakarta.servlet:jakarta.servlet-api")
 }
-tasks.withType<KtLintCheckTask>().configureEach {
-    dependsOn(tasks.ktlintFormat)
+
+val uiTestClasses by configurations.consumable("uiTestClasses")
+val uiResources by configurations.consumable("uiResources")
+artifacts {
+    add(uiTestClasses.name, tasks.compileKotlin.flatMap { it.destinationDirectory })
+    add(uiResources.name, layout.projectDirectory.dir("src/main/resources"))
 }

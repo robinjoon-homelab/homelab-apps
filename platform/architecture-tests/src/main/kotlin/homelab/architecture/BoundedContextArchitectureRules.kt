@@ -8,8 +8,7 @@ import com.tngtech.archunit.lang.conditions.ArchConditions.onlyHaveDependenciesW
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes
 
 // Bounded contexts are explicit feature paths. A nested feature path belongs to the longest declared context it
-// starts with, so a sub-feature cannot bypass the policy. Only a context's domain and application core are isolated
-// here; its adapters, config, and undeclared features keep the generic feature and adapter rules.
+// starts with. Production also checks the context inventory independently, including undeclared features.
 // The rules read direct bytecode edges. They cannot see a call routed through a Kotlin function value or an
 // invokedynamic lambda that config binds to another context's use case, nor reflection, inlined bodies, or a
 // foreign value class that the compiler erases to its underlying type. Composition in config still needs review.
@@ -20,34 +19,31 @@ internal class BoundedContextArchitectureRules(
     private val packages = ArchitecturePackages(root)
     private val contexts = contexts.map { it.split('.') }.sortedByDescending { it.size }
 
-    val independentContextCores: ArchRule =
-        dependencies("keep each declared context core independent of other features", ::keepsCoreIndependent)
+    val independentContexts: ArchRule =
+        dependencies("keep each declared context's core and adapters independent of other features", ::keepsContextIndependent)
 
     val independentSharedCode: ArchRule =
         dependencies("keep shared application and adapter code independent of feature types", ::keepsSharedCodeIndependent)
 
     fun all(): List<ArchRule> =
-        listOf(independentContextCores, independentSharedCode)
+        listOf(independentContexts, independentSharedCode)
             .map { it.allowEmptyShould(true) }
 
     // Root shared types are allowed. Features inside the same context remain under the generic and DDD rules.
-    private fun keepsCoreIndependent(dependency: Dependency): Boolean {
-        val origin = location(dependency.originClass) ?: return true
-        val target = location(dependency.targetClass) ?: return true
-        val context = contextOf(origin) ?: return true
-        if (!(origin.isApplication || origin.layer == ArchitectureLayer.DOMAIN)) return true
-        return target.feature.isEmpty() || contextOf(target) == context
+    private fun keepsContextIndependent(dependency: Dependency): Boolean {
+        val context = contextOf(packages.featurePath(dependency.originClass.packageName)) ?: return true
+        val target = packages.featurePath(dependency.targetClass.packageName)
+        return target.isEmpty() || contextOf(target) == context
     }
 
     // Root application and adapter code is shared by every context, so it may not name any feature.
     private fun keepsSharedCodeIndependent(dependency: Dependency): Boolean {
         val origin = location(dependency.originClass) ?: return true
-        val target = location(dependency.targetClass) ?: return true
         if (origin.feature.isNotEmpty() || !(origin.isApplication || origin.isAdapter)) return true
-        return target.feature.isEmpty()
+        return packages.featurePath(dependency.targetClass.packageName).isEmpty()
     }
 
-    private fun contextOf(position: ArchitectureLocation): List<String>? = contexts.firstOrNull { position.feature.take(it.size) == it }
+    private fun contextOf(feature: List<String>): List<String>? = contexts.firstOrNull { feature.take(it.size) == it }
 
     private fun location(type: JavaClass): ArchitectureLocation? = packages.location(type.packageName)
 

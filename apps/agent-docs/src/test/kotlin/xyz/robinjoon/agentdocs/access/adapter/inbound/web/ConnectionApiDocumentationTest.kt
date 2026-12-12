@@ -15,9 +15,6 @@ import org.springframework.restdocs.payload.PayloadDocumentation.requestFields
 import org.springframework.restdocs.payload.PayloadDocumentation.responseFields
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
-import xyz.robinjoon.agentdocs.access.application.model.Caller
-import xyz.robinjoon.agentdocs.access.application.model.CallerAgent
-import xyz.robinjoon.agentdocs.access.application.model.CallerScope
 import xyz.robinjoon.agentdocs.access.application.model.GrantChange
 import xyz.robinjoon.agentdocs.access.application.model.IssuedToken
 import xyz.robinjoon.agentdocs.access.application.model.ScriptTokenRequest
@@ -35,6 +32,9 @@ import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionTerm
 import xyz.robinjoon.agentdocs.access.domain.connection.Credentials
 import xyz.robinjoon.agentdocs.access.domain.connection.Grant
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
+import xyz.robinjoon.agentdocs.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.CallerAgent
+import xyz.robinjoon.agentdocs.application.model.CallerScope
 import xyz.robinjoon.agentdocs.support.web.RestDocsWebTest
 import xyz.robinjoon.agentdocs.support.web.documented
 import java.time.Duration

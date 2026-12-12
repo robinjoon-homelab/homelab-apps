@@ -25,10 +25,10 @@ import org.springframework.restdocs.request.RequestDocumentation.queryParameters
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
-import xyz.robinjoon.agentdocs.access.adapter.inbound.web.CallerAuthentication
-import xyz.robinjoon.agentdocs.access.application.model.Caller
-import xyz.robinjoon.agentdocs.access.application.model.CallerScope
+import xyz.robinjoon.agentdocs.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.CallerScope
 import xyz.robinjoon.agentdocs.support.web.RestDocsWebTest
+import xyz.robinjoon.agentdocs.support.web.authenticated
 import xyz.robinjoon.agentdocs.support.web.documented
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.actorFields
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agent
@@ -340,7 +340,7 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
             )
         val grants = mapOf(space.id.value to CallerScope.COMMENT, moved.id.value to CallerScope.EDIT)
         val mixed =
-            CallerAuthentication(
+            authenticated(
                 Caller(UUID.fromString("77777777-7777-4777-8777-777777777777"), "bob", false, null, grants, CallerScope.EDIT),
             )
         val first =

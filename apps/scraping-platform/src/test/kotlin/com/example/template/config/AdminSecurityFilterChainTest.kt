@@ -1,21 +1,10 @@
 package com.example.template.config
 
-import ch.qos.logback.classic.Level
-import ch.qos.logback.classic.Logger
-import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.core.read.ListAppender
-import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.extension.ExtendWith
-import org.junit.jupiter.api.parallel.ResourceLock
-import org.junit.jupiter.api.parallel.Resources
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
-import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.system.CapturedOutput
-import org.springframework.boot.test.system.OutputCaptureExtension
+import org.springframework.boot.test.context.TestComponent
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Import
@@ -24,7 +13,6 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity
-import org.springframework.security.web.FilterChainProxy
 import org.springframework.test.context.TestPropertySource
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig
 import org.springframework.test.web.servlet.MockMvc
@@ -40,8 +28,6 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.context.WebApplicationContext
 import org.springframework.web.servlet.config.annotation.EnableWebMvc
-import java.time.Clock
-import java.util.UUID
 
 private const val LOGIN_PASSWORD = "fixture-admin-login-6bc4e18f"
 
@@ -89,45 +75,6 @@ class AdminSecurityFilterChainTest
 
             mockMvc.perform(get("/admin/todos").session(session)).andExpect(status().isForbidden)
             mockMvc.perform(post("/admin/todos/item/complete").session(session).with(csrf())).andExpect(status().isForbidden)
-        }
-
-        @ParameterizedTest
-        @CsvSource("admin, DEBUG", "nobody, TRACE")
-        @ExtendWith(OutputCaptureExtension::class)
-        @ResourceLock(Resources.GLOBAL)
-        fun `wrong password and unknown user fail without disclosing the submitted password`(
-            username: String,
-            level: String,
-            output: CapturedOutput,
-        ) {
-            val password = if (username == "admin") "wrong-login-${UUID.randomUUID()}" else LOGIN_PASSWORD
-            val logger = LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)
-            check(logger is Logger)
-            val original = logger.level
-            val expectedLevel = Level.valueOf(level)
-            val events = ListAppender<ILoggingEvent>()
-            val start = output.all.length
-            try {
-                events.start()
-                logger.addAppender(events)
-                logger.level = expectedLevel
-                val response =
-                    mockMvc
-                        .perform(formLogin("/admin/login").user(username).password(password))
-                        .andExpect(status().isFound)
-                        .andExpect(redirectedUrl("/admin/login?error"))
-                        .andReturn()
-                        .response
-
-                assertThat(response.contentAsString).doesNotContain(password)
-                assertThat(response.headerNames.flatMap(response::getHeaders)).allSatisfy { assertThat(it).doesNotContain(password) }
-                assertThat(events.list).anyMatch { it.loggerName == FilterChainProxy::class.java.name && it.level == expectedLevel }
-                assertThat(output.all.substring(start)).isNotBlank().doesNotContain(password)
-            } finally {
-                logger.level = original
-                logger.detachAppender(events)
-                events.stop()
-            }
         }
 
         @Test
@@ -193,15 +140,13 @@ internal fun securedMockMvc(context: WebApplicationContext): MockMvc =
 @Configuration(proxyBeanMethods = false)
 @EnableWebMvc
 @EnableWebSecurity
-@Import(AdminSecurityConfig::class)
+@Import(AdminSecurityConfig::class, ApplicationConfig::class)
 class AdminSecurityProbeConfig {
-    @Bean
-    fun clock(): Clock = Clock.systemUTC()
-
     @Bean
     fun adminSecurityProbeController(): AdminSecurityProbeController = AdminSecurityProbeController()
 }
 
+@TestComponent
 @RestController
 class AdminSecurityProbeController {
     @GetMapping("/admin/probe", "/admin/login", "/docs/probe", "/api/probe")

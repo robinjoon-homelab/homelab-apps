@@ -16,15 +16,15 @@
 
 ## 기능 변경
 
-1. 명령·조회·성공·실패·동시 실행 조건을 확인하고 [경계 선정 절차](ddd-architecture.md#새-기능을-분류하는-절차)로 소유 BC·루트를 정한다.
-2. 도메인 규칙과 [기본 범위](#테스트-범위)의 테스트를 작성한다. 새 BC·루트는 `HexagonalArchitectureTest.contextAggregates`와 아키텍처 문서의 목록에도 등록한다. HTTP 경로를 추가하면 [API 변경](#api-변경) 절차를 따른다.
-3. 필요한 입력·출력 포트와 유스케이스를 변경하고 [트랜잭션 계약](ddd-architecture.md#트랜잭션)을 적용한다.
-4. 어댑터와 `config`의 빈 조립을 변경한다. HTTP·DB를 바꾸면 아래 해당 절차도 수행한다.
-5. [변경 설명](ddd-architecture.md#변경-설명에-남길-최소-기록)을 남기고 [변경별 검증과 전체 빌드](#실행과-검증)를 실행한다.
+[공통 분류 절차](../../../docs/architecture.md#새-기능을-분류하는-절차)에 따라 [블로그 업무 규칙](ddd-architecture.md#현재-업무-규칙)과 [트랜잭션 계약](ddd-architecture.md#트랜잭션)을 확인한다. HTTP·DB를 바꾸면 아래 절차도 수행한다. [선택 근거](../../../docs/architecture.md#변경-설명에-남길-최소-기록)를 남기고 [변경별 검증과 전체 빌드](#실행과-검증)를 실행한다.
 
 ## 테스트 범위
 
-[공통 테스트 기준](../../../docs/testing.md)에 따라 작성한다. 블로그의 RDB 어댑터는 [PostgresAdapterTest](../src/test/kotlin/xyz/robinjoon/notionblog/support/persistence/PostgresAdapterTest.kt)를 상속한다. PostgreSQL 17 프로세스 하나에서 최대 4개 테스트를 병렬로 실행한다. 예를 들어 `MigratedPostgresDatabase(target = "12").use { ... }` 안에서 `migrate()`를 호출해 업그레이드를 검증한다.
+[공통 테스트 기준](../../../docs/testing.md)을 적용하고 다음 계약을 확인한다.
+
+- RDB 어댑터 테스트는 [PostgresAdapterTest](../src/test/kotlin/xyz/robinjoon/notionblog/support/persistence/PostgresAdapterTest.kt)를 상속한다. PostgreSQL 17 프로세스 하나에서 최대 4개 테스트를 병렬로 실행한다. V12에서 V13으로 올릴 때는 `MigratedPostgresDatabase(target = "12")`에 과거 데이터를 넣고 이전 매핑이 보존되는지 확인한다.
+- 게시·재게시로 공개본이 어떻게 바뀌는지, `BlockTree`의 루트·자식·표 셀 목록을 바꿔도 이미 만든 revision이 보존되는지 확인한다. 동기화 실패 뒤 다음 대상까지 처리했다고 판단하려면 두 대상의 결과를 각각 확인한다.
+- 마이그레이션 등록 실패는 `AdminMigrationRegistrationFailureDocumentationTest`에서 503 응답과 해당 실패의 WARN을 [함께 확인](../../../docs/testing.md#실패-응답과-로그)한다. 관리자 로그인은 [앱별 보안 체인](#api-변경)에서 공개 홈과 닫힘·잠금·실패 리다이렉트를 검증한다. [프록시와 JVM 신뢰 설정](deployment.md#공통-https-프록시)도 확인한다.
 
 ## API 변경
 
@@ -33,7 +33,7 @@
 - API 변경과 함께 REST Docs 설명을 수정하고 `src/docs/asciidoc/index.adoc`에 생성 스니펫을 연결한다. 문서는 같은 출처 스타일만 쓰므로 외부 글꼴·스크립트를 불러오는 Asciidoctor 속성을 켜지 않는다.
 - HTTP 상세를 README·개발 가이드에 재작성하지 않는다. 업무 규칙은 [아키텍처 문서](ddd-architecture.md#현재-업무-규칙)에서 관리한다.
 - `build/generated-snippets`와 `build/docs/asciidoc/index.html`을 직접 편집하지 않는다.
-- 생성 문서는 전체 빌드가 만든 `build/docs/asciidoc/index.html`과 `application.jar`의 `BOOT-INF/classes/static/docs/index.html`로 확인한다. 화면으로 볼 때는 `ADMIN_USERNAME`, `ADMIN_PASSWORD`를 일회용 값으로 설정하고 `java -jar apps/notion-blog/build/libs/application.jar`로 실행해 `http://localhost:8080/docs/index.html`만 열어 로그인하고 `bootRun`을 사용하지 않는다. 자격을 설정하지 않으면 `/docs/**`는 [403](frontend.md#관리자-자격과-닫힘-동작)이다. 이 확인은 HTTP 업무 시나리오 검증이 아니다.
+- 생성 문서는 전체 빌드가 만든 `build/docs/asciidoc/index.html`과 `application.jar`의 `BOOT-INF/classes/static/docs/index.html`로 확인한다. 화면으로 볼 때는 `ADMIN_USERNAME`, `ADMIN_PASSWORD`를 일회용 값으로 설정하고 `(cd apps/notion-blog && java -jar build/libs/application.jar)`로 실행해 `http://localhost:8080/docs/index.html`만 열어 로그인하고 `bootRun`을 사용하지 않는다. 자격을 설정하지 않으면 `/docs/**`는 [403](frontend.md#관리자-자격과-닫힘-동작)이다. 이 확인은 HTTP 업무 시나리오 검증이 아니다.
 
 ## 스키마 변경
 

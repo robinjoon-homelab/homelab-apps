@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.at
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.document
-import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.revisionOf
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.space
 import java.util.UUID
 
@@ -19,9 +18,9 @@ class ExposedPersonalDocumentStoreTest {
 
     @Test
     fun `visits and favorites preserve each other and belong to one user`() {
-        val space = database.inTransaction { ExposedSpaceRepository().add(space("notes")) }
+        val space = database.inTransaction { insertSpace(space("notes")) }
         val document = document(space.id, "memo", emptyList())
-        database.inTransaction { ExposedDocumentRepository().add(document, revisionOf(document)) }
+        database.inTransaction { insertDocument(document) }
         val user = UUID.randomUUID()
         database.inTransaction { personal.recordView(user, document.id, at) }
         database.inTransaction { personal.favorite(user, document.id, at.plusSeconds(1)) }

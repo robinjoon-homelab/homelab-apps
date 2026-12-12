@@ -18,7 +18,7 @@ import java.util.UUID
 class ExposedUploadGrantRepositoryTest {
     private val database = MigratedH2Database()
     private val repository = ExposedUploadGrantRepository()
-    private val docs = database.inTransaction { ExposedSpaceRepository().add(space("docs")) }
+    private val docs = database.inTransaction { insertSpace(space("docs")) }
 
     @AfterEach
     fun closeDatabase() = database.close()

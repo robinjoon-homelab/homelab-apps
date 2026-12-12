@@ -2,6 +2,7 @@ package xyz.robinjoon.agentdocs.workspace.adapter.inbound.web
 
 import io.mockk.every
 import io.mockk.mockk
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.http.MediaType
 import org.springframework.mock.web.MockMultipartFile
@@ -24,7 +25,8 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
-import xyz.robinjoon.agentdocs.access.application.model.UploadToken
+import xyz.robinjoon.agentdocs.application.model.UploadToken
+import xyz.robinjoon.agentdocs.support.CapturedLogs
 import xyz.robinjoon.agentdocs.support.web.RestDocsWebTest
 import xyz.robinjoon.agentdocs.support.web.documented
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agent
@@ -218,6 +220,7 @@ class AssetApiDocumentationTest : RestDocsWebTest() {
             ).andExpect(status().isCreated)
             .andExpect(header().string("Location", "/api/assets/$assetId/content"))
             .andExpect(jsonPath("$.assetId").value(assetId.value.toString()))
+            .andExpect(jsonPath("$.mediaType").value("image/png"))
             .andExpect(jsonPath("$.markdown").value("![흐름 [초안\\]](asset:$assetId)"))
             .andDo(
                 documented(
@@ -237,6 +240,33 @@ class AssetApiDocumentationTest : RestDocsWebTest() {
     }
 
     @Test
+    fun `a malformed upload credential returns the same recovery guidance without echoing its secret`() {
+        val secret = "invalid-${UUID.randomUUID()}"
+        val logs =
+            CapturedLogs.during {
+                val response =
+                    mockMvc
+                        .perform(
+                            multipart("/api/uploads")
+                                .file(MockMultipartFile("file", "flow.png", "image/png", png))
+                                .header("Authorization", "Bearer adt_u_invalid.$secret")
+                                .principal(agent),
+                        ).andExpect(status().isUnauthorized)
+                        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                        .andExpect(jsonPath("$.code").value("upload_rejected"))
+                        .andExpect(jsonPath("$.fix").value("call docs_upload again for a new command"))
+                        .andReturn()
+                        .response
+
+                assertThat(response.redirectedUrl).isNull()
+                assertThat(response.contentAsString).doesNotContain(secret)
+                val headers = response.headerNames.associateWith { response.getHeaders(it) }
+                assertThat(headers.toString()).doesNotContain(secret)
+            }
+        assertThat(logs.fullText()).doesNotContain(secret)
+    }
+
+    @Test
     fun `a spent upload token is refused with how to get a new one`() {
         every { uploads.upload(uploadContext, "secret", any()) } throws UploadRejectedException()
 
@@ -248,6 +278,8 @@ class AssetApiDocumentationTest : RestDocsWebTest() {
                     .principal(agent),
             ).andExpect(status().isUnauthorized)
             .andExpect(jsonPath("$.code").value("upload_rejected"))
+            .andExpect(jsonPath("$.detail").value("this upload token is unknown, has expired, or was already used"))
+            .andExpect(jsonPath("$.fix").value("call docs_upload again for a new command"))
             .andDo(documented("uploads-rejected", responseFields(*workspaceProblemFields())))
     }
 

@@ -1,16 +1,13 @@
 package com.example.template.architecture
 
+import com.example.template.TemplateApplication
 import homelab.architecture.ProductionArchitectureTest
 
 class HexagonalArchitectureTest :
     ProductionArchitectureTest(
-        root = "com.example.template",
-        applicationClass = "TemplateApplication",
+        applicationClass = TemplateApplication::class.java,
         contextAggregates =
             mapOf(
-                "todo" to setOf("todo.Todo"),
-                "ordering" to setOf("order.Order", "offer.Offer"),
-                "inventory" to setOf("stock.StockItem"),
                 "homelab" to setOf("adapter.HomelabAdapter"),
             ),
         additionalProductionTypes = emptySet(),

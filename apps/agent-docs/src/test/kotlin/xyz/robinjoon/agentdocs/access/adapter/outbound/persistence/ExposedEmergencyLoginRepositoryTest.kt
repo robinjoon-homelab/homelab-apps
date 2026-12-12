@@ -16,7 +16,6 @@ import java.util.UUID
 class ExposedEmergencyLoginRepositoryTest {
     private val database = MigratedH2Database()
     private val repository = ExposedEmergencyLoginRepository()
-    private val users = ExposedUserRepository()
     private val now = Instant.parse("2026-11-16T00:00:00Z")
 
     @AfterEach
@@ -27,13 +26,12 @@ class ExposedEmergencyLoginRepositoryTest {
         val owner = User.register(UserId(UUID.randomUUID()), GitHubAccount(42, "Owner"), UserProfile(null, null), now)
         val grant = EmergencyLoginGrant.issue(TokenHash.of("fake-token"), owner.id, now)
         database.inTransaction {
-            users.add(owner)
+            insertUser(owner)
             repository.add(grant)
         }
         assertThat(database.inTransaction { repository.lock(grant.tokenHash) }).isEqualTo(grant)
         database.inTransaction { repository.update(grant.consume(now)) }
         assertThat(database.inTransaction { repository.lock(grant.tokenHash) }).isEqualTo(grant.consume(now))
         assertThat(database.inTransaction { repository.lock(TokenHash.of("unknown")) }).isNull()
-        assertThat(database.inTransaction { users.findByLogin("OWNER") }).isEqualTo(owner)
     }
 }

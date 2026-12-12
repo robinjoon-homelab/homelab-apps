@@ -4,14 +4,11 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
-import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.agent
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.at
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.document
-import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.person
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.revisionOf
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentLocation
-import xyz.robinjoon.agentdocs.workspace.domain.Actor
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 import java.time.Instant
@@ -20,9 +17,8 @@ import java.time.Instant
 class ExposedDocumentHierarchyTest {
     private val database = MigratedH2Database()
     private val documents = ExposedDocumentRepository()
-    private val revisions = ExposedRevisionCatalog()
-    private val space = database.inTransaction { ExposedSpaceRepository().add(space("agent-docs")) }
-    private val other = database.inTransaction { ExposedSpaceRepository().add(space("other")) }
+    private val space = database.inTransaction { insertSpace(space("agent-docs")) }
+    private val other = database.inTransaction { insertSpace(space("other")) }
 
     @AfterEach
     fun closeDatabase() = database.close()
@@ -111,16 +107,6 @@ class ExposedDocumentHierarchyTest {
             DocumentLocation(space.id, DocumentPath("기획/기능-정의서")),
             DocumentLocation(other.id, DocumentPath("기획")),
         )
-    }
-
-    @Test
-    fun `the author of a login is the person behind their latest revision, also one their agent wrote`() {
-        val created = add("notes")
-        val revised = created.revise(created.header, emptyList(), at.plusSeconds(5))
-        database.inTransaction { documents.update(revised, revisionOf(revised, agent), amended = false) }
-
-        assertThat(database.inTransaction { revisions.authorOf("robin") }).isEqualTo(Actor.human(person.userId, "robin"))
-        assertThat(database.inTransaction { revisions.authorOf("someone") }).isNull()
     }
 
     private fun add(path: String): Document {

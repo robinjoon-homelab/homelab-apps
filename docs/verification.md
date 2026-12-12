@@ -2,22 +2,58 @@
 
 모든 명령은 JDK 25를 선택한 뒤 저장소 루트에서 실행한다. 앱별 Gradle 태스크는 [빌드 진입점](../README.md#빌드)을 사용한다. 앱의 테스트 결과·스니펫·REST Docs는 각 앱의 `apps/<id>/build/` 아래 `test-results/`, `generated-snippets/`, `docs/asciidoc/`에서 확인한다.
 
+## 로컬 동시 실행
+
+[블로그](../apps/notion-blog/docs/development.md#실행-환경)·[수집 플랫폼](../apps/scraping-platform/docs/development.md#실행-환경)·[Agent Docs](../apps/agent-docs/docs/development.md#실행-환경)의 개발 설정을 별도 터미널에 준비한다. 블로그의 PostgreSQL 등 앱별 데이터소스 설정을 다른 터미널에 넘기지 않는다. Agent Docs의 OAuth 콜백은 선택한 로컬 공개 주소에 맞춘다. 아래 명령을 한 줄씩 각각의 터미널에서 실행한다. [아키텍처 예제](../samples/architecture/README.md#실행)는 `127.0.0.1:9090`과 전용 메모리 H2를 사용한다.
+
+```sh
+SERVER_PORT=8080 ./gradlew :apps:notion-blog:bootRun
+PORT=8081 ./gradlew :apps:scraping-platform:bootRun
+PORT=8082 AGENT_DOCS_PUBLIC_URL=http://localhost:8082 ./gradlew :apps:agent-docs:bootRun
+./gradlew :samples:architecture:bootRun
+```
+
+수집 플랫폼과 Agent Docs의 기본 H2 경로는 모두 `./data/application`이다. JAR를 직접 실행할 때 두 앱이 같은 DB를 열지 않도록 각각의 앱 디렉터리를 작업 경로로 쓴다. 같은 앱의 `bootRun`은 먼저 종료한다.
+
+```sh
+(cd apps/scraping-platform && PORT=8081 java -jar build/libs/application.jar)
+(cd apps/agent-docs && PORT=8082 AGENT_DOCS_PUBLIC_URL=http://localhost:8082 java -jar build/libs/application.jar)
+```
+
 ## CI와 로컬 이미지
 
 PR 소스 검증은 병합 기준점과 소스 커밋 사이의 변경 경로를 소스 SHA의 앱 등록부에 적용한다. GitHub 병합 커밋의 파일 트리가 소스와 다르면 PR 이벤트의 대상 브랜치 SHA와 병합 SHA를 비교한다. 이때는 병합 커밋의 경로와 등록부로 앱을 골라 병합 SHA에서 검증한다. 추가 체크 이름에는 `(merge)`가 붙는다. 같은 PR의 새 실행은 이전 실행을 취소한다. [워크플로](../.github/workflows/ci.yml)
 
-`main` push는 이전·새 커밋 사이의 검증 대상에 하네스에 아직 반영되지 않은 배포 대상 앱을 더한다. 기본 수동 실행(`operation=verify`)은 등록된 모든 앱을 검증한다. PR과 기본 push 검증에서 루트·앱의 README·AGENTS·CLAUDE와 `docs/` 아래 Markdown은 문서 링크와 CI 도구 검사를 받는다. 자동 배포 중인 앱에는 안내 문서 변경도 배포 경로 규칙을 적용한다. [운영 대상 선정](release.md#대상-선정)
+각 트리의 [변경 경로](../delivery/ci.py)에 해당하는 검사를 합친다. 이동은 삭제와 추가로 나눠서 양쪽을 검사한다.
 
-`kotlin-cli` 앱의 `apps/<id>/cli/` 변경은 CLI `check`로 테스트와 설치본 실행을 검증한다. 서버·React 경로나 공통 빌드 설정도 바뀌면 그 앱의 전체 빌드를 실행하고 이미지를 검증한다. 배포 기준 SHA 이후 서버 변경이 남아 있으면 push 경로가 CLI만 포함하더라도 전체 빌드로 전환한다.
+| 변경 경로 | 기본 검증 |
+| --- | --- |
+| 등록 앱의 서버·화면·테스트·REST Docs | 해당 앱의 전체 빌드와 이미지 검사. Agent Docs는 React 자산을 포함한다. |
+| `kotlin-cli` 앱의 `apps/<id>/cli/**` | CLI `check`로 테스트·설치본 `help` 실행. 같은 앱의 전체 빌드가 선택되면 그 안에서 실행한다. |
+| `samples/architecture/**` | 예제의 빌드·테스트·REST Docs·UI 검사. 운영 이미지 행렬에 넣지 않는다. |
+| `platform/**` | 선택 모듈은 해당 SHA의 `capabilities`에 등록된 앱을 검사한다. `thymeleaf-kit`·`h2-test-support`·`admin-login` 변경은 예제도 검사한다. `server-versions`·`quality-rules`·`architecture-tests`·`design-tokens`는 모든 앱과 예제를 검사한다. |
 
-선택·검증 job은 `contents: read` 권한을 쓴다. 로컬 이미지에는 빌드한 커밋 SHA, 앱 ID, 실행 ID와 시도를 기록한다. Docker 빌드는 앱별 `main-<id>` 캐시를 읽고 `main`의 push·수동 실행에서만 갱신한다. 보고서 이름에는 앱, 검증 모드(`source` 또는 `merge`), 커밋 SHA가 들어간다. 검증 보고서와 API 문서는 7일 보관한다.
+공통 빌드·루트·미분류 경로, 비교 기준을 읽을 수 없는 push와 수동 `operation=verify`는 전체 앱과 예제, `build-logic`의 TestKit 및 워크플로 조건을 검사한다. 루트·등록 앱의 `README.md`·`AGENTS.md`·`CLAUDE.md`와 `docs/**/*.md`만 바뀐 PR은 안내 문서 링크와 Python 도구 검사로 끝난다. 예제의 같은 안내 문서와 CLI의 `README.md`는 링크 검사와 해당 모듈 검사를 함께 받는다.
+
+`main` push는 위 검증에 하네스의 마지막 반영 이후 배포해야 하는 앱의 전체 빌드와 이미지 검사를 추가한다. 공통 경로와 안내 문서에도 [운영 대상 선정](release.md#대상-선정)을 적용한다. 수동 `operation=rebuild`는 지정한 활성 앱만 전체 빌드한다.
+
+`select --plan`에서 `targets`는 앱·CLI 검증 목록이다. `revisions`에는 소스와 병합 트리별 SHA 및 예제(`sample`)·빌드 도구(`buildLogic`) 검사 여부가 들어간다. 모든 트리에서 `checks` 작업을 실행해 예제 단계가 생략돼도 앱 검증과 릴리스가 진행되게 한다. 선택된 검사가 하나라도 실패하면 릴리스하지 않는다.
+
+선택·검증 작업은 `contents: read` 권한을 쓴다. 로컬 이미지에는 빌드한 커밋 SHA, 앱 ID, 실행 ID와 시도를 기록한다. Docker 빌드는 앱별 `main-<id>` 캐시를 읽고 `main`의 push·수동 실행에서만 갱신한다. 보고서 이름에는 검증 모드(`source` 또는 `merge`)와 커밋 SHA가 들어가며 앱 보고서에는 앱 ID도 포함한다. 검증 보고서와 API 문서는 7일 보관한다.
+
+워크플로 조건 테스트에는 Node.js 20 이상과 npm을 쓴다. 잠긴 의존성을 별도로 설치한다.
 
 ```sh
 python3 delivery/ci.py check-docs
 python3 -m unittest discover -s delivery/tests -v
 python3 -m unittest discover -s platform/thymeleaf-kit/scripts/tests -v
-python3 delivery/ci.py select --event workflow_dispatch
+(cd delivery/tests/workflow && npm ci --ignore-scripts --no-audit --no-fund && node --test)
+python3 delivery/ci.py select --plan --event workflow_dispatch
+./gradlew -p build-logic check
+./gradlew :samples:architecture:build
 ```
+
+의존성이 바뀌면 `./gradlew verifyRuntimeClasspath verifyTestRuntimeClasspath --write-locks`로 잠금을 갱신하고 [버전과 산출물](architecture.md#빌드와-실행-경계)을 대조한다. 설정 캐시는 같은 빌드 명령에 `--configuration-cache`를 붙여 두 번 실행하고 두 번째 실행의 재사용 여부를 확인한다. REST Docs는 테스트 스니펫을 입력으로 사용해 별도 AsciidoctorJ CLI에서 생성한다.
 
 로컬 이미지 검증에는 Docker가 필요하다. `APP`에 검증할 ID를 설정한다. `image-context`가 해당 앱의 JAR, Dockerfile, 신뢰 검사 소스와 .dockerignore만 준비하고 사용할 Java 이미지 버전을 출력한다.
 
@@ -36,14 +72,16 @@ bash delivery/verify-runtime-image.sh "$APP:local" "apps/$APP/build/libs/applica
 
 ## 새 앱
 
-[앱 목록](../delivery/apps.json)의 ID는 소문자 영숫자와 단어 사이 하이픈으로 쓴다. `imageRepository`, `javaImageVersion`, `capabilities`를 등록하면 [Gradle settings](../settings.gradle.kts)가 `:apps:<id>`를 포함한다. 앱은 자기 소스·테스트·Flyway·설정·산출물을 소유한다. 앱 간 Gradle 의존을 만들지 않는다.
+[앱 목록](../delivery/apps.json)의 ID는 소문자 영숫자와 단어 사이 단일 하이픈으로 1~50자다. 각 항목은 `imageRepository`(태그 없는 경로, 최대 253자), `javaImageVersion`(숫자와 구분자 `.`·`_`로 쓴 문자열), `capabilities`(선택 기능 이름 배열)만 포함한다. 중복 키·기능, 알 수 없는 기능과 누락 필드는 거절한다. [Gradle settings](../settings.gradle.kts)와 CI가 등록된 앱·CLI와 각 `build.gradle.kts`의 위치를 대조한다. 앱은 자기 소스·테스트·Flyway·설정·산출물을 소유한다. 앱 간 Gradle 의존을 만들지 않는다.
 
 `apps/<id>/deploy/release-mode`를 생략하면 새 앱은 검증 전용(`off`)이다. 운영 전환 전에 하네스에 같은 이름·이미지 경로의 워크로드가 있어야 한다.
 
-- `architecture-tests`는 공통 ArchUnit·DDD·BC 검사기를 연결한다. 앱이 자기 루트 패키지·시작 클래스·BC·어그리게이트를 등록한다.
-- `thymeleaf-kit`은 공통 정적 자원·템플릿과 UI 검사에 사용한다. 블로그와 수집 플랫폼이 선택한다.
-- `postgres-test-support`는 운영 PostgreSQL 전용 Flyway SQL을 적용하는 테스트에 사용한다. 블로그가 선택한다. 수집 플랫폼과 Agent Docs의 어댑터 테스트는 H2와 Flyway를 사용한다.
+서버와 예제에 [ArchUnit·DDD·BC·Spring Modulith 검사](architecture.md#자동-검사와-완료-조건)를 기본 적용한다. `architecture-tests`를 선택 기능으로 적지 않는다. 각 모듈은 자기 시작 클래스와 BC·어그리게이트를 등록한다. 공통 모듈을 추가할 때는 [CI 소비자 선택](../delivery/ci.py)과 [검증 사례](../delivery/tests/test_ci.py)도 함께 갱신한다.
+
+- `thymeleaf-kit`은 공통 정적 자원·템플릿과 UI 검사에 사용한다. 블로그·수집 플랫폼·독립 예제가 선택한다.
+- `postgres-test-support`는 PostgreSQL 전용 SQL을 검증한다. `h2-test-support`는 H2와 Flyway로 어댑터 테스트를 준비한다.
+- `admin-login`은 블로그와 수집 플랫폼의 공통 로그인 동작을 연결한다. 두 앱은 `loginTestContracts` 산출물을 `testImplementation`으로만 추가한다. 각 앱이 시계·잠금 상태·보안 체인을 따로 만든다.
 - `react-vite`는 `frontend/`의 고정 lockfile과 `pnpm check`를 사용해 `dist/`를 만들고 `bootJar`의 정적 자산으로 포함한다.
 - `kotlin-cli`는 독립 `cli` 하위 프로젝트를 등록하고 앱의 `check`에서 CLI `check`를 실행한다. CLI의 `check`에는 단위 테스트와 설치본 실행이 포함된다.
 
-Agent Docs는 `react-vite`와 `kotlin-cli`를 선택한다. [React 빌드](../apps/agent-docs/docs/frontend-architecture.md#명령) · [CLI 독립 설치](../apps/agent-docs/cli/README.md)
+Agent Docs는 `react-vite`·`kotlin-cli`·`h2-test-support`를 선택한다. [React 빌드](../apps/agent-docs/docs/frontend-architecture.md#명령) · [CLI 독립 설치](../apps/agent-docs/cli/README.md)

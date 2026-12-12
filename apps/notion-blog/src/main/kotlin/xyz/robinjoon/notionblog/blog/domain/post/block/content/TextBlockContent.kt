@@ -7,34 +7,86 @@ import xyz.robinjoon.notionblog.blog.domain.post.block.style.ColorToken
 sealed interface TextBlockContent : BlockContent {
     val richText: List<InlineContent>
 
-    data class Paragraph(
+    @ConsistentCopyVisibility
+    data class Paragraph private constructor(
         override val richText: List<InlineContent>,
-    ) : TextBlockContent
+    ) : TextBlockContent {
+        constructor(richText: Collection<InlineContent>) : this(java.util.List.copyOf(richText))
 
-    data class Heading(
+        fun copy(richText: Collection<InlineContent> = this.richText): Paragraph = Paragraph(richText)
+    }
+
+    @ConsistentCopyVisibility
+    data class Heading private constructor(
         val level: HeadingLevel,
         override val richText: List<InlineContent>,
-        val isToggleable: Boolean = false,
-    ) : TextBlockContent
+        val isToggleable: Boolean,
+    ) : TextBlockContent {
+        constructor(
+            level: HeadingLevel,
+            richText: Collection<InlineContent>,
+            isToggleable: Boolean = false,
+        ) : this(level, java.util.List.copyOf(richText), isToggleable)
 
-    data class Quote(
+        fun copy(
+            level: HeadingLevel = this.level,
+            richText: Collection<InlineContent> = this.richText,
+            isToggleable: Boolean = this.isToggleable,
+        ): Heading = Heading(level, richText, isToggleable)
+    }
+
+    @ConsistentCopyVisibility
+    data class Quote private constructor(
         override val richText: List<InlineContent>,
-    ) : TextBlockContent
+    ) : TextBlockContent {
+        constructor(richText: Collection<InlineContent>) : this(java.util.List.copyOf(richText))
 
-    data class Toggle(
+        fun copy(richText: Collection<InlineContent> = this.richText): Quote = Quote(richText)
+    }
+
+    @ConsistentCopyVisibility
+    data class Toggle private constructor(
         override val richText: List<InlineContent>,
-    ) : TextBlockContent
+    ) : TextBlockContent {
+        constructor(richText: Collection<InlineContent>) : this(java.util.List.copyOf(richText))
 
-    data class Callout(
+        fun copy(richText: Collection<InlineContent> = this.richText): Toggle = Toggle(richText)
+    }
+
+    @ConsistentCopyVisibility
+    data class Callout private constructor(
         override val richText: List<InlineContent>,
         val icon: BlockIcon?,
-    ) : TextBlockContent
+    ) : TextBlockContent {
+        constructor(
+            richText: Collection<InlineContent>,
+            icon: BlockIcon?,
+        ) : this(java.util.List.copyOf(richText), icon)
 
-    data class Code(
+        fun copy(
+            richText: Collection<InlineContent> = this.richText,
+            icon: BlockIcon? = this.icon,
+        ): Callout = Callout(richText, icon)
+    }
+
+    @ConsistentCopyVisibility
+    data class Code private constructor(
         override val richText: List<InlineContent>,
         val language: String,
-        val caption: List<InlineContent> = emptyList(),
+        val caption: List<InlineContent>,
     ) : TextBlockContent {
+        constructor(
+            richText: Collection<InlineContent>,
+            language: String,
+            caption: Collection<InlineContent> = emptyList(),
+        ) : this(java.util.List.copyOf(richText), language, java.util.List.copyOf(caption))
+
+        fun copy(
+            richText: Collection<InlineContent> = this.richText,
+            language: String = this.language,
+            caption: Collection<InlineContent> = this.caption,
+        ): Code = Code(richText, language, caption)
+
         init {
             require(language.isNotBlank()) { "code language must not be blank" }
         }

@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.at
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.document
-import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.revisionOf
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.application.model.GuideCandidate
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
@@ -21,14 +20,12 @@ class ExposedSpaceGuideCatalogTest {
 
     @Test
     fun `a guide document is read with its space, title, path, and whether it is in the trash`() {
-        val documents = ExposedDocumentRepository()
-        val docs = database.inTransaction { ExposedSpaceRepository().add(space("docs")) }
+        val docs = database.inTransaction { insertSpace(space("docs")) }
         val guide = document(docs.id, "guide", emptyList())
         val old = document(docs.id, "old-guide", emptyList())
-        database.inTransaction { documents.add(guide, revisionOf(guide)) }
-        database.inTransaction { documents.add(old, revisionOf(old)) }
+        database.inTransaction { insertDocument(guide) }
         val trashed = requireNotNull(old.trash(at.plusSeconds(5)))
-        database.inTransaction { documents.update(trashed, revisionOf(trashed), amended = false) }
+        database.inTransaction { insertDocument(trashed) }
         val missing = DocumentId(UUID.randomUUID())
 
         val found = database.inTransaction { catalog.find(setOf(guide.id, old.id, missing)) }

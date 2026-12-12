@@ -16,10 +16,16 @@ JDK 25를 선택하고 저장소 **루트**에서 실행한다.
 ./gradlew :apps:notion-blog:build
 ./gradlew :apps:scraping-platform:build
 ./gradlew :apps:agent-docs:build
+./gradlew :apps:agent-docs:cli:check
+./gradlew :samples:architecture:build
 ./gradlew build
 ```
 
-앱별 빌드는 검사·테스트·REST Docs를 실행하고 `apps/<id>/build/libs/application.jar`를 만든다. 루트 빌드는 세 앱과 공통 모듈을 검증한다. CLI 설치만 하려면 `./gradlew :apps:agent-docs:cli:installDist`를 실행한다. [CI와 이미지 검증](docs/verification.md) · [adocs 사용법](apps/agent-docs/cli/README.md)
+앱별 빌드는 검사·테스트·REST Docs를 실행하고 `apps/<id>/build/libs/application.jar`를 만든다. 루트 빌드는 세 앱·CLI·예제·공통 모듈과 `build-logic`을 검증한다. CLI 설치만 하려면 `./gradlew :apps:agent-docs:cli:installDist`를 실행한다. [CI와 이미지 검증](docs/verification.md) · [adocs 사용법](apps/agent-docs/cli/README.md)
+
+## 독립 실행
+
+[로컬 동시 실행](docs/verification.md#로컬-동시-실행)에서 앱별 포트·작업 디렉터리·DB 설정을 확인한다. [할 일·주문·재고 예제](samples/architecture/README.md#실행)는 운영 이미지와 배포 목록에서 제외한다.
 
 ## 작업 시작
 

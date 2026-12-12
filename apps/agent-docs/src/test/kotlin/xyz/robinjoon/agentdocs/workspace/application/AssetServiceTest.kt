@@ -25,6 +25,8 @@ import xyz.robinjoon.agentdocs.workspace.application.model.VerifiedImage
 import xyz.robinjoon.agentdocs.workspace.application.model.VerifiedScene
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.application.port.input.AssetNotFoundException
+import xyz.robinjoon.agentdocs.workspace.application.port.input.PermissionDeniedException
+import xyz.robinjoon.agentdocs.workspace.application.port.input.SpaceNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.output.AssetRepository
 import xyz.robinjoon.agentdocs.workspace.application.port.output.AssetStore
 import xyz.robinjoon.agentdocs.workspace.application.port.output.ImageVerifier
@@ -42,6 +44,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetId
 import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetMediaType
 import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetOrigin
 import xyz.robinjoon.agentdocs.workspace.domain.asset.InvalidAssetException
+import xyz.robinjoon.agentdocs.workspace.domain.document.ChangeSource
 import java.util.UUID
 
 class AssetServiceTest {
@@ -72,6 +75,19 @@ class AssetServiceTest {
 
         assertThat(asset.content).isEqualTo(content)
         assertThat(asset.origin).isEqualTo(AssetOrigin("flow.png", null, owner, now))
+    }
+
+    @Test
+    fun `MCP uploads require current edit rights even with delegated global library management`() {
+        val file = UploadedFile("flow.png", "image/png", png)
+        val reduced = agentAccess(Permission.COMMENT, setOf(spaceId)).copy(globalLibraryDelegated = true)
+        val removed = agentAccess(Permission.EDIT, emptySet())
+
+        assertThatThrownBy { service.upload(context(reduced, ChangeSource.MCP), space.slug, file) }
+            .isInstanceOf(PermissionDeniedException::class.java)
+            .hasMessage("uploading files needs edit permission")
+        assertThatThrownBy { service.upload(context(removed, ChangeSource.MCP), space.slug, file) }
+            .isInstanceOf(SpaceNotFoundException::class.java)
     }
 
     @Test

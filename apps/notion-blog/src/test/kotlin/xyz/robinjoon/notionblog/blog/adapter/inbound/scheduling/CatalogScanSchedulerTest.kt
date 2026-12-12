@@ -9,6 +9,8 @@ import org.springframework.boot.test.system.CapturedOutput
 import org.springframework.boot.test.system.OutputCaptureExtension
 import xyz.robinjoon.notionblog.blog.application.model.CatalogSynchronization
 import xyz.robinjoon.notionblog.blog.application.port.input.SynchronizeCatalogUseCase
+import xyz.robinjoon.notionblog.support.assertSynchronizationFailure
+import java.util.UUID
 
 @ExtendWith(OutputCaptureExtension::class)
 class CatalogScanSchedulerTest {
@@ -26,12 +28,12 @@ class CatalogScanSchedulerTest {
 
     @Test
     fun `a failed scan is isolated and logged without its message`(output: CapturedOutput) {
-        every { catalogService.synchronize() } throws IllegalStateException("token=do-not-log")
+        val secret = "token=${UUID.randomUUID()}"
+        every { catalogService.synchronize() } throws IllegalStateException(secret)
 
         scheduler.scan()
 
-        assertThat(output.out + output.err)
-            .contains("targetKind=CATALOG", "errorType=IllegalStateException")
-            .doesNotContain("token=do-not-log")
+        output.assertSynchronizationFailure("CATALOG", "IllegalStateException")
+        assertThat(output.all).doesNotContain(secret)
     }
 }

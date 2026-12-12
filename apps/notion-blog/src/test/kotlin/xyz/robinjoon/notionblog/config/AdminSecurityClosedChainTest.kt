@@ -41,6 +41,7 @@ class AdminSecurityClosedChainTest
 
         @Test
         fun `public pages stay readable`() {
+            mockMvc.perform(get("/")).andExpect(status().isOk)
             mockMvc.perform(get("/probe")).andExpect(status().isOk)
         }
 
@@ -78,6 +79,7 @@ class AdminSecurityOverLongPasswordChainTest
 
         @Test
         fun `public pages stay readable`() {
+            mockMvc.perform(get("/")).andExpect(status().isOk)
             mockMvc.perform(get("/probe")).andExpect(status().isOk)
         }
     }
