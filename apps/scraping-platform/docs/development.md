@@ -27,14 +27,14 @@
 - API 변경과 함께 REST Docs 필드 설명을 수정하고 `src/docs/asciidoc/index.adoc`에 생성 스니펫을 연결한다.
 - HTTP 상세를 README·개발 가이드에 재작성하지 않는다. 업무 규칙은 [홈랩 어댑터](ddd-architecture.md#홈랩-어댑터)에서 관리한다.
 - `build/generated-snippets`와 `build/docs/asciidoc/index.html`을 직접 편집하지 않는다.
-- 생성 문서는 전체 빌드가 만든 `build/docs/asciidoc/index.html`과 `application.jar`의 `BOOT-INF/classes/static/docs/index.html`로 확인한다. 화면으로 볼 때는 `ADMIN_USERNAME`, `ADMIN_PASSWORD`를 일회용 값으로 설정하고 `java -jar apps/scraping-platform/build/libs/application.jar`로 실행해 `http://localhost:8080/docs/index.html`만 열어 로그인하고 `bootRun`을 사용하지 않는다. 자격을 설정하지 않으면 `/docs/**`는 [403](frontend.md#관리자-자격과-닫힘-동작)이다. 이 확인은 HTTP 업무 시나리오 검증이 아니다.
+- 생성 문서는 전체 빌드가 만든 `build/docs/asciidoc/index.html`과 `application.jar`의 `BOOT-INF/classes/static/docs/index.html`로 확인한다. 화면으로 볼 때는 `ADMIN_USERNAME`, `ADMIN_PASSWORD`를 일회용 값으로 설정하고 `(cd apps/scraping-platform && java -jar build/libs/application.jar)`로 실행해 `http://localhost:8080/docs/index.html`만 열어 로그인하고 `bootRun`을 사용하지 않는다. 자격을 설정하지 않으면 `/docs/**`는 [403](frontend.md#관리자-자격과-닫힘-동작)이다. 이 확인은 HTTP 업무 시나리오 검증이 아니다.
 
 ## 스키마 변경
 
 - `src/main/resources/db/migration`의 마지막 버전 다음 번호로 `V<번호>__describe_change.sql`을 추가한다. 배포된 마이그레이션은 수정하지 않는다.
 - Flyway로 업무 스키마 DDL을 적용하고 `spring.exposed.generate-ddl=false`를 유지한다. 홈랩에서 관리자가 정의한 출력 테이블은 [전용 출력 스키마](ddd-architecture.md#홈랩-어댑터)에 실행 설정과 같은 트랜잭션으로 만든다.
 - 기존 데이터 변환·새 제약의 테스트 작성 여부와 방식은 [테스트 범위](#테스트-범위)를 따른다. 여러 저장 작업에는 [트랜잭션 계약](ddd-architecture.md#트랜잭션)을 적용한다.
-- 운영 V1~V8의 순서·내용·체크섬과 기존 데이터는 보존한다. 예제를 분리해도 빈 DB에서는 V1부터 적용하며 V8까지 적용한 DB에 같은 이력을 재실행하면 적용 건수가 0이어야 한다. V1~V3에서 V4로 업그레이드할 때 기존 주문의 SKU·수량과 조회·취소 동작을 보존한다. 과거 주문에서 Offer를 자동 생성하지 않는다.
+- [ScrapingMigrationTest](../src/test/kotlin/com/example/template/config/ScrapingMigrationTest.kt)에서 빈 DB에 V1~V8이 순서대로 적용되고 체크섬이 일치하는지 확인한다. 같은 이력을 재실행할 때 적용 건수는 0건이고 과거 예제와 수집 데이터가 모두 남아야 한다. 주문의 V3에서 V4로의 변환 검증은 [독립 예제](../../../samples/architecture/README.md#검증)에서 수행한다.
 - 배포하지 않은 과거 이벤트 초안 V2~V5를 적용한 개인 개발 DB에서 체크섬·스키마 충돌이 나면 필요한 데이터를 백업한 뒤 해당 DB만 다시 만든다. 자동 초기화하지 않는다.
 
 ## 실행과 검증
@@ -50,6 +50,7 @@ java -version
 
 - 도메인·유스케이스: `./gradlew :apps:scraping-platform:test --tests '*HomelabAdapterTest'`처럼 대상 테스트를 지정한다.
 - RDB 어댑터: `./gradlew :apps:scraping-platform:test --tests '*ExposedDeliveryStoreTest'`처럼 대상 어댑터 테스트를 지정한다.
+- 수집과 예제 분리 시 `./gradlew :apps:scraping-platform:test --tests '*ScrapingMigrationTest' --tests '*ScrapingRoutesTest' --tests '*AdminSecurityFilterChainTest*'`로 DB 이력·핸들러 제거·관리 경로 차단을 함께 확인한다.
 - HTTP·문서 검증에는 `./gradlew :apps:scraping-platform:test --tests '*ApiDocumentationTest' --tests '*HomelabIngestServletTest'`를 쓴다.
 - 형식: 수정은 `./gradlew :apps:scraping-platform:ktlintFormat`, 확인은 `./gradlew :apps:scraping-platform:ktlintCheck`.
 - 검사 규칙: `./gradlew :apps:scraping-platform:detektMain :apps:scraping-platform:detektTest`, `./gradlew :platform:quality-rules:test`. [검사기 지침](../../../docs/quality-maintenance.md)의 회귀 범위도 확인한다.

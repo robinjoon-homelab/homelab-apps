@@ -1,10 +1,10 @@
 # 수집 플랫폼의 업무 경계
 
-[공통 아키텍처](../../../docs/architecture.md)와 [개발 지침](development.md)을 적용한다. [등록 목록](../src/test/kotlin/com/example/template/architecture/HexagonalArchitectureTest.kt)에 `homelab` BC와 `adapter.HomelabAdapter` 루트만 둔다.
+[공통 아키텍처](../../../docs/architecture.md)와 [개발 지침](development.md)을 적용한다. [등록 목록](../src/test/kotlin/com/example/template/architecture/HexagonalArchitectureTest.kt)에 `homelab` BC와 `adapter.HomelabAdapter` 루트만 둔다. [단일 루트·여러 루트·BC 분류 사례](../../../samples/architecture/README.md#분류-사례)는 독립 예제에서 확인한다.
 
 ## 홈랩 어댑터
 
-- `homelab`은 HTTP 수신 설정·변환·PostgreSQL 전달을 소유한다. `adapter.HomelabAdapter` 한 루트가 실행 상태와 현재 포함 최근 5개의 설정을 보관한다.
+- HTTP 수신·변환·PostgreSQL 전달은 접수 시점의 같은 실행 설정을 따르므로 `homelab`에 둔다. 어댑터의 활성 상태와 설정은 함께 확정하므로 `HomelabAdapter`가 현재 버전을 포함해 최근 5개를 보관한다. 이미 접수한 요청의 전달과 이력은 설정 보존 기간에 묶지 않는다.
 - 저장·복원·상태 변경은 현재 어댑터 행을 잠근다. 유효한 설정과 고유한 수신 경로를 한 트랜잭션에서 확정한다. 새 어댑터는 비활성 v1이다. 변경된 설정 저장·복원만 버전을 증가시키며, 실패 시 이전 상태 및 설정으로 계속 실행한다.
 - 수신 시작 시 저장된 활성 설정을 한 번 읽는다. 스키마·변환·매핑 성공 후 업무 DB의 독립 전달 대기열에 계산한 행과 대상 설정을 커밋하면 접수한다. 설정 이력에서 제거된 버전의 요청도 저장된 행과 대상으로 전달한다.
 - 외부 PostgreSQL은 INSERT 성공 이후 대기열에서 제거한다. 두 저장소의 독립 커밋으로 INSERT 이후 연결이 끊기면 중복 기록이 생길 수 있다. 앱 PostgreSQL 출력은 업무 DB의 같은 트랜잭션에서 INSERT하고 대기열 행을 제거한다. 대기 행을 잠그고 건마다 별도 트랜잭션을 사용해 실패한 PostgreSQL 문장이 다음 전달까지 막지 않도록 한다. 두 출력 모두 실패하면 30초 뒤 재시도한다.
@@ -18,7 +18,7 @@
 
 - `AdapterService`는 설정을 변경할 때 쓰기 트랜잭션을 연다. `IngestService`는 활성 설정 조회, 트랜잭션 밖의 변환과 매핑, 대기열 접수의 경계를 구분한다.
 - `DeliveryTransactions`는 건별 전달과 재시도를, `RequestHistoryTransactions`는 이력 등록과 결과 변경을 맡는다. 이력 등록은 `READ_COMMITTED`에서 실행한다.
-- [기존 Flyway V1~V8](../src/main/resources/db/migration)을 그대로 적용한다. 과거 예제 테이블과 데이터는 유지하고 수집 업무에서 읽거나 변경하지 않는다.
+- [기존 Flyway V1~V8](../src/main/resources/db/migration)을 그대로 적용한다. 과거 예제 테이블과 데이터는 유지하고 수집 업무에서 읽거나 변경하지 않는다. [이력 보존 검증](development.md#스키마-변경)을 따른다.
 
 ## 조립과 HTTP 경계
 

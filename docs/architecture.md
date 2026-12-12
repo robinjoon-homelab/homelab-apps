@@ -1,8 +1,16 @@
 # 서버 아키텍처와 업무 경계
 
-각 Spring 서버는 독립적으로 빌드·실행·배포한다. 업무 코드·HTTP·스키마·Flyway 이력·테스트 데이터는 각 앱이 소유한다. 다른 앱의 코드·산출물에 의존하거나 스키마를 직접 읽고 쓰지 않는다. CLI도 서버 구현에 의존하지 않는다.
+세 운영 서버는 독립적으로 빌드·실행·배포한다. 업무 코드·HTTP·스키마·Flyway 이력·테스트 데이터는 각 앱이 소유한다. 다른 앱의 코드·산출물에 의존하거나 스키마를 직접 읽고 쓰지 않는다. CLI도 서버 구현에 의존하지 않는다.
 
 앱별 선택 근거와 실패·일관성 계약은 [블로그](../apps/notion-blog/docs/ddd-architecture.md), [수집 플랫폼](../apps/scraping-platform/docs/ddd-architecture.md), [Agent Docs](../apps/agent-docs/docs/ddd-architecture.md)에서 확인한다. 공통 검사기가 허용하는 범위로 앱의 규칙을 넓히지 않는다.
+
+## 빌드와 실행 경계
+
+- [운영 앱 등록부](../delivery/apps.json)는 서버와 선택한 CLI를 등록한다. [Gradle 설정](../settings.gradle.kts)은 [모듈 역할](../build-logic/src/main/kotlin/homelab/ModuleRegistry.kt)에 따라 공통 모듈과 예제를 별도로 등록한다. 운영 앱과 예제 모두 `homelab.spring-app`으로 구조 검사를 적용한다. `architecture-tests`를 선택 기능에 넣지 않는다.
+- [아키텍처 예제](../samples/architecture/README.md)는 `Role.SAMPLE`로 `thymeleaf-kit`을 사용한다. 운영 앱과 예제 사이에 양방향으로 소스·리소스·테스트·산출물 의존을 두지 않는다. [예제의 고정 SQL 사본](../samples/architecture/README.md#검증)은 전용 H2에만 적용한다. 정상 업무 예제와 [검사기 반례](quality-maintenance.md#fixture-규약)를 구분한다.
+- 공통 모듈에서 앱이나 예제를 참조하지 않는다. 테스트 지원은 테스트 구성에, 품질 규칙은 분석 도구 구성에만 둔다. 다른 프로젝트의 출력 폴더나 로컬 JAR로 우회하지 않는다. 단독 빌드에서 다른 앱과 예제의 컴파일·테스트·패키징이 실행되지 않는지 확인한다.
+- 직접 선택한 버전은 [카탈로그](../gradle/libs.versions.toml)에서 관리한다. [서버 플랫폼](../platform/server-versions/build.gradle.kts)은 Boot BOM과 공통 버전 제약을 제공한다. 라이브러리 포함 여부는 서버 관례와 앱별 기능으로 결정한다. CLI는 자체 의존성만 선택한다.
+- 버전을 바꾸면 모듈별 `compileClasspath`·`runtimeClasspath`·`testCompileClasspath`·`testRuntimeClasspath`와 실행 JAR 또는 설치본을 비교한다. 요청과 선택 버전 차이는 `dependencyInsight`로 확인한다. 런타임과 테스트 런타임 잠금 파일은 Gradle로 갱신하고 직접 편집하지 않는다.
 
 ## 새 기능을 분류하는 절차
 

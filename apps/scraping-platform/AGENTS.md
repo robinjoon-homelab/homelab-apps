@@ -8,7 +8,7 @@
 
 - **애플리케이션 코드 변경.** [기능 변경](docs/development.md#기능-변경), [패키지·의존 규칙과 빈 조립](../../docs/architecture.md#패키지-배치), [코드 품질](../../docs/code-quality.md)을 확인한다.
 - **모델·업무 규칙·일관성 변경.** [공통 경계 선정](../../docs/architecture.md#새-기능을-분류하는-절차), [수집 플랫폼 업무 규칙](docs/ddd-architecture.md#홈랩-어댑터), [트랜잭션 계약](docs/ddd-architecture.md#트랜잭션)을 확인한다.
-- **HTTP 계약 변경:** [API 변경](docs/development.md#api-변경). 정확한 요청·응답은 REST Docs 테스트와 생성 문서에서 확인한다.
+- **HTTP 계약 변경.** [조립과 HTTP 경계](docs/ddd-architecture.md#조립과-http-경계)와 [API 변경](docs/development.md#api-변경)을 확인한다. 수신 서블릿과 관리 API의 [검증 대상](docs/development.md#테스트-범위)을 구분한다.
 - **화면 변경:** [화면 지침](docs/frontend.md).
 - **테스트 작성·변경.** [공개 동작과 허용 범위](../../docs/testing.md)와 [앱별 검증](docs/development.md#테스트-범위)을 적용한다.
 - **DB 변경:** [스키마 변경](docs/development.md#스키마-변경). 기존 데이터와 배포된 마이그레이션을 보존한다.

@@ -7,6 +7,7 @@
 | 블로그 동작·HTTP·화면·DB | [블로그 AGENTS.md](apps/notion-blog/AGENTS.md) |
 | 수집 어댑터·저장·처리 이력 | [수집 플랫폼 AGENTS.md](apps/scraping-platform/AGENTS.md) |
 | 문서 서버·React 화면·adocs CLI | [Agent Docs AGENTS.md](apps/agent-docs/AGENTS.md) |
+| 할 일·주문·판매·재고 예제 | [예제 실행과 검증](samples/architecture/README.md) · [공통 아키텍처](docs/architecture.md) |
 | 경계·역할·일관성, 코드·테스트 기준과 예외 | [공통 아키텍처](docs/architecture.md) · [코드 품질](docs/code-quality.md) · [공개 동작에 따른 테스트 범위](docs/testing.md) |
 | 검사 규칙·fixture·빌드 연결 | [검사기 유지보수](docs/quality-maintenance.md) |
 | CI·이미지 검증·앱 등록 | [루트 빌드](README.md#빌드) · [CI와 새 앱](docs/verification.md) · [운영 원본](docs/provenance.md) |
@@ -28,7 +29,7 @@
 
 ## 완료와 보고
 
-안내 문서만 고쳤으면 루트의 `python3 delivery/ci.py check-docs`로 상대 경로를 확인하고 바뀐 제목 링크도 대조한다. 앱 동작을 바꾸면 관련 테스트를 먼저 실행하고 앱 단위 빌드를 확인한다. 공통 변경은 루트 `./gradlew build`로 검증한다. 자동 포맷 이후 diff까지 확인하고 실제 실행 결과를 보고한다.
+안내 문서만 고쳤으면 루트의 `python3 delivery/ci.py check-docs`로 상대 경로를 확인하고 바뀐 제목 링크도 대조한다. 앱 동작을 바꾸면 관련 테스트를 먼저 실행하고 앱 단위 빌드를 확인한다. 예제는 `./gradlew :samples:architecture:build`, 공통 변경은 루트 `./gradlew build`로 검증한다. 자동 포맷 이후 diff까지 확인하고 실제 실행 결과를 보고한다.
 
 최종 보고는 한국어로 짧게 작성하며 다음 증거를 남긴다.
 
