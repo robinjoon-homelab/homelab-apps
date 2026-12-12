@@ -1,6 +1,6 @@
 # 품질 검사 유지보수
 
-detekt 설정·Gradle 검사 연결·사용자 정의 규칙·ArchUnit 검사기·fixture·UI 검사기를 바꿀 때 읽는다. [코드 품질 규칙](code-quality.md) · [블로그 경계](../apps/notion-blog/docs/ddd-architecture.md) · [수집 플랫폼 경계](../apps/scraping-platform/docs/ddd-architecture.md) · [공통 검증](verification.md)
+detekt 설정·Gradle 검사 연결·사용자 정의 규칙·ArchUnit 검사기·fixture·UI 검사기를 바꿀 때 읽는다. [코드 품질 규칙](code-quality.md) · [블로그 경계](../apps/notion-blog/docs/ddd-architecture.md) · [수집 플랫폼 경계](../apps/scraping-platform/docs/ddd-architecture.md) · [Agent Docs 경계](../apps/agent-docs/docs/ddd-architecture.md) · [공통 검증](verification.md)
 
 ## 변경 원칙
 
@@ -10,8 +10,8 @@ detekt 설정·Gradle 검사 연결·사용자 정의 규칙·ArchUnit 검사기
 
 ## detekt와 빌드 연결
 
-- detekt는 **`2.0.0-alpha.6`으로 고정**한다. [버전 카탈로그](../gradle/libs.versions.toml)와 [앱 플러그인](../build-logic/src/main/kotlin/homelab.spring-app.gradle.kts)의 `toolVersion`, [규칙 모듈](../platform/quality-rules/build.gradle.kts)의 detekt 버전을 함께 확인하고, 업그레이드하면 JDK 25·Kotlin 호환성과 사용자 정의 규칙 회귀를 확인한다.
-- `config.validation`, `warningsAsErrors`, `ignoreFailures=false`를 유지하고 관례 기반 baseline을 쓰지 않는다. 블로그는 `failOnSeverity=Warning`으로 `LargeClass`를 포함한 warning 이상에서 실패한다. 수집 플랫폼은 `failOnSeverity=Error`로 `LargeClass` warning을 리뷰 신호로 둔다.
+- detekt는 **`2.0.0-alpha.6`으로 고정**한다. [버전 카탈로그](../gradle/libs.versions.toml)와 [품질 플러그인](../build-logic/src/main/kotlin/homelab.quality.gradle.kts)의 `toolVersion`, [규칙 모듈](../platform/quality-rules/build.gradle.kts)의 detekt 버전을 함께 확인하고, 업그레이드하면 JDK 25·Kotlin 호환성과 사용자 정의 규칙 회귀를 확인한다.
+- `config.validation`, `warningsAsErrors`, `ignoreFailures=false`를 유지하고 관례 기반 baseline을 쓰지 않는다. 블로그는 `failOnSeverity=Warning`으로 `LargeClass`를 포함한 warning 이상에서 실패한다. 수집 플랫폼·Agent Docs는 `failOnSeverity=Error`로 `LargeClass` warning을 리뷰 신호로 둔다.
 - `NestedBlockDepth`·`TooManyFunctions`는 끈 상태로 둔다.
 - 강제 규칙·허용 예외를 바꾸면 [`ForbiddenSuppress`](../config/detekt/detekt.yml) 목록과 [억제 정책](code-quality.md#예외와-억제)을 함께 확인한다. 별도 Kotlin 소스 검사기를 추가하지 않는다.
 - `test`·`check`는 `detektMain`·`detektTest`와 규칙 fixture 테스트를 실행하고, 공개 `detekt`도 두 타입 분석을 포함한다. 타입 분석 없는 기본 태스크로 되돌리지 않는다.
@@ -26,11 +26,13 @@ detekt 설정·Gradle 검사 연결·사용자 정의 규칙·ArchUnit 검사기
 detekt는 분석 전에 컴파일된 규칙 JAR를 플러그인으로 읽으므로 사용자 정의 규칙을 앱 소스와 분리한 `:platform:quality-rules` 모듈에서 먼저 빌드한다. 빌드 전용 모듈이며 앱 계층이 아니고 실행 JAR에 포함되지 않는다.
 
 - 앱 detekt는 `src/main`·`src/test`를 검사한다. `quality-rules`에는 자기 detekt를 적용하지 않고 ktlint·fixture 테스트를 적용하며, 전체 `build`가 이 테스트를 포함한다.
-- `CleanCodeRuleSetProvider`가 `clean-code` 규칙 `LogicalNestingDepth`·`NoMutableCollectionExposure`·`MaximumFunctionLength`를 등록한다. 동작은 [코드 품질 규칙](code-quality.md)의 조건과 맞추고 조건마다 회귀 fixture를 유지한다.
+- `CleanCodeRuleSetProvider`가 `clean-code` 규칙 `LogicalNestingDepth`·`NoMutableCollectionExposure`·`MaximumFunctionLength`·`ConsoleProtocolBoundary`를 등록한다. 동작은 [코드 품질 규칙](code-quality.md)의 조건과 맞추고 조건마다 회귀 fixture를 유지한다.
+
+- `ConsoleProtocolBoundary`는 호출·참조·재정의를 검사한다. CLI 허용 범위는 [콘솔 프로토콜 경계](code-quality.md#cli-콘솔-프로토콜-경계)와 [CLI 검사 설정](../apps/agent-docs/cli/detekt.yml)에 둔다. 서버, 오버로드, 스트림, 별칭, 지역 함수·람다와 메서드 참조의 위반 fixture를 유지한다.
 
 ## UI 검사기
 
-검사 대상과 예외는 [블로그 화면](../apps/notion-blog/docs/frontend.md#검사-규칙)과 [수집 플랫폼 화면](../apps/scraping-platform/docs/frontend.md#검사-규칙)을 따른다. 다음 키트 파일은 저장소 루트의 `platform/thymeleaf-kit/` 기준이다.
+검사 대상과 예외는 [블로그 화면](../apps/notion-blog/docs/frontend.md#검사-규칙)과 [수집 플랫폼 화면](../apps/scraping-platform/docs/frontend.md#검사-규칙)을 따른다. Agent Docs의 검사와 도구 버전은 [React 프런트엔드](../apps/agent-docs/docs/frontend-architecture.md#명령)를 따른다. 다음 키트 파일은 저장소 루트의 `platform/thymeleaf-kit/` 기준이다.
 
 - 린트 규칙을 바꾸면 `src/test/ui/lint-rules.test.mjs`의 정상·위반·경계 사례를 함께 고친다.
 - Thymeleaf 원본 규칙을 바꾸면 `ThymeleafSourceRulesTest`의 정상·위반·경계 사례를 함께 고친다.
@@ -44,7 +46,7 @@ detekt는 분석 전에 컴파일된 규칙 JAR를 플러그인으로 읽으므�
 
 공용 규칙과 Java·Kotlin fixture는 [platform/architecture-tests](../platform/architecture-tests)에 있다. 앱의 `HexagonalArchitectureTest`는 소유 패키지와 허용 목록을 선언하고 자기 운영 클래스에 검사기를 적용한다.
 
-- 공통 검사기에 앱 이름을 넣지 않는다. 앱별 값은 `ArchitectureRules`의 루트 패키지·시작 클래스명(블로그 `BlogApplication`, 수집 플랫폼 `TemplateApplication`)·추가 운영 타입 인자로 전달한다.
+- 공통 검사기에 앱 이름을 넣지 않는다. 앱별 값은 `ArchitectureRules`의 루트 패키지·시작 클래스명(블로그 `BlogApplication`, 수집 플랫폼 `TemplateApplication`, Agent Docs `AgentDocsApplication`)·추가 운영 타입 인자로 전달한다.
 - **새 규칙은 해당 `all()`에도 포함한다.**
 
 | 구성 | 책임 |
@@ -57,10 +59,10 @@ detekt는 분석 전에 컴파일된 규칙 JAR를 플러그인으로 읽으므�
 ### 패키지 해석과 범용 레이아웃
 
 - 패키지를 `<root>.[feature...].<layer>.[role/implementation...]`로 해석하고 첫 `domain`·`application`·`adapter`·`config`를 계층 시작으로 취급한다. 이 이름은 기능 이름으로 쓰지 않는다.
-- 공통 검사에서 계층 우선·다단계 기능 우선 구조를 검증한다. **두 앱은 최상위 BC만 허용**하며 각 앱의 패키지 배치를 따른다.
+- 공통 검사에서 계층 우선·다단계 기능 우선 구조를 검증한다. **세 앱은 최상위 BC만 허용**하며 각 앱의 패키지 배치를 따른다.
 - 포트 구현은 같은 기능이나 루트 공용 포트에 대해, 계층 뒤 경로가 포트의 역할 경로를 순서를 유지한 연속된 완전한 패키지 세그먼트로 포함하는지 검증한다. 구현 세그먼트는 앞뒤에 둘 수 있다.
 - 기능은 전체 경로로 비교한다. 하위 역할 없는 포트·루트 공용 포트의 허용은 각 앱의 역할과 위치를 따른다.
-- 입력 어댑터는 자기 기능·루트 공용 입력 포트와 역할을 맞춘다. 공통 검사에서는 애플리케이션 서비스의 다른 기능 입력 계약 호출을 허용하되, 두 앱에는 BC 검사도 함께 적용한다.
+- 입력 어댑터는 자기 기능·루트 공용 입력 포트와 역할을 맞춘다. 공통 검사에서는 애플리케이션 서비스의 다른 기능 입력 계약 호출을 허용하되, 세 앱에는 BC 검사도 함께 적용한다.
 - 어댑터는 기능 경로·방향·첫 그룹 단위로 격리한다. 하위 이름으로 공급자 경계를 추측하지 않는다.
 - 공통 검사는 다른 기능의 도메인 값·입력 계약·모델을 허용하고 서비스 구현·출력 포트·어댑터·설정을 금지한다. 공용 포트·`config`는 소유권 예외지만 계층·순수성 검사는 받는다. **이 허용을 현재 앱에 단독 적용하지 않는다.**
 - Kotlin companion·기본 구현 보조 클래스를 일반 구현과 구분한다. 포트의 데이터 계약·인터페이스 판정은 각 앱의 역할과 위치와 맞춘다.
@@ -89,7 +91,7 @@ detekt는 분석 전에 컴파일된 규칙 JAR를 플러그인으로 읽으므�
 
 ### BC 검사
 
-- 하위 기능은 등록 경로 중 가장 구체적인 BC에 귀속시킨다. 두 앱은 **모든 업무 기능·루트를 명시 목록과 대조**한다.
+- 하위 기능은 등록 경로 중 가장 구체적인 BC에 귀속시킨다. 세 앱은 **모든 업무 기능·루트를 명시 목록과 대조**한다.
 - BC 코어는 자기 BC·공용 타입만 사용한다. 같은 BC 내부와 어댑터·`config`·미등록 기능에도 공통·DDD 검사를 적용한다. 공용 애플리케이션·어댑터는 업무 기능 타입에 의존하지 않는다.
 - 함수 값·`invokedynamic` 람다·반사·인라인·value class 소거를 거친 의존, `config` 조립 내용, 업무 의미, 다른 BC 모델을 참조하는 어댑터는 각 앱의 BC 경계로 리뷰한다.
 - 새 전달 방식은 각 앱의 연동 계약과 검사를 함께 설계한다.

@@ -36,7 +36,9 @@ def requested_apps(apps, environment):
 def affects(app, apps, base, head):
     for path in ci.git_paths(base, head):
         parts = path.split("/", 2)
-        if len(parts) != 3 or parts[0] != "apps" or parts[1] not in apps or parts[1] == app:
+        if len(parts) != 3 or parts[0] != "apps" or parts[1] not in apps:
+            return True
+        if parts[1] == app and not ci.is_cli_path(apps[app], parts[2]):
             return True
     return False
 
@@ -127,8 +129,10 @@ def add_releases(plan, environment, read_tag, latest_main, read_run):
                 continue
             tag = read_tag(app, apps[app])
             if should_release(app, apps, operation, candidate, latest, tag, environment, read_run):
-                row = targets.setdefault(app, ci.verification_target(apps, app, candidate))
+                # The deployed tree may still lack server changes from an earlier push.
+                row = ci.verification_target(apps, app, candidate)
                 row["publish"] = True
+                targets[app] = row
                 releases.append({"app": app, "imageRepository": row["imageRepository"]})
         plan["targets"] = [targets[name] for name in sorted(targets)]
     plan["releases"] = releases

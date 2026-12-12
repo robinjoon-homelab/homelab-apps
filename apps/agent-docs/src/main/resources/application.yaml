@@ -1,0 +1,88 @@
+spring:
+  application:
+    name: agent-docs
+  threads:
+    virtual:
+      enabled: true
+  main:
+    keep-alive: true
+  datasource:
+    url: ${DB_URL:jdbc:h2:file:./data/application;DB_CLOSE_ON_EXIT=FALSE}
+    username: ${DB_USERNAME:sa}
+    password: ${DB_PASSWORD:}
+    driver-class-name: ${DB_DRIVER:org.h2.Driver}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      connection-timeout: 30000
+  flyway:
+    enabled: true
+  exposed:
+    generate-ddl: false
+  mvc:
+    problemdetails:
+      enabled: true
+  # jar는 모든 항목에 같은 날짜를 찍는다. 그래서 Last-Modified를 쓰면 브라우저가 릴리스에서 지운 파일을 가리키는 예전
+  # index.html을 계속 쓸 수 있다. 대신 해시가 붙지 않은 정적 파일은 매번 다시 받는다.
+  web:
+    resources:
+      cache:
+        use-last-modified: false
+        cachecontrol:
+          no-cache: true
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 21MB
+  security:
+    oauth2:
+      client:
+        registration:
+          github:
+            client-id: ${GITHUB_CLIENT_ID:unset}
+            client-secret: ${GITHUB_CLIENT_SECRET:unset}
+            scope: read:user
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  # 앱 앞단에는 압축하는 곳이 없고, 흐름 문서의 JSON은 압축하면 몇 배로 줄어든다. 기본 MIME 목록은 JSON, HTML,
+  # 스크립트를 포함하지만 text/event-stream은 빠져 있어서 문서 이벤트는 여전히 생기는 즉시 나간다.
+  compression:
+    enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # metrics는 소유자만 볼 수 있다. 자세한 규칙은 SecurityConfig에 있다.
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+
+# owner는 모든 권한으로 로그인할 수 있는 GitHub 로그인 이름이며, 없으면 애플리케이션이 시작하지 않는다. members는
+# 로그인할 수 있지만 초대받은 스페이스만 본다. 소유자가 스페이스에 초대한 로그인 이름도 로그인할 수 있다. public-url은
+# MCP 클라이언트와 브라우저가 쓰는 주소다.
+agent-docs:
+  public-url: ${AGENT_DOCS_PUBLIC_URL:http://localhost:8080}
+  owner: ${AGENT_DOCS_OWNER:}
+  members: ${AGENT_DOCS_MEMBERS:}
+  assets:
+    store: ${AGENT_DOCS_ASSET_STORE:filesystem}
+    directory: ${AGENT_DOCS_ASSET_DIR:./data/assets}
+    s3:
+      bucket: ${AGENT_DOCS_S3_BUCKET:}
+      prefix: ${AGENT_DOCS_S3_PREFIX:}
+      endpoint: ${AGENT_DOCS_S3_ENDPOINT:}
+      region: ${AGENT_DOCS_S3_REGION:us-east-1}
+      access-key: ${AGENT_DOCS_S3_ACCESS_KEY:}
+      secret-key: ${AGENT_DOCS_S3_SECRET_KEY:}

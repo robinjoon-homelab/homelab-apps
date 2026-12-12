@@ -1,0 +1,1408 @@
+= Agent Docs API
+:doctype: book
+:toc: left
+:toclevels: 2
+:sectnums:
+:source-highlighter: highlight.js
+
+로컬 요청에서는 예시의 `https://docs.example.com`과 `http://localhost:8080`을 서버 주소로 바꿉니다.
+
+== 개요
+
+=== 호출 방법
+
+* *웹 앱*: GitHub 로그인 세션 쿠키로 부릅니다. GET이 아닌 요청은 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다.
+* *에이전트·스크립트*: `Authorization: Bearer <토큰>`으로 부릅니다. MCP OAuth로 받은 `adt_a_` 액세스 토큰이나 설정 화면에서 발급한 `adt_s_` 스크립트 토큰을 씁니다. Bearer 요청에는 CSRF 헤더가 필요 없습니다.
+* 토큰은 승인할 때 고른 스페이스와 범위(`read`, `comment`, `edit`)만 다룹니다. 허용되지 않은 스페이스의 자료는 없는 것처럼 404로 답합니다.
+* 로그인하지 않은 `/api/**`, `/mcp` 요청은 401이고, `WWW-Authenticate: Bearer resource_metadata="…", scope="read comment edit"` 헤더가 보호 리소스 메타데이터와 요청할 권한 범위를 알려 줍니다.
+* 연결 하나당 1분에 600번까지 부를 수 있습니다. 넘으면 429와 `Retry-After`(초)를 돌려줍니다.
+
+=== 오류 형식
+
+오류는 `application/problem+json`입니다. `code`는 기계가 읽는 값이고, `fix`는 에이전트가 스스로 고칠 수 있게 다음 행동을 알려 줍니다.
+
+[cols="1,1,3"]
+|===
+|HTTP |code |뜻
+
+|400 |invalid |요청 값이 규칙에 맞지 않음
+|401 |unauthenticated |로그인이나 토큰이 없음
+|403 |forbidden |연결 범위가 모자라거나 허용되지 않은 동작
+|404 |not_found |없거나 볼 수 없는 자료
+|404 |not_resolved |저장소·디렉터리에 맞는 스페이스를 찾지 못함. `candidates`를 함께 보냄
+|409 |conflict |다른 쪽이 먼저 고침. 블록 충돌이면 `conflicts`에 현재 블록을 보냄
+|409 |taken |이미 쓰는 주소나 경로
+|429 |rate_limited |요청이 너무 많음
+|500 |export_incomplete |첨부 원본이 없어 완전한 내보내기를 만들지 못함. 첫 실패 첨부와 `scanComplete: false`를 보냄
+|===
+
+=== 멱등 키
+
+네트워크가 끊겨 쓰기를 다시 보낼 때 같은 `opId`를 쓰면 처음 결과를 돌려주고 두 번 쓰지 않습니다. JSON 요청은 본문에, 일반 파일 업로드와 본문 없는 쓰기(열람 기록, 휴지통 이동·복원, 영구 삭제, 댓글 삭제)는 쿼리 파라미터에 `opId`를 넣습니다.
+
+=== 블록 형식
+
+문서 본문은 블록 배열입니다. 모든 블록은 `id`(서버가 준 ID, 새 블록은 10자 `[a-z0-9]`), `type`, `hash`(본문 마크다운의 해시. 보낼 때는 빼도 됨)를 가집니다. 글 안의 서식은 마크다운으로 적습니다: `**굵게**`, `*기울임*`, `~~취소선~~`, `` `코드` ``, `[글](https://…)`, 문서 링크 `[제목](doc:<문서 ID>)`, 줄바꿈 `<br>`, 멘션 `@login`.
+
+[cols="1,3"]
+|===
+|type |필드
+
+|heading |`level` 1~6, `text`
+|paragraph |`text`
+|listItem |`style`(bullet, numbered, task), `depth` 0~, `checked`(task), `text`
+|quote |`text`
+|callout |`kind`(note, tip, important, warning, caution), `text`
+|code |`language`, `code`
+|table |`columns[]`(`id`, `align`: none, left, center, right), `rows[]`(`id`, `cells[]`). 첫 행이 머리글
+|image |`assetId`, `alt`, `caption`
+|drawing |`svgAssetId`(정리한 SVG 첨부), `sceneAssetId`(Excalidraw 장면 첨부), `alt`(한 줄 500자 이하). 마크다운은 `![alt](asset:<svgAssetId> "excalidraw asset:<sceneAssetId>")`. <<drawing,손그림>> 참고
+|flowDesign |`design`에 v4의 모델 블록을 담습니다. <<flow-design,v4 디자인>> 참고
+|flowSettings |`frame`, `idPrefix`, `nextScreen`. <<flow-document,화면 흐름>> 참고
+|flowScreen |`screenId`, `name`, `entry`, `frame`, `frameW`, `frameH`, `desc`
+|flowElement |`kind`, `label`, `value`, `items`, `date`, `look`, `x`, `y`, `w`, `h`, `pinned`, `group`, `annotated`, `desc`, `actions`, `states`
+|divider |없음
+|===
+
+에이전트는 같은 본문을 *주석 마크다운*으로 읽고 씁니다. 블록마다 `<!-- b:<id> h:<hash> -->` 주석이 붙어 블록 ID와 해시를 알려 줍니다.
+
+=== 편집 연산
+
+`POST /api/documents/{id}/edits`와 MCP `docs_edit`은 블록 단위 연산 목록을 한 번에 적용합니다. 하나라도 실패하면 아무것도 바꾸지 않습니다. `ifHash`는 읽을 때 받은 블록 해시이고, 그 뒤 블록이 바뀌었으면 409 `conflict`로 현재 블록을 돌려줍니다.
+
+[cols="1,3"]
+|===
+|op |필드
+
+|replace |`blockId`, `ifHash`, `markdown`(블록 하나 이상)
+|insert |`markdown`, 위치(`after`: 블록 ID, `before`: 블록 ID, `at`: start 또는 end. 기본 end)
+|delete |`blockId`, `ifHash`
+|move |`blockId`, `ifHash`, 위치
+|replaceText |`blockId`, `ifHash`, `find`, `replace`. `find`는 그 블록 마크다운에 정확히 한 번 나와야 하고, 바꾼 결과도 블록 하나여야 함
+|===
+
+== 스페이스
+
+=== 스페이스 목록
+
+include::{snippets}/spaces-list/http-request.adoc[]
+include::{snippets}/spaces-list/http-response.adoc[]
+include::{snippets}/spaces-list/response-fields.adoc[]
+
+=== 스페이스 만들기
+
+include::{snippets}/spaces-create/http-request.adoc[]
+include::{snippets}/spaces-create/request-fields.adoc[]
+include::{snippets}/spaces-create/http-response.adoc[]
+include::{snippets}/spaces-create/response-headers.adoc[]
+include::{snippets}/spaces-create/response-fields.adoc[]
+
+=== 스페이스 조회
+
+예전 주소로 조회해도 현재 주소의 스페이스를 돌려줍니다.
+
+include::{snippets}/spaces-get/http-request.adoc[]
+include::{snippets}/spaces-get/path-parameters.adoc[]
+include::{snippets}/spaces-get/http-response.adoc[]
+include::{snippets}/spaces-get/response-fields.adoc[]
+
+=== 스페이스 바꾸기
+
+include::{snippets}/spaces-change/http-request.adoc[]
+include::{snippets}/spaces-change/path-parameters.adoc[]
+include::{snippets}/spaces-change/request-fields.adoc[]
+include::{snippets}/spaces-change/http-response.adoc[]
+include::{snippets}/spaces-change/response-fields.adoc[]
+
+=== 저장소·디렉터리로 스페이스 찾기
+
+에이전트가 작업 중인 저장소나 디렉터리에 연결된 스페이스를 찾습니다.
+
+include::{snippets}/spaces-resolve/http-request.adoc[]
+include::{snippets}/spaces-resolve/request-fields.adoc[]
+include::{snippets}/spaces-resolve/http-response.adoc[]
+include::{snippets}/spaces-resolve/response-fields.adoc[]
+
+=== 오류
+
+==== 스페이스를 찾지 못함
+
+include::{snippets}/spaces-not-resolved/http-request.adoc[]
+include::{snippets}/spaces-not-resolved/http-response.adoc[]
+include::{snippets}/spaces-not-resolved/response-fields.adoc[]
+
+==== 이미 쓰는 주소
+
+include::{snippets}/spaces-slug-taken/http-request.adoc[]
+include::{snippets}/spaces-slug-taken/http-response.adoc[]
+include::{snippets}/spaces-slug-taken/response-fields.adoc[]
+
+==== 없는 스페이스
+
+include::{snippets}/spaces-not-found/http-request.adoc[]
+include::{snippets}/spaces-not-found/http-response.adoc[]
+include::{snippets}/spaces-not-found/response-fields.adoc[]
+
+== 문서
+
+=== 문서 목록
+
+한 페이지에 최대 200개를 반환합니다. 수정 시각과 문서 ID로 순서를 정합니다. 응답에 `X-Next-Cursor`가 있으면 같은 조회 조건과 함께 `cursor`로 보내 이어 읽습니다.
+
+include::{snippets}/documents-list/http-request.adoc[]
+include::{snippets}/documents-list/path-parameters.adoc[]
+include::{snippets}/documents-list/query-parameters.adoc[]
+include::{snippets}/documents-list/http-response.adoc[]
+include::{snippets}/documents-list/response-headers.adoc[]
+include::{snippets}/documents-list/response-fields.adoc[]
+
+=== 문서 만들기
+
+include::{snippets}/documents-create/http-request.adoc[]
+include::{snippets}/documents-create/request-fields.adoc[]
+include::{snippets}/documents-create/http-response.adoc[]
+include::{snippets}/documents-create/response-headers.adoc[]
+include::{snippets}/documents-create/response-fields.adoc[]
+
+==== 템플릿·라이프사이클을 선택해 문서 만들기
+
+일반 문서의 제목을 생략하면 선택한 템플릿 이름 앞에 `새 `를 붙이거나 `제목 없는 문서`를 사용합니다. 경로를 생략하면 제목에서 아직 쓰이지 않은 경로를 만들며, `parentPath`로 부모를 지정할 수 있습니다. 템플릿과 라이프사이클은 각각 생략할 수 있습니다. 템플릿을 지정하면 그 본문을 복제하고, 라이프사이클을 지정하면 문서 생성과 시작 상태 연결을 함께 저장합니다.
+
+include::{snippets}/document-create-configured/http-request.adoc[]
+include::{snippets}/document-create-configured/request-fields.adoc[]
+include::{snippets}/document-create-configured/http-response.adoc[]
+
+=== 문서 열기
+
+휴지통의 문서도 `trashedAt`을 채워 돌려줍니다.
+
+include::{snippets}/documents-open/http-request.adoc[]
+include::{snippets}/documents-open/path-parameters.adoc[]
+include::{snippets}/documents-open/http-response.adoc[]
+include::{snippets}/documents-open/response-fields.adoc[]
+
+=== 마크다운으로 읽기
+
+MCP `docs_read`와 같은 마크다운입니다. 각 페이지는 고정된 o200k_base 기준 최대 20,000토큰입니다. `nextCursor`를 다음 요청의 `cursor`로 보내고, 받은 마크다운을 구분자 없이 이어 붙입니다. `revision`을 지정하면 확정 리비전으로 읽고, 머리말의 스페이스 주소는 현재 주소를 사용합니다.
+
+include::{snippets}/documents-markdown/http-request.adoc[]
+include::{snippets}/documents-markdown/query-parameters.adoc[]
+include::{snippets}/documents-markdown/http-response.adoc[]
+include::{snippets}/documents-markdown/response-fields.adoc[]
+
+=== 화면 흐름 문서에서 대상 찾기
+
+MCP `docs_read`의 `flowQuery`와 같습니다. `flowText`·`flowKind`·`flowScreen`·`flowLimit`·`flowOffset` 중 하나라도 주면 본문 대신 조건에 맞는 화면과 요소를 문서 순서대로 한 줄씩 돌려줍니다. 각 줄에는 블록 ID·해시·소속 화면과, 현재 문서를 읽을 때는 같은 화면·요소를 여는 웹 링크(`flowScreen`·`flowElement` 쿼리)가 붙습니다. 해시는 돌려주는 후보에만 계산합니다. 남은 후보가 있으면 마지막 줄이 다음 `flowOffset`을 알려 줍니다. 화면 흐름 문서가 아니거나 `section`·`blocks`와 함께 주거나 `format`이 outline이 아니면 400입니다. 상세는 받은 블록 ID로 `blocks` 또는 `section`을 읽습니다.
+
+include::{snippets}/documents-markdown-flow-query/http-request.adoc[]
+include::{snippets}/documents-markdown-flow-query/query-parameters.adoc[]
+include::{snippets}/documents-markdown-flow-query/http-response.adoc[]
+include::{snippets}/documents-markdown-flow-query/response-fields.adoc[]
+
+=== 본문 저장
+
+전체 저장은 `baseVersion`이 필수이며 현재 콘텐츠 버전과 다르면 현재 버전과 본문을 담아 409를 반환합니다. 웹은 자신의 기준·현재 내용·입력을 병합해 재시도합니다. 실제 변경마다 `version`이 증가합니다. 사람의 웹 입력은 대기 입력으로 저장하고, 입력 중단 30초·첫 입력부터 10분·문서 이탈·다른 작성자의 쓰기 전에 별도 `revision`으로 확정합니다. 확정은 콘텐츠 버전을 올리거나 기존 스냅샷을 덮어쓰지 않습니다.
+
+include::{snippets}/documents-save/http-request.adoc[]
+include::{snippets}/documents-save/path-parameters.adoc[]
+include::{snippets}/documents-save/request-fields.adoc[]
+include::{snippets}/documents-save/http-response.adoc[]
+include::{snippets}/documents-save/response-fields.adoc[]
+
+=== 대기 입력 자동 확정
+
+웹은 이 탭의 저장 성공 후 입력 중단과 문서 이탈 시 `POST /api/documents/{id}/finalize?baseVersion=마지막저장버전`을 자동 요청합니다. 대기 입력의 작성자와 버전이 일치할 때만 확정하여 다른 탭의 새 입력을 조기 확정하지 않습니다. 재시작 후 남은 대기 입력도 스케줄러가 만료 시 확정합니다.
+
+include::{snippets}/documents-finalize/http-request.adoc[]
+include::{snippets}/documents-finalize/query-parameters.adoc[]
+include::{snippets}/documents-finalize/http-response.adoc[]
+include::{snippets}/documents-finalize/response-fields.adoc[]
+
+=== 블록 편집
+
+include::{snippets}/documents-edit/http-request.adoc[]
+include::{snippets}/documents-edit/request-fields.adoc[]
+include::{snippets}/documents-edit/http-response.adoc[]
+include::{snippets}/documents-edit/response-fields.adoc[]
+
+=== 제목·경로·상태 바꾸기
+
+머리 정보 변경도 `baseVersion`이 필수이며 현재 콘텐츠 버전과 다르면 409입니다. 웹은 변경하려는 필드가 다른 쪽에서 바뀌지 않았을 때 새 버전으로 재시도합니다.
+
+경로의 앞부분은 상위 문서입니다. 경로를 바꾸면 그 아래 문서도 함께 옮기고, 새 경로에 없는 상위 문서는 빈 문서로 만듭니다. 자기 아래로는 옮길 수 없고, 옮겨 갈 경로 중 하나라도 쓰이고 있으면 아무것도 옮기지 않습니다. 문서를 만들 때도 없는 상위 문서를 빈 문서로 만듭니다.
+
+include::{snippets}/documents-change-header/http-request.adoc[]
+include::{snippets}/documents-change-header/request-fields.adoc[]
+include::{snippets}/documents-change-header/http-response.adoc[]
+include::{snippets}/documents-change-header/response-fields.adoc[]
+
+[[documents-trash]]
+=== 휴지통으로 옮기기
+
+아래 문서도 함께 휴지통에 들어갑니다. 꺼내면 함께 들어갔던 문서가 함께 돌아오고, 휴지통에 있는 상위 문서도 꺼내며, 상위 문서가 아예 없으면 빈 문서로 만듭니다. 영구 삭제는 휴지통에 들어간 시각과 관계없이 현재 휴지통에 있는 하위 문서를 모두 대상으로 합니다.
+
+include::{snippets}/documents-trash/http-request.adoc[]
+include::{snippets}/documents-trash/query-parameters.adoc[]
+include::{snippets}/documents-trash/http-response.adoc[]
+
+=== 휴지통에서 꺼내기
+
+include::{snippets}/documents-untrash/http-request.adoc[]
+include::{snippets}/documents-untrash/query-parameters.adoc[]
+include::{snippets}/documents-untrash/http-response.adoc[]
+
+=== 영구 삭제
+
+휴지통 보관 기간 30일이 지난 문서는 자기 `trashedAt`을 기준으로 저절로 지워집니다. 만료 정리는 다른 시각에 휴지통으로 들어간 하위 문서의 보관 기간을 줄이지 않습니다. 수동 영구 삭제는 현재 휴지통의 하위 문서를 모두 대상으로 합니다.
+
+include::{snippets}/documents-purge/http-request.adoc[]
+include::{snippets}/documents-purge/query-parameters.adoc[]
+include::{snippets}/documents-purge/http-response.adoc[]
+
+=== 휴지통 목록
+
+문서 목록과 같은 `X-Next-Cursor`와 `cursor`로 이어 읽습니다.
+
+include::{snippets}/documents-trash-list/http-request.adoc[]
+include::{snippets}/documents-trash-list/query-parameters.adoc[]
+include::{snippets}/documents-trash-list/http-response.adoc[]
+include::{snippets}/documents-trash-list/response-fields.adoc[]
+
+=== 최근 문서
+
+include::{snippets}/documents-recent/http-request.adoc[]
+include::{snippets}/documents-recent/query-parameters.adoc[]
+include::{snippets}/documents-recent/http-response.adoc[]
+include::{snippets}/documents-recent/response-fields.adoc[]
+
+=== 오류
+
+배포 전 `opId` 기록 중 최초 응답 스냅샷이 없는 키는 현재 권한을 확인한 뒤 `legacy_operation`(409)으로 거절합니다. 이미 성공한 기록이므로 원요청을 재전송하지 말고 대상과 이력을 확인합니다. 별도 변경이 실제 필요할 때만 새 작업과 새 `opId`를 사용합니다.
+
+include::{snippets}/documents-legacy-operation/http-request.adoc[]
+include::{snippets}/documents-legacy-operation/http-response.adoc[]
+include::{snippets}/documents-legacy-operation/response-fields.adoc[]
+
+댓글이나 문서를 영구 삭제하면 삭제된 내용이 담긴 멱등 응답도 폐기하고, 처음 요청한 주체의 성공 기록을 남깁니다. 영구 삭제 뒤에는 문서의 마지막 스페이스에서 현재 권한을 확인합니다. 문서 쓰기와 수정 제안 결정에는 편집 권한이, 일반 댓글 쓰기와 수정 제안 제출에는 댓글 권한이 필요합니다. 확인된 재요청에는 `result_removed`(409)를 돌려줍니다. 마지막 스페이스를 복구할 수 없는 과거 댓글 기록은 소유자만 폐기 여부를 확인할 수 있습니다. 최초 응답을 저장하기 전의 키는 `legacy_operation`으로 구분합니다.
+
+include::{snippets}/documents-result-removed/http-request.adoc[]
+include::{snippets}/documents-result-removed/http-response.adoc[]
+include::{snippets}/documents-result-removed/response-fields.adoc[]
+
+==== 블록 충돌
+
+include::{snippets}/documents-conflict/http-request.adoc[]
+include::{snippets}/documents-conflict/http-response.adoc[]
+include::{snippets}/documents-conflict/response-fields.adoc[]
+
+==== 오래된 콘텐츠 버전
+
+include::{snippets}/documents-stale-revision/http-request.adoc[]
+include::{snippets}/documents-stale-revision/http-response.adoc[]
+include::{snippets}/documents-stale-revision/response-fields.adoc[]
+
+==== 쓰이고 있는 경로
+
+`path`는 쓰이고 있는 경로입니다. 함께 옮기려던 아래 문서의 경로일 수도 있습니다.
+
+include::{snippets}/documents-path-taken/http-request.adoc[]
+include::{snippets}/documents-path-taken/http-response.adoc[]
+include::{snippets}/documents-path-taken/response-fields.adoc[]
+
+==== 범위가 모자람
+
+include::{snippets}/documents-forbidden/http-request.adoc[]
+include::{snippets}/documents-forbidden/http-response.adoc[]
+include::{snippets}/documents-forbidden/response-fields.adoc[]
+
+== 문서 라이브러리
+
+읽을 수 있는 스페이스의 목록에는 기본 제공 공통 원본, 전역 사용자 정의 원본, 현재 스페이스의 사용자 정의 원본이 나옵니다. `builtIn`은 출처를, `scope`의 `space`와 `global`은 사용 범위를 뜻합니다. 새 원본이나 사본은 `scope`를 생략하면 현재 스페이스에 저장됩니다. 기존 원본의 범위는 새 사본을 만들어 선택합니다.
+
+인스턴스 소유자 또는 소유자가 `manageGlobalLibrary`를 위임한 연결만 전역 사용자 정의 원본을 저장하거나 수정할 수 있습니다. 위임은 기본값이 꺼져 있고 문서 접근 범위를 확대하지 않습니다. 전역 원본의 열람·사용·로컬 사본은 기존 스페이스와 문서 권한을 따릅니다. 전역 템플릿을 저장하려면 스페이스 전용 첨부와 제한 링크를 공유 가능한 내용으로 교체합니다.
+
+=== 템플릿 목록과 본문
+
+`templates_read`는 스페이스의 템플릿 목록 또는 ID로 지정한 원문을 읽습니다. 버전을 함께 보내면 그 버전이 현재일 때만 본문을 반환합니다. `templates_save`는 편집한 전체 본문을 저장합니다. 사본을 만들 때는 저장할 ID와 기준 버전을 생략합니다. 생성은 기존 `docs_create`에 선택한 `template`을 전달합니다.
+
+include::{snippets}/template-list/http-request.adoc[]
+include::{snippets}/template-list/http-response.adoc[]
+include::{snippets}/template-read/http-request.adoc[]
+include::{snippets}/template-read/response-fields.adoc[]
+include::{snippets}/template-save/http-request.adoc[]
+include::{snippets}/template-save/request-fields.adoc[]
+include::{snippets}/template-save/http-response.adoc[]
+include::{snippets}/template-global-save/http-request.adoc[]
+include::{snippets}/template-global-save/http-response.adoc[]
+
+=== 라이프사이클 정의와 문서 보드
+
+`lifecycles_read`의 `list`, `definition`, `board`, `assignment`로 현재 권한의 정의와 문서 상태를 확인합니다. 새 문서와 기존 문서에 연결할 사용자 저장 정의만 조회하려면 REST 목록에 `?attachable=true`, MCP `list`에 `attachable: true`를 지정합니다. 기본 제공 정의는 일반 목록에서 읽고 사본을 저장할 수 있습니다. `lifecycles_write`의 `saveDefinition`은 상태 순서와 지정한 시작점을 저장합니다. 기존 문서의 연결이나 변경에는 `attach`, 같은 정의 안의 한 상태 이동에는 `move`를 사용합니다. 연결이 없는 문서에서 REST는 204, 도구는 `assignment: null`을 반환합니다.
+
+include::{snippets}/lifecycle-list/http-request.adoc[]
+include::{snippets}/lifecycle-list/http-response.adoc[]
+include::{snippets}/lifecycle-attachable-list/http-request.adoc[]
+include::{snippets}/lifecycle-attachable-list/http-response.adoc[]
+include::{snippets}/lifecycle-save/http-request.adoc[]
+include::{snippets}/lifecycle-save/request-fields.adoc[]
+include::{snippets}/lifecycle-save/http-response.adoc[]
+include::{snippets}/lifecycle-board/http-request.adoc[]
+include::{snippets}/lifecycle-board/http-response.adoc[]
+include::{snippets}/lifecycle-document-unassigned/http-response.adoc[]
+include::{snippets}/lifecycle-attach/http-request.adoc[]
+include::{snippets}/lifecycle-attach/request-fields.adoc[]
+include::{snippets}/lifecycle-move/http-request.adoc[]
+include::{snippets}/lifecycle-move/request-fields.adoc[]
+
+=== 영향 확인과 상태 제거
+
+저장된 상태를 제거하려면 먼저 REST의 제거 영향 조회 또는 `lifecycles_read`의 `removalImpact`를 호출합니다. 반환된 `impactToken`은 대상 문서가 0개인 경우에도 제거 요청 또는 `lifecycles_write`의 `removeState`에 필수로 보냅니다. 토큰은 대상 문서 ID와 연결·본문 버전을 검증하므로 건수가 같아도 대상이 바뀌면 전체 요청이 409로 실패합니다. 문서를 옮겨야 하거나 시작 상태가 바뀌면 남은 상태 하나를 명시합니다. 성공 응답의 `movedCount`는 옮긴 문서 수입니다. 응답을 받지 못했다면 같은 토큰과 `opId`로 최초 성공 결과를 다시 받을 수 있습니다. 전역 정의는 모든 스페이스에 걸쳐 실제 영향 대상을 확인합니다. 보드는 조회하는 스페이스의 문서만 대상으로 합니다. 요청자가 편집할 수 없는 영향 대상이 하나라도 있으면 변경을 거부하며 식별자·스페이스·건수를 응답에 포함하지 않습니다.
+
+include::{snippets}/lifecycle-removal-impact/http-request.adoc[]
+include::{snippets}/lifecycle-removal-impact/http-response.adoc[]
+include::{snippets}/lifecycle-remove/http-request.adoc[]
+include::{snippets}/lifecycle-remove/request-fields.adoc[]
+include::{snippets}/lifecycle-remove-token-required/http-response.adoc[]
+
+== 이력
+
+=== 리비전 목록
+
+include::{snippets}/history-revisions/http-request.adoc[]
+include::{snippets}/history-revisions/path-parameters.adoc[]
+include::{snippets}/history-revisions/query-parameters.adoc[]
+include::{snippets}/history-revisions/http-response.adoc[]
+include::{snippets}/history-revisions/response-fields.adoc[]
+
+=== 리비전 내용
+
+include::{snippets}/history-revision/http-request.adoc[]
+include::{snippets}/history-revision/path-parameters.adoc[]
+include::{snippets}/history-revision/http-response.adoc[]
+include::{snippets}/history-revision/response-fields.adoc[]
+
+=== 비교
+
+include::{snippets}/history-diff/http-request.adoc[]
+include::{snippets}/history-diff/query-parameters.adoc[]
+include::{snippets}/history-diff/http-response.adoc[]
+include::{snippets}/history-diff/response-fields.adoc[]
+
+=== 되돌리기
+
+복원하면 선택한 리비전의 본문·제목·상태·태그·담당자를 현재 스페이스와 경로에 새 리비전으로 저장합니다.
+
+include::{snippets}/history-restore/http-request.adoc[]
+include::{snippets}/history-restore/request-fields.adoc[]
+include::{snippets}/history-restore/http-response.adoc[]
+include::{snippets}/history-restore/response-fields.adoc[]
+
+== 댓글 스레드
+
+=== 문서의 스레드
+
+include::{snippets}/threads-for-document/http-request.adoc[]
+include::{snippets}/threads-for-document/http-response.adoc[]
+include::{snippets}/threads-for-document/response-fields.adoc[]
+
+=== 스레드 열기
+
+include::{snippets}/threads-open/http-request.adoc[]
+include::{snippets}/threads-open/request-fields.adoc[]
+include::{snippets}/threads-open/http-response.adoc[]
+include::{snippets}/threads-open/response-fields.adoc[]
+
+=== 답글
+
+include::{snippets}/threads-reply/http-request.adoc[]
+include::{snippets}/threads-reply/request-fields.adoc[]
+include::{snippets}/threads-reply/http-response.adoc[]
+include::{snippets}/threads-reply/response-fields.adoc[]
+
+=== 상태 바꾸기
+
+include::{snippets}/threads-change/http-request.adoc[]
+include::{snippets}/threads-change/request-fields.adoc[]
+include::{snippets}/threads-change/http-response.adoc[]
+include::{snippets}/threads-change/response-fields.adoc[]
+
+=== 댓글 고치기
+
+include::{snippets}/comments-edit/http-request.adoc[]
+include::{snippets}/comments-edit/request-fields.adoc[]
+include::{snippets}/comments-edit/http-response.adoc[]
+include::{snippets}/comments-edit/response-fields.adoc[]
+
+=== 댓글 지우기
+
+스레드는 남고 댓글은 '삭제된 댓글'로 보입니다.
+
+삭제한 댓글의 본문·수정 이력과 받은편지함·활동 로그의 본문 발췌를 함께 지웁니다. 댓글의 자리와 활동 사건 기록은 유지합니다.
+
+include::{snippets}/comments-delete/http-request.adoc[]
+include::{snippets}/comments-delete/query-parameters.adoc[]
+include::{snippets}/comments-delete/http-response.adoc[]
+
+=== 스레드 찾기
+
+에이전트가 할 일을 찾는 방법입니다. 앵커 블록과 앞뒤 블록을 함께 돌려줍니다.
+
+include::{snippets}/threads-query/http-request.adoc[]
+include::{snippets}/threads-query/query-parameters.adoc[]
+include::{snippets}/threads-query/http-response.adoc[]
+include::{snippets}/threads-query/response-fields.adoc[]
+
+=== 오류
+
+==== 에이전트는 사람이 연 스레드를 해결할 수 없음
+
+include::{snippets}/threads-resolve-forbidden/http-request.adoc[]
+include::{snippets}/threads-resolve-forbidden/http-response.adoc[]
+include::{snippets}/threads-resolve-forbidden/response-fields.adoc[]
+
+== 첨부
+
+=== 업로드
+
+MCP `docs_upload`로 파일 내용이나 이미지 URL을 직접 보낼 때 같은 `opId`를 쓰면 최초 첨부 ID와 대체 텍스트를 돌려줍니다. 로컬 파일용 일회용 업로드 명령을 발급할 때는 `opId`를 생략합니다.
+
+include::{snippets}/assets-upload/http-request.adoc[]
+include::{snippets}/assets-upload/query-parameters.adoc[]
+include::{snippets}/assets-upload/request-parts.adoc[]
+include::{snippets}/assets-upload/http-response.adoc[]
+include::{snippets}/assets-upload/response-headers.adoc[]
+include::{snippets}/assets-upload/response-fields.adoc[]
+
+=== 주소로 가져오기
+
+include::{snippets}/assets-import/http-request.adoc[]
+include::{snippets}/assets-import/request-fields.adoc[]
+include::{snippets}/assets-import/http-response.adoc[]
+include::{snippets}/assets-import/response-fields.adoc[]
+
+=== 업로드 토큰으로 올리기
+
+에이전트가 셸에서 로컬 파일을 올릴 때 씁니다. MCP `docs_upload`를 파일 내용과 주소 없이 부르면 이 요청을 보내는 `curl` 명령을 돌려줍니다. 토큰은 받은 연결에서 파일 하나를 10분 안에 올리는 데만 쓰고 다른 API에는 쓰지 못합니다. 올릴 때 연결과 편집 권한을 다시 확인합니다. 형식이 틀린 파일로 실패하면 토큰은 그대로 남습니다.
+
+include::{snippets}/uploads-token/http-request.adoc[]
+include::{snippets}/uploads-token/request-headers.adoc[]
+include::{snippets}/uploads-token/request-parts.adoc[]
+include::{snippets}/uploads-token/http-response.adoc[]
+include::{snippets}/uploads-token/response-headers.adoc[]
+include::{snippets}/uploads-token/response-fields.adoc[]
+
+=== 내용
+
+include::{snippets}/assets-content/http-request.adoc[]
+include::{snippets}/assets-content/http-response.adoc[]
+include::{snippets}/assets-content/response-headers.adoc[]
+
+=== 오류
+
+==== 쓸 수 없는 업로드 토큰
+
+모르는 토큰이거나 만료했거나 이미 쓴 토큰이면 401이고, 코드는 `upload_rejected`입니다. 파일을 읽기 전에 거절하고, 토큰에 적힌 연결의 요청 제한에도 세지 않습니다. `docs_upload`로 새 명령을 받습니다.
+
+include::{snippets}/uploads-rejected/http-request.adoc[]
+include::{snippets}/uploads-rejected/http-response.adoc[]
+include::{snippets}/uploads-rejected/response-fields.adoc[]
+
+==== 지원하지 않는 파일
+
+include::{snippets}/assets-invalid/http-request.adoc[]
+include::{snippets}/assets-invalid/http-response.adoc[]
+include::{snippets}/assets-invalid/response-fields.adoc[]
+
+== 검색
+
+=== 본문 검색
+
+include::{snippets}/search/http-request.adoc[]
+include::{snippets}/search/query-parameters.adoc[]
+include::{snippets}/search/http-response.adoc[]
+include::{snippets}/search/response-fields.adoc[]
+
+=== 제목 검색
+
+include::{snippets}/search-titles/http-request.adoc[]
+include::{snippets}/search-titles/query-parameters.adoc[]
+include::{snippets}/search-titles/http-response.adoc[]
+include::{snippets}/search-titles/response-fields.adoc[]
+
+== 받은편지함
+
+현재 볼 수 있는 스페이스의 알림만 목록·미읽음 수·읽음 처리에 사용합니다. 목록은 권한을 확인한 알림 중 최신 200개까지 반환하고, 접근 범위 밖의 개별 알림은 404로 응답합니다.
+
+=== 목록
+
+include::{snippets}/inbox-list/http-request.adoc[]
+include::{snippets}/inbox-list/query-parameters.adoc[]
+include::{snippets}/inbox-list/http-response.adoc[]
+include::{snippets}/inbox-list/response-fields.adoc[]
+
+=== 읽지 않은 수
+
+include::{snippets}/inbox-count/http-request.adoc[]
+include::{snippets}/inbox-count/http-response.adoc[]
+include::{snippets}/inbox-count/response-fields.adoc[]
+
+=== 읽음 표시
+
+include::{snippets}/inbox-read/http-request.adoc[]
+include::{snippets}/inbox-read/http-response.adoc[]
+
+=== 모두 읽음
+
+include::{snippets}/inbox-read-all/http-request.adoc[]
+include::{snippets}/inbox-read-all/http-response.adoc[]
+
+== 활동
+
+=== 활동
+
+include::{snippets}/activity-list/http-request.adoc[]
+include::{snippets}/activity-list/query-parameters.adoc[]
+include::{snippets}/activity-list/http-response.adoc[]
+include::{snippets}/activity-list/response-fields.adoc[]
+
+종류, 주체, 시각 조건은 모두 충족해야 하며, 조건에 맞는 결과를 최신 로그 ID 순서로 최대 `limit`개 반환합니다.
+
+include::{snippets}/activity-list-filtered/http-request.adoc[]
+include::{snippets}/activity-list-filtered/http-response.adoc[]
+
+소유자의 전체 활동 기록에서 에이전트 연결의 승인·발급·권한 변경·회수 대상은 `connectionId`로 구분합니다. 대상 ID를 기록하기 전의 활동은 이 값이 `null`입니다.
+
+include::{snippets}/activity-connection-target/http-response.adoc[]
+
+=== 변경 피드
+
+에이전트가 마지막으로 본 뒤 바뀐 것을 가져옵니다. 응답의 `initialSince`를 다음 요청의 `since`로 유지하고 `nextCursor`를 `cursor`로 넘겨 연속 조회합니다. 기존 소비자를 위한 `nextSince`는 마지막 이벤트 시각입니다.
+
+include::{snippets}/activity-changes/http-request.adoc[]
+include::{snippets}/activity-changes/query-parameters.adoc[]
+include::{snippets}/activity-changes/http-response.adoc[]
+include::{snippets}/activity-changes/response-fields.adoc[]
+
+== MCP
+
+`POST /mcp` 하나로 JSON-RPC를 받는 무상태 Streamable HTTP 서버입니다. 공식 MCP Java SDK가 프로토콜을 처리하며, 프로토콜 버전 2025-11-25·2025-06-18·2025-03-26의 `initialize` 수명주기를 따릅니다. 세션 ID는 쓰지 않고 요청마다 JSON 응답 하나로 답합니다. 요청의 `Accept`에는 `application/json`과 `text/event-stream`이 모두 있어야 합니다. 스트림(`GET /mcp`)은 열지 않고 405로 답하며, 허용하지 않은 `Origin`은 403입니다.
+
+=== initialize
+
+include::{snippets}/mcp-initialize/http-request.adoc[]
+include::{snippets}/mcp-initialize/request-fields.adoc[]
+include::{snippets}/mcp-initialize/http-response.adoc[]
+include::{snippets}/mcp-initialize/response-fields.adoc[]
+
+=== tools/list
+
+include::{snippets}/mcp-tools-list/http-request.adoc[]
+include::{snippets}/mcp-tools-list/http-response.adoc[]
+include::{snippets}/mcp-tools-list/response-fields.adoc[]
+
+=== tools/call
+
+도구는 출력 스키마를 선언하지 않으므로 결과는 텍스트 블록 하나입니다. `docs_read`와 `docs_history` diff는 마크다운이고, 나머지 도구는 결과 데이터를 JSON으로 직렬화한 문자열입니다. `structuredContent`는 보내지 않습니다.
+
+include::{snippets}/mcp-tools-call/http-request.adoc[]
+include::{snippets}/mcp-tools-call/http-response.adoc[]
+include::{snippets}/mcp-tools-call/response-fields.adoc[]
+
+[[mcp-docs-trash]]
+==== 문서를 휴지통으로 옮기기
+
+`docs_trash`는 문서 UUID를 받습니다. 그 스페이스의 편집 권한으로 문서와 휴지통 밖 하위 문서를 함께 <<documents-trash,휴지통으로 옮깁니다>>. 응답의 `alsoChanged`에는 함께 옮긴 하위 문서가 담깁니다.
+
+include::{snippets}/mcp-docs-trash/http-request.adoc[]
+include::{snippets}/mcp-docs-trash/request-fields.adoc[]
+include::{snippets}/mcp-docs-trash/http-response.adoc[]
+include::{snippets}/mcp-docs-trash/response-fields.adoc[]
+
+==== 문서 검색 범위
+
+`docs_search`는 `space`로 지정한 스페이스에서 검색합니다. 검색 범위를 생략하면 접근 가능한 스페이스가 하나일 때 그곳을 검색하고, 하나도 없으면 빈 목록을 반환합니다. 여러 곳에 접근할 수 있으면 `space`를 지정하거나 `allSpaces: true`로 전체 검색을 선택해야 합니다. 이전에 범위를 생략해 여러 곳을 검색하던 호출에는 `allSpaces: true`를 추가하세요.
+
+include::{snippets}/mcp-search-all-spaces/http-request.adoc[]
+include::{snippets}/mcp-search-all-spaces/request-fields.adoc[]
+
+`space`와 `allSpaces: true`를 함께 보내면 하나를 고르라는 오류를 반환합니다.
+
+include::{snippets}/mcp-search-conflicting-scope/http-response.adoc[]
+
+==== Markdown 이어 읽기
+
+include::{snippets}/mcp-tools-call-markdown-page/http-response.adoc[]
+
+include::{snippets}/mcp-tools-call-markdown-page/response-fields.adoc[]
+
+=== 도구 오류
+
+업무 오류는 JSON-RPC 오류가 아니라 `isError: true`인 도구 결과로 돌아옵니다. 텍스트는 REST와 같은 `code`와 `fix`를 담은 JSON입니다. 없는 도구 이름은 JSON-RPC 오류 `-32602`입니다.
+
+include::{snippets}/mcp-tool-error/http-request.adoc[]
+include::{snippets}/mcp-tool-error/http-response.adoc[]
+
+인자는 도구 실행 전에 그 도구의 `inputSchema`로 검증합니다. 타입이 다르거나, 선언하지 않은 인자가 있거나, 필수 인자가 없으면 `isError: true`와 검증 메시지를 돌려줍니다. 선택 인자는 생략하고 `null`로 보내지 않습니다. `comments_query.status`는 `["resolved"]`처럼 배열로 전달하며, 생략하면 `["open"]`으로 조회합니다.
+
+include::{snippets}/mcp-invalid-argument/http-request.adoc[]
+include::{snippets}/mcp-invalid-argument/request-fields.adoc[]
+include::{snippets}/mcp-invalid-argument/http-response.adoc[]
+include::{snippets}/mcp-invalid-argument/response-fields.adoc[]
+
+include::{snippets}/mcp-changes-cursor/response-fields.adoc[]
+
+== 인증과 연결
+
+=== 로그인한 사용자
+
+include::{snippets}/me/http-request.adoc[]
+include::{snippets}/me/http-response.adoc[]
+include::{snippets}/me/response-fields.adoc[]
+
+=== 보호 리소스 메타데이터
+
+include::{snippets}/oauth-protected-resource/http-request.adoc[]
+include::{snippets}/oauth-protected-resource/http-response.adoc[]
+include::{snippets}/oauth-protected-resource/response-fields.adoc[]
+
+=== 인가 서버 메타데이터
+
+include::{snippets}/oauth-authorization-server/http-request.adoc[]
+include::{snippets}/oauth-authorization-server/http-response.adoc[]
+include::{snippets}/oauth-authorization-server/response-fields.adoc[]
+
+=== 인가 요청
+
+올바른 요청이면 승인 화면으로 보냅니다. `client_id`나 `redirect_uri`가 틀리면 클라이언트로 돌려보내지 않고 400 텍스트로 답합니다. 그 밖의 오류는 `redirect_uri`에 `error`를 붙여 돌려보냅니다.
+
+include::{snippets}/oauth-authorize/http-request.adoc[]
+include::{snippets}/oauth-authorize/query-parameters.adoc[]
+include::{snippets}/oauth-authorize/http-response.adoc[]
+include::{snippets}/oauth-authorize/response-headers.adoc[]
+
+=== 승인 화면 정보
+
+include::{snippets}/oauth-request/http-request.adoc[]
+include::{snippets}/oauth-request/http-response.adoc[]
+include::{snippets}/oauth-request/response-fields.adoc[]
+
+=== 승인
+
+거절은 `POST /api/oauth/requests/{id}/deny`이고 본문 없이 같은 `redirectTo`를 돌려줍니다.
+
+include::{snippets}/oauth-approve/http-request.adoc[]
+include::{snippets}/oauth-approve/request-fields.adoc[]
+include::{snippets}/oauth-approve/http-response.adoc[]
+include::{snippets}/oauth-approve/response-fields.adoc[]
+
+=== 토큰
+
+`application/x-www-form-urlencoded`로 보냅니다. `grant_type`은 `authorization_code` 또는 `refresh_token`입니다.
+
+include::{snippets}/oauth-token/http-request.adoc[]
+include::{snippets}/oauth-token/http-response.adoc[]
+include::{snippets}/oauth-token/response-fields.adoc[]
+
+=== 토큰 오류
+
+include::{snippets}/oauth-token-error/http-request.adoc[]
+include::{snippets}/oauth-token-error/http-response.adoc[]
+include::{snippets}/oauth-token-error/response-fields.adoc[]
+
+=== 동적 클라이언트 등록
+
+include::{snippets}/oauth-register/http-request.adoc[]
+include::{snippets}/oauth-register/request-fields.adoc[]
+include::{snippets}/oauth-register/http-response.adoc[]
+include::{snippets}/oauth-register/response-fields.adoc[]
+
+=== 연결 목록
+
+include::{snippets}/connections-list/http-request.adoc[]
+include::{snippets}/connections-list/http-response.adoc[]
+include::{snippets}/connections-list/response-fields.adoc[]
+
+=== 스크립트 토큰 발급
+
+include::{snippets}/connections-issue/http-request.adoc[]
+include::{snippets}/connections-issue/request-fields.adoc[]
+include::{snippets}/connections-issue/http-response.adoc[]
+include::{snippets}/connections-issue/response-fields.adoc[]
+
+=== 연결 범위 바꾸기
+
+include::{snippets}/connections-regrant/http-request.adoc[]
+include::{snippets}/connections-regrant/request-fields.adoc[]
+include::{snippets}/connections-regrant/http-response.adoc[]
+include::{snippets}/connections-regrant/response-fields.adoc[]
+
+=== 연결 끊기
+
+끊은 연결의 토큰은 다음 요청부터 401입니다.
+
+include::{snippets}/connections-revoke/http-request.adoc[]
+include::{snippets}/connections-revoke/http-response.adoc[]
+
+== P1 확장 API
+
+문서 저장·머리 정보·생성·편집·복원의 선택 `inputTrace`는 실제 전경 입력 구간이다. 통계는 문서 트랜잭션 성공 후 별도로 기록하며 잘못된 trace나 통계 장애는 저장 성공을 바꾸지 않는다.
+`codeReferences`는 최대 20개이며 각 항목에 전체 40자리 commit SHA 또는 양의 PR 번호가 필요하다. repository 생략은 연결 레포가 정확히 하나일 때만 허용한다. 임의 URL이나 GitHub 토큰을 받지 않는다.
+REST markdown은 별도 `agentGuide`를 반환하고 MCP는 원본 markdown 뒤의 별도 text content로 지침을 안내한다. 문서 markdown과 머리말은 바꾸지 않는다.
+스페이스 변경의 `agentGuideDocumentId`, `defaultRepository`는 null이면 해제하고 생략하면 유지한다.
+통계 응답은 human, agentExplicit, agentEstimated 각각 milliseconds와 count, 열린 구간 openCount를 제공한다. 통계는 편집 점유와 독립이다.
+SSE는 현재 인증과 문서 가시성을 재검사하고 1초 조회, 15회 무변경 heartbeat, 300초 정상 종료 후 다시 연결한다. 응답 캐시와 proxy buffering을 끄고 proxy read timeout은 15초보다 길게 설정한다.
+
+공개 `GET /oauth/clients/adocs`는 기존 사용자 승인, PKCE S256, scope와 resource 검증을 사용한다. 클라이언트 비밀은 없다.
+비상 로그인은 발급 후 정확히 10분인 단회 허가를 CSRF 보호 POST로 소비한다. GET은 확인 화면만 제공하며 발급 REST/MCP는 없다.
+
+=== navigation-view
+
+include::{snippets}/navigation-view/http-request.adoc[]
+
+include::{snippets}/navigation-view/query-parameters.adoc[]
+
+include::{snippets}/navigation-view/http-response.adoc[]
+
+include::{snippets}/navigation-view/path-parameters.adoc[]
+
+
+=== navigation-favorite
+
+include::{snippets}/navigation-favorite/http-request.adoc[]
+
+include::{snippets}/navigation-favorite/http-response.adoc[]
+
+include::{snippets}/navigation-favorite/request-fields.adoc[]
+
+include::{snippets}/navigation-favorite/path-parameters.adoc[]
+
+
+=== navigation-backlinks
+
+include::{snippets}/navigation-backlinks/http-request.adoc[]
+
+include::{snippets}/navigation-backlinks/http-response.adoc[]
+
+include::{snippets}/navigation-backlinks/response-fields.adoc[]
+
+include::{snippets}/navigation-backlinks/path-parameters.adoc[]
+
+
+=== navigation-mobile-target
+
+include::{snippets}/navigation-mobile-target/http-request.adoc[]
+
+include::{snippets}/navigation-mobile-target/http-response.adoc[]
+
+include::{snippets}/navigation-mobile-target/response-fields.adoc[]
+
+
+=== navigation-favorite-status
+
+include::{snippets}/navigation-favorite-status/http-request.adoc[]
+
+include::{snippets}/navigation-favorite-status/http-response.adoc[]
+
+include::{snippets}/navigation-favorite-status/response-fields.adoc[]
+
+
+=== navigation-backlinks-not-found
+
+include::{snippets}/navigation-backlinks-not-found/http-request.adoc[]
+
+include::{snippets}/navigation-backlinks-not-found/http-response.adoc[]
+
+include::{snippets}/navigation-backlinks-not-found/response-fields.adoc[]
+
+
+=== edit-statistics-get
+
+include::{snippets}/edit-statistics-get/http-request.adoc[]
+
+include::{snippets}/edit-statistics-get/http-response.adoc[]
+
+include::{snippets}/edit-statistics-get/response-fields.adoc[]
+
+include::{snippets}/edit-statistics-get/path-parameters.adoc[]
+
+
+=== edit-statistics-close
+
+include::{snippets}/edit-statistics-close/http-request.adoc[]
+
+include::{snippets}/edit-statistics-close/http-response.adoc[]
+
+include::{snippets}/edit-statistics-close/path-parameters.adoc[]
+
+include::{snippets}/edit-statistics-close/query-parameters.adoc[]
+
+
+=== edit-statistics-start
+
+include::{snippets}/edit-statistics-start/http-request.adoc[]
+
+include::{snippets}/edit-statistics-start/http-response.adoc[]
+
+include::{snippets}/edit-statistics-start/request-fields.adoc[]
+
+include::{snippets}/edit-statistics-start/response-fields.adoc[]
+
+include::{snippets}/edit-statistics-start/path-parameters.adoc[]
+
+
+=== edit-statistics-end
+
+include::{snippets}/edit-statistics-end/http-request.adoc[]
+
+include::{snippets}/edit-statistics-end/http-response.adoc[]
+
+include::{snippets}/edit-statistics-end/request-fields.adoc[]
+
+include::{snippets}/edit-statistics-end/response-fields.adoc[]
+
+include::{snippets}/edit-statistics-end/path-parameters.adoc[]
+
+
+=== edit-statistics-not-found
+
+include::{snippets}/edit-statistics-not-found/http-request.adoc[]
+
+include::{snippets}/edit-statistics-not-found/http-response.adoc[]
+
+include::{snippets}/edit-statistics-not-found/response-fields.adoc[]
+
+
+=== document-events
+
+include::{snippets}/document-events/http-request.adoc[]
+
+include::{snippets}/document-events/http-response.adoc[]
+
+include::{snippets}/document-events/path-parameters.adoc[]
+
+
+=== portability-import
+
+include::{snippets}/portability-import/http-request.adoc[]
+
+include::{snippets}/portability-import/http-response.adoc[]
+
+include::{snippets}/portability-import/response-fields.adoc[]
+
+include::{snippets}/portability-import/path-parameters.adoc[]
+
+
+include::{snippets}/portability-import/request-parts.adoc[]
+
+
+=== portability-export-workspace
+
+include::{snippets}/portability-export-workspace/http-request.adoc[]
+
+include::{snippets}/portability-export-workspace/http-response.adoc[]
+
+
+=== portability-export-space
+
+include::{snippets}/portability-export-space/http-request.adoc[]
+
+include::{snippets}/portability-export-space/http-response.adoc[]
+
+include::{snippets}/portability-export-space/path-parameters.adoc[]
+
+=== 첨부 원본이 없는 내보내기
+
+사람 소유자만 내보낼 수 있습니다. 포함할 첨부 원본이 없으면 ZIP을 반환하지 않고 `export_incomplete`로 실패합니다.
+`failedAsset`은 처음 실패한 저장 첨부의 ID와 SHA256이며 전체 누락 목록이 아닙니다. `scanComplete`는 `false`입니다.
+검증된 원본이나 보관 사본을 확인해 누락 원본을 복구한 뒤 다시 시도합니다. 첨부 정보와 문서 이력을 삭제하지 않습니다.
+실제 공간 부재는 기존 `404/not_found`, 에이전트의 내보내기는 `403/forbidden`을 유지합니다.
+
+include::{snippets}/portability-export-incomplete-workspace/http-request.adoc[]
+
+include::{snippets}/portability-export-incomplete-workspace/http-response.adoc[]
+
+include::{snippets}/portability-export-incomplete-space/http-request.adoc[]
+
+include::{snippets}/portability-export-incomplete-space/http-response.adoc[]
+
+include::{snippets}/portability-export-incomplete-space/response-fields.adoc[]
+
+
+=== history-name
+
+include::{snippets}/history-name/http-request.adoc[]
+
+include::{snippets}/history-name/http-response.adoc[]
+
+include::{snippets}/history-name/request-fields.adoc[]
+
+include::{snippets}/history-name/response-fields.adoc[]
+
+include::{snippets}/history-name/path-parameters.adoc[]
+
+
+=== history-restore-block
+
+include::{snippets}/history-restore-block/http-request.adoc[]
+
+include::{snippets}/history-restore-block/http-response.adoc[]
+
+include::{snippets}/history-restore-block/request-fields.adoc[]
+
+include::{snippets}/history-restore-block/response-fields.adoc[]
+
+include::{snippets}/history-restore-block/path-parameters.adoc[]
+
+
+=== emergency-login-confirm
+
+include::{snippets}/emergency-login-confirm/http-request.adoc[]
+
+include::{snippets}/emergency-login-confirm/http-response.adoc[]
+
+
+=== emergency-login-consume
+
+include::{snippets}/emergency-login-consume/http-request.adoc[]
+
+include::{snippets}/emergency-login-consume/http-response.adoc[]
+
+include::{snippets}/emergency-login-consume/form-parameters.adoc[]
+
+
+=== emergency-login-unavailable
+
+include::{snippets}/emergency-login-unavailable/http-request.adoc[]
+
+include::{snippets}/emergency-login-unavailable/http-response.adoc[]
+
+
+=== adocs-client-metadata
+
+include::{snippets}/adocs-client-metadata/http-request.adoc[]
+
+include::{snippets}/adocs-client-metadata/http-response.adoc[]
+
+include::{snippets}/adocs-client-metadata/response-fields.adoc[]
+
+
+=== threads-react
+
+include::{snippets}/threads-react/http-request.adoc[]
+
+include::{snippets}/threads-react/http-response.adoc[]
+
+include::{snippets}/threads-react/request-fields.adoc[]
+
+include::{snippets}/threads-react/response-fields.adoc[]
+
+
+=== threads-claim
+
+include::{snippets}/threads-claim/http-request.adoc[]
+
+include::{snippets}/threads-claim/http-response.adoc[]
+
+include::{snippets}/threads-claim/request-fields.adoc[]
+
+include::{snippets}/threads-claim/response-fields.adoc[]
+
+
+=== threads-suggest
+
+include::{snippets}/threads-suggest/http-request.adoc[]
+
+include::{snippets}/threads-suggest/http-response.adoc[]
+
+include::{snippets}/threads-suggest/request-fields.adoc[]
+
+include::{snippets}/threads-suggest/response-fields.adoc[]
+
+
+=== threads-suggestion-decision
+
+include::{snippets}/threads-suggestion-decision/http-request.adoc[]
+
+include::{snippets}/threads-suggestion-decision/http-response.adoc[]
+
+include::{snippets}/threads-suggestion-decision/request-fields.adoc[]
+
+include::{snippets}/threads-suggestion-decision/response-fields.adoc[]
+
+
+=== mcp-tools-call-guide
+
+include::{snippets}/mcp-tools-call-guide/http-request.adoc[]
+
+include::{snippets}/mcp-tools-call-guide/http-response.adoc[]
+
+include::{snippets}/mcp-tools-call-guide/response-fields.adoc[]
+
+
+=== assets-source
+
+include::{snippets}/assets-source/http-request.adoc[]
+
+include::{snippets}/assets-source/http-response.adoc[]
+
+include::{snippets}/assets-source/response-fields.adoc[]
+
+
+=== webhooks-list
+
+include::{snippets}/webhooks-list/http-request.adoc[]
+
+include::{snippets}/webhooks-list/http-response.adoc[]
+
+include::{snippets}/webhooks-list/response-fields.adoc[]
+
+
+=== webhooks-register
+
+include::{snippets}/webhooks-register/http-request.adoc[]
+
+include::{snippets}/webhooks-register/http-response.adoc[]
+
+include::{snippets}/webhooks-register/request-fields.adoc[]
+
+include::{snippets}/webhooks-register/response-fields.adoc[]
+
+
+=== webhooks-stop
+
+include::{snippets}/webhooks-stop/http-request.adoc[]
+
+include::{snippets}/webhooks-stop/http-response.adoc[]
+
+include::{snippets}/webhooks-stop/response-fields.adoc[]
+
+include::{snippets}/webhooks-stop/path-parameters.adoc[]
+
+
+=== webhooks-rotate-secret
+
+include::{snippets}/webhooks-rotate-secret/http-request.adoc[]
+
+include::{snippets}/webhooks-rotate-secret/http-response.adoc[]
+
+include::{snippets}/webhooks-rotate-secret/response-fields.adoc[]
+
+
+=== webhooks-deliveries
+
+include::{snippets}/webhooks-deliveries/http-request.adoc[]
+
+include::{snippets}/webhooks-deliveries/http-response.adoc[]
+
+include::{snippets}/webhooks-deliveries/response-fields.adoc[]
+
+include::{snippets}/webhooks-deliveries/query-parameters.adoc[]
+
+
+=== webhooks-forbidden
+
+include::{snippets}/webhooks-forbidden/http-request.adoc[]
+
+include::{snippets}/webhooks-forbidden/http-response.adoc[]
+
+include::{snippets}/webhooks-forbidden/response-fields.adoc[]
+
+=== navigation-recent
+
+include::{snippets}/navigation-recent/http-request.adoc[]
+
+include::{snippets}/navigation-recent/http-response.adoc[]
+
+include::{snippets}/navigation-recent/response-fields.adoc[]
+
+
+=== navigation-favorites
+
+include::{snippets}/navigation-favorites/http-request.adoc[]
+
+include::{snippets}/navigation-favorites/http-response.adoc[]
+
+include::{snippets}/navigation-favorites/response-fields.adoc[]
+
+=== 문서 문맥에서 MCP HTML 원문 읽기
+
+`docs_upload`의 `assetId`와 선택 `document` UUID를 함께 보내면 문서의 논리 첨부 ID를 현재 바인딩으로 해석한다. 현재 문서 읽기 권한과 실제 참조 여부를 검사하므로 이사 뒤 목적 스페이스만 허용된 연결도 해당 HTML을 읽을 수 있다. document 없이 읽거나 업로드할 때는 기존 스페이스·첨부 권한을 유지한다.
+
+include::{snippets}/mcp-upload-document-source/http-request.adoc[]
+
+include::{snippets}/mcp-upload-document-source/http-response.adoc[]
+
+include::{snippets}/mcp-upload-document-source/request-fields.adoc[]
+
+include::{snippets}/mcp-upload-document-source/response-fields.adoc[]
+
+=== 입력 통계 구간
+
+선택 `inputTrace`의 새 형식은 `{batchId, traces:[{tabId,batchId,intervals:[{firstInputAt,lastInputAt}]}]}`다. 전체 요청 batchId는 재시도에도 고정한다. 서로 다른 foreground의 입력도 한 성공 version의 원자 batch로 채택하며, 잘못된 child나 기록 실패는 전체 통계 batch를 롤백하고 문서 성공은 유지한다.
+
+기존 단일 `{tabId,batchId,intervals:[...]}` 형식도 child 한 개로 정규화하며 전체 batchId는 그 child batchId를 사용한다. 구간의 120초 이상 입력 공백은 별도로 보낸다. 호환 firstInputAt/lastInputAt 파생값은 intervals를 대신하지 않는다. no-op이나 이미 채택한 version·batch는 통계를 중복 기록하지 않는다.
+
+=== documents-transfer
+
+include::{snippets}/documents-transfer/http-request.adoc[]
+
+include::{snippets}/documents-transfer/http-response.adoc[]
+
+include::{snippets}/documents-transfer/path-parameters.adoc[]
+
+include::{snippets}/documents-transfer/request-fields.adoc[]
+
+include::{snippets}/documents-transfer/response-fields.adoc[]
+
+
+=== document-assets-content
+
+include::{snippets}/document-assets-content/http-request.adoc[]
+
+include::{snippets}/document-assets-content/http-response.adoc[]
+
+include::{snippets}/document-assets-content/path-parameters.adoc[]
+
+
+=== document-assets-source
+
+include::{snippets}/document-assets-source/http-request.adoc[]
+
+include::{snippets}/document-assets-source/http-response.adoc[]
+
+include::{snippets}/document-assets-source/path-parameters.adoc[]
+
+include::{snippets}/document-assets-source/response-fields.adoc[]
+
+== P2 API
+
+[[memberships]]
+=== 스페이스 멤버
+
+사람 소유자만 씁니다. 에이전트는 소유자의 연결이어도 403 `forbidden`입니다. 쿠키 요청의 POST·PATCH·DELETE는 다른 쓰기처럼 `X-XSRF-TOKEN`이 필요합니다.
+
+* 초대는 로그인 허용을 겸합니다. 수락 단계·메일·공개 링크는 없습니다. 초대받은 로그인이 처음 GitHub 로그인에 성공하면 `state`가 `pending`에서 `active`가 되고 그 GitHub 사용자 ID에 고정됩니다. `pending` 초대는 아무 스페이스 권한도 주지 않습니다.
+* 역할 변경과 회수는 그 사람의 다음 요청부터 적용됩니다. 회수는 기록을 남기고 다시 살리지 않으며, 목록에는 살아 있는 멤버십만 나옵니다. 이미 회수한 멤버십을 다시 지워도 204입니다.
+* `space`는 스페이스 UUID입니다. 서버는 존재를 확인하지 않으므로 화면은 스페이스 목록에서만 고르게 합니다.
+* 새 초대의 `login`은 앞뒤 공백을 지운 뒤 1~39자 영문·숫자, 글자 사이 단일 하이픈만 받습니다. 대소문자는 그대로 저장하고 비교할 때는 무시합니다. 소유자 자신의 로그인과 형식 오류는 400 `invalid`이고, 같은 스페이스에 살아 있는 멤버십이 있으면 409 `conflict`와 기존 `membershipId`를 돌려줍니다. 이미 저장된 로그인은 예전 형식이어도 그대로 읽습니다.
+
+==== 멤버 목록
+
+include::{snippets}/memberships-list/http-request.adoc[]
+include::{snippets}/memberships-list/query-parameters.adoc[]
+include::{snippets}/memberships-list/http-response.adoc[]
+include::{snippets}/memberships-list/response-fields.adoc[]
+
+==== 초대
+
+include::{snippets}/memberships-invite/http-request.adoc[]
+include::{snippets}/memberships-invite/request-fields.adoc[]
+include::{snippets}/memberships-invite/http-response.adoc[]
+include::{snippets}/memberships-invite/response-fields.adoc[]
+
+==== 역할 바꾸기
+
+같은 역할을 보내면 바꾸지 않고 현재 값을 돌려줍니다. 회수한 멤버십은 404 `not_found`입니다.
+
+include::{snippets}/memberships-change-role/http-request.adoc[]
+include::{snippets}/memberships-change-role/path-parameters.adoc[]
+include::{snippets}/memberships-change-role/request-fields.adoc[]
+include::{snippets}/memberships-change-role/http-response.adoc[]
+include::{snippets}/memberships-change-role/response-fields.adoc[]
+
+==== 회수
+
+include::{snippets}/memberships-revoke/http-request.adoc[]
+include::{snippets}/memberships-revoke/path-parameters.adoc[]
+include::{snippets}/memberships-revoke/http-response.adoc[]
+
+==== 이미 있는 멤버십
+
+include::{snippets}/memberships-conflict/http-request.adoc[]
+include::{snippets}/memberships-conflict/http-response.adoc[]
+include::{snippets}/memberships-conflict/response-fields.adoc[]
+
+[[permission]]
+=== 응답의 권한
+
+웹 앱의 사람은 소유자이거나, 소유자가 스페이스에 초대한 편집자·댓글 작성자입니다. 아래 응답의 `permission`은 요청한 사람이나 연결이 그 스페이스에서 지금 가진 권한(`read`, `comment`, `edit`, `owner`)이고, 화면은 이 값으로 편집·댓글 기능을 엽니다. 사람 소유자는 언제나 `owner`, 편집자는 `edit`, 댓글 작성자는 `comment`입니다. 최종 판정은 각 쓰기 요청에서 서버가 다시 합니다.
+
+* 스페이스: <<_스페이스_목록,목록>>(원소마다), <<_스페이스_만들기,만들기>>, <<_스페이스_조회,조회>>, <<_스페이스_바꾸기,바꾸기>>, <<_저장소디렉터리로_스페이스_찾기,찾기>> 응답의 최상위 `permission`.
+* 문서: <<_문서_열기,열기>>, <<_문서_만들기,만들기>>, <<_제목경로상태_바꾸기,제목·경로·상태 바꾸기>> 응답의 최상위 `permission`. 그 문서가 지금 있는 스페이스 기준입니다.
+* 같은 `opId`로 다시 보낸 요청은 처음 결과를 그대로 돌려주지만 `permission`만은 지금 요청자와 문서가 지금 있는 스페이스로 다시 계산합니다.
+* `/api/me`의 `owner`는 전역 소유자 여부 그대로이고 MCP 출력은 바뀌지 않습니다.
+* 스레드 해결은 사람이 `edit` 이상이면 모든 스레드, `comment`면 자기가 연 스레드만 됩니다. 수정 제안 수락·거절은 `edit` 이상인 사람만 합니다. 영구 삭제는 사람 소유자만 합니다.
+
+[[document-event-signals]]
+=== 문서 변경 알림의 권한 신호
+
+<<_document_events,문서 변경 알림>> 스트림은 `invalidate` 말고도 두 이벤트를 보냅니다. `data`는 JSON 문자열이고 본문·제목·스페이스 이름을 담지 않습니다. 권한 변경만으로 문서 버전은 바뀌지 않습니다.
+
+[cols="1,2,3"]
+|===
+|event |data |뜻
+
+|invalidate |`{}` |커밋된 문서 상태가 바뀜. 다시 조회합니다
+|permission |`{"permission":"comment"}` |이 스트림에서 직전에 본 권한과 지금 권한이 다름. 연결 직후 첫 확인에는 보내지 않습니다
+|revoked |`{"reason":"not_found"}` 또는 `{"reason":"unauthenticated"}` |이 문서를 더 볼 수 없음(회수, 볼 수 없는 스페이스로 이사, 삭제를 구분하지 않음) 또는 로그인이 더는 허용되지 않음. 보낸 뒤 서버가 스트림을 정상 종료하므로 클라이언트가 재연결을 멈춥니다
+|===
+
+[[drawing]]
+=== 손그림
+
+손그림 블록(`type: "drawing"`)은 정리한 SVG 첨부와 Excalidraw 장면 첨부 두 개를 가리킵니다. 둘 다 바뀌지 않는 첨부라서, 그림을 고치면 새 장면과 SVG를 올린 뒤 같은 블록 ID에 새 쌍을 저장합니다. 고치지 않은 장면 필드는 그대로 두어야 그린 원본이 유지됩니다.
+
+* 장면은 <<_업로드,업로드>>나 업로드 토큰으로 `.excalidraw` 파일(`application/vnd.excalidraw+json`)로 올립니다. 서버 첨부 종류는 `EXCALIDRAW`입니다. @excalidraw/excalidraw 0.18.1이 쓰는 UTF-8 JSON이어야 하고, AI가 만든 HTML 프레임(`iframe` 요소)과 `data:` 주소가 아닌 이미지 파일은 400 `invalid`입니다. 바이트는 고치지 않고 저장합니다.
+* 손그림은 `type: "drawing"` 블록으로만 만듭니다. `image` 블록의 `caption`이 정확히 `excalidraw asset:<UUID>`이면 400 `invalid`이고, 조금이라도 다른 캡션은 일반 이미지입니다.
+* SVG는 다른 SVG처럼 스크립트와 바깥 참조를 지워 저장합니다. `<style>` 요소에 `data:`·`#`이 아닌 `url(`, `@import` 같은 외부 참조나 CSS 이스케이프(역슬래시)가 있으면 그 요소를 지웁니다. 원문 읽기와 내보내기도 정리된 바이트를 돌려줍니다. 첨부 응답의 CSP는 <<_내용,내용>>의 응답 헤더처럼 `sandbox`에 `data:` 이미지·폰트만 허용하므로, 손그림 SVG는 폰트를 `data:`로 담아야 글자가 보입니다.
+* 문서 저장 때 SVG 자리에는 SVG, 장면 자리에는 장면 첨부만 받습니다. 대체 텍스트는 한 줄 500자 이하이고, 검색과 블록 전체 댓글 인용은 대체 텍스트만 씁니다. 글자 범위 댓글은 달 수 없습니다.
+* 웹 앱은 장면과 SVG 원문을 그 그림이 든 문서를 거쳐 읽습니다(<<_document_assets_source,문서 범위 원문>>). 장면이면 텍스트 요소 목록 `texts`를 함께 돌려줍니다.
+* 에이전트는 MCP `docs_upload`에 `assetId`와 그 그림이 든 `document`를 함께 보내 읽습니다. 문서 없이 손그림 첨부를 읽으면 오류입니다. SVG는 원문을, 장면은 기본으로 `texts`·`elementCount`·`fileCount`만 돌려주고 `includeSource: true`일 때만 저장된 장면 JSON(`source`)도 돌려줍니다.
+* 읽기용 마크다운 내보내기를 다시 가져오면 손그림은 일반 SVG 이미지로 들어오고 장면은 복원되지 않습니다. 정본 JSON 내보내기에는 `drawing` 블록과 두 파일이 들어갑니다.
+
+==== 장면 원본 읽기
+
+include::{snippets}/drawing-scene-source/http-request.adoc[]
+include::{snippets}/drawing-scene-source/path-parameters.adoc[]
+include::{snippets}/drawing-scene-source/http-response.adoc[]
+include::{snippets}/drawing-scene-source/response-fields.adoc[]
+
+
+[[flow-document]]
+=== 화면 흐름 문서
+
+문서 유형 ``type``은 ``doc`` 또는 ``flow``이며 생성 뒤 변경하지 않습니다. 생성·조회·저장·목록·트리·최근·검색 응답에 유형이 포함됩니다.
+기존 16종 형식의 흐름 본문은 ``flowSettings`` 하나, ``flowScreen`` 하나 이상, 각 화면 뒤의 ``flowElement`` 순서입니다. 일반 블록 혼합·중복 화면 ID·화면 없는 요소는 400입니다.
+``nextScreen``은 이전 값, 받은 값, 현재 최대 화면 번호+1 중 최댓값으로 저장하며 복원 때도 감소하지 않습니다.
+
+include::{snippets}/flow-documents-create/http-request.adoc[]
+include::{snippets}/flow-documents-create/request-fields.adoc[]
+include::{snippets}/flow-documents-create/http-response.adoc[]
+include::{snippets}/flow-documents-create/response-fields.adoc[]
+
+[[flow-design]]
+==== v4 디자인 문서
+
+같은 `type: flow`에서 레이어, 상태, 재사용 부품, 토큰, 주석을 `flowDesign` 블록으로 저장합니다. 댓글과 리비전은 바깥 블록 ID를 참조합니다. 디자인 안에서는 별도 모델 ID와 인스턴스 경로로 레이어를 찾습니다. 기존 16종 블록과의 혼합은 거절합니다.
+
+include::{snippets}/flow-design-create/http-request.adoc[]
+
+에이전트는 `flow_design_read`에서 화면·상태를 찾고 해당 화면에서 후보와 해시를 읽습니다. `view: library`로 공통 컴포넌트와 토큰을 찾고, 컴포넌트의 모델 ID를 `owner`로 전달해 속성·변형만 읽을 수 있습니다. `flow_design_patch`는 선택한 상태의 속성을 바꾸며, 해시가 어긋나면 409로 변경 전체를 중단합니다. `flow_design_author`는 문서의 편집 가능한 레이어로 HTML/CSS/SVG를 변환합니다. REST와 CLI는 같은 JSON을 사용합니다.
+
+``flow_design_author``를 호출하기 전에 ``flow_design_read``의 ``view=library``로 기존 부품과 토큰을 확인합니다. 공유 스타일은 ``view=blocks, kind=tokens``로 저장 블록 ID를 찾고 ``docs_read``의 ``blocks``에 그 ID를 넘겨 확인합니다. 맞는 항목은 ``flow-use[component]``, ``var(--token)``, 공유 스타일 ``class``로 재사용합니다. 선언된 부품 입력은 ``data-input-<name>``으로 전달하고, 인스턴스 속성 덮어쓰기는 ``docs_edit``에서 v4 블록을 편집합니다. 사전 조회는 작성 권고입니다.
+
+v4 디자인의 전체 본문 저장, ``docs_edit``, ``flow_design_author``는 기존 ``warnings`` 배열에서 ``blockId``, ``code``, ``detail``로 재사용 후보를 반환합니다. ``repeatedStructure``는 부품 밖 반복 레이어, ``useComponent``는 기존 부품을 인스턴스로 재사용할 수 있는 레이어, ``duplicateComponent``는 구조가 같은 부품 원본, ``unusedComponent``는 사용되지 않는 부품 원본, ``repeatedOverride``는 부품 변형을 검토할 반복 덮어쓰기입니다. 유형마다 후보를 최대 5건 보여 주고 나머지 건수를 함께 반환합니다. 경고가 있어도 저장할 수 있습니다.
+
+조회와 부분 수정 요청 예시는 <<flow-design-edit,v4 화면 디자인 탐색과 국소 수정>>에서 확인합니다.
+include::{snippets}/flow-design-author/http-request.adoc[]
+include::{snippets}/flow-design-author/http-response.adoc[]
+include::{snippets}/flow-design-author/response-fields.adoc[]
+
+기존 문서는 `baseVersion`으로 전환합니다. 재시도할 때 같은 `opId`를 사용합니다. 변환 후에도 기존 화면·요소 댓글은 같은 저장 블록 ID를 사용합니다. `flowTargets=true`는 저장된 리비전과 비교한 대상 상태를 함께 반환합니다.
+
+include::{snippets}/flow-design-upgrade/http-request.adoc[]
+include::{snippets}/flow-design-upgrade/http-response.adoc[]
+include::{snippets}/threads-for-document-flow-targets/http-request.adoc[]
+include::{snippets}/threads-open-design-state/http-request.adoc[]
+
+==== 마크다운과 편집
+
+머리말은 ``type: flow``, ``frame``, ``idPrefix``를 포함합니다. 블록 주석과 해시는 일반 문서와 같은 ``<!-- b:ID h:HASH -->``이며 해시는 정본 마크다운의 SHA-256 앞 8자리입니다.
+다음은 블록 주석을 생략한 본문 예시입니다. 이름·속성·설명은 역슬래시 이스케이프로 손실 없이 보존합니다.
+
+[source,markdown]
+----
+## flowSettings
+- frame: phone
+- idPrefix: M
+- nextScreen: 2
+
+## M-01 새 화면
+- entry: 사이드바
+- frame:
+- frameW:
+- frameH:
+
+화면 설명입니다.
+
+### 저장 · button
+- value: 저장
+- look: primary
+- hasDate: false
+- date:
+- x: 18
+- y: 578
+- w: 354
+- h: 44
+- pinned: false
+- group:
+- when: 성공
+- to: M-05
+- mode: same
+- state: 기본
+
+저장 버튼 설명입니다.
+----
+
+속성 줄은 ``- key: value``이고 빈 값은 콜론에서 끝내고 값이 있으면 공백 하나 뒤에 씁니다. 목록은 ``item``, 상태는 ``state``를 반복하고 이동은 ``when``, ``to``, ``mode`` 세 줄을 순서대로 반복합니다.
+``frame``, ``look``, ``group``, ``to``의 빈 값은 null입니다. 날짜의 null과 빈 문자열은 ``hasDate``로 구분합니다. 설명은 속성 뒤 빈 줄 다음 한 줄에 씁니다.
+속성 값은 역슬래시·줄바꿈·CR·탭만 이스케이프합니다. 하이픈·해시·여는 꺾쇠·가운데점은 그대로 씁니다. 공백류만 있는 값은 스페이스·전각 공백을 포함해 모든 문자를 유니코드 이스케이프로 씁니다.
+
+[source,text]
+----
+역슬래시: \\
+줄바꿈: \n
+CR: \r
+탭: \t
+스페이스만 있는 값: \u0020
+전각 공백만 있는 값: \u3000
+----
+
+요소 이름 안의 구분자 `` · ``만 `` \m ``으로 씁니다. 화면 이름에는 일반 값 이스케이프만 적용합니다. 설명에서는 줄 맨 앞의 목록·제목·주석 같은 문법 시작 문자만 역슬래시로 보호합니다. 읽은 필드를 보존하면 마크다운→블록→마크다운 바이트가 같습니다.
+흐름 문법은 유형이 flow인 문서에서만 적용합니다. 폴더 가져오기는 머리말의 type이 정확히 flow일 때만 흐름 문법을 사용하며, 나머지는 기존 일반 마크다운 가져오기를 유지합니다.
+번호·설명이 없는 요소 제목에는 `` · 모양만``을 붙입니다. 화면 ID가 비면 ``##  새 화면``처럼 두 공백을 쓰고 삽입 때 다음 번호를 배정합니다. 중복 화면 ID도 새 번호로 배정합니다.
+요소 삽입에서 x·y를 생략하면 가로 가운데·높이 1/3에 놓고 상단 바는 맨 위에 둡니다. replace에서 화면 ID가 비거나 x·y가 생략되면 기존 값을 유지합니다.
+블록은 제목 줄로 시작하고, 요소의 ``w``·``h`` 말고는 속성 줄을 생략할 수 있습니다. 삽입·생성에서는 기본값(빈 글자, 종류별 기본 모양, 날짜 없음, 잠금·묶음 없음, 문서 기본 틀)을 쓰고, replace에서는 생략한 속성의 저장된 값을 유지합니다. ``item``·``state``·이동 줄은 보낸 그대로 바뀝니다. 마크다운 오류는 실패한 블록의 제목 줄을 함께 알려 줍니다.
+replaceText는 화면 이름·설명, 요소 이름·설명·보이는 글자에서 원문을 찾아 바꿉니다. 일치가 없으면 일반 문서처럼 409 conflict이고, 두 번 이상 일치하면 400입니다. 수정 제안의 before/after도 설명 원문입니다.
+MCP `docs_create`에서 템플릿을 쓰거나 제목·경로 중 하나를 자동으로 정하는 경우, 또는 유형이 `flow`인 경우에는 마크다운을 생략할 수 있습니다.
+
+편집 식별자는 블록 ID뿐입니다. 화면 삭제·이동은 소속 요소까지 함께 처리하고 마지막 화면 삭제는 400입니다. 화면 목적지는 다른 화면 앞·뒤 또는 start/end이며 뒤는 그 화면의 마지막 요소 다음, start는 설정 다음입니다.
+요소는 화면 뒤 또는 요소 앞·뒤에 삽입하고 이동은 같은 화면 안에서만 허용합니다. 화면 replace는 머리 필드만 바꾸고 설정 replace는 기본 틀·접두어를 바꿉니다.
+전체 본문 PUT은 목록을 그대로 검사하며 연동 삭제·이동을 하지 않습니다. 화면 경계를 서버가 지켜 요소가 다른 화면으로 잘못 옮겨지는 것을 막습니다.
+
+기존 16종 형식의 MCP ``docs_edit`` 응답에서 ``warnings`` 항목은 ``blockId``와 ``code``를 담습니다. code는 ``missingDescription``, ``missingScreen``, ``outsideFrame``입니다. 틀 밖은 가로 너비 기준이며 세로 스크롤은 경고하지 않습니다.
+댓글은 기존 block 앵커를 쓰고 수정 제안은 desc에 적용합니다. ``comments_query.target``은 ``ok``, ``changed``, ``elementDeleted``, ``screenDeleted``입니다. 요소의 위치 잠금·묶음은 비교에서 제외합니다. 화면은 저장된 기기 틀 값과 요소 ID별 내용을 비교하며 겹침 순서는 비교하지 않습니다. 기본 REST 스레드 목록은 이 비교를 생략합니다. `flowTargets=true`로 요청하면 저장 리비전을 기준으로 비교한 대상 상태를 함께 반환합니다.
+
+==== 흐름 JSON 값 제한
+
+기본 틀은 phone(390×844), phoneSmall(360×800), tabletP(820×1180), tabletL(1180×820), laptop(1280×800), desktop(1440×900), modal(480×560)입니다.
+화면 frame에는 note(글 페이지)도 쓸 수 있습니다. 글 페이지는 기기 틀 대신 화면 설명을 서식 있는 글로 넓게 보여 주며 요소를 둘 수 없고(400), 문서 기본 틀이 될 수 없습니다.
+화면 frame은 null이면 문서 기본값이며 custom이면 frameW·frameH가 200~3000 정수여야 합니다. custom 이외에는 두 치수가 null입니다.
+화면 이름은 100자, 진입 경로는 200자, 설명은 20000자 이하입니다. 요소 설명은 5000자 이하입니다.
+화면·요소 설명은 마크다운 일부로 보여 줍니다: 빈 줄 문단, ``-``·``1.`` 목록, ``|`` 표, 굵게·기울임·취소선·코드·링크(``doc:`` 포함). 저장 값은 원문 그대로입니다.
+image 요소의 value가 정확히 ``asset:<UUID>``이면 그 첨부 이미지를 요소 크기에 맞춰 보여 주고 요소 이름을 대체 텍스트로 씁니다. 첨부는 같은 스페이스에 먼저 올려야 하며 문서의 첨부 참조로 셉니다. 화면 ID는 대문자·숫자 0~4자, 하이픈, 숫자 2자리 이상입니다.
+
+요소 kind는 title, text, field, select, area, button, link, list, option, notice, path, bar, crumb, block, box, image입니다.
+look은 box의 white/sheet/gray/dim/outline/handle, title의 large/small, button의 primary/secondary/disabled, notice의 info/error/ok, field/select/area의 normal/inactive 중 하나이며 나머지 종류는 null입니다.
+items는 list에만 문자열 배열(최대 100개, 각 200자 이하), date는 path에만 선택 문자열(40자 이하)입니다.
+x·y는 0~10000, w·h는 16~10000 정수입니다. label은 100자, value는 500자, desc는 5000자 이하입니다.
+group은 null 또는 영문 소문자·숫자 1~16자입니다. actions는 최대 20개이고 when은 100자, to는 화면 ID 또는 null, mode는 same/page/sheet/sheetClose/popup/newWindow/error입니다. states는 최대 20개, 각 50자 이하입니다.
+
+[[flow-design-edit]]
+=== v4 화면 디자인 탐색과 국소 수정
+
+MCP 도구 `flow_design_read`는 문서 UUID 또는 보기 링크를 받는다. `view=blocks`에서 화면·상태를 찾고 그 서버 블록 ID를 `view=nodes`에 넘긴다. `query`와 `kind`로 결과를 좁히고 `nextCursor`가 있으면 같은 조건의 `cursor`로 이어 읽는다. CLI는 `adocs flow-read DOCUMENT --body request.json`으로 같은 JSON 요청을 보낸다.
+
+상태에 속한 주석을 조회하면 `state`에 그 상태의 저장 블록 ID가 담긴다. `url`을 열면 해당 상태에서 주석의 대상 레이어가 선택된다.
+
+include::{snippets}/flow-design-read/http-request.adoc[]
+include::{snippets}/flow-design-read/request-fields.adoc[]
+include::{snippets}/flow-design-read/http-response.adoc[]
+
+MCP `flow_design_patch`와 CLI `adocs flow-patch DOCUMENT --body request.json`은 한 상태의 `text`, `visible`, `scroll.x`, `scroll.y`를 수정합니다. 벡터 점은 `view: parts`로 얻은 ID 경로에서 `x` 또는 `y`만 바꿀 수 있습니다. 문서 쓰기 권한과 현재 해시가 필요합니다. 같은 요청을 재시도할 때는 같은 `opId`를 사용합니다.
+
+include::{snippets}/flow-design-patch/http-request.adoc[]
+include::{snippets}/flow-design-patch/request-fields.adoc[]
+include::{snippets}/flow-design-patch/http-response.adoc[]
+include::{snippets}/flow-design-vertex-read/http-request.adoc[]
+include::{snippets}/flow-design-vertex-patch/http-request.adoc[]

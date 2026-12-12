@@ -8,6 +8,9 @@ asciidoctor-plugin = "4.0.5"
 node-plugin = "7.1.0"
 exposed = "1.6.1"
 tomcat = "11.0.29"
+node = "24.21.0"
+pnpm = "12.14.0"
+mcp-sdk = "2.0.1"
 
 [libraries]
 kotlin-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -28,3 +31,11 @@ postgresql = { module = "org.postgresql:postgresql", version = "42.7.15" }
 mockk = { module = "io.mockk:mockk", version = "1.14.11" }
 jsoup = { module = "org.jsoup:jsoup", version = "1.23.2" }
 archunit = { module = "com.tngtech.archunit:archunit", version = "1.5.1" }
+aws-s3 = { module = "software.amazon.awssdk:s3", version = "2.56.0" }
+json-schema-validator = { module = "com.networknt:json-schema-validator", version = "3.0.6" }
+jtokkit = { module = "com.knuddels:jtokkit", version = "1.1.0" }
+# Spring AI 2.0.1 WebMVC requires the 2.0 line of the MCP Java SDK.
+mcp-core = { module = "io.modelcontextprotocol.sdk:mcp-core", version.ref = "mcp-sdk" }
+mcp-jackson = { module = "io.modelcontextprotocol.sdk:mcp-json-jackson3", version.ref = "mcp-sdk" }
+spring-ai-mcp-webmvc = { module = "org.springframework.ai:mcp-spring-webmvc", version = "2.0.1" }
+jackson-databind = { module = "tools.jackson.core:jackson-databind", version = "3.1.5" }

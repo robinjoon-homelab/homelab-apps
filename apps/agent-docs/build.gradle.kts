@@ -1,0 +1,26 @@
+plugins {
+    id("homelab.spring-app")
+}
+
+group = "xyz.robinjoon"
+
+springBoot {
+    mainClass.set("xyz.robinjoon.agentdocs.AgentDocsApplicationKt")
+}
+
+dependencies {
+    implementation("org.springframework.boot:spring-boot-starter-security-oauth2-client")
+    implementation(libs.aws.s3) {
+        // S3AssetStore uses the synchronous S3Client with the Apache HTTP transport.
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
+    implementation(libs.json.schema.validator)
+    implementation(libs.jsoup)
+    implementation(libs.jtokkit)
+    implementation(libs.exposed.starter)
+    implementation(libs.mcp.core)
+    implementation(libs.mcp.jackson)
+    implementation(libs.spring.ai.mcp.webmvc)
+
+    runtimeOnly("com.h2database:h2")
+}

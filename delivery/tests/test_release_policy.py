@@ -5,7 +5,7 @@ import subprocess
 import sys
 from unittest.mock import patch
 
-from test_ci import BLOG, SCRAPER, DELIVERY, GitFixture
+from test_ci import AGENT_DOCS, BLOG, SCRAPER, DELIVERY, GitFixture
 
 sys.path.insert(0, str(DELIVERY))
 import ci
@@ -90,6 +90,31 @@ class ReleaseTests(GitFixture):
         self.assertFalse(self.eligible(a, b))
         self.tags[SCRAPER] = tag(b)
         self.assert_selection(self.plan(a, b), [], [SCRAPER])
+
+    def test_cli_changes_skip_images_except_for_pending_server_changes_and_explicit_rebuild(self):
+        self.register_agent_docs()
+        self.set_mode(AGENT_DOCS, "auto")
+        base = self.commit()
+        self.tags = dict.fromkeys(self.apps, tag(base))
+        cli = self.change(f"apps/{AGENT_DOCS}/cli/src/Main.kt")
+        plan = self.plan(base, cli)
+        self.assert_selection(plan, [], [AGENT_DOCS])
+        self.assertTrue(plan["targets"][0]["cliOnly"])
+        self.assertFalse(self.eligible(cli, cli, AGENT_DOCS))
+
+        frontend = self.change(f"apps/{AGENT_DOCS}/frontend/index.html")
+        next_cli = self.change(f"apps/{AGENT_DOCS}/cli/src/Main.kt")
+        self.assertTrue(self.eligible(frontend, next_cli, AGENT_DOCS))
+        plan = self.plan(frontend, next_cli)
+        self.assert_selection(plan, [AGENT_DOCS], [AGENT_DOCS])
+        self.assertFalse(plan["targets"][0].get("cliOnly"))
+
+        self.tags[AGENT_DOCS] = tag(frontend)
+        self.assert_selection(self.plan(frontend, next_cli), [], [AGENT_DOCS])
+        rebuild = self.plan("", next_cli, GITHUB_EVENT_NAME="workflow_dispatch",
+                            OPERATION="rebuild", REQUESTED_APP=AGENT_DOCS)
+        self.assert_selection(rebuild, [AGENT_DOCS], [AGENT_DOCS])
+        self.assertFalse(rebuild["targets"][0].get("cliOnly"))
 
     def test_newer_relevant_commit_shutdown_and_removed_registration_skip_before_harness_read(self):
         a = self.change(f"apps/{BLOG}/source.kt")

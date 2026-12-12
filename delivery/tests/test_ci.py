@@ -10,6 +10,7 @@ import unittest
 DELIVERY = Path(__file__).resolve().parents[1]
 BLOG = "notion-blog"
 SCRAPER = "scraping-platform"
+AGENT_DOCS = "agent-docs"
 
 
 class GitFixture(unittest.TestCase):
@@ -50,8 +51,18 @@ class GitFixture(unittest.TestCase):
                               capture_output=True, text=True, check=check)
 
     def select(self, base, head, event="push"):
+        return [row["app"] for row in self.targets(base, head, event)]
+
+    def targets(self, base, head, event="push"):
         result = self.cli("select", "--event", event, "--base", base, "--head", head)
-        return [row["app"] for row in json.loads(result.stdout)]
+        return json.loads(result.stdout)
+
+    def register_agent_docs(self):
+        self.apps[AGENT_DOCS] = {
+            "capabilities": ["architecture-tests", "react-vite", "kotlin-cli"],
+            "javaImageVersion": "25.0.5.1_2", "imageRepository": "apps/agent-docs",
+        }
+        self.write("delivery/apps.json", json.dumps(self.apps))
 
     def pr_plan(self, base, source):
         self.git("checkout", "-q", "--detach", base)
@@ -63,6 +74,49 @@ class GitFixture(unittest.TestCase):
 
 
 class CiTests(GitFixture):
+    def test_cli_only_uses_the_cli_but_frontend_server_and_shared_paths_build_images(self):
+        self.register_agent_docs()
+        base = self.commit()
+        self.write(f"apps/{AGENT_DOCS}/cli/README.md", "CLI usage")
+        self.write(f"apps/{AGENT_DOCS}/cli/src/Main.kt", "CLI source")
+        cli = self.commit()
+        for event in ("push", "pull_request"):
+            with self.subTest(event=event):
+                rows = self.targets(base, cli, event)
+                self.assertEqual([(row["app"], row.get("cliOnly")) for row in rows], [(AGENT_DOCS, True)])
+        for path, expected in [
+            (f"apps/{AGENT_DOCS}/frontend/pnpm-lock.yaml", [AGENT_DOCS]),
+            (f"apps/{AGENT_DOCS}/src/main/Main.kt", [AGENT_DOCS]),
+            ("platform/architecture-tests/Rules.kt", sorted(self.apps)),
+            ("settings.gradle.kts", sorted(self.apps)),
+        ]:
+            with self.subTest(path=path):
+                self.write(path, "change")
+                rows = self.targets(base, self.commit())
+                self.assertEqual([row["app"] for row in rows], expected)
+                self.assertTrue(all(not row.get("cliOnly") for row in rows))
+
+    def test_move_from_another_app_to_cli_verifies_both_scopes(self):
+        self.register_agent_docs()
+        self.write(f"apps/{AGENT_DOCS}/cli/build.gradle.kts", "CLI build")
+        base = self.commit()
+        self.git("mv", f"apps/{BLOG}/source.kt", f"apps/{AGENT_DOCS}/cli/source.kt")
+        rows = self.targets(base, self.commit())
+        self.assertEqual([(row["app"], row.get("cliOnly")) for row in rows], [(AGENT_DOCS, True), (BLOG, None)])
+
+    def test_pr_merge_recalculates_scope_when_base_moves_cli_code_to_the_server(self):
+        self.register_agent_docs()
+        old, new = (f"apps/{AGENT_DOCS}/{path}" for path in ("cli/src/Main.kt", "src/Main.kt"))
+        self.write(old, "CLI source")
+        base = self.commit()
+        self.write(old, "PR edit")
+        source = self.commit()
+        self.git("checkout", "-q", "--detach", base)
+        self.write(new, "CLI source")
+        (self.root / old).unlink()
+        merge, plan = self.pr_plan(self.commit(), source)
+        self.assertEqual([(row["sha"], row.get("cliOnly")) for row in plan["targets"]], [(source, True), (merge, None)])
+
     def test_app_changes_and_deletions_use_both_push_endpoints(self):
         base = self.base
         for app in self.apps:

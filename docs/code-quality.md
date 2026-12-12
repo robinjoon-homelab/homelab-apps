@@ -1,6 +1,6 @@
 # 코드 품질 규칙
 
-계층·BC·주입·트랜잭션은 각 앱의 아키텍처 문서에서 확인한다. 검증은 [공통 테스트 기준](testing.md)과 [검사기 유지보수](quality-maintenance.md)를 따른다. [블로그 아키텍처](../apps/notion-blog/docs/ddd-architecture.md) · [수집 아키텍처](../apps/scraping-platform/docs/ddd-architecture.md)
+계층·BC·주입·트랜잭션은 각 앱의 아키텍처 문서에서 확인한다. 검증은 [공통 테스트 기준](testing.md)과 [검사기 유지보수](quality-maintenance.md)를 따른다. [블로그 아키텍처](../apps/notion-blog/docs/ddd-architecture.md) · [수집 아키텍처](../apps/scraping-platform/docs/ddd-architecture.md) · [Agent Docs 아키텍처](../apps/agent-docs/docs/ddd-architecture.md)
 
 ## 크기와 복잡도
 
@@ -16,7 +16,7 @@
 | `if`·`when`·반복의 통합 중첩 | 최대 **2단계** | `LogicalNestingDepth` |
 | 스코프 함수 중첩 | 최대 **1단계** | `NestedScopeFunctions` |
 | 함수의 인지 복잡도 | 최대 **10** | `CognitiveComplexMethod` |
-| 클래스 | **300줄** 초과 시 블로그는 빌드 실패, 수집 플랫폼은 책임 분리 리뷰 | `LargeClass`(warning) |
+| 클래스 | **300줄** 초과 시 블로그는 빌드 실패, 수집 플랫폼·Agent Docs는 책임 분리 리뷰 | `LargeClass`(warning) |
 
 - 숫자를 맞추려고 의미 없는 분리·추상화를 만들거나, 이름만 바꾸거나, 인자를 임의 객체로 포장하지 않는다. 클래스당 함수 개수 상한은 없다.
 - 함수 길이는 detekt 코드 줄 기준이다. 빈 줄·주석은 제외하고 본문 중괄호 줄은 포함한다.
@@ -49,9 +49,16 @@
 - 예외 변수를 `ignored`로 바꾸거나 `InterruptedException`을 삼키지 않는다. 재전파하거나 필요한 정리 후 중단 상태를 복구한다. 로그만 남기고 끝내지 않는다.
 - `else`, `when`, `for`, 조기 `return`, 필요한 `var`·`as`, 도메인 `data class`의 비즈니스 함수, `runCatching`을 일괄 금지하지 않는다. 성공할 수 없는 캐스트는 쓰지 않고, `runCatching`은 잡는 실패 범위와 인터럽트 전파를 확인한다.
 
+## CLI 콘솔 프로토콜 경계
+
+- `ConsoleProtocolBoundary`는 `java.io.PrintStream.println`·`kotlin.system.exitProcess` 호출과 메서드 참조를 타입 분석으로 금지한다. 재정의된 `println`도 검사한다. 나머지 금지 호출은 `ForbiddenMethodCall`에 유지한다.
+- [Agent Docs CLI의 콘솔 어댑터](../apps/agent-docs/cli/src/main/kotlin/xyz/robinjoon/adocs/adapter/inbound/console/Console.kt)에서 `xyz.robinjoon.adocs.adapter.inbound.console.Console`에 직접 선언한 단일 인자 함수만 예외다. `output(String)`은 실제 `System.out.println`, `error(String)`·`instruction(String)`은 실제 `System.err.println`, `finish(Int)`는 `kotlin.system.exitProcess`를 직접 호출할 수 있다. JSON·일반 출력, 오류·인증 안내, 오류 종료코드라는 외부 CLI 계약을 위한 경계다.
+- 다른 함수·오버로드·확장 함수·수신자 별칭 변수·다른 스트림·지역 함수·DSL·람다·메서드 참조에는 예외가 없다. `MainKt.main`과 서버 코드도 직접 출력·종료 금지를 그대로 적용한다. Kotlin `print`·`println`, Java `print`, `System.exit`·`Runtime.exit`·`halt`는 이 경계에서도 기존 금지를 유지한다.
+- 이 예외는 억제로 적용하지 않는다. 새 규칙도 `ForbiddenSuppress` 목록에 포함한다.
+
 ## 예외와 억제
 
-- baseline 추가, 검사 비활성화, 실패 무시, 심각도 하향, 설정 오류·경고 무시로 위반을 숨기지 않는다. 블로그는 `failOnSeverity=Warning`으로 warning 이상에서 빌드가 실패한다. 수집 플랫폼은 `failOnSeverity=Error`이며 `LargeClass`처럼 명시한 warning만 빌드를 차단하지 않는 리뷰 신호로 둔다. 강제 규칙을 warning으로 낮추지 않는다.
+- baseline 추가, 검사 비활성화, 실패 무시, 심각도 하향, 설정 오류·경고 무시로 위반을 숨기지 않는다. 블로그는 `failOnSeverity=Warning`으로 warning 이상에서 빌드가 실패한다. 수집 플랫폼·Agent Docs는 `failOnSeverity=Error`이며 `LargeClass`처럼 명시한 warning만 빌드를 차단하지 않는 리뷰 신호로 둔다. 강제 규칙을 warning으로 낮추지 않는다.
 - 파일·패키지 전체 제외, 이름 기반 예외 무시, 사유 없는 `@Suppress`, `all`·규칙 묶음·접두사·별칭 표기를 쓰지 않는다.
 - 억제는 가장 작은 선언에 규칙 이름으로 적용하고 정확한 위치와 사유를 남긴다.
 - [금지 억제 목록](../config/detekt/detekt.yml)을 확인한다. 억제의 사유·위치·필요성, 목록 밖 표기, 검사 설정 변경은 직접 확인하고 변경 보고에 근거를 남긴다.

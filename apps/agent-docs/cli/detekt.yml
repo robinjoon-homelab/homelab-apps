@@ -1,0 +1,3 @@
+clean-code:
+  ConsoleProtocolBoundary:
+    cliConsoleClass: xyz.robinjoon.adocs.adapter.inbound.console.Console

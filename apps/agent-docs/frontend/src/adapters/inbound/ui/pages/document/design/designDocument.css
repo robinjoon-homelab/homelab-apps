@@ -1,0 +1,197 @@
+.design-document {
+  container: design-document / inline-size;
+  color: var(--text);
+  background: var(--bg);
+  min-width: 0;
+}
+.design-document .flow-properties {
+  max-width: 100%;
+}
+@container design-document (width < 860px) {
+  .design-document .flow-layout > .flow-properties {
+    flex-basis: 100%;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--border);
+  }
+}
+.design-document .flow-overview,
+.design-document .flow-detail,
+.design-document .flow-note {
+  overflow-wrap: anywhere;
+}
+.design-document .flow-rich,
+.design-document .flow-entry > div {
+  min-width: 0;
+}
+.design-document .flow-rich code {
+  white-space: pre-wrap;
+}
+.design-document button.flow-description-reference {
+  max-width: 100%;
+  background: var(--flow-blue-bg);
+  color: var(--flow-blue-text);
+  vertical-align: baseline;
+}
+.design-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.design-document select,
+.design-document input:not([type='checkbox']),
+.design-document textarea,
+.design-field input,
+.design-field select,
+.design-field textarea {
+  box-sizing: border-box;
+  min-width: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 5px 8px;
+  font: inherit;
+}
+.design-tree-scroll {
+  overflow: auto;
+  max-height: min(65vh, 720px);
+  margin-block: 8px;
+}
+.design-tree-scroll button {
+  display: block;
+  text-align: start;
+  border: 0;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+}
+.design-tree-scroll button {
+  width: 100%;
+  padding-block: 5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  border-radius: 4px;
+  font-size: 13px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 28px;
+}
+.design-tree-scroll button:hover,
+.design-tree-scroll button[aria-pressed='true'] {
+  background: var(--bg-active);
+}
+.design-property,
+.design-field {
+  display: flex;
+  align-items: end;
+  gap: 6px;
+  margin: 0.6rem 0;
+}
+.design-field,
+.design-property label {
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  min-width: 0;
+  gap: 4px;
+  flex: 1;
+  font-size: 13px;
+}
+.design-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  margin: 0.6rem 0;
+}
+.design-inspector-group {
+  border-block-start: 1px solid var(--border);
+  margin-block-start: 12px;
+  padding-block-start: 10px;
+}
+.design-full {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--bg);
+  width: 100%;
+  min-height: 100vh;
+  overflow: auto;
+}
+.design-action-row {
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+  align-items: center;
+}
+.design-inspector-group > .design-buttons {
+  margin-block: 6px;
+}
+
+.design-state-picker {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.design-state-picker select {
+  max-width: clamp(80px, 14vw, 192px);
+}
+.design-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-start: 16px;
+}
+.design-share-actions > small {
+  flex-basis: 100%;
+  color: var(--text-muted);
+}
+.design-preview .flow-palette .design-tree-scroll {
+  max-height: 240px;
+}
+.design-preview .flow-palette details {
+  min-width: 0;
+  margin-top: 8px;
+}
+.design-preview .flow-palette details > summary {
+  cursor: pointer;
+}
+.design-history .design-canvas-layer.is-selected {
+  outline-color: var(--flow-history-solid);
+}
+.design-history .design-canvas-layer.is-selected::after {
+  content: '댓글 위치';
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  background: var(--flow-history-solid);
+  color: var(--flow-on-solid);
+  border-radius: 3px;
+  padding: 0 4px;
+  font: 600 11px/16px var(--font-body);
+}
+
+/* Keep the reopen control inside the visible workspace, including windows shorter than the stage. */
+.design-panel-collapsed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.design-panel-collapsed > .flow-preview,
+.design-panel-collapsed > .flow-reopen {
+  grid-area: 1 / 1;
+}
+.design-panel-collapsed > .flow-reopen {
+  position: sticky;
+  align-self: end;
+  justify-self: end;
+  margin: 0 16px 16px 0;
+  bottom: 16px;
+  right: auto;
+  z-index: 2;
+}

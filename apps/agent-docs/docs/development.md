@@ -1,0 +1,93 @@
+# 개발 작업 지침
+
+## 실행 환경
+
+- `JAVA_HOME`을 JDK 25로 설정하고 모노레포 루트에서 `./gradlew`를 실행한다.
+- 의존성 변경 전 [버전 카탈로그](../../../gradle/libs.versions.toml)와 [Gradle Wrapper](../../../gradle/wrapper/gradle-wrapper.properties)의 버전을 확인한다.
+- 로컬 API는 `http://localhost:8080`으로 호출한다. H2 개발 DB를 초기화할 때는 앱을 종료하고 필요한 데이터를 백업한 뒤 `data/`를 삭제한다.
+- 기본 프로필의 DB 연결은 `DB_URL`·`DB_USERNAME`·`DB_PASSWORD` 또는 표준 `SPRING_DATASOURCE_URL`·`SPRING_DATASOURCE_USERNAME`·`SPRING_DATASOURCE_PASSWORD`로 지정한다. H2 외의 DB에는 `DB_DRIVER`도 설정한다.
+- 운영 PostgreSQL에는 [배포 계약](deployment.md#컨테이너와-db-계약)의 `prod` 프로필을 사용한다. DB 파일·자격 증명을 커밋하지 않는다.
+- `AGENT_DOCS_OWNER`에 소유자 GitHub 로그인을 지정한다. 비어 있으면 앱이 시작하지 않는다. 초대 없이 로그인만 허용할 로그인은 `AGENT_DOCS_MEMBERS`에 쉼표로 적는다. 이 목록은 스페이스 권한을 주지 않고, 소유자가 스페이스에 초대한 로그인은 이 목록에 없어도 로그인한다.
+- GitHub 로그인에는 GitHub OAuth App의 `GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET`이 필요하다. 콜백 주소는 `<공개 주소>/login/oauth2/code/github`다.
+- `AGENT_DOCS_PUBLIC_URL`에 브라우저와 MCP 클라이언트가 쓰는 주소를 지정한다. 기본값은 `http://localhost:8080`이며 OAuth 메타데이터·토큰 대상이 이 주소를 따른다.
+- 첨부 파일은 기본으로 `AGENT_DOCS_ASSET_DIR`(기본 `./data/assets`)에 저장한다. S3 호환 저장소는 `AGENT_DOCS_ASSET_STORE=s3`와 `AGENT_DOCS_S3_BUCKET`·`AGENT_DOCS_S3_ENDPOINT`·`AGENT_DOCS_S3_REGION`·`AGENT_DOCS_S3_PREFIX`(기본 없음)로 지정하고, 접근 키는 `AGENT_DOCS_S3_ACCESS_KEY`·`AGENT_DOCS_S3_SECRET_KEY`로 넘긴다. 버킷과 접근 키가 없으면 시작하지 않는다.
+- 웹 화면은 `frontend/`에서 [프런트엔드 명령](frontend-architecture.md#명령)으로 실행한다. 개발 서버는 API를 `http://localhost:8080`으로 프록시한다.
+
+## 기능 변경
+
+1. 명령·조회·성공·실패·동시 실행 조건을 확인하고 [경계 선정 절차](ddd-architecture.md#새-기능을-분류하는-절차)로 소유 BC·루트를 정한다.
+2. 도메인 규칙과 [기본 범위](#테스트-범위)의 테스트를 작성한다. 새 BC·루트는 `HexagonalArchitectureTest`의 `contextAggregates` 인자와 아키텍처 문서의 목록에도 등록한다.
+3. 필요한 입력·출력 포트와 유스케이스를 변경하고 [트랜잭션 계약](ddd-architecture.md#트랜잭션)을 적용한다.
+4. 어댑터와 `config`의 빈 조립을 변경한다. HTTP·DB를 바꾸면 아래 해당 절차도 수행한다.
+5. [변경 설명](ddd-architecture.md#변경-설명에-남길-최소-기록)을 남기고 [변경별 검증과 전체 빌드](#실행과-검증)를 실행한다.
+
+## 테스트 범위
+
+테스트 대상과 수준은 이 절을 원본으로 한다.
+
+- 테스트 대상 함수가 본문에서 서로 다른 함수를 2개 이상 호출할 때만 그 함수의 테스트를 작성한다. 다른 함수 하나에 처리를 넘기는 단순 위임은 작성 대상에서 제외한다.
+- 호출 수는 테스트 코드가 아니라 대상 함수 본문에서 센다. 같은 함수의 반복 호출은 하나로 보고, 테스트 준비·단언에서 부르는 함수는 세지 않는다.
+- 생성자·`init` 블록에도 같은 기준을 적용한다. 내장·표준·라이브러리 함수와 생성자 호출도 호출로 센다.
+- 트랜잭션 동작은 프레임워크를 신뢰하고 테스트 작성 대상에서 제외한다.
+
+작성 대상은 다음 방식으로 검증한다.
+
+- 사람이 특정 대상의 내부 호출 검증을 명확히 지시한 경우에만 그 검증을 허용한다. 그 외의 테스트는 반환값·예외·공개 상태 변화·저장 결과·HTTP 요청/응답 계약처럼 외부에서 관찰 가능한 결과를 검증한다.
+- 내부의 특정 함수·의존성을 호출했는지, 호출하지 않았는지, 몇 번·어떤 순서·인자로 호출했는지는 검증하지 않는다. MockK의 `verify`·`verifySequence`·`confirmVerified`뿐 아니라 spy·호출 기록·카운터·인자 캡처로 같은 검증을 우회하지 않는다. MockK는 의존성의 입력과 응답을 준비하는 데 사용한다.
+- 기존 테스트에 결과 단언이 있으면 호출 검증만 제거한다. 호출 검증만 있는 테스트는 같은 단위의 결과 검증으로 바꾸고, 변경이 어려우면 삭제한다. 테스트를 유지하려고 운영 계약을 바꾸거나 통합 테스트·가짜 저장소를 추가하지 않는다.
+
+| 대상 | 방식 |
+| --- | --- |
+| 도메인 모델·값 | 프레임워크와 모킹 없이 순수 단위 테스트로 검증한다. |
+| 순수 Kotlin 객체가 아닌 의존이 필요한 단위(유스케이스 등) | 출력 포트와 외부 효과를 MockK로 대체한다. 도메인 객체·값·`Clock.fixed`는 실제 값을 쓴다. |
+| RDB 출력 어댑터 | 어댑터 하나를 H2와 Flyway 스키마에 연결해 저장·조회·매핑·제약을 검증한다. |
+| HTTP 입력 어댑터·외부 API 어댑터 | 입력 포트와 외부 의존을 MockK로 대체하고 MockMvc 등 전용 기술로 어댑터 하나를 검증한다. |
+
+- 그 밖의 통합 시나리오·동시성 테스트는 사람이 명확히 지시할 때만 작성한다.
+- ArchUnit·detekt 규칙과 fixture 테스트는 구조·규칙 단위 검사로 기본 빌드에 유지한다. 범위 밖 테스트를 `@Disabled`·태그 제외로 남기지 않는다.
+
+## API 변경
+
+- `*ApiDocumentationTest`에서 입력 포트를 MockK로 대체하고 MockMvc로 실제 컨트롤러·요청 검증·직렬화·예외 변환의 요청·응답·상태 코드와 필요한 검증 오류·없는 리소스 응답을 검증한다. DB와 서비스 구현을 연결하지 않는다.
+- API 변경과 함께 REST Docs 필드 설명을 수정하고 `src/docs/asciidoc/index.adoc`에 생성 스니펫을 연결한다.
+- HTTP 상세를 README·개발 가이드에 재작성하지 않는다. 업무 규칙은 [아키텍처 문서](ddd-architecture.md#업무-규칙)에서 관리한다.
+- `build/generated-snippets`와 `build/docs/asciidoc/index.html`을 직접 편집하지 않는다.
+- 생성 문서는 전체 빌드가 만든 `build/docs/asciidoc/index.html`과 `application.jar`의 `BOOT-INF/classes/static/docs/index.html`로 확인한다. 화면에서 확인하려면 `java -jar apps/agent-docs/build/libs/application.jar`로 실행하고 `http://localhost:8080/docs/index.html`을 연다. 이 확인은 HTTP 업무 시나리오 검증이 아니다.
+
+## 스키마 변경
+
+- `src/main/resources/db/migration`의 마지막 버전 다음 번호로 `V<번호>__describe_change.sql`을 추가한다. 배포된 마이그레이션은 수정하지 않는다.
+- Flyway로만 DDL을 적용하고 `spring.exposed.generate-ddl=false`를 유지한다.
+- 기존 데이터 변환·새 제약의 테스트 작성 여부와 방식은 [테스트 범위](#테스트-범위)를 따른다. 여러 저장 작업에는 [트랜잭션 계약](ddd-architecture.md#트랜잭션)을 적용한다.
+
+## 실행과 검증
+
+로컬 앱이 필요할 때 실행한다. 앱 실행은 테스트 검증 절차에 포함하지 않는다.
+
+```sh
+java -version
+./gradlew :apps:agent-docs:bootRun
+```
+
+변경에 해당하는 검증을 먼저 실행한다. 애플리케이션 테스트를 선별할 때는 `:apps:agent-docs:test` 태스크를 지정한다.
+
+- 도메인·유스케이스: `./gradlew :apps:agent-docs:test --tests '*DocumentServiceTest'`처럼 대상 테스트를 지정한다.
+- RDB 어댑터: `./gradlew :apps:agent-docs:test --tests '*ExposedDocumentRepositoryTest'`처럼 대상 어댑터 테스트를 지정한다.
+- HTTP·문서: `./gradlew :apps:agent-docs:test --tests '*ApiDocumentationTest'`.
+- 형식: 수정은 `./gradlew :apps:agent-docs:ktlintFormat`, 확인은 `./gradlew :apps:agent-docs:ktlintCheck`.
+- 검사 규칙: `./gradlew :apps:agent-docs:detekt`, `./gradlew :platform:quality-rules:test`. [검사기 지침](../../../docs/quality-maintenance.md)의 회귀 범위도 확인한다.
+- 배포 스크립트: [CI와 로컬 이미지](../../../docs/verification.md#ci와-로컬-이미지)의 Python 테스트도 실행한다.
+- 웹 화면: `./gradlew :apps:agent-docs:frontendCheck`. 전체 빌드도 이 검사를 포함한다.
+- CLI: `./gradlew :apps:agent-docs:cli:check`로 테스트와 설치본 `help`를 실행한다.
+
+마지막에 전체 빌드와 diff를 확인한다.
+
+```sh
+./gradlew :apps:agent-docs:build
+git diff --check
+git diff
+```
+
+- 전체 빌드의 규칙 테스트·REST Docs 생성을 생략하지 않는다.
+- 검증 후 ktlint 자동 수정도 검토한다. 커밋할 때 자동 수정 파일을 빠뜨리지 않는다.
+- 실패 시 각 프로젝트의 `build/reports/tests/test/`·`build/reports/detekt/`를 확인한다.
