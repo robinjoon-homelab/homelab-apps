@@ -13,7 +13,7 @@ JDK 25를 선택하고 저장소 루트에서 실행한다.
 [할 일 화면](http://127.0.0.1:9090/admin/todos)에서 제목을 입력하고 완료 처리한다. [REST Docs](http://127.0.0.1:9090/docs/index.html)에서 판매품목 등록, 주문 접수, 재고 등록 요청을 확인한다. 같은 SKU를 써도 주문 접수는 재고를 줄이지 않는다.
 
 - 로그인 없이 로컬에서 사용한다. `127.0.0.1:9090`을 외부에 노출하거나 프록시로 전달하지 않는다. 이 포트를 먼저 비운다.
-- 화면 폼은 세션의 CSRF 토큰을 사용한다. 브라우저 API 쓰기에도 할 일 화면의 `_csrf_header`와 `_csrf` 메타 값으로 헤더를 구성한다. REST Docs의 curl 요청은 그대로 실행한다.
+- 화면 폼은 세션의 CSRF 토큰을 사용한다. 브라우저 API 쓰기에도 할 일 화면의 `_csrf_header`와 `_csrf` 메타 값으로 헤더를 구성한다.
 - [시작 클래스](src/main/kotlin/homelab/samples/architecture/ArchitectureApplication.kt)가 [전용 설정](src/main/resources/architecture.yaml)만 읽는다. Spring 설정에 환경 변수, JVM 시스템 속성, 실행 인자, 외부 설정 파일을 반영하지 않는다. **종료하면 메모리 H2의 모든 데이터가 사라진다.** 실제 사용자 데이터나 비밀을 입력하지 않는다.
 
 JAR로 실행할 때는 먼저 빌드하고 모듈 디렉터리에서 시작한다. `bootRun`과 같은 포트를 사용한다.
@@ -21,6 +21,27 @@ JAR로 실행할 때는 먼저 빌드하고 모듈 디렉터리에서 시작한�
 ```sh
 ./gradlew :samples:architecture:build
 (cd samples/architecture && java -jar build/libs/application.jar)
+```
+
+### 빈 H2에서 첫 주문 접수
+
+REST Docs의 판매품목 등록 예시는 `BOOK-001`을 사용한다. 주문 예시에 필요한 `MS-001`과 `KB-001` 중 하나라도 판매 중이 아니면 주문이 `409 Conflict`로 거절된다.
+
+서버를 실행한 채 다른 터미널에서 두 SKU를 차례로 등록한다. 두 응답이 모두 `201 Created`인지 확인한다.
+
+```sh
+curl 'http://127.0.0.1:9090/api/offers' -i -X POST \
+    -H 'Content-Type: application/json' -d '{"sku":"MS-001"}'
+curl 'http://127.0.0.1:9090/api/offers' -i -X POST \
+    -H 'Content-Type: application/json' -d '{"sku":"KB-001"}'
+```
+
+이어서 `MS-001` 1개와 `KB-001` 3개를 주문한다. 접수되면 `201 Created`와 주문 조회 경로가 담긴 `Location` 헤더를 받는다.
+
+```sh
+curl 'http://127.0.0.1:9090/api/orders' -i -X POST \
+    -H 'Content-Type: application/json' \
+    -d '{"lines":[{"sku":"MS-001","quantity":1},{"sku":"KB-001","quantity":3}]}'
 ```
 
 ## 검증
