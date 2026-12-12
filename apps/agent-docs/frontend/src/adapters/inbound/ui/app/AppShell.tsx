@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Outlet, useMatch } from 'react-router';
 import { useServices } from '../../../../config/ServicesContext';
+import { Drawer } from '../common/Drawer';
 import { Icon } from '../common/Icon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { useHotkey } from '../hooks/useHotkey';
@@ -13,8 +14,7 @@ import { ShellProvider } from './ShellContext';
 import { Sidebar } from './Sidebar';
 
 /**
- * Desktop-first layout: 260px collapsible sidebar; below 1024px the sidebar becomes an overlay
- * opened from the top bar.
+ * Below 1024px the sidebar opens as a modal drawer from the top bar.
  */
 export function AppShell() {
   const services = useServices();
@@ -71,20 +71,30 @@ export function AppShell() {
 
   const classes = ['app-shell'];
   if (!narrow && collapsed) classes.push('sidebar-collapsed');
-  if (narrow && overlayOpen) classes.push('sidebar-open');
+  const sidebar = (
+    <Sidebar
+      currentSlug={currentSlug}
+      treeVersion={treeVersion}
+      onCollapse={() => (narrow ? setOverlayOpen(false) : setCollapsed(true))}
+      onNavigate={() => setOverlayOpen(false)}
+    />
+  );
 
   return (
     <ShellProvider shell={shell}>
       <div className={classes.join(' ')}>
-        <Sidebar
-          currentSlug={currentSlug}
-          treeVersion={treeVersion}
-          onCollapse={() => (narrow ? setOverlayOpen(false) : setCollapsed(true))}
-          onNavigate={() => setOverlayOpen(false)}
-        />
-        {narrow && overlayOpen ? (
-          <div className="sidebar-scrim" onClick={() => setOverlayOpen(false)} />
-        ) : null}
+        {narrow ? (
+          <Drawer
+            label="탐색"
+            className="navigation-drawer"
+            open={overlayOpen}
+            onClose={() => setOverlayOpen(false)}
+          >
+            {sidebar}
+          </Drawer>
+        ) : (
+          sidebar
+        )}
         <main className="app-main" key={currentSlug ?? 'root'}>
           {narrow || collapsed ? (
             <div className="mobile-bar" style={narrow ? undefined : { display: 'flex' }}>
@@ -92,10 +102,13 @@ export function AppShell() {
                 type="button"
                 className="icon-btn"
                 aria-label="사이드바 열기"
+                aria-expanded={narrow && overlayOpen}
+                aria-haspopup={narrow ? 'dialog' : undefined}
                 onClick={() => (narrow ? setOverlayOpen(true) : setCollapsed(false))}
               >
                 <Icon name="menu" />
               </button>
+              <span className="mobile-brand">Agent Docs</span>
               <button type="button" className="icon-btn" aria-label="검색" onClick={openPalette}>
                 <Icon name="search" />
               </button>
