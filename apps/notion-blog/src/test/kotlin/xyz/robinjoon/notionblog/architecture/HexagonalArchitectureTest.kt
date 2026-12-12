@@ -1,11 +1,11 @@
 package xyz.robinjoon.notionblog.architecture
 
 import homelab.architecture.ProductionArchitectureTest
+import xyz.robinjoon.notionblog.BlogApplication
 
 class HexagonalArchitectureTest :
     ProductionArchitectureTest(
-        root = "xyz.robinjoon.notionblog",
-        applicationClass = "BlogApplication",
+        applicationClass = BlogApplication::class.java,
         contextAggregates =
             mapOf(
                 "blog" to
