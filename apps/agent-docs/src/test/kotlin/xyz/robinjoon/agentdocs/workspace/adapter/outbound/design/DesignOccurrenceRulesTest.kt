@@ -62,10 +62,16 @@ class DesignOccurrenceRulesTest {
         val original = """{"op":"itemSet","target":$mount,"prop":"items","itemKey":"a","field":"status","value":"open"}"""
         val previous = document(original)
         val orphan = document(original, "")
+        assertThat(DesignOccurrenceRules.validate(previous, null)).isEmpty()
+        assertThatThrownBy { DesignOccurrenceRules.validate(orphan, null) }
+            .isInstanceOf(InvalidDocumentException::class.java)
+            .hasMessage("unknown list item key")
         val warning = DesignOccurrenceRules.validate(orphan, previous).single()
         assertThat(warning.designId).isEqualTo("alternate")
         assertThat(warning.code).isEqualTo("orphanedReference")
         assertThat(warning.detail).contains("unknown list item")
+        val reordered = document(original.replace("\"op\":\"itemSet\",\"target\":$mount", "\"target\":$mount,\"op\":\"itemSet\""), "")
+        assertThat(DesignOccurrenceRules.validate(reordered, previous)).containsExactly(warning)
         val different = document("""{"op":"itemRemove","target":$mount,"prop":"items","itemKey":"a"}""", "")
         assertThatThrownBy { DesignOccurrenceRules.validate(different, previous) }.isInstanceOf(InvalidDocumentException::class.java)
     }

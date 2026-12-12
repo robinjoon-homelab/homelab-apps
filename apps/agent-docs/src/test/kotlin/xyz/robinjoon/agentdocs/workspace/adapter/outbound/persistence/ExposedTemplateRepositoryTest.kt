@@ -129,6 +129,5 @@ class ExposedTemplateRepositoryTest {
         assertThat(database.inTransaction { repository.find(otherSpace, local.id) }).isNull()
     }
 
-    private fun addSpace(slug: String): SpaceId =
-        database.inTransaction { ExposedSpaceRepository().add(PersistenceFixtures.space(slug)).id }
+    private fun addSpace(slug: String): SpaceId = database.inTransaction { insertSpace(PersistenceFixtures.space(slug)).id }
 }

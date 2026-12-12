@@ -1,6 +1,7 @@
 package xyz.robinjoon.adocs
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -9,6 +10,7 @@ import tools.jackson.databind.JsonNode
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
 
 class SyncConflictTest {
     private val original = "<!-- b:para01 h:original -->\noriginal\n"
@@ -36,18 +38,27 @@ class SyncConflictTest {
         remote = head
 
         val refused = assertThrows(CliFailure::class.java) { sync.push(file) }
+        assertEquals(409, refused.status)
+        assertEquals("conflict", refused.code)
         assertEquals(conflicts, Json.read(refused.output(true)).get("conflicts"))
         assertTrue(refused.output(false).contains("currentMarkdown"))
         assertEquals(local, Files.readString(file))
         assertThrows(IllegalArgumentException::class.java) { sync.pull("another", file) }
         Files.writeString(file, local + "new local text")
         val refresh = sync.pull("doc", file)
-        assertEquals(local + "new local text", Files.readString(Path.of(refresh.getValue("localEdits").toString())))
+        val backup = Path.of(refresh.getValue("localEdits").toString())
+        assertEquals("doc", refresh["documentId"])
+        assertEquals(file.toString(), refresh["file"])
+        assertEquals(dir, backup.parent)
+        assertEquals(local + "new local text", Files.readString(backup))
         assertEquals(head, Files.readString(file))
         val merged = head.replace("remote", "remote and mine")
         Files.writeString(file, merged)
         assertEquals(3, sync.push(file).path("revision").asInt())
+        assertEquals(merged, remote)
         assertEquals(merged, Files.readString(file))
+        assertEquals(local + "new local text", Files.readString(backup))
+        assertTrue(sync.push(file).path("unchanged").asBoolean())
     }
 
     @Test
@@ -57,24 +68,36 @@ class SyncConflictTest {
         val file = dir.resolve("draft.md")
         val cache = dir.resolve("cache")
         val local = original.replace("\noriginal\n", "\nmine\n")
-        var committed: String? = null
-        val sync =
-            Sync(cache, { _, _ -> page(original) }) { _, request ->
-                committed = request
-                throw IOException("response lost after commit")
-            }
+        val sync = Sync(cache, { _, _ -> page(original) }) { _, _ -> throw IOException("response lost after commit") }
         sync.pull("doc", file)
         Files.writeString(file, local)
         assertThrows(IOException::class.java) { sync.push(file) }
 
+        val pending = Files.newDirectoryStream(cache, "*.pending.json").use { it.single() }
+        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(pending)))
+        val saved = Json.read(Files.readString(pending))
+        assertEquals("doc", saved.path("document").asString())
+        assertEquals(local, saved.path("edited").asString())
+        val submitted = Json.read(saved.path("body").asString())
+        assertTrue(submitted.path("opId").asString("").isNotBlank())
+        assertEquals(
+            "original",
+            submitted
+                .path("operations")
+                .single()
+                .path("ifHash")
+                .asString(),
+        )
         val restarted =
             Sync(cache, { _, _ -> page(local) }) { _, request ->
-                if (request != committed) throw IllegalStateException("would apply a second write")
-                Json.read("""{"revision":2}""")
+                if (Json.read(request) == submitted) Json.read("""{"revision":2}""") else throw CliFailure("conflict", "Reload", 409)
             }
         assertThrows(IllegalArgumentException::class.java) { restarted.pull("doc", file) }
         assertEquals(local, Files.readString(file))
         assertEquals(2, restarted.push(file).path("revision").asInt())
+        assertEquals(local, Files.readString(file))
+        assertFalse(Files.exists(pending))
+        assertTrue(restarted.push(file).path("unchanged").asBoolean())
     }
 
     @Test
@@ -90,6 +113,8 @@ class SyncConflictTest {
         sync.pull("doc", file)
         Files.writeString(file, original.replace("\noriginal\n", "\nmine\n"))
 
+        assertEquals("local_changes", assertThrows(CliFailure::class.java) { sync.push(file) }.code)
+        assertEquals("new input", Files.readString(file))
         assertEquals("local_changes", assertThrows(CliFailure::class.java) { sync.push(file) }.code)
         assertEquals("new input", Files.readString(file))
     }

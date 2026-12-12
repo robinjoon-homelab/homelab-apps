@@ -2,6 +2,7 @@ package xyz.robinjoon.agentdocs.webhook.adapter.outbound.persistence
 
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.jetbrains.exposed.v1.jdbc.insert
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
@@ -22,17 +23,17 @@ import xyz.robinjoon.agentdocs.webhook.domain.endpoint.WebhookSecret
 import xyz.robinjoon.agentdocs.webhook.domain.endpoint.WebhookUrl
 import java.sql.SQLException
 import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 
 class ExposedWebhookDeliveryRepositoryTest {
     private val database = MigratedH2Database()
     private val repository = ExposedWebhookDeliveryRepository()
-    private val endpoints = ExposedWebhookEndpointRepository()
     private val at = Instant.parse("2026-11-16T03:00:00.123456Z")
     private val endpoint = endpoint()
 
     init {
-        database.inTransaction { endpoints.add(endpoint) }
+        database.inTransaction { insertEndpoint(endpoint) }
     }
 
     @AfterEach
@@ -68,7 +69,7 @@ class ExposedWebhookDeliveryRepositoryTest {
     @Test
     fun `the next due delivery is the one waiting longest on an endpoint that is not stopped`() {
         val stoppedEndpoint = endpoint().stop(StopReason.OWNER, at)
-        database.inTransaction { endpoints.add(stoppedEndpoint) }
+        database.inTransaction { insertEndpoint(stoppedEndpoint) }
         val first = due(endpoint, 1, at)
         val second = due(endpoint, 2, at.plusSeconds(1))
         val onStopped = due(stoppedEndpoint, 3, at.minusSeconds(60))
@@ -98,6 +99,21 @@ class ExposedWebhookDeliveryRepositoryTest {
         assertThat(recent.map { it.id }).containsExactly(newer.id, older.id)
         assertThat(recent.last()).isEqualTo(failed)
         assertThat(database.inTransaction { repository.recent(endpoint.id, 1) }).hasSize(1)
+    }
+
+    private fun insertEndpoint(endpoint: WebhookEndpoint) {
+        WebhookEndpointsTable.insert {
+            it[id] = endpoint.id.value
+            it[url] = endpoint.subscription.url.toString()
+            it[eventTypes] = endpoint.subscription.events.joinToString(",") { event -> event.name }
+            it[signingSecret] = endpoint.secret.serialized
+            it[createdAt] = at.atOffset(ZoneOffset.UTC)
+            it[stoppedAt] =
+                endpoint.timeline.stop
+                    ?.at
+                    ?.atOffset(ZoneOffset.UTC)
+            it[stopReason] = endpoint.timeline.stop?.reason
+        }
     }
 
     private fun endpoint(): WebhookEndpoint =

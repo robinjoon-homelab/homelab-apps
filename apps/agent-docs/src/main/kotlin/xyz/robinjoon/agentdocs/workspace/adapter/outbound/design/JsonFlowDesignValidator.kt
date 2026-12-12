@@ -4,6 +4,7 @@ import tools.jackson.core.JacksonException
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
+import xyz.robinjoon.agentdocs.workspace.application.model.DesignReferenceHistory
 import xyz.robinjoon.agentdocs.workspace.application.model.DesignValidationWarning
 import xyz.robinjoon.agentdocs.workspace.application.port.output.FlowDesignValidator
 import xyz.robinjoon.agentdocs.workspace.domain.document.InvalidDocumentException
@@ -23,9 +24,7 @@ class JsonFlowDesignValidator(
     ): List<DesignValidationWarning> {
         val candidate = parse(source)
         val previous = previousSource?.let(::parse)
-        if (previous != null && previous.path("id") != candidate.path("id")) {
-            throw InvalidDocumentException("the previous design must belong to the same document")
-        }
+        if (previous != null) DesignReferenceHistory.requireSameDocument(candidate.path("id"), previous.path("id"))
         DesignSchema.validate(candidate)
         return DesignGraphRules.validate(candidate) + DesignOccurrenceRules.validate(candidate, previous) +
             DesignReuseWarnings().collect(candidate)

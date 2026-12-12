@@ -2,6 +2,9 @@ package xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence
 
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
@@ -9,27 +12,28 @@ import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.Persistenc
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.at
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.document
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.paragraph
-import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.person
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.revisionOf
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentFilter
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentListPosition
 import xyz.robinjoon.agentdocs.workspace.application.model.PendingRevision
-import xyz.robinjoon.agentdocs.workspace.application.model.RevisionFilter
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentProperties
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentStatus
 import xyz.robinjoon.agentdocs.workspace.domain.document.PathTakenException
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.RevisionChange
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.RevisionKind
+import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.SampleBlocks
+import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleDefinition
+import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleState
+import java.util.UUID
 
 class ExposedDocumentRepositoryTest {
     private val database = MigratedH2Database()
     private val documents = ExposedDocumentRepository()
-    private val revisions = ExposedRevisionCatalog()
-    private val space = database.inTransaction { ExposedSpaceRepository().add(space("agent-docs")) }
+    private val space = database.inTransaction { insertSpace(space("agent-docs")) }
 
     @AfterEach
     fun closeDatabase() = database.close()
@@ -47,13 +51,9 @@ class ExposedDocumentRepositoryTest {
             )
         val stored = database.inTransaction { documents.add(flow, revisionOf(flow)) }
         assertThat(stored).isEqualTo(flow)
-        assertThat(
-            database
-                .inTransaction { revisions.find(flow.id, 1) }
-                ?.content
-                ?.header
-                ?.type,
-        ).isEqualTo("flow")
+        val history = database.inTransaction { storedRevisions(flow.id).single() }
+        assertThat(history[DocumentRevisionsTable.type]).isEqualTo("flow")
+        assertThat(RevisionRows.revision(history)).isEqualTo(revisionOf(flow))
         assertThat(
             database
                 .inTransaction { documents.list(setOf(space.id), DocumentFilter(null, null, null, false), 10) }
@@ -69,7 +69,12 @@ class ExposedDocumentRepositoryTest {
         val stored = database.inTransaction { documents.add(created, revisionOf(created)) }
 
         assertThat(stored).isEqualTo(created)
-        assertThat(database.inTransaction { revisions.find(created.id, 1) }?.content?.blocks).isEqualTo(SampleBlocks.all)
+        val body = BlockMarkdown.write(SampleBlocks.all, annotated = true)
+        val row = database.inTransaction { DocumentsTable.selectAll().single() }
+        assertThat(row[DocumentsTable.body]).isEqualTo(body)
+        val history = database.inTransaction { storedRevisions(created.id).single() }
+        assertThat(history[DocumentRevisionsTable.body]).isEqualTo(body)
+        assertThat(RevisionRows.revision(history)).isEqualTo(revisionOf(created))
     }
 
     @Test
@@ -89,17 +94,19 @@ class ExposedDocumentRepositoryTest {
         assertThat(continued.revision).isEqualTo(1)
         val stored = database.inTransaction { documents.pending(created.id) }
         assertThat(stored).isEqualTo(PendingRevision(latest.number, latest.version, latest.change))
-        assertThat(database.inTransaction { revisions.find(created.id, 2) }).isNull()
-        assertThat(database.inTransaction { revisions.list(created.id, RevisionFilter(null, null, null)) }.map { it.number })
-            .containsExactly(1)
-        assertThat(database.inTransaction { revisions.find(created.id, 1) }?.content?.blocks).isEqualTo(created.blocks)
+        val history = database.inTransaction { storedRevisions(created.id) }
+        assertThat(history.map { it[DocumentRevisionsTable.pending] }).containsExactly(false, true)
+        assertThat(history.map { it[DocumentRevisionsTable.version] }).containsExactly(1, 3)
+        assertThat(history.map(RevisionRows::revision)).containsExactly(revisionOf(created), latest)
 
         val confirmed = database.inTransaction { documents.confirmPending(continued, requireNotNull(stored)) }
 
         assertThat(confirmed.revision).isEqualTo(2)
         assertThat(confirmed.version).isEqualTo(3)
         assertThat(database.inTransaction { documents.pending(created.id) }).isNull()
-        assertThat(database.inTransaction { revisions.find(created.id, 2) }).isEqualTo(latest)
+        val after = database.inTransaction { storedRevisions(created.id) }
+        assertThat(after.map { it[DocumentRevisionsTable.pending] }).containsExactly(false, false)
+        assertThat(after.map(RevisionRows::revision)).containsExactly(revisionOf(created), latest)
         assertThat(database.inTransaction { documents.findById(created.id) }).isEqualTo(confirmed)
     }
 
@@ -126,7 +133,7 @@ class ExposedDocumentRepositoryTest {
 
         assertThatThrownBy { database.inTransaction { documents.update(changed, revisionOf(changed), amended = true) } }
             .isInstanceOf(IllegalStateException::class.java)
-        assertThat(database.inTransaction { revisions.find(created.id, 1) }?.content?.blocks).isEqualTo(created.blocks)
+        assertThat(database.inTransaction { storedRevisions(created.id).map(RevisionRows::revision) }).containsExactly(revisionOf(created))
         assertThat(database.inTransaction { documents.findById(created.id) }).isEqualTo(created)
     }
 
@@ -178,8 +185,8 @@ class ExposedDocumentRepositoryTest {
 
         database.inTransaction { documents.update(restored, restore, amended = false) }
 
-        assertThat(database.inTransaction { revisions.find(created.id, 1) }?.change?.kind).isEqualTo(RevisionKind.EDIT)
-        assertThat(database.inTransaction { revisions.find(created.id, 2) }?.change?.kind).isEqualTo(RevisionKind.RESTORE)
+        val history = database.inTransaction { storedRevisions(created.id) }
+        assertThat(history.map { it[DocumentRevisionsTable.kind] }).containsExactly(RevisionKind.EDIT, RevisionKind.RESTORE)
     }
 
     @Test
@@ -196,9 +203,11 @@ class ExposedDocumentRepositoryTest {
             )
         }
 
-        val marks = database.inTransaction { revisions.marks(created.id) }
-        assertThat(marks.map { it.blockId.value to it.revision }).containsExactly("para01" to 2)
-        assertThat(marks.single().actor).isEqualTo(agent)
+        val mark = database.inTransaction { DocumentBlockMarksTable.selectAll().single() }
+        assertThat(mark[DocumentBlockMarksTable.documentId]).isEqualTo(created.id.value)
+        assertThat(mark[DocumentBlockMarksTable.blockId]).isEqualTo("para01")
+        assertThat(mark[DocumentBlockMarksTable.revision]).isEqualTo(2)
+        assertThat(DocumentBlockMarksTable.actor.read(mark)).isEqualTo(agent)
     }
 
     @Test
@@ -217,7 +226,7 @@ class ExposedDocumentRepositoryTest {
 
     @Test
     fun `live ids at several paths come back in one lookup without trashed documents or other spaces`() {
-        val other = database.inTransaction { ExposedSpaceRepository().add(space("other")) }
+        val other = database.inTransaction { insertSpace(space("other")) }
         val notes = document(space.id, "notes", emptyList())
         val retry = document(space.id, "notes/retry", emptyList())
         val elsewhere = document(other.id, "plans", emptyList())
@@ -289,14 +298,33 @@ class ExposedDocumentRepositoryTest {
     }
 
     @Test
-    fun `deleting removes the document, its history, and its threads`() {
-        val created = document(space.id, "notes", listOf(paragraph("para01", "one")))
-        database.inTransaction { documents.add(created, revisionOf(created)) }
+    fun `deleting removes the document, its revisions, threads and lifecycle assignment`() {
+        val fixture = TransferPersistenceFixtures(database)
+        val created = fixture.document(fixture.source, "notes", "one")
+        val thread = fixture.comment(created, "note", "edit")
+        val start = LifecycleState(UUID.randomUUID(), "시작", "작업 시작")
+        val definition = LifecycleDefinition.create(created.spaceId, "작업", start.id, listOf(start))
+        database.inTransaction {
+            insertDefinition(definition)
+            LifecycleAssignmentsTable.insert {
+                it[documentId] = created.id.value
+                it[definitionId] = definition.id
+                it[stateId] = definition.startStateId
+                it[version] = 1
+            }
+        }
 
         database.inTransaction { documents.delete(created.id) }
 
         assertThat(database.inTransaction { documents.findById(created.id) }).isNull()
-        assertThat(database.inTransaction { revisions.find(created.id, 1) }).isNull()
+        database.inTransaction {
+            assertThat(DocumentsTable.selectAll().count()).isZero()
+            assertThat(storedRevisions(created.id)).isEmpty()
+            assertThat(ThreadsTable.selectAll().where { ThreadsTable.id eq thread.id.value }.count()).isZero()
+            assertThat(ThreadCommentsTable.selectAll().count()).isZero()
+            assertThat(LifecycleAssignmentsTable.selectAll().count()).isZero()
+            assertThat(LifecycleDefinitionsTable.selectAll().where { LifecycleDefinitionsTable.id eq definition.id }.count()).isOne()
+        }
     }
 
     @Test
@@ -313,7 +341,6 @@ class ExposedDocumentRepositoryTest {
                 }.map { it.id },
         ).containsExactly(second.id, first.id)
         assertThat(database.inTransaction { documents.trashedBefore(at.plusSeconds(60)) }).isEmpty()
-        assertThat(person.login).isEqualTo("robin")
     }
 
     @Test
