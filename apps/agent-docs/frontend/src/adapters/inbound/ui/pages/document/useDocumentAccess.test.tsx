@@ -390,7 +390,7 @@ function RecoveryProbe({
         value={drawing}
         onChange={(event) => setDrawing(event.target.value)}
       />
-      <DocumentAccessBanner access={access} onCopy={() => {}} />
+      <DocumentAccessBanner access={access} session={session} />
     </>
   );
 }

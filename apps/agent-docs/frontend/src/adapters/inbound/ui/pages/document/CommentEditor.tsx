@@ -22,6 +22,7 @@ export function CommentEditor({
   autoFocus?: boolean;
 }) {
   const [body, setBody] = useState(initial);
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [mention, setMention] = useState<MentionQuery | null>(null);
   const [index, setIndex] = useState(0);
@@ -50,10 +51,12 @@ export function CommentEditor({
     setMention(null);
   };
   const submit = async (): Promise<void> => {
-    if (body.trim() === '' || busy) return;
+    if (body.trim() === '' || busy || inputRef.current?.matches(':disabled')) return;
     setBusy(true);
+    setFailed(false);
     const done = await onSubmit(body);
     setBusy(false);
+    setFailed(!done);
     if (done) {
       setBody('');
       setMention(null);
@@ -78,7 +81,10 @@ export function CommentEditor({
       event.preventDefault();
       void submit();
     }
-    if (event.key === 'Escape') onCancel?.();
+    if (event.key === 'Escape' && onCancel) {
+      event.preventDefault();
+      onCancel();
+    }
   };
 
   return (
@@ -93,8 +99,11 @@ export function CommentEditor({
         ref={inputRef}
         className="textarea"
         value={body}
+        aria-label={placeholder}
         placeholder={placeholder}
+        readOnly={busy}
         autoFocus={autoFocus}
+        data-drawer-focus={autoFocus || undefined}
         rows={2}
         aria-autocomplete="list"
         aria-controls={mention === null ? undefined : menuId}
@@ -132,6 +141,11 @@ export function CommentEditor({
             ))
           )}
         </div>
+      )}
+      {failed && (
+        <p className="error-text" role="alert">
+          댓글이 저장되지 않았습니다. 입력은 남아 있습니다. 연결과 권한을 확인한 뒤 다시 제출하세요.
+        </p>
       )}
       <div className="comment-editor-actions">
         {onCancel === undefined ? null : (

@@ -82,7 +82,7 @@ function MetaInput({
           }
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') (event.target as HTMLInputElement).blur();
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur();
         }}
       />
     </label>
@@ -91,6 +91,7 @@ function MetaInput({
 
 /** `crumbs` are the documents above this one, top first, as the breadcrumb shows them. */
 export function DocumentHeader({
+  bodyModeSlot,
   flowModeSlot,
   flowStatsSlot,
   lifecycleSlot,
@@ -106,6 +107,7 @@ export function DocumentHeader({
   onTrash,
   onRetrySave,
 }: {
+  bodyModeSlot?: ReactNode;
   flowModeSlot?: ReactNode;
   flowStatsSlot?: ReactNode;
   lifecycleSlot?: ReactNode;
@@ -132,6 +134,8 @@ export function DocumentHeader({
   }
   const [pathOpen, setPathOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const composing = useRef(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const saveTitle = useDebouncedCallback((value: string) => {
     if (value.trim() === '') return;
@@ -149,6 +153,17 @@ export function DocumentHeader({
     return () => window.removeEventListener('mousedown', close);
   }, [menuOpen]);
 
+  const status = document.type === 'flow' && flowPreview().saving ? 'saving' : state.status;
+  const documentStatus = (
+    <StatusSelect
+      value={meta.status}
+      disabled={!editable}
+      onChange={(status) => {
+        onInput({ status });
+        onPatch({ status });
+      }}
+    />
+  );
   return (
     <header className="doc-header">
       <div className="doc-topbar">
@@ -181,27 +196,30 @@ export function DocumentHeader({
               {meta.path.slice(meta.path.lastIndexOf('/') + 1)}
             </span>
           )}
+          <span className="revision">· 리비전 {state.revision}</span>
         </nav>
         <div className="doc-topbar-actions">
           {flowModeSlot}
-          <StatusSelect
-            value={meta.status}
-            disabled={!editable}
-            onChange={(status) => {
-              onInput({ status });
-              onPatch({ status });
-            }}
-          />
+          {document.type === 'flow' ? documentStatus : null}
           {lifecycleSlot}
-          <span className={`save-state save-${state.status}`} title={state.errorMessage ?? undefined}>
-            rev {state.revision} ·{' '}
-            {document.type === 'flow' && flowPreview().saving ? '저장 중…' : SAVE_LABEL[state.status]}
+          <span
+            className={`save-state save-${status}`}
+            role="status"
+            aria-label="저장 상태"
+            aria-atomic="true"
+          >
+            <Icon
+              name={
+                status === 'error' || status === 'conflict'
+                  ? 'warning'
+                  : status === 'saved'
+                    ? 'check'
+                    : 'history'
+              }
+              size={15}
+            />
+            {SAVE_LABEL[status]}
           </span>
-          {state.status === 'error' && editable ? (
-            <button type="button" className="btn btn-small" onClick={onRetrySave}>
-              다시 저장
-            </button>
-          ) : null}
           <Link className="btn btn-small btn-ghost" to={historyHref(document.space.slug, document.id)}>
             <Icon name="history" size={14} />
             기록
@@ -213,18 +231,32 @@ export function DocumentHeader({
             className="btn btn-small btn-ghost"
           />
           {editable ? (
-            <div ref={menuRef} style={{ position: 'relative' }}>
+            <div
+              ref={menuRef}
+              className="doc-menu"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+                  setMenuOpen(false);
+                  menuTrigger.current?.focus();
+                }
+              }}
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
+              }}
+            >
               <button
                 type="button"
                 className="icon-btn"
+                ref={menuTrigger}
                 aria-label="문서 메뉴"
+                aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((value) => !value)}
               >
                 <Icon name="more" />
               </button>
               {menuOpen ? (
-                <div className="popover" role="menu" style={{ right: 0, top: 34 }}>
+                <div className="popover" role="menu">
                   {onUpgradeFlow && (
                     <button
                       type="button"
@@ -280,23 +312,38 @@ export function DocumentHeader({
           ) : null}
         </div>
       </div>
-      {state.errorMessage !== null && state.status !== 'error' ? (
-        <p className="error-text small">{state.errorMessage}</p>
-      ) : null}
-      <input
+      <textarea
+        rows={1}
+        wrap="soft"
         className="doc-title"
         value={title}
         placeholder="제목 없음"
         aria-label="제목"
         readOnly={!editable}
         onChange={(event) => {
-          setTitle(event.target.value);
-          onInput({ title: event.target.value });
-          saveTitle.call(event.target.value);
+          const value = event.target.value.replace(/[\r\n]+/g, ' ');
+          setTitle(value);
+          onInput({ title: value });
+          if (!composing.current) saveTitle.call(value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+        onCompositionStart={() => {
+          composing.current = true;
+          saveTitle.cancel();
+        }}
+        onCompositionEnd={(event) => {
+          composing.current = false;
+          saveTitle.call(event.currentTarget.value);
         }}
         onBlur={() => saveTitle.flush()}
       />
       <div className="doc-meta">
+        {document.type === 'flow' ? null : documentStatus}
         {document.type === 'flow' && (
           <span className="flow-type-chip">
             <FlowIcon name="flow" size={14} />
@@ -324,8 +371,27 @@ export function DocumentHeader({
             })
           }
         />
+        {bodyModeSlot}
         {flowStatsSlot}
       </div>
+      {state.status === 'error' ? (
+        <div role="alert" className="error-box doc-save-error">
+          <strong>문서를 저장하지 못했습니다.</strong>
+          <p>
+            {state.errorMessage}{' '}
+            {editable ? '이 탭을 닫기 전에 다시 저장하세요.' : '저장하지 못한 입력을 복사해 두세요.'}
+          </p>
+          {editable && (
+            <button type="button" className="btn btn-primary" onClick={onRetrySave}>
+              다시 저장
+            </button>
+          )}
+        </div>
+      ) : state.errorMessage !== null ? (
+        <p className="error-text small" role="alert">
+          {state.errorMessage}
+        </p>
+      ) : null}
       {pathOpen && editable ? (
         <PathDialog
           path={meta.path}

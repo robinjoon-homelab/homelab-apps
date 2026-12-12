@@ -305,3 +305,35 @@ describe('사이드바 문서 휴지통 드롭', () => {
     expect(screen.queryByText(/휴지통으로 옮겼습니다/)).toBeNull();
   });
 });
+
+it('좁은 화면에서 댓글 초안을 유지하고 Esc로 문서의 원래 버튼에 복귀한다', async () => {
+  setup({ url: '/s/team/d/leaf' });
+  const opener = await screen.findByRole('button', { name: '댓글 0개' });
+  opener.focus();
+  fireEvent.click(opener);
+  const panel = within(screen.getByRole('dialog', { name: '댓글' }));
+  expect(document.activeElement).toBe(panel.getByRole('button', { name: '댓글 닫기' }));
+  fireEvent.click(panel.getByRole('button', { name: '문서에 댓글' }));
+  const draft = panel.getByRole('textbox', { name: /댓글을 남기세요/ });
+  fireEvent.change(draft, { target: { value: '작성 중인 댓글' } });
+  fireEvent.keyDown(draft, { key: 'Escape', isComposing: true });
+  expect(screen.getByRole('dialog', { name: '댓글' })).toBeDefined();
+  fireEvent.keyDown(panel.getByRole('button', { name: '댓글 닫기' }), { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: '댓글' })).toBeNull();
+  expect(document.activeElement).toBe(opener);
+  fireEvent.click(opener);
+  expect(panel.getByDisplayValue('작성 중인 댓글')).toBe(document.activeElement);
+});
+
+it('같은 본문을 유지하며 저장 후 읽기로 전환하고 기존 위치에서 다시 편집할 수 있다', async () => {
+  const store = setup({ url: '/s/team/d/leaf' });
+  const editor = await pasteDraft();
+  fireEvent.click(screen.getByRole('button', { name: '편집 마치기' }));
+  const resume = await screen.findByRole('button', { name: '본문 편집' });
+  expect(store.document('leaf').blocks.map(blockPlainText).join('')).toContain('대기 중인 입력');
+  expect(editor.getAttribute('contenteditable')).toBe('false');
+  expect(screen.getByRole('textbox', { name: '문서 본문' })).toBe(editor);
+  fireEvent.click(resume);
+  expect(editor.getAttribute('contenteditable')).toBe('true');
+  expect(editor.textContent).toContain('대기 중인 입력');
+});

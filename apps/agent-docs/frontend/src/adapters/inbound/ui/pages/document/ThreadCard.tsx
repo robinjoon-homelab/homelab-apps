@@ -130,21 +130,26 @@ export function ThreadCard({
     <article
       id={`thread-${thread.id}`}
       className={`thread-card${active ? ' is-active' : ''}${thread.status === 'resolved' ? ' is-resolved' : ''}`}
+      tabIndex={-1}
+      data-drawer-focus={active || undefined}
       onClick={onActivate}
       aria-label={`댓글 스레드: ${quote}`}
     >
+      <header className="thread-head">
+        <button
+          type="button"
+          aria-label={`댓글 열기, ${quote}`}
+          aria-expanded={active}
+          className={`thread-quote${thread.anchor.kind === 'text' || thread.anchor.kind === 'cell' ? '' : ' faint'}`}
+          title={quote}
+        >
+          {quote}
+        </button>
+        <span className={`badge thread-status thread-status-${thread.status}`}>
+          {THREAD_STATUS_LABEL[thread.status]}
+        </span>
+      </header>
       <fieldset disabled={!commentable} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-        <header className="thread-head">
-          <span
-            className={`thread-quote${thread.anchor.kind === 'text' || thread.anchor.kind === 'cell' ? '' : ' faint'}`}
-            title={quote}
-          >
-            {quote}
-          </span>
-          <span className={`badge thread-status thread-status-${thread.status}`}>
-            {THREAD_STATUS_LABEL[thread.status]}
-          </span>
-        </header>
         {detached ? (
           <div className="thread-detached">
             <span className="badge badge-warning">분리됨</span>

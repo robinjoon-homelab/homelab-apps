@@ -29,6 +29,7 @@ export type RailMeasure = {
  * would overlap); in the drawer used on narrower screens they simply stack.
  */
 function CommentRailContent({
+  actionError,
   flowTargets,
   snapshots,
   flowBlocks,
@@ -53,6 +54,7 @@ function CommentRailContent({
   onClose,
   onCollapse,
 }: {
+  actionError?: string | null;
   flowTargets?: ReadonlyMap<string, FlowAnchorTarget>;
   snapshots?: Readonly<Record<string, readonly Block[]>>;
   flowTargetVersion?: number;
@@ -141,6 +143,7 @@ function CommentRailContent({
       list.style.minHeight = `${bottom + 40}px`;
     };
     place();
+    if (!aligned) return;
     const observer = new ResizeObserver(place);
     for (const card of cards) observer.observe(card);
     return () => observer.disconnect();
@@ -200,11 +203,27 @@ function CommentRailContent({
             </button>
           )}
           {onClose === undefined ? null : (
-            <button type="button" className="icon-btn" onClick={onClose} aria-label="댓글 닫기">
+            <button
+              type="button"
+              className="icon-btn"
+              data-drawer-close
+              onClick={onClose}
+              aria-label="댓글 닫기"
+            >
               <Icon name="close" />
             </button>
           )}
         </div>
+        {!commentable && (
+          <p className="small muted" role="status">
+            댓글 작성 권한이 없습니다. 입력 중인 댓글은 복사해 두세요.
+          </p>
+        )}
+        {actionError && (
+          <p className="error-text" role="alert">
+            {actionError} {commentable && '문제를 해결한 뒤 다시 시도하세요.'}
+          </p>
+        )}
         {flowBlocks && flowScope === undefined && (
           <p className="flow-comments-hint">
             {filter === 'detached'
@@ -215,7 +234,9 @@ function CommentRailContent({
         {visible.length === 0 && pending === null ? (
           <p className="rail-empty faint small">
             {threads.length === 0
-              ? '댓글이 없습니다. 텍스트를 선택하고 댓글을 남기세요.'
+              ? commentable
+                ? '댓글이 없습니다. 텍스트를 선택하고 댓글을 남기세요.'
+                : '아직 댓글이 없습니다.'
               : filter === 'detached'
                 ? '분리된 댓글이 없습니다.'
                 : '열린 댓글이 없습니다.'}
