@@ -66,6 +66,7 @@ function CommentItem({
         <p className="comment-deleted">삭제된 댓글</p>
       ) : editing ? (
         <CommentEditor
+          target={{ documentId: thread.documentId, threadId: thread.id, commentId: comment.id }}
           mentionLogins={mentionLogins}
           initial={comment.body}
           placeholder="댓글 수정"
@@ -196,32 +197,44 @@ export function ThreadCard({
             ))}
           </div>
         )}
-        {active ? (
-          <CommentEditor
-            mentionLogins={mentionLogins}
-            placeholder="답글 (⌘Enter)"
-            submitLabel="답글"
-            initial=""
-            onSubmit={(body) => actions.reply(thread, body)}
-          />
-        ) : null}
-        <footer className="thread-actions">
-          {canResolveThread(permission, thread, login) ? (
-            <button type="button" className="btn btn-small" onClick={() => void actions.resolve(thread)}>
-              해결
-            </button>
-          ) : thread.status === 'resolved' ? (
-            <button type="button" className="btn btn-small" onClick={() => void actions.reopen(thread)}>
-              다시 열기
-            </button>
-          ) : null}
-          {active ? null : (
-            <span className="faint small">
-              {thread.comments.length > 1 ? `댓글 ${thread.comments.length}개` : ''}
-            </span>
-          )}
-        </footer>
       </fieldset>
+      {active ? (
+        <CommentEditor
+          readOnly={!commentable}
+          target={{ documentId: thread.documentId, threadId: thread.id }}
+          mentionLogins={mentionLogins}
+          placeholder="답글 (⌘Enter)"
+          submitLabel="답글"
+          initial=""
+          onSubmit={(body) => actions.reply(thread, body)}
+        />
+      ) : null}
+      <footer className="thread-actions">
+        {canResolveThread(permission, thread, login) ? (
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={!commentable}
+            onClick={() => void actions.resolve(thread)}
+          >
+            해결
+          </button>
+        ) : thread.status === 'resolved' ? (
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={!commentable}
+            onClick={() => void actions.reopen(thread)}
+          >
+            다시 열기
+          </button>
+        ) : null}
+        {active ? null : (
+          <span className="faint small">
+            {thread.comments.length > 1 ? `댓글 ${thread.comments.length}개` : ''}
+          </span>
+        )}
+      </footer>
     </article>
   );
 }

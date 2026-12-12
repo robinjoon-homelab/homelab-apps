@@ -525,7 +525,7 @@ function DocumentWorkspace({
     }
     const thread = await start(anchor, body);
     if (thread === null) return false;
-    setPending(null);
+    setPending((current) => (current === anchor ? null : current));
     setActiveThreadId(thread.id);
     if (filter === 'detached') setFilter('open');
     return true;
@@ -668,6 +668,7 @@ function DocumentWorkspace({
     : null;
   const rail = (flowScope?: string, onlyThreadId?: string) => (
     <CommentRail
+      documentId={document.id}
       actionError={actionError}
       flowBlocks={document.type === 'flow' ? visibleBlocks : undefined}
       flowTargetVersion={state.status === 'saved' ? state.version : undefined}

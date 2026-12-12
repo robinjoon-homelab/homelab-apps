@@ -12,6 +12,7 @@ import { layoutRail } from '../../../../../domain/thread/railLayout';
 import { Icon } from '../../common/Icon';
 import type { ThreadActions } from './ThreadCard';
 import { ThreadCard } from './ThreadCard';
+import { commentKey, OtherCommentDrafts } from '../../app/CommentDrafts';
 import { CommentEditor } from './CommentEditor';
 
 const FILTERS: readonly ThreadFilter[] = ['open', 'all', 'detached'];
@@ -29,6 +30,7 @@ export type RailMeasure = {
  * would overlap); in the drawer used on narrower screens they simply stack.
  */
 function CommentRailContent({
+  documentId,
   actionError,
   flowTargets,
   snapshots,
@@ -54,6 +56,7 @@ function CommentRailContent({
   onClose,
   onCollapse,
 }: {
+  documentId: string;
   actionError?: string | null;
   flowTargets?: ReadonlyMap<string, FlowAnchorTarget>;
   snapshots?: Readonly<Record<string, readonly Block[]>>;
@@ -97,6 +100,11 @@ function CommentRailContent({
         )
     : threads;
   const visible = flowBlocks && filter === 'detached' ? available : filterThreads(available, filter);
+  const newTarget = pending === null ? undefined : { documentId, anchor: pending };
+  const activeDrafts: string[] = [];
+  if (newTarget) activeDrafts.push(commentKey(newTarget));
+  if (activeThreadId && visible.some((thread) => thread.id === activeThreadId))
+    activeDrafts.push(commentKey({ documentId, threadId: activeThreadId }));
   const listRef = useRef<HTMLDivElement>(null);
   const latestMeasure = useRef(measure);
 
@@ -243,8 +251,9 @@ function CommentRailContent({
           </p>
         ) : null}
       </div>
+      <OtherCommentDrafts readOnly={!commentable} documentId={documentId} active={activeDrafts} />
       <div className="rail-list" ref={listRef}>
-        {pending === null ? null : (
+        {pending === null || !newTarget ? null : (
           <div className="rail-item" data-rail-id={PENDING_ID}>
             <article className="thread-card is-active is-pending">
               <header className="thread-head">
@@ -256,17 +265,18 @@ function CommentRailContent({
                       : (anchorQuote(pending) ?? '')}
                 </span>
               </header>
-              <fieldset disabled={!commentable} style={{ border: 0, padding: 0, margin: 0 }}>
-                <CommentEditor
-                  mentionLogins={mentionLogins}
-                  initial=""
-                  placeholder="댓글을 남기세요. @로 멘션 (⌘Enter)"
-                  submitLabel="댓글"
-                  autoFocus
-                  onSubmit={onStart}
-                  onCancel={onCancelPending}
-                />
-              </fieldset>
+              <CommentEditor
+                readOnly={!commentable}
+                key={commentKey(newTarget)}
+                target={newTarget}
+                mentionLogins={mentionLogins}
+                initial=""
+                placeholder="댓글을 남기세요. @로 멘션 (⌘Enter)"
+                submitLabel="댓글"
+                autoFocus
+                onSubmit={onStart}
+                onCancel={onCancelPending}
+              />
             </article>
           </div>
         )}
