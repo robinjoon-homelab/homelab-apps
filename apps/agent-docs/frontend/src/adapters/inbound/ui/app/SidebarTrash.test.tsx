@@ -357,18 +357,17 @@ it.each(['upload', 'importUrl', 'rejected', 'saveFailed'] as const)(
       fileName: 'file.png',
       contentUrl: '/file.png',
     };
+    const receiveAsset = async () => {
+      await request;
+      store.assets.set(asset.id, { asset, url: asset.contentUrl });
+      return asset;
+    };
     const store = setup({
       url: '/s/team/d/leaf',
       failSave: mode === 'saveFailed',
       assets: {
-        upload: async () => {
-          await request;
-          return { ok: true, value: asset };
-        },
-        importUrl: async () => {
-          await request;
-          return asset;
-        },
+        upload: async () => ({ ok: true, value: await receiveAsset() }),
+        importUrl: receiveAsset,
       },
     });
     const editor = await screen.findByRole('textbox', { name: '문서 본문' });
@@ -401,6 +400,7 @@ it.each(['upload', 'importUrl', 'rejected', 'saveFailed'] as const)(
     }
     await screen.findByRole('button', { name: '본문 편집' });
     expect(editor.getAttribute('contenteditable')).toBe('false');
+    expect(editor.querySelector('img')?.getAttribute('src')).toBe(asset.contentUrl);
     expect(store.document('leaf').blocks).toContainEqual(
       expect.objectContaining({ type: 'image', assetId: asset.id }),
     );

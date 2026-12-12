@@ -53,6 +53,7 @@ function CommentItem({
 }) {
   const [editing, setEditing] = useState(false);
   const own = isOwnComment(comment, login);
+  const writable = canComment(useDocumentPermission()) && own;
   return (
     <li className="comment">
       <div className="comment-head">
@@ -66,6 +67,7 @@ function CommentItem({
         <p className="comment-deleted">삭제된 댓글</p>
       ) : editing ? (
         <CommentEditor
+          readOnly={!writable}
           target={{ documentId: thread.documentId, threadId: thread.id, commentId: comment.id }}
           mentionLogins={mentionLogins}
           initial={comment.body}
@@ -84,12 +86,13 @@ function CommentItem({
       )}
       {own && !editing ? (
         <div className="comment-actions">
-          <button type="button" className="link-btn" onClick={() => setEditing(true)}>
+          <button type="button" className="link-btn" disabled={!writable} onClick={() => setEditing(true)}>
             수정
           </button>
           <button
             type="button"
             className="link-btn"
+            disabled={!writable}
             onClick={() => {
               if (window.confirm('이 댓글을 삭제할까요?')) void actions.deleteComment(thread, comment);
             }}
@@ -168,36 +171,36 @@ export function ThreadCard({
           </div>
         ) : null}
         <ThreadCollaboration thread={thread} login={login} actions={actions} />
-        {compact && !active ? (
-          <p>댓글 {thread.comments.length}개</p>
-        ) : (
-          <ul className="comments">
-            {thread.comments.map((comment) => (
-              <CommentItem
-                key={comment.id}
-                thread={thread}
-                comment={comment}
-                login={login}
-                mentionLogins={mentionLogins}
-                actions={actions}
-              />
-            ))}
-          </ul>
-        )}
-        {thread.linkedRevisions.length === 0 ? null : (
-          <div className="comment-revisions">
-            {thread.linkedRevisions.map((revision) => (
-              <Link
-                key={revision}
-                className="chip"
-                to={replyHistoryHref(spaceSlug, thread.documentId, revision)}
-              >
-                rev {revision} 변경 보기
-              </Link>
-            ))}
-          </div>
-        )}
       </fieldset>
+      {compact && !active ? (
+        <p>댓글 {thread.comments.length}개</p>
+      ) : (
+        <ul className="comments">
+          {thread.comments.map((comment) => (
+            <CommentItem
+              key={comment.id}
+              thread={thread}
+              comment={comment}
+              login={login}
+              mentionLogins={mentionLogins}
+              actions={actions}
+            />
+          ))}
+        </ul>
+      )}
+      {thread.linkedRevisions.length === 0 ? null : (
+        <div className="comment-revisions">
+          {thread.linkedRevisions.map((revision) => (
+            <Link
+              key={revision}
+              className="chip"
+              to={replyHistoryHref(spaceSlug, thread.documentId, revision)}
+            >
+              rev {revision} 변경 보기
+            </Link>
+          ))}
+        </div>
+      )}
       {active ? (
         <CommentEditor
           readOnly={!commentable}

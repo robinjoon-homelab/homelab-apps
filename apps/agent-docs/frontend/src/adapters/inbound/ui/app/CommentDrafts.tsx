@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { Anchor } from '../../../../domain/thread/thread';
 
 export type CommentTarget =
@@ -28,12 +36,26 @@ export function commentKey(target: CommentTarget): string {
 
 const Context = createContext<{
   drafts: Drafts;
+  active: ReadonlySet<string>;
+  register: (key: string) => () => void;
   change: (target: CommentTarget, draft: Draft | null) => void;
 } | null>(null);
 
 // One signed-in tab owns the drafts, independently of which drawer, filter or thread is mounted.
 export function CommentDraftsProvider({ children }: { children: ReactNode }) {
   const [drafts, setDrafts] = useState<Drafts>(new Map());
+  // Multiple rail views may render the same draft. Closing one must not expose the other's delete action.
+  const [editors, setEditors] = useState<ReadonlyMap<symbol, string>>(new Map());
+  const register = useCallback((key: string) => {
+    const id = Symbol();
+    setEditors((current) => new Map(current).set(id, key));
+    return () =>
+      setEditors((current) => {
+        const next = new Map(current);
+        next.delete(id);
+        return next;
+      });
+  }, []);
   const change = (target: CommentTarget, draft: Draft | null) => {
     setDrafts((current) => {
       const next = new Map(current);
@@ -49,13 +71,18 @@ export function CommentDraftsProvider({ children }: { children: ReactNode }) {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [unsent]);
-  return <Context value={{ drafts, change }}>{children}</Context>;
+  return (
+    <Context value={{ drafts, change, register, active: new Set(editors.values()) }}>{children}</Context>
+  );
 }
 
 export function useCommentDraft(target: CommentTarget | undefined, initial: string) {
   const context = useContext(Context);
   const [local, setLocal] = useState<Draft | null>(null);
-  const saved = context && target ? context.drafts.get(commentKey(target)) : local;
+  const key = target && commentKey(target);
+  const register = context?.register;
+  useLayoutEffect(() => (key ? register?.(key) : undefined), [key, register]);
+  const saved = context && key ? context.drafts.get(key) : local;
   const draft = saved ?? { body: initial, busy: false, failed: false };
   const change = (value: Draft | null) => {
     if (context && target) context.change(target, value);
@@ -64,19 +91,11 @@ export function useCommentDraft(target: CommentTarget | undefined, initial: stri
   return { draft, change };
 }
 
-export function OtherCommentDrafts({
-  documentId,
-  active,
-  readOnly,
-}: {
-  readOnly: boolean;
-  documentId: string;
-  active: readonly string[];
-}) {
+export function OtherCommentDrafts({ documentId, readOnly }: { readOnly: boolean; documentId: string }) {
   const context = useContext(Context);
   if (!context) return null;
   const parked = [...context.drafts].filter(
-    ([key, item]) => item.target.documentId === documentId && !active.includes(key),
+    ([key, item]) => item.target.documentId === documentId && !context.active.has(key),
   );
   if (!parked.length) return null;
   return (
@@ -89,9 +108,11 @@ export function OtherCommentDrafts({
           <button
             type="button"
             className="btn btn-small"
+            aria-label={`보관한 댓글 ${index + 1} 초안 삭제`}
             disabled={readOnly || item.busy}
             onClick={() => {
-              if (window.confirm('이 댓글 초안을 지울까요?')) context.change(item.target, null);
+              if (window.confirm(`보관한 댓글 ${index + 1}의 초안을 지울까요?`))
+                context.change(item.target, null);
             }}
           >
             초안 삭제
