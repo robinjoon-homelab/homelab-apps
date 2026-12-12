@@ -2,6 +2,7 @@ import js from '@eslint/js';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+import noMockHistory from './eslint/noMockHistory.js';
 
 export default tseslint.config(
   { ignores: ['dist', 'node_modules'] },
@@ -24,6 +25,11 @@ export default tseslint.config(
       '@typescript-eslint/no-confusing-void-expression': ['error', { ignoreArrowShorthand: true }],
       '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: { attributes: false } }],
     },
+  },
+  {
+    files: ['src/**/*.{test,spec}.{ts,tsx}', 'src/test-support/**/*.{ts,tsx}'],
+    plugins: { 'agent-docs': { rules: { 'no-mock-history': noMockHistory } } },
+    rules: { 'agent-docs/no-mock-history': 'error' },
   },
   {
     files: ['**/*.js', '**/*.cjs'],
