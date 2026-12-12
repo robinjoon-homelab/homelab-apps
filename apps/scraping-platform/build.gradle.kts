@@ -11,4 +11,5 @@ tasks.compileKotlin {
 
 dependencies {
     runtimeOnly("com.h2database:h2")
+    testImplementation(project(path = ":platform:admin-login", configuration = "loginTestContracts"))
 }

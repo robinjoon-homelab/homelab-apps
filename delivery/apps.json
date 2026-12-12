@@ -1,11 +1,11 @@
 {
   "notion-blog": {
-    "capabilities": ["thymeleaf-kit", "postgres-test-support"],
+    "capabilities": ["thymeleaf-kit", "postgres-test-support", "admin-login"],
     "imageRepository": "apps/notion-blog",
     "javaImageVersion": "25.0.5.1_2"
   },
   "scraping-platform": {
-    "capabilities": ["thymeleaf-kit", "h2-test-support", "postgres-test-support"],
+    "capabilities": ["thymeleaf-kit", "h2-test-support", "postgres-test-support", "admin-login"],
     "imageRepository": "apps/scraping-platform",
     "javaImageVersion": "25"
   },

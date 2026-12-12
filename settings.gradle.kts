@@ -30,6 +30,7 @@ dependencyResolutionManagement {
 
 homelab {
     platform("server-versions", Role.VERSIONS)
+    platform("admin-login", Role.LIBRARY)
     platform("quality-rules", Role.RULES)
     platform("architecture-tests", Role.TEST_SUPPORT)
     platform("h2-test-support", Role.TEST_SUPPORT)
