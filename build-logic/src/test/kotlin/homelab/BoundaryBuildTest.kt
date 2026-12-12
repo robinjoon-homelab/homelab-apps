@@ -70,28 +70,16 @@ class BoundaryBuildTest {
     @Test
     fun `a version constraint selects a local module and test support stays off production`() {
         publish("shared", "7")
-        append(
-            "apps/one",
-            """
-            dependencies { implementation("fixture:shared") }
-            tasks.register("inspectGraph") {
-                val main = configurations.compileClasspath.get()
-                val tests = configurations.testCompileClasspath.get()
-                doLast {
-                    println("MAIN " + main.incoming.resolutionResult.allComponents.map { it.id.displayName })
-                    println("TEST " + tests.incoming.resolutionResult.allComponents.map { it.id.displayName })
-                }
-            }
-        """,
-        )
+        append("apps/one", """dependencies { implementation("fixture:shared") }""")
+        addGraphProbe("apps/one")
         val run = runner(":apps:one:inspectGraph", ":samples:architecture:verifySources", ":apps:one:verifySources").build()
-        val production = run.output.lineSequence().single { it.startsWith("MAIN ") }
-        val tests = run.output.lineSequence().single { it.startsWith("TEST ") }
-        assertTrue("fixture:shared:7" in production, production)
-        assertFalse(":platform:architecture-tests" in production)
-        assertTrue(":platform:architecture-tests" in tests, tests)
-        assertFalse(":platform:thymeleaf-kit" in production)
-        assertTrue(":platform:thymeleaf-kit" in tests, tests)
+        val production = run.output.lines().filter { it.startsWith("MAIN ") }
+        val tests = run.output.lines().filter { it.startsWith("TEST ") }
+        assertTrue("MAIN fixture:shared:7" in production, run.output)
+        assertFalse("MAIN :platform:architecture-tests" in production)
+        assertTrue("TEST :platform:architecture-tests" in tests, run.output)
+        assertFalse("MAIN :platform:thymeleaf-kit" in production)
+        assertTrue("TEST :platform:thymeleaf-kit" in tests, run.output)
         assertEquals(TaskOutcome.SUCCESS, run.task(":apps:one:verifySources")?.outcome)
         assertFalse(run.tasks.any { it.path.startsWith(":apps:two:") })
         val ui = runner(":samples:architecture:tasks", "--all").build()
@@ -199,12 +187,12 @@ class BoundaryBuildTest {
         )
         write("platform/fixture-db/build.gradle.kts", """plugins { id("homelab.test-support") }""")
         write("platform/fixture-login/build.gradle.kts", """plugins { id("homelab.quality") }""")
-        val main = runner(":samples:architecture:dependencies", "--configuration", "compileClasspath").build()
-        assertTrue("project :platform:fixture-login" in main.output, main.output)
-        assertFalse("project :platform:fixture-db" in main.output)
-        val tests = runner(":samples:architecture:dependencies", "--configuration", "testCompileClasspath").build()
-        assertTrue("project :platform:fixture-db" in tests.output, tests.output)
-        assertTrue("project :platform:architecture-tests" in tests.output, tests.output)
+        addGraphProbe("samples/architecture")
+        val selected = runner(":samples:architecture:inspectGraph").build().output.lines()
+        assertTrue("MAIN :platform:fixture-login" in selected, selected.toString())
+        assertFalse("MAIN :platform:fixture-db" in selected)
+        assertTrue("TEST :platform:fixture-db" in selected, selected.toString())
+        assertTrue("TEST :platform:architecture-tests" in selected, selected.toString())
     }
 
     @Test
@@ -329,6 +317,26 @@ class BoundaryBuildTest {
         attributes.mainAttributes.putValue(TEST_CONTRACT_MARKER, "true")
         JarOutputStream(file.outputStream(), attributes).close()
         return file
+    }
+
+    private fun addGraphProbe(module: String) {
+        append(
+            module,
+            """
+            tasks.register("inspectGraph") {
+                val main = configurations.compileClasspath.get()
+                val tests = configurations.testCompileClasspath.get()
+                doLast {
+                    for ((scope, config) in mapOf("MAIN" to main, "TEST" to tests)) {
+                        for (item in config.incoming.resolutionResult.allComponents) {
+                            val project = item.id as? org.gradle.api.artifacts.component.ProjectComponentIdentifier
+                            println(scope + " " + (project?.projectPath ?: item.id.displayName))
+                        }
+                    }
+                }
+            }
+        """,
+        )
     }
 
     private fun publish(
