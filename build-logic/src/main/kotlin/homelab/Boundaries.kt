@@ -4,11 +4,16 @@ import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.FileCollectionDependency
 import org.gradle.api.artifacts.ProjectDependency
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.FileCollection
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.JavaExec
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.SourceSet
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.TaskAction
@@ -20,12 +25,14 @@ import org.gradle.kotlin.dsl.withType
 import org.gradle.language.jvm.tasks.ProcessResources
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.springframework.boot.gradle.tasks.bundling.BootJar
+import java.util.jar.JarFile
 
 internal fun Project.enforceBoundaries(modules: Map<String, Module>) {
     val policy = DependencyPolicy(path, modules, isolated.rootProject.projectDirectory.asFile.canonicalFile)
     configurations.configureEach {
         val scope = name
-        dependencies.withType<ProjectDependency>().all { policy.project(scope, path) }
+        if (scope.endsWith("TestContracts")) attributes.attribute(testContractVariant, scope)
+        dependencies.withType<ProjectDependency>().all { policy.project(scope, path, targetConfiguration) }
         dependencies.withType<FileCollectionDependency>().all {
             val file = files.files.firstOrNull() ?: error("Forbidden file collection: ${policy.source} [$scope]")
             error(policy.forbiddenFile(scope, file))
@@ -34,7 +41,14 @@ internal fun Project.enforceBoundaries(modules: Map<String, Module>) {
         incoming.afterResolve {
             val root = resolutionResult.rootComponent.get()
             resolutionResult.allComponents {
-                if (id != root.id) policy.component(scope, id)
+                if (id == root.id) return@allComponents
+                policy.component(scope, id)
+                // An inherited edge can select both the normal and the test variant of the same component.
+                val project = id as? ProjectComponentIdentifier ?: return@allComponents
+                for (variant in variants) {
+                    val contract = variant.attributes.getAttribute(testContractVariant) ?: continue
+                    policy.project(scope, project.projectPath, contract)
+                }
             }
         }
     }
@@ -74,8 +88,8 @@ private fun Project.verifyClasspaths(
     val sets = extensions.getByType<SourceSetContainer>()
     val compile = configurations.getByName(set.compileClasspathConfigurationName)
     val runtime = configurations.getByName(set.runtimeClasspathConfigurationName)
-    val compileCheck = verifyConfiguration(compile, policy)
-    val runtimeCheck = verifyConfiguration(runtime, policy)
+    val compileCheck = verifyConfiguration(compile, policy, test)
+    val runtimeCheck = verifyConfiguration(runtime, policy, test)
     val outputs = sets.getByName("main").output
     val compilePath = if (test) compile + outputs else compile
     val runtimePath = if (test) runtime + outputs + set.output else runtime + outputs
@@ -150,8 +164,10 @@ private fun DependencyPolicy.verifyFiles(
 private fun Project.verifyConfiguration(
     config: Configuration,
     policy: DependencyPolicy,
+    test: Boolean,
 ) = tasks.register<VerifyClasspath>("verify${config.name.replaceFirstChar(Char::uppercaseChar)}") {
     val scope = config.name
+    if (!test) productionArtifacts.from(config)
     val artifacts = config.incoming.artifacts.resolvedArtifacts
     components.set(
         artifacts.map { resolved ->
@@ -166,6 +182,10 @@ private fun Project.verifyConfiguration(
 }
 
 abstract class VerifyClasspath : org.gradle.api.DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val productionArtifacts: ConfigurableFileCollection
+
     @get:Input abstract val components: MapProperty<String, String>
 
     @get:Input abstract val requiredModules: ListProperty<String>
@@ -178,6 +198,9 @@ abstract class VerifyClasspath : org.gradle.api.DefaultTask() {
     fun verify() {
         val known = components.get()
         require(known.keys == files.get().toSet()) { "$path files do not match resolved artifacts" }
+        for (file in productionArtifacts) {
+            if (file.isFile && file.extension == "jar") JarFile(file).use { it.requireProductionArtifact(path) }
+        }
         for (module in requiredModules.get()) {
             require(module in known.values) { "$path requires $module" }
         }

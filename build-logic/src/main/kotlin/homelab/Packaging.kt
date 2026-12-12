@@ -138,7 +138,10 @@ abstract class VerifyApplicationJar : DefaultTask() {
 
     private fun MutableMap<String, String>.addBootLibraries() {
         for (jar in libraries.files) {
-            val type = JarFile(jar).use { it.manifest?.mainAttributes?.getValue("Spring-Boot-Jar-Type") }
+            val type = JarFile(jar).use {
+                it.requireProductionArtifact(path)
+                it.manifest?.mainAttributes?.getValue("Spring-Boot-Jar-Type")
+            }
             if (type != "dependencies-starter") put("BOOT-INF/lib/${jar.name}", jar.inputStream().sha256())
         }
         // The Boot plugin embeds its own tools JAR outside runtimeClasspath.

@@ -1,4 +1,5 @@
 import dev.detekt.gradle.extensions.FailOnSeverity
+import homelab.TEST_CONTRACT_MARKER
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
 plugins {
@@ -45,6 +46,7 @@ detekt { failOnSeverity.set(FailOnSeverity.Warning) }
 val loginTestContracts by configurations.consumable("loginTestContracts")
 val loginTestJar by tasks.registering(Jar::class) {
     archiveClassifier.set("test-contracts")
+    manifest.attributes(TEST_CONTRACT_MARKER to "true")
     from(sourceSets.test.get().output) { include("homelab/admin/login/testing/**") }
 }
 artifacts { add(loginTestContracts.name, loginTestJar) }
