@@ -34,4 +34,5 @@ homelab {
     platform("architecture-tests", Role.TEST_SUPPORT)
     platform("postgres-test-support", Role.TEST_SUPPORT)
     platform("thymeleaf-kit", Role.UI)
+    sample("architecture", "thymeleaf-kit")
 }
