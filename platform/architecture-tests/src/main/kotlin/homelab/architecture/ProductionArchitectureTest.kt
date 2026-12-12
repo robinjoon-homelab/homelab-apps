@@ -22,6 +22,10 @@ abstract class ProductionArchitectureTest(
     private val aggregateRoots = contextAggregates.flatMap { (context, roots) -> roots.map { "$root.$context.domain.$it" } }
     private val productionClasses = ClassFileImporter().importPaths(productionPaths())
 
+    init {
+        require(productionClasses.isNotEmpty()) { "No production classes found in architecture.productionClasses for $root." }
+    }
+
     private fun productionPaths(): List<Path> {
         val paths =
             requireNotNull(System.getProperty("architecture.productionClasses")) {
@@ -68,6 +72,7 @@ abstract class ProductionArchitectureTest(
                 .map { it.joinToString(".") }
                 .toSet()
 
+        assertThat(contextAggregates.keys).noneMatch { '.' in it }
         assertThat(features).containsExactlyInAnyOrderElementsOf(contextAggregates.keys)
     }
 

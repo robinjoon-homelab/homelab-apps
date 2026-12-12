@@ -1,4 +1,8 @@
 # Only these test-specific differences override the shared policy.
+clean-code:
+  NoMockKVerification:
+    active: true
+
 complexity:
   LongMethod:
     allowedLines: 80
