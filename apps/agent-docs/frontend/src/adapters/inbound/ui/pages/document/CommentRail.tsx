@@ -101,10 +101,6 @@ function CommentRailContent({
     : threads;
   const visible = flowBlocks && filter === 'detached' ? available : filterThreads(available, filter);
   const newTarget = pending === null ? undefined : { documentId, anchor: pending };
-  const activeDrafts: string[] = [];
-  if (newTarget) activeDrafts.push(commentKey(newTarget));
-  if (activeThreadId && visible.some((thread) => thread.id === activeThreadId))
-    activeDrafts.push(commentKey({ documentId, threadId: activeThreadId }));
   const listRef = useRef<HTMLDivElement>(null);
   const latestMeasure = useRef(measure);
 
@@ -251,7 +247,7 @@ function CommentRailContent({
           </p>
         ) : null}
       </div>
-      <OtherCommentDrafts readOnly={!commentable} documentId={documentId} active={activeDrafts} />
+      <OtherCommentDrafts readOnly={!commentable} documentId={documentId} />
       <div className="rail-list" ref={listRef}>
         {pending === null || !newTarget ? null : (
           <div className="rail-item" data-rail-id={PENDING_ID}>
