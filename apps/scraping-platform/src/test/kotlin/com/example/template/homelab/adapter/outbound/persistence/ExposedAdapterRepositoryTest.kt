@@ -24,7 +24,11 @@ class ExposedAdapterRepositoryTest {
         MigratedH2Database(target = "5").use { db ->
             val json = (count downTo 1).joinToString(",\n", "[", "]", transform = ::legacyVersion)
             db.inTransaction {
-                fixtureJdbc().update("INSERT INTO homelab_adapters (id, slug, active, versions) VALUES (?, 'lab', FALSE, ?)", id.toString(), json)
+                fixtureJdbc().update(
+                    "INSERT INTO homelab_adapters (id, slug, active, versions) VALUES (?, 'lab', FALSE, ?)",
+                    id.toString(),
+                    json,
+                )
             }
             db.migrate()
             val saved = db.inTransaction { repository.list().single() }
