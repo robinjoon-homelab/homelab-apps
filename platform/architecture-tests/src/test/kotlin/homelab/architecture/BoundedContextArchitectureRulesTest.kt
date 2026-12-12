@@ -21,11 +21,14 @@ class BoundedContextArchitectureRulesTest {
     @TestFactory
     fun `each forbidden dependency breaks exactly its own rules`(): List<DynamicTest> =
         listOf(
-            rejected("ForeignUseCaseInCore", badContextRules.independentContextCores),
-            rejected("ForeignModelInCore", badContextRules.independentContextCores),
-            rejected("ForeignDomainInCore", badContextRules.independentContextCores, badDddRules.privateFeatureDomains),
-            rejected("ForeignContextIdInCore", badContextRules.independentContextCores, badDddRules.privateFeatureDomains),
-            rejected("NestedForeignUseCase", badContextRules.independentContextCores),
+            rejected("ForeignUseCaseInCore", badContextRules.independentContexts),
+            rejected("ForeignModelInCore", badContextRules.independentContexts),
+            rejected("ForeignDomainInCore", badContextRules.independentContexts, badDddRules.privateFeatureDomains),
+            rejected("ForeignContextIdInCore", badContextRules.independentContexts, badDddRules.privateFeatureDomains),
+            rejected("NestedForeignUseCase", badContextRules.independentContexts),
+            rejected("ForeignModelAtInbound", badContextRules.independentContexts),
+            rejected("ForeignModelAtOutbound", badContextRules.independentContexts),
+            rejected("BusinessAwareContract", badContextRules.independentSharedCode),
             rejected("BusinessAwareService", badContextRules.independentSharedCode),
             rejected("BusinessAwareStore", badContextRules.independentSharedCode),
             rejected("CartHoldingOrder", badDddRules.aggregateRootReferences),
@@ -58,11 +61,12 @@ class BoundedContextArchitectureRulesTest {
     fun `context policy does not silently apply to undeclared features`() {
         val rules = BoundedContextArchitectureRules(BAD, setOf("ordering"))
 
-        assertThat(rules.independentContextCores.evaluate(fixture("ForeignUseCaseInCore")).hasViolation()).isFalse()
+        assertThat(rules.independentContexts.evaluate(fixture("ForeignUseCaseInCore")).hasViolation()).isFalse()
     }
 
     @Test
     fun `root composition and feature-independent shared code remain allowed`() {
+        assertThat(dependenciesOf("$GOOD.inventory.adapter.inbound.web.StockEndpoint")).contains("$GOOD.application.model.Quantity")
         assertThat(goodClasses.map { it.simpleName })
             .contains("ModuleConfig", "OrderService", "StockService", "Quantity", "IdGenerator", "SequenceIdGenerator")
         goodContextRules.all().forEach { rule -> assertThat(rule.evaluate(goodClasses).hasViolation()).isFalse() }
@@ -71,8 +75,8 @@ class BoundedContextArchitectureRulesTest {
     @Test
     fun `a nested feature path belongs to its declared context`() {
         assertThat(goodClasses.map { it.simpleName }).contains("ReturnPolicy")
-        assertThat(goodContextRules.independentContextCores.evaluate(goodClasses).hasViolation()).isFalse()
-        assertThat(badContextRules.independentContextCores.evaluate(fixture("NestedForeignUseCase")).hasViolation()).isTrue()
+        assertThat(goodContextRules.independentContexts.evaluate(goodClasses).hasViolation()).isFalse()
+        assertThat(badContextRules.independentContexts.evaluate(fixture("NestedForeignUseCase")).hasViolation()).isTrue()
     }
 
     private fun rejected(
