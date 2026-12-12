@@ -1,10 +1,11 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence
 
 import org.assertj.core.api.Assertions.assertThat
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
-import xyz.robinjoon.agentdocs.adapter.outbound.persistence.ExposedActivityLog
-import xyz.robinjoon.agentdocs.application.model.ActivityQuery
+import xyz.robinjoon.agentdocs.adapter.outbound.persistence.ActivitiesTable
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.at
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.person
@@ -24,9 +25,6 @@ import java.util.UUID
 
 class CommentExcerptMigrationTest {
     private val database = MigratedH2Database(target = "24")
-    private val inbox = ExposedInboxRepository()
-    private val log = ExposedActivityLog()
-    private val threads = ExposedThreadRepository()
 
     @AfterEach
     fun closeDatabase() = database.close()
@@ -51,22 +49,49 @@ class CommentExcerptMigrationTest {
         insertActivity(root, deletedReply, "comment.added", linked = true)
         insertActivity(root, liveReply, "comment.added", linked = true)
         val items = withReplies.comments.map { item(root, it) }
-        database.inTransaction { inbox.addAll(items) }
+        database.inTransaction { items.forEach(::insertNotice) }
 
         database.migrate()
 
-        val entries = database.inTransaction { log.find(ActivityQuery(null, null, 20, oldestFirst = true)) }.map { it.record }
-        assertThat(entries.map { it.summary }).containsExactly("삭제된 댓글", "삭제된 댓글", "Live reply")
-        assertThat(entries.map { it.createdComment?.id }).containsExactly(null, deletedReply.id.value, liveReply.id.value)
-        assertThat(entries.map { it.subject.threadId }).containsOnly(root.id.value)
+        val entries = database.inTransaction { ActivitiesTable.selectAll().orderBy(ActivitiesTable.id).toList() }
+        assertThat(entries.map { it[ActivitiesTable.summary] }).containsExactly("삭제된 댓글", "삭제된 댓글", "Live reply")
+        assertThat(entries.map { it[ActivitiesTable.createdCommentId] }).containsExactly(null, deletedReply.id.value, liveReply.id.value)
+        assertThat(entries.map { it[ActivitiesTable.threadId] }).containsOnly(root.id.value)
         assertThat(
-            entries.map { it.at },
+            entries.map { it[ActivitiesTable.occurredAt].toInstant() },
         ).containsExactly(opened.history.createdAt, deletedReply.history.createdAt, liveReply.history.createdAt)
-        val notices = database.inTransaction { items.map { requireNotNull(inbox.findById(it.id)) } }
-        assertThat(notices.map { it.notice.excerpt }).containsExactly("", "", "Live reply")
-        assertThat(notices.map { it.notice.target }).containsExactlyElementsOf(items.map { it.notice.target })
-        assertThat(notices.map { it.delivery }).containsExactlyElementsOf(items.map { it.delivery })
-        assertThat(database.inTransaction { threads.findById(root.id) }).isEqualTo(deleted)
+        database.inTransaction {
+            val notices = InboxItemsTable.selectAll().orderBy(InboxItemsTable.deliveredAt).toList()
+            assertThat(notices.map { it[InboxItemsTable.excerpt] }).containsExactly("", "", "Live reply")
+            assertThat(notices.map { it[InboxItemsTable.id] }).containsExactlyElementsOf(items.map { it.id.value })
+            assertThat(notices.map { it[InboxItemsTable.spaceId] }).containsOnly(root.location.spaceId.value)
+            assertThat(notices.map { it[InboxItemsTable.documentId] }).containsOnly(root.location.documentId.value)
+            assertThat(notices.map { it[InboxItemsTable.threadId] }).containsOnly(root.id.value)
+            assertThat(
+                notices.map { it[InboxItemsTable.commentId] },
+            ).containsExactlyElementsOf(items.map { it.notice.target.commentId.value })
+            assertThat(
+                notices.map { it[InboxItemsTable.deliveredAt].toInstant() },
+            ).containsExactlyElementsOf(items.map { it.delivery.deliveredAt })
+            assertThat(notices.map { it[InboxItemsTable.readAt] }).containsOnlyNulls()
+            assertThat(ThreadRows.thread(ThreadsTable.selectAll().single())).isEqualTo(deleted)
+        }
+    }
+
+    private fun insertNotice(item: InboxItem) {
+        val target = item.notice.target
+        InboxItemsTable.insert {
+            it[id] = item.id.value
+            it[recipient] = item.recipient.login
+            it[kind] = item.notice.kind
+            it[spaceId] = target.spaceId.value
+            it[documentId] = target.documentId.value
+            it[threadId] = target.threadId.value
+            it[commentId] = target.commentId.value
+            actor.write(it, item.notice.actor)
+            it[excerpt] = item.notice.excerpt
+            it[deliveredAt] = item.delivery.deliveredAt.utc()
+        }
     }
 
     private fun legacyThread(doc: Document): CommentThread {
@@ -111,9 +136,9 @@ class CommentExcerptMigrationTest {
 
         database.migrate()
 
-        val entries = database.inTransaction { log.find(ActivityQuery(null, null, 20, oldestFirst = true)) }.map { it.record }
-        assertThat(entries.map { it.summary }).containsExactly("삭제된 댓글", "Other")
-        assertThat(entries.map { it.createdComment?.id }).containsExactly(deleted, other)
+        val entries = database.inTransaction { ActivitiesTable.selectAll().orderBy(ActivitiesTable.id).toList() }
+        assertThat(entries.map { it[ActivitiesTable.summary] }).containsExactly("삭제된 댓글", "Other")
+        assertThat(entries.map { it[ActivitiesTable.createdCommentId] }).containsExactly(deleted, other)
     }
 
     // Seed the V24 schema directly; current document adapters require later columns.

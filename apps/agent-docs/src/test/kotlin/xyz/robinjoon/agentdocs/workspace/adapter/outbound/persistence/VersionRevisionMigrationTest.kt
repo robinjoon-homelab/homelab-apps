@@ -1,7 +1,7 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence
 
 import org.assertj.core.api.Assertions.assertThat
-import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
@@ -19,26 +19,23 @@ class VersionRevisionMigrationTest {
         oldRows.forEach(database::execute)
 
         database.migrate(target = "10")
-        // Current adapters also read the nullable metadata added after the version migration.
         database.migrate()
 
         val id = DocumentId(UUID.fromString(DOCUMENT))
-        val current = database.inTransaction { ExposedDocumentRepository().findById(id) }
-        val snapshot = database.inTransaction { ExposedRevisionCatalog().find(id, 3) }
-        val anchored =
-            database.inTransaction {
-                TransactionManager.current().exec("SELECT anchored_revision FROM threads WHERE id = '$THREAD'") { rows ->
-                    rows.next()
-                    rows.getInt(1)
-                }
-            }
-        assertThat(current?.version).isEqualTo(3)
-        assertThat(current?.revision).isEqualTo(3)
-        assertThat(snapshot?.version).isEqualTo(3)
-        assertThat(snapshot?.content?.blocks).isEqualTo(current?.blocks)
-        assertThat(snapshot?.change?.summary).isEqualTo("kept")
-        assertThat(anchored).isEqualTo(3)
-        assertThat(database.inTransaction { ExposedDocumentRepository().pending(id) }).isNull()
+        val current = database.inTransaction { DocumentsTable.selectAll().single() }
+        val snapshot = database.inTransaction { storedRevisions(id).single() }
+        val anchored = database.inTransaction { ThreadsTable.selectAll().single() }
+        assertThat(current[DocumentsTable.id]).isEqualTo(id.value)
+        assertThat(current[DocumentsTable.version]).isEqualTo(3)
+        assertThat(current[DocumentsTable.revision]).isEqualTo(3)
+        assertThat(current[DocumentsTable.body]).isEqualTo(BODY)
+        assertThat(snapshot[DocumentRevisionsTable.version]).isEqualTo(3)
+        assertThat(snapshot[DocumentRevisionsTable.revision]).isEqualTo(3)
+        assertThat(snapshot[DocumentRevisionsTable.body]).isEqualTo(BODY)
+        assertThat(snapshot[DocumentRevisionsTable.summary]).isEqualTo("kept")
+        assertThat(snapshot[DocumentRevisionsTable.pending]).isFalse()
+        assertThat(RevisionRows.revision(snapshot).content.blocks).isEqualTo(DocumentRows.document(current).blocks)
+        assertThat(anchored[ThreadsTable.anchoredRevision]).isEqualTo(3)
     }
 
     private companion object {
