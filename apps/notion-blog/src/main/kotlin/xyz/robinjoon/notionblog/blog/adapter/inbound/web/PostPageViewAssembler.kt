@@ -63,13 +63,13 @@ class PostPageViewAssembler(
         locale: Locale,
     ): String = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(instant.atZone(clock.zone))
 
-    // 보관된 사본이 있는 커버만 쓴다. 원격 주소나 사본이 없는 커버는 기본 이미지로 대신해 외부 호출과 서명 URL 노출을 피한다.
+    // 보관된 사본이 있는 커버만 쓴다. 원격 표지 요청과 서명 URL 노출을 막고, 없는 표지의 자리는 비워 두지 않는다.
     internal fun thumbnail(
         entry: PostListEntry,
         references: ContentReferences,
-    ): String {
-        val mapper = mappers(references, PUBLIC_MEDIA_PATH)(entry.revisionId)
-        return (entry.properties.cover as? MediaSource.SourceHosted)?.let(mapper::mediaUrl) ?: DEFAULT_THUMBNAIL
+    ): String? {
+        val cover = entry.properties.cover as? MediaSource.SourceHosted ?: return null
+        return mappers(references, PUBLIC_MEDIA_PATH)(entry.revisionId).mediaUrl(cover)
     }
 
     private fun categoryLinks(categories: List<ListedCategory>): List<CategoryLinkView> =
@@ -183,7 +183,6 @@ class PostPageViewAssembler(
     private companion object {
         const val PUBLIC_MEDIA_PATH = "/media/"
         const val ADMIN_MEDIA_PATH = "/admin/media/"
-        const val DEFAULT_THUMBNAIL = "/app/default-post-thumbnail.svg"
         val styleSheetMediaTypes = setOf("text/css")
         val scriptMediaTypes = setOf("application/javascript", "text/javascript")
         val faviconMediaTypes = setOf("image/x-icon", "image/png", "image/svg+xml", "image/webp")

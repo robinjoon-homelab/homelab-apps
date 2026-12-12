@@ -1,12 +1,12 @@
 package xyz.robinjoon.notionblog.blog.adapter.inbound.web.view
 
-// 대표 이미지는 항상 값이 있다. 첫 공개 글의 표지가 없거나 사본이 없으면 내장 썸네일이다.
+// 첫 공개 글의 표지가 보관된 경우에만 대표 이미지를 보여 준다.
 data class SeriesCardView(
     val href: String,
     val title: String,
     val description: String?,
     val postCount: Int,
-    val thumbnailHref: String,
+    val thumbnailHref: String?,
 )
 
 data class SeriesListPageView(

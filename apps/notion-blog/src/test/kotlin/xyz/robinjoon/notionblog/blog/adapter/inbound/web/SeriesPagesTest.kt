@@ -4,6 +4,7 @@ import homelab.thymeleaf.saveRenderedPage
 import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
+import org.jsoup.Jsoup
 import org.junit.jupiter.api.Test
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -68,7 +69,7 @@ class SeriesPagesTest {
     }
 
     @Test
-    fun `a series card uses the stored cover of the first public post and otherwise the bundled thumbnail`() {
+    fun `only the stored first public cover is shown in the series list`() {
         val source = MediaSource.SourceHosted(URI("https://files.notion.so/cover.png"), null)
         val stored = MediaKey("a".repeat(MEDIA_KEY_LENGTH))
         val withCover = entry(0, source)
@@ -99,7 +100,10 @@ class SeriesPagesTest {
 
         val html = html("/series")
 
-        assertThat(html).contains("src=\"/media/${stored.value}\"", "src=\"/app/default-post-thumbnail.svg\"").doesNotContain("cdn.example")
+        assertThat(html)
+            .contains("src=\"/media/${stored.value}\"", "Remote cover")
+            .doesNotContain("cdn.example", "default-post-thumbnail", "files.notion.so")
+        assertThat(Jsoup.parse(html).select(".nb-series-card img")).hasSize(1)
     }
 
     @Test

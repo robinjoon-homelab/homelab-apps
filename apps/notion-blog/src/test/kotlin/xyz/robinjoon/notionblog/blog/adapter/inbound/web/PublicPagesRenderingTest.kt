@@ -161,7 +161,7 @@ class PublicPagesRenderingTest {
     }
 
     @Test
-    fun `card layout shows the stored cover or the bundled thumbnail and keeps tag links escaped`() {
+    fun `cards omit remote covers and keep tag links escaped`() {
         val category = ListedCategory(CategoryId(UUID.nameUUIDFromBytes("c".toByteArray())), "<i>Dev</i>")
         val entry =
             PostListEntry(
@@ -184,8 +184,10 @@ class PublicPagesRenderingTest {
 
         assertThat(
             html,
-        ).contains("nb-home-cards", "/app/default-post-thumbnail.svg", "&lt;i&gt;Dev&lt;/i&gt;", "?tag=${category.id.value}")
-        assertThat(html).doesNotContain("cdn.example", "<i>Dev").doesNotContain("소개 문서")
+        ).contains("nb-home-cards", "Hello", "Summary", "&lt;i&gt;Dev&lt;/i&gt;", "?tag=${category.id.value}")
+        assertThat(
+            html,
+        ).doesNotContain("cdn.example", "<i>Dev", "nb-post-thumb", "default-post-thumbnail", "han-river").doesNotContain("소개 문서")
     }
 
     @Test
