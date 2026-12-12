@@ -1,7 +1,7 @@
-package com.example.template.todo.adapter.inbound.web
+package homelab.samples.architecture.todo.adapter.inbound.web
 
-import com.example.template.todo.application.port.input.TodoNotFoundException
-import com.example.template.todo.domain.todo.InvalidTodoTitleException
+import homelab.samples.architecture.todo.application.port.input.TodoNotFoundException
+import homelab.samples.architecture.todo.domain.todo.InvalidTodoTitleException
 import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
 import org.springframework.http.HttpStatus

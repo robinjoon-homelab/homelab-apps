@@ -1,7 +1,7 @@
-package com.example.template.inventory.application.port.input
+package homelab.samples.architecture.inventory.application.port.input
 
-import com.example.template.inventory.domain.stock.Sku
-import com.example.template.inventory.domain.stock.StockItem
+import homelab.samples.architecture.inventory.domain.stock.Sku
+import homelab.samples.architecture.inventory.domain.stock.StockItem
 
 interface StockUseCase {
     // Fails with DuplicateSkuException when the SKU is already registered.

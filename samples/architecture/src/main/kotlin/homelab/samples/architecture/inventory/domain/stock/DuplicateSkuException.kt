@@ -1,4 +1,4 @@
-package com.example.template.inventory.domain.stock
+package homelab.samples.architecture.inventory.domain.stock
 
 // A SKU names at most one StockItem. The repository detects it through the stored key, which also catches a
 // registration that another transaction committed first.

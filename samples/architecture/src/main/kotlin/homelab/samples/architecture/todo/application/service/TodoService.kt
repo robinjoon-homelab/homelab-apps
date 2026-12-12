@@ -1,10 +1,10 @@
-package com.example.template.todo.application.service
+package homelab.samples.architecture.todo.application.service
 
-import com.example.template.todo.application.port.input.TodoNotFoundException
-import com.example.template.todo.application.port.input.TodoUseCase
-import com.example.template.todo.application.port.output.TodoRepository
-import com.example.template.todo.domain.todo.Todo
-import com.example.template.todo.domain.todo.TodoId
+import homelab.samples.architecture.todo.application.port.input.TodoNotFoundException
+import homelab.samples.architecture.todo.application.port.input.TodoUseCase
+import homelab.samples.architecture.todo.application.port.output.TodoRepository
+import homelab.samples.architecture.todo.domain.todo.Todo
+import homelab.samples.architecture.todo.domain.todo.TodoId
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Instant

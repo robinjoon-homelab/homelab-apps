@@ -1,10 +1,10 @@
-package com.example.template.todo.application
+package homelab.samples.architecture.todo.application
 
-import com.example.template.todo.application.port.input.TodoNotFoundException
-import com.example.template.todo.application.port.output.TodoRepository
-import com.example.template.todo.application.service.TodoService
-import com.example.template.todo.domain.todo.Todo
-import com.example.template.todo.domain.todo.TodoId
+import homelab.samples.architecture.todo.application.port.input.TodoNotFoundException
+import homelab.samples.architecture.todo.application.port.output.TodoRepository
+import homelab.samples.architecture.todo.application.service.TodoService
+import homelab.samples.architecture.todo.domain.todo.Todo
+import homelab.samples.architecture.todo.domain.todo.TodoId
 import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat

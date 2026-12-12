@@ -1,6 +1,6 @@
-package com.example.template.inventory.domain.stock
+package homelab.samples.architecture.inventory.domain.stock
 
-import com.example.template.domain.AggregateRoot
+import homelab.samples.architecture.domain.AggregateRoot
 
 // One item per SKU owns its onHand quantity. The private constructor and copy keep every change behind register,
 // restore, and restock, so no item holds a negative onHand.

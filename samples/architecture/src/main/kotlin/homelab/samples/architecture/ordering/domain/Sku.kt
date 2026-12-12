@@ -1,4 +1,4 @@
-package com.example.template.ordering.domain
+package homelab.samples.architecture.ordering.domain
 
 // Ordering's product reference, shared by Order lines and Offers. Ordering checks only its form here; whether it
 // is on sale is an Offer question, and inventory is never consulted.

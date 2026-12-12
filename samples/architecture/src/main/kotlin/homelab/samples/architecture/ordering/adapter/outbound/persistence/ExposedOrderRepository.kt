@@ -1,10 +1,10 @@
-package com.example.template.ordering.adapter.outbound.persistence
+package homelab.samples.architecture.ordering.adapter.outbound.persistence
 
-import com.example.template.ordering.application.port.output.OrderRepository
-import com.example.template.ordering.domain.Sku
-import com.example.template.ordering.domain.order.Order
-import com.example.template.ordering.domain.order.OrderId
-import com.example.template.ordering.domain.order.OrderLine
+import homelab.samples.architecture.ordering.application.port.output.OrderRepository
+import homelab.samples.architecture.ordering.domain.Sku
+import homelab.samples.architecture.ordering.domain.order.Order
+import homelab.samples.architecture.ordering.domain.order.OrderId
+import homelab.samples.architecture.ordering.domain.order.OrderLine
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.Query

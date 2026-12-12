@@ -1,10 +1,10 @@
-package com.example.template.ordering.adapter.inbound.web
+package homelab.samples.architecture.ordering.adapter.inbound.web
 
-import com.example.template.ordering.application.port.input.OrderUseCase
-import com.example.template.ordering.domain.Sku
-import com.example.template.ordering.domain.order.Order
-import com.example.template.ordering.domain.order.OrderId
-import com.example.template.ordering.domain.order.OrderLine
+import homelab.samples.architecture.ordering.application.port.input.OrderUseCase
+import homelab.samples.architecture.ordering.domain.Sku
+import homelab.samples.architecture.ordering.domain.order.Order
+import homelab.samples.architecture.ordering.domain.order.OrderId
+import homelab.samples.architecture.ordering.domain.order.OrderLine
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping

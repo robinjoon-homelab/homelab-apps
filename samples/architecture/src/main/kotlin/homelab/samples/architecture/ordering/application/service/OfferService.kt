@@ -1,11 +1,11 @@
-package com.example.template.ordering.application.service
+package homelab.samples.architecture.ordering.application.service
 
-import com.example.template.ordering.application.port.input.OfferNotFoundException
-import com.example.template.ordering.application.port.input.OfferUseCase
-import com.example.template.ordering.application.port.output.OfferRepository
-import com.example.template.ordering.domain.Sku
-import com.example.template.ordering.domain.offer.Offer
-import com.example.template.ordering.domain.offer.OfferId
+import homelab.samples.architecture.ordering.application.port.input.OfferNotFoundException
+import homelab.samples.architecture.ordering.application.port.input.OfferUseCase
+import homelab.samples.architecture.ordering.application.port.output.OfferRepository
+import homelab.samples.architecture.ordering.domain.Sku
+import homelab.samples.architecture.ordering.domain.offer.Offer
+import homelab.samples.architecture.ordering.domain.offer.OfferId
 import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 

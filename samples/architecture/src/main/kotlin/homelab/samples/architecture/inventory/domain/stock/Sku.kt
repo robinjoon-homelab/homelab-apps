@@ -1,4 +1,4 @@
-package com.example.template.inventory.domain.stock
+package homelab.samples.architecture.inventory.domain.stock
 
 // Inventory's own stock code. Ordering keeps a separate SKU type, so the two contexts share no domain types. The
 // format excludes whitespace and slashes, which keeps every registered SKU usable as one path segment without

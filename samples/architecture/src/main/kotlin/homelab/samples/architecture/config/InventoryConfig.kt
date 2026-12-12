@@ -1,9 +1,9 @@
-package com.example.template.config
+package homelab.samples.architecture.config
 
-import com.example.template.inventory.adapter.outbound.persistence.ExposedStockItemRepository
-import com.example.template.inventory.application.port.input.StockUseCase
-import com.example.template.inventory.application.port.output.StockItemRepository
-import com.example.template.inventory.application.service.StockService
+import homelab.samples.architecture.inventory.adapter.outbound.persistence.ExposedStockItemRepository
+import homelab.samples.architecture.inventory.application.port.input.StockUseCase
+import homelab.samples.architecture.inventory.application.port.output.StockItemRepository
+import homelab.samples.architecture.inventory.application.service.StockService
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 

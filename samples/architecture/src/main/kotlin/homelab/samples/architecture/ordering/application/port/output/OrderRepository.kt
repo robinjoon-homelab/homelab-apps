@@ -1,7 +1,7 @@
-package com.example.template.ordering.application.port.output
+package homelab.samples.architecture.ordering.application.port.output
 
-import com.example.template.ordering.domain.order.Order
-import com.example.template.ordering.domain.order.OrderId
+import homelab.samples.architecture.ordering.domain.order.Order
+import homelab.samples.architecture.ordering.domain.order.OrderId
 
 // add and update return the stored state so callers see the database timestamp precision.
 interface OrderRepository {

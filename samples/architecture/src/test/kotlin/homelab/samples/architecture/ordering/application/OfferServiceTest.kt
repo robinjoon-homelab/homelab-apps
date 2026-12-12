@@ -1,13 +1,13 @@
-package com.example.template.ordering.application
+package homelab.samples.architecture.ordering.application
 
-import com.example.template.ordering.application.port.input.OfferNotFoundException
-import com.example.template.ordering.application.port.output.OfferRepository
-import com.example.template.ordering.application.service.OfferService
-import com.example.template.ordering.domain.Sku
-import com.example.template.ordering.domain.offer.DuplicateOfferException
-import com.example.template.ordering.domain.offer.Offer
-import com.example.template.ordering.domain.offer.OfferId
-import com.example.template.ordering.domain.offer.OfferStatus
+import homelab.samples.architecture.ordering.application.port.input.OfferNotFoundException
+import homelab.samples.architecture.ordering.application.port.output.OfferRepository
+import homelab.samples.architecture.ordering.application.service.OfferService
+import homelab.samples.architecture.ordering.domain.Sku
+import homelab.samples.architecture.ordering.domain.offer.DuplicateOfferException
+import homelab.samples.architecture.ordering.domain.offer.Offer
+import homelab.samples.architecture.ordering.domain.offer.OfferId
+import homelab.samples.architecture.ordering.domain.offer.OfferStatus
 import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat

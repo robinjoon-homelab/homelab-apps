@@ -1,9 +1,9 @@
-package com.example.template.inventory.adapter.outbound.persistence
+package homelab.samples.architecture.inventory.adapter.outbound.persistence
 
-import com.example.template.inventory.application.port.output.StockItemRepository
-import com.example.template.inventory.domain.stock.DuplicateSkuException
-import com.example.template.inventory.domain.stock.Sku
-import com.example.template.inventory.domain.stock.StockItem
+import homelab.samples.architecture.inventory.application.port.output.StockItemRepository
+import homelab.samples.architecture.inventory.domain.stock.DuplicateSkuException
+import homelab.samples.architecture.inventory.domain.stock.Sku
+import homelab.samples.architecture.inventory.domain.stock.StockItem
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException

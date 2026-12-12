@@ -1,7 +1,7 @@
-package com.example.template.todo.application.port.output
+package homelab.samples.architecture.todo.application.port.output
 
-import com.example.template.todo.domain.todo.Todo
-import com.example.template.todo.domain.todo.TodoId
+import homelab.samples.architecture.todo.domain.todo.Todo
+import homelab.samples.architecture.todo.domain.todo.TodoId
 
 // add and update return the stored state so callers see the database timestamp precision.
 interface TodoRepository {

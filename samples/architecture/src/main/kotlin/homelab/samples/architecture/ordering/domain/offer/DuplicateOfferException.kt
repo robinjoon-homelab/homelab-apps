@@ -1,6 +1,6 @@
-package com.example.template.ordering.domain.offer
+package homelab.samples.architecture.ordering.domain.offer
 
-import com.example.template.ordering.domain.Sku
+import homelab.samples.architecture.ordering.domain.Sku
 
 // A SKU names at most one Offer. The repository detects it through the stored unique key, which also catches a
 // registration that another transaction committed first.

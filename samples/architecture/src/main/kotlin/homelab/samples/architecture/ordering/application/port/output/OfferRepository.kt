@@ -1,8 +1,8 @@
-package com.example.template.ordering.application.port.output
+package homelab.samples.architecture.ordering.application.port.output
 
-import com.example.template.ordering.domain.Sku
-import com.example.template.ordering.domain.offer.Offer
-import com.example.template.ordering.domain.offer.OfferId
+import homelab.samples.architecture.ordering.domain.Sku
+import homelab.samples.architecture.ordering.domain.offer.Offer
+import homelab.samples.architecture.ordering.domain.offer.OfferId
 
 // add and update return the stored state read back after writing.
 interface OfferRepository {

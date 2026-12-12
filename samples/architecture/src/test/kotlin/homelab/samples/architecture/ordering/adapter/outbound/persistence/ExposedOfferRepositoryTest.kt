@@ -1,11 +1,11 @@
-package com.example.template.ordering.adapter.outbound.persistence
+package homelab.samples.architecture.ordering.adapter.outbound.persistence
 
-import com.example.template.ordering.domain.Sku
-import com.example.template.ordering.domain.offer.DuplicateOfferException
-import com.example.template.ordering.domain.offer.Offer
-import com.example.template.ordering.domain.offer.OfferId
-import com.example.template.ordering.domain.offer.OfferStatus
-import com.example.template.support.persistence.MigratedH2Database
+import homelab.samples.architecture.ordering.domain.Sku
+import homelab.samples.architecture.ordering.domain.offer.DuplicateOfferException
+import homelab.samples.architecture.ordering.domain.offer.Offer
+import homelab.samples.architecture.ordering.domain.offer.OfferId
+import homelab.samples.architecture.ordering.domain.offer.OfferStatus
+import homelab.samples.architecture.support.persistence.MigratedH2Database
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatIllegalStateException
 import org.assertj.core.api.Assertions.assertThatThrownBy

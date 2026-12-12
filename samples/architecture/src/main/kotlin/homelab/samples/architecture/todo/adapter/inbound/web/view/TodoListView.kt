@@ -1,6 +1,6 @@
-package com.example.template.todo.adapter.inbound.web.view
+package homelab.samples.architecture.todo.adapter.inbound.web.view
 
-import com.example.template.todo.domain.todo.Todo
+import homelab.samples.architecture.todo.domain.todo.Todo
 import java.util.UUID
 
 data class TodoRowView(

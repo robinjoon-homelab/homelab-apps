@@ -1,14 +1,14 @@
-package com.example.template.inventory.adapter.inbound.web
+package homelab.samples.architecture.inventory.adapter.inbound.web
 
-import com.example.template.inventory.application.port.input.StockItemNotFoundException
-import com.example.template.inventory.application.port.input.StockUseCase
-import com.example.template.inventory.domain.stock.DuplicateSkuException
-import com.example.template.inventory.domain.stock.InvalidStockException
-import com.example.template.inventory.domain.stock.Sku
-import com.example.template.inventory.domain.stock.StockItem
-import com.example.template.support.web.RestDocsWebTest
-import com.example.template.support.web.documented
-import com.example.template.support.web.problemFields
+import homelab.samples.architecture.inventory.application.port.input.StockItemNotFoundException
+import homelab.samples.architecture.inventory.application.port.input.StockUseCase
+import homelab.samples.architecture.inventory.domain.stock.DuplicateSkuException
+import homelab.samples.architecture.inventory.domain.stock.InvalidStockException
+import homelab.samples.architecture.inventory.domain.stock.Sku
+import homelab.samples.architecture.inventory.domain.stock.StockItem
+import homelab.samples.architecture.support.web.RestDocsWebTest
+import homelab.samples.architecture.support.web.documented
+import homelab.samples.architecture.support.web.problemFields
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.Test

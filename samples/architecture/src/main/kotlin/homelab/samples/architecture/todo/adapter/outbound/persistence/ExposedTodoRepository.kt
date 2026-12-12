@@ -1,8 +1,8 @@
-package com.example.template.todo.adapter.outbound.persistence
+package homelab.samples.architecture.todo.adapter.outbound.persistence
 
-import com.example.template.todo.application.port.output.TodoRepository
-import com.example.template.todo.domain.todo.Todo
-import com.example.template.todo.domain.todo.TodoId
+import homelab.samples.architecture.todo.application.port.output.TodoRepository
+import homelab.samples.architecture.todo.domain.todo.Todo
+import homelab.samples.architecture.todo.domain.todo.TodoId
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq

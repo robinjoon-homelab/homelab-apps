@@ -1,8 +1,8 @@
-package com.example.template.ordering.adapter.inbound.web
+package homelab.samples.architecture.ordering.adapter.inbound.web
 
-import com.example.template.ordering.application.port.input.OfferNotFoundException
-import com.example.template.ordering.domain.InvalidSkuException
-import com.example.template.ordering.domain.offer.DuplicateOfferException
+import homelab.samples.architecture.ordering.application.port.input.OfferNotFoundException
+import homelab.samples.architecture.ordering.domain.InvalidSkuException
+import homelab.samples.architecture.ordering.domain.offer.DuplicateOfferException
 import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
 import org.springframework.http.HttpStatus

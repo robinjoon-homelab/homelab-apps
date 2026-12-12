@@ -1,8 +1,8 @@
-package com.example.template.ordering.application.port.input
+package homelab.samples.architecture.ordering.application.port.input
 
-import com.example.template.ordering.domain.order.Order
-import com.example.template.ordering.domain.order.OrderId
-import com.example.template.ordering.domain.order.OrderLine
+import homelab.samples.architecture.ordering.domain.order.Order
+import homelab.samples.architecture.ordering.domain.order.OrderId
+import homelab.samples.architecture.ordering.domain.order.OrderLine
 
 interface OrderUseCase {
     // Accepts the order only when every SKU has an Offer on sale. Fails with OfferNotOnSaleException otherwise.

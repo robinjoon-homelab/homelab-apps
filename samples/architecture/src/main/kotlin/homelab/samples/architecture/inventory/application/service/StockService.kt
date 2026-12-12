@@ -1,10 +1,10 @@
-package com.example.template.inventory.application.service
+package homelab.samples.architecture.inventory.application.service
 
-import com.example.template.inventory.application.port.input.StockItemNotFoundException
-import com.example.template.inventory.application.port.input.StockUseCase
-import com.example.template.inventory.application.port.output.StockItemRepository
-import com.example.template.inventory.domain.stock.Sku
-import com.example.template.inventory.domain.stock.StockItem
+import homelab.samples.architecture.inventory.application.port.input.StockItemNotFoundException
+import homelab.samples.architecture.inventory.application.port.input.StockUseCase
+import homelab.samples.architecture.inventory.application.port.output.StockItemRepository
+import homelab.samples.architecture.inventory.domain.stock.Sku
+import homelab.samples.architecture.inventory.domain.stock.StockItem
 import org.springframework.transaction.annotation.Transactional
 
 @Transactional(readOnly = true)

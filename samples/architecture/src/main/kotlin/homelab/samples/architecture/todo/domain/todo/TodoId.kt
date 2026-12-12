@@ -1,4 +1,4 @@
-package com.example.template.todo.domain.todo
+package homelab.samples.architecture.todo.domain.todo
 
 import java.util.UUID
 

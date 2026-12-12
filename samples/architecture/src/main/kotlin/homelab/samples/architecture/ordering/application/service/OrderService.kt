@@ -1,15 +1,15 @@
-package com.example.template.ordering.application.service
+package homelab.samples.architecture.ordering.application.service
 
-import com.example.template.ordering.application.port.input.OfferNotOnSaleException
-import com.example.template.ordering.application.port.input.OrderNotFoundException
-import com.example.template.ordering.application.port.input.OrderUseCase
-import com.example.template.ordering.application.port.output.OfferRepository
-import com.example.template.ordering.application.port.output.OrderRepository
-import com.example.template.ordering.domain.Sku
-import com.example.template.ordering.domain.offer.OfferStatus
-import com.example.template.ordering.domain.order.Order
-import com.example.template.ordering.domain.order.OrderId
-import com.example.template.ordering.domain.order.OrderLine
+import homelab.samples.architecture.ordering.application.port.input.OfferNotOnSaleException
+import homelab.samples.architecture.ordering.application.port.input.OrderNotFoundException
+import homelab.samples.architecture.ordering.application.port.input.OrderUseCase
+import homelab.samples.architecture.ordering.application.port.output.OfferRepository
+import homelab.samples.architecture.ordering.application.port.output.OrderRepository
+import homelab.samples.architecture.ordering.domain.Sku
+import homelab.samples.architecture.ordering.domain.offer.OfferStatus
+import homelab.samples.architecture.ordering.domain.order.Order
+import homelab.samples.architecture.ordering.domain.order.OrderId
+import homelab.samples.architecture.ordering.domain.order.OrderLine
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Instant

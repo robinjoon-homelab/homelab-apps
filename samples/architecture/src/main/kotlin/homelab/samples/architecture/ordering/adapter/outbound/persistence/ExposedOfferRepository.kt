@@ -1,10 +1,10 @@
-package com.example.template.ordering.adapter.outbound.persistence
+package homelab.samples.architecture.ordering.adapter.outbound.persistence
 
-import com.example.template.ordering.application.port.output.OfferRepository
-import com.example.template.ordering.domain.Sku
-import com.example.template.ordering.domain.offer.DuplicateOfferException
-import com.example.template.ordering.domain.offer.Offer
-import com.example.template.ordering.domain.offer.OfferId
+import homelab.samples.architecture.ordering.application.port.output.OfferRepository
+import homelab.samples.architecture.ordering.domain.Sku
+import homelab.samples.architecture.ordering.domain.offer.DuplicateOfferException
+import homelab.samples.architecture.ordering.domain.offer.Offer
+import homelab.samples.architecture.ordering.domain.offer.OfferId
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList

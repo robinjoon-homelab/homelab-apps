@@ -1,4 +1,4 @@
-package com.example.template.ordering.domain.order
+package homelab.samples.architecture.ordering.domain.order
 
 import java.util.UUID
 

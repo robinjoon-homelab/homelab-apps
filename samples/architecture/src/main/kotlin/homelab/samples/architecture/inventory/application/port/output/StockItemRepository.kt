@@ -1,7 +1,7 @@
-package com.example.template.inventory.application.port.output
+package homelab.samples.architecture.inventory.application.port.output
 
-import com.example.template.inventory.domain.stock.Sku
-import com.example.template.inventory.domain.stock.StockItem
+import homelab.samples.architecture.inventory.domain.stock.Sku
+import homelab.samples.architecture.inventory.domain.stock.StockItem
 
 // add and update return the stored state read back after writing.
 interface StockItemRepository {

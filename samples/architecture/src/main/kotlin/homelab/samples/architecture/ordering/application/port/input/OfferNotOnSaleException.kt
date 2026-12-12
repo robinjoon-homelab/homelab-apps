@@ -1,6 +1,6 @@
-package com.example.template.ordering.application.port.input
+package homelab.samples.architecture.ordering.application.port.input
 
-import com.example.template.ordering.domain.Sku
+import homelab.samples.architecture.ordering.domain.Sku
 
 // The SKUs of an order that have no Offer or only a discontinued one, sorted so the message is stable.
 class OfferNotOnSaleException(

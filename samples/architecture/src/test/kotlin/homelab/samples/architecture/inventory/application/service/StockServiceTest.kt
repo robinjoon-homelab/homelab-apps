@@ -1,10 +1,10 @@
-package com.example.template.inventory.application.service
+package homelab.samples.architecture.inventory.application.service
 
-import com.example.template.inventory.application.port.input.StockItemNotFoundException
-import com.example.template.inventory.application.port.output.StockItemRepository
-import com.example.template.inventory.domain.stock.InvalidStockException
-import com.example.template.inventory.domain.stock.Sku
-import com.example.template.inventory.domain.stock.StockItem
+import homelab.samples.architecture.inventory.application.port.input.StockItemNotFoundException
+import homelab.samples.architecture.inventory.application.port.output.StockItemRepository
+import homelab.samples.architecture.inventory.domain.stock.InvalidStockException
+import homelab.samples.architecture.inventory.domain.stock.Sku
+import homelab.samples.architecture.inventory.domain.stock.StockItem
 import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat

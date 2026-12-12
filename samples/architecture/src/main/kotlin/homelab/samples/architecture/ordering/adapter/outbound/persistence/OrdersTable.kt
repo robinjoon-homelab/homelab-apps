@@ -1,6 +1,6 @@
-package com.example.template.ordering.adapter.outbound.persistence
+package homelab.samples.architecture.ordering.adapter.outbound.persistence
 
-import com.example.template.ordering.domain.order.OrderStatus
+import homelab.samples.architecture.ordering.domain.order.OrderStatus
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.java.javaUUID
 import org.jetbrains.exposed.v1.javatime.timestampWithTimeZone

@@ -1,8 +1,8 @@
-package com.example.template.inventory.adapter.inbound.web
+package homelab.samples.architecture.inventory.adapter.inbound.web
 
-import com.example.template.inventory.application.port.input.StockUseCase
-import com.example.template.inventory.domain.stock.Sku
-import com.example.template.inventory.domain.stock.StockItem
+import homelab.samples.architecture.inventory.application.port.input.StockUseCase
+import homelab.samples.architecture.inventory.domain.stock.Sku
+import homelab.samples.architecture.inventory.domain.stock.StockItem
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable

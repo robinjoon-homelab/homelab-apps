@@ -1,4 +1,4 @@
-package com.example.template.todo.adapter.outbound.persistence
+package homelab.samples.architecture.todo.adapter.outbound.persistence
 
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.java.javaUUID

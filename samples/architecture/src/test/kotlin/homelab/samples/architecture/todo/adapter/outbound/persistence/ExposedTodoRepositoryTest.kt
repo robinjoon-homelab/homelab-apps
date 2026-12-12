@@ -1,8 +1,8 @@
-package com.example.template.todo.adapter.outbound.persistence
+package homelab.samples.architecture.todo.adapter.outbound.persistence
 
-import com.example.template.support.persistence.MigratedH2Database
-import com.example.template.todo.domain.todo.Todo
-import com.example.template.todo.domain.todo.TodoId
+import homelab.samples.architecture.support.persistence.MigratedH2Database
+import homelab.samples.architecture.todo.domain.todo.Todo
+import homelab.samples.architecture.todo.domain.todo.TodoId
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatIllegalStateException
 import org.assertj.core.api.Assertions.assertThatThrownBy

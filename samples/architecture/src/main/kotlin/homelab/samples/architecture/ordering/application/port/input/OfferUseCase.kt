@@ -1,8 +1,8 @@
-package com.example.template.ordering.application.port.input
+package homelab.samples.architecture.ordering.application.port.input
 
-import com.example.template.ordering.domain.Sku
-import com.example.template.ordering.domain.offer.Offer
-import com.example.template.ordering.domain.offer.OfferId
+import homelab.samples.architecture.ordering.domain.Sku
+import homelab.samples.architecture.ordering.domain.offer.Offer
+import homelab.samples.architecture.ordering.domain.offer.OfferId
 
 interface OfferUseCase {
     // Fails with DuplicateOfferException when the SKU already has an Offer.

@@ -1,11 +1,11 @@
-package com.example.template.ordering.adapter.outbound.persistence
+package homelab.samples.architecture.ordering.adapter.outbound.persistence
 
-import com.example.template.ordering.domain.Sku
-import com.example.template.ordering.domain.order.Order
-import com.example.template.ordering.domain.order.OrderId
-import com.example.template.ordering.domain.order.OrderLine
-import com.example.template.ordering.domain.order.OrderStatus
-import com.example.template.support.persistence.MigratedH2Database
+import homelab.samples.architecture.ordering.domain.Sku
+import homelab.samples.architecture.ordering.domain.order.Order
+import homelab.samples.architecture.ordering.domain.order.OrderId
+import homelab.samples.architecture.ordering.domain.order.OrderLine
+import homelab.samples.architecture.ordering.domain.order.OrderStatus
+import homelab.samples.architecture.support.persistence.MigratedH2Database
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test

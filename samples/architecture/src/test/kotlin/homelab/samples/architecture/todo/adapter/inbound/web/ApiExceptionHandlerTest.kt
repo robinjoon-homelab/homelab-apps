@@ -1,6 +1,6 @@
-package com.example.template.todo.adapter.inbound.web
+package homelab.samples.architecture.todo.adapter.inbound.web
 
-import com.example.template.adapter.inbound.web.ApiExceptionHandler
+import homelab.samples.architecture.adapter.inbound.web.ApiExceptionHandler
 import io.mockk.mockk
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource

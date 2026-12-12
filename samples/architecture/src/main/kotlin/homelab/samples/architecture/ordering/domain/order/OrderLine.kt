@@ -1,6 +1,6 @@
-package com.example.template.ordering.domain.order
+package homelab.samples.architecture.ordering.domain.order
 
-import com.example.template.ordering.domain.Sku
+import homelab.samples.architecture.ordering.domain.Sku
 
 // A child value of Order. It has no identity outside its order and is never stored or changed on its own; the
 // SKU names an Offer by its business key instead of holding the Offer.

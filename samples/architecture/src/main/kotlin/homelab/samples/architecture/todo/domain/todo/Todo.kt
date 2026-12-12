@@ -1,6 +1,6 @@
-package com.example.template.todo.domain.todo
+package homelab.samples.architecture.todo.domain.todo
 
-import com.example.template.domain.AggregateRoot
+import homelab.samples.architecture.domain.AggregateRoot
 import java.time.Instant
 
 // The private constructor and copy keep every state change behind create, restore, and complete.

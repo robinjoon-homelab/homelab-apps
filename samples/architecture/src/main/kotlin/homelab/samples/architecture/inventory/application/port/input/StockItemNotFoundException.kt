@@ -1,6 +1,6 @@
-package com.example.template.inventory.application.port.input
+package homelab.samples.architecture.inventory.application.port.input
 
-import com.example.template.inventory.domain.stock.Sku
+import homelab.samples.architecture.inventory.domain.stock.Sku
 
 class StockItemNotFoundException(
     sku: Sku,

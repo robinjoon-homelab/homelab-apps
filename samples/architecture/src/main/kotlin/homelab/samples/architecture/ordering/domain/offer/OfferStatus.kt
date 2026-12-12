@@ -1,4 +1,4 @@
-package com.example.template.ordering.domain.offer
+package homelab.samples.architecture.ordering.domain.offer
 
 enum class OfferStatus {
     ON_SALE,

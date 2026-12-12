@@ -1,6 +1,6 @@
-package com.example.template.todo.application.port.input
+package homelab.samples.architecture.todo.application.port.input
 
-import com.example.template.todo.domain.todo.TodoId
+import homelab.samples.architecture.todo.domain.todo.TodoId
 
 class TodoNotFoundException(
     id: TodoId,

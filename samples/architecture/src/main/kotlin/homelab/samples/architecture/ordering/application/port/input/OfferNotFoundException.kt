@@ -1,6 +1,6 @@
-package com.example.template.ordering.application.port.input
+package homelab.samples.architecture.ordering.application.port.input
 
-import com.example.template.ordering.domain.offer.OfferId
+import homelab.samples.architecture.ordering.domain.offer.OfferId
 
 class OfferNotFoundException(
     id: OfferId,

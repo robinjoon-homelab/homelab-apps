@@ -1,13 +1,13 @@
-package com.example.template.todo.adapter.inbound.web
+package homelab.samples.architecture.todo.adapter.inbound.web
 
-import com.example.template.support.web.pageMockMvc
-import com.example.template.support.web.renderedPage
-import com.example.template.support.web.saveRenderedPage
-import com.example.template.todo.application.port.input.TodoNotFoundException
-import com.example.template.todo.application.port.input.TodoUseCase
-import com.example.template.todo.domain.todo.InvalidTodoTitleException
-import com.example.template.todo.domain.todo.Todo
-import com.example.template.todo.domain.todo.TodoId
+import homelab.samples.architecture.support.web.pageMockMvc
+import homelab.samples.architecture.support.web.renderedPage
+import homelab.samples.architecture.support.web.saveRenderedPage
+import homelab.samples.architecture.todo.application.port.input.TodoNotFoundException
+import homelab.samples.architecture.todo.application.port.input.TodoUseCase
+import homelab.samples.architecture.todo.domain.todo.InvalidTodoTitleException
+import homelab.samples.architecture.todo.domain.todo.Todo
+import homelab.samples.architecture.todo.domain.todo.TodoId
 import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat

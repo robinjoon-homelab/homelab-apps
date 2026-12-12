@@ -1,8 +1,8 @@
-package com.example.template.inventory.adapter.inbound.web
+package homelab.samples.architecture.inventory.adapter.inbound.web
 
-import com.example.template.inventory.application.port.input.StockItemNotFoundException
-import com.example.template.inventory.domain.stock.DuplicateSkuException
-import com.example.template.inventory.domain.stock.InvalidStockException
+import homelab.samples.architecture.inventory.application.port.input.StockItemNotFoundException
+import homelab.samples.architecture.inventory.domain.stock.DuplicateSkuException
+import homelab.samples.architecture.inventory.domain.stock.InvalidStockException
 import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
 import org.springframework.http.HttpStatus

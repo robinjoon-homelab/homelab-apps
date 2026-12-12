@@ -4,6 +4,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import org.springframework.boot.test.context.TestComponent
 import org.springframework.test.web.servlet.ResultActions
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
@@ -25,6 +26,7 @@ private const val EXPECTED_PERMISSIONS_POLICY =
 private const val CACHE_CONTROL = "Cache-Control"
 private const val PRAGMA = "Pragma"
 
+@TestComponent
 @RestController
 private class AnyPathController {
     @GetMapping("/**")

@@ -1,10 +1,10 @@
-package com.example.template.todo.adapter.inbound.web
+package homelab.samples.architecture.todo.adapter.inbound.web
 
-import com.example.template.todo.adapter.inbound.web.view.TodoListView
-import com.example.template.todo.application.port.input.TodoNotFoundException
-import com.example.template.todo.application.port.input.TodoUseCase
-import com.example.template.todo.domain.todo.InvalidTodoTitleException
-import com.example.template.todo.domain.todo.TodoId
+import homelab.samples.architecture.todo.adapter.inbound.web.view.TodoListView
+import homelab.samples.architecture.todo.application.port.input.TodoNotFoundException
+import homelab.samples.architecture.todo.application.port.input.TodoUseCase
+import homelab.samples.architecture.todo.domain.todo.InvalidTodoTitleException
+import homelab.samples.architecture.todo.domain.todo.TodoId
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size

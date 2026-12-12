@@ -1,4 +1,4 @@
-package com.example.template.inventory.adapter.outbound.persistence
+package homelab.samples.architecture.inventory.adapter.outbound.persistence
 
 import org.jetbrains.exposed.v1.core.Table
 

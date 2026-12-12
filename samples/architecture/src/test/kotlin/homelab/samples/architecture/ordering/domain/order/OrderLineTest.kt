@@ -1,6 +1,6 @@
-package com.example.template.ordering.domain.order
+package homelab.samples.architecture.ordering.domain.order
 
-import com.example.template.ordering.domain.Sku
+import homelab.samples.architecture.ordering.domain.Sku
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.params.ParameterizedTest

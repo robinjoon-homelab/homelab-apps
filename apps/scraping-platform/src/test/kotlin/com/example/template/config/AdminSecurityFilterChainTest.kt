@@ -14,6 +14,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.TestComponent
 import org.springframework.boot.test.system.CapturedOutput
 import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.context.annotation.Bean
@@ -198,6 +199,7 @@ class AdminSecurityProbeConfig {
     fun adminSecurityProbeController(): AdminSecurityProbeController = AdminSecurityProbeController()
 }
 
+@TestComponent
 @RestController
 class AdminSecurityProbeController {
     @GetMapping("/admin/probe", "/admin/login", "/docs/probe", "/api/probe")

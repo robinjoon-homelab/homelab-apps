@@ -1,15 +1,15 @@
-package com.example.template.ordering.adapter.inbound.web
+package homelab.samples.architecture.ordering.adapter.inbound.web
 
-import com.example.template.ordering.application.port.input.OfferNotFoundException
-import com.example.template.ordering.application.port.input.OfferUseCase
-import com.example.template.ordering.domain.Sku
-import com.example.template.ordering.domain.offer.DuplicateOfferException
-import com.example.template.ordering.domain.offer.Offer
-import com.example.template.ordering.domain.offer.OfferId
-import com.example.template.ordering.domain.offer.OfferStatus
-import com.example.template.support.web.RestDocsWebTest
-import com.example.template.support.web.documented
-import com.example.template.support.web.problemFields
+import homelab.samples.architecture.ordering.application.port.input.OfferNotFoundException
+import homelab.samples.architecture.ordering.application.port.input.OfferUseCase
+import homelab.samples.architecture.ordering.domain.Sku
+import homelab.samples.architecture.ordering.domain.offer.DuplicateOfferException
+import homelab.samples.architecture.ordering.domain.offer.Offer
+import homelab.samples.architecture.ordering.domain.offer.OfferId
+import homelab.samples.architecture.ordering.domain.offer.OfferStatus
+import homelab.samples.architecture.support.web.RestDocsWebTest
+import homelab.samples.architecture.support.web.documented
+import homelab.samples.architecture.support.web.problemFields
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.Test

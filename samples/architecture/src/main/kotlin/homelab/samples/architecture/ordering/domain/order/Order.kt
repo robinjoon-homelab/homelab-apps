@@ -1,6 +1,6 @@
-package com.example.template.ordering.domain.order
+package homelab.samples.architecture.ordering.domain.order
 
-import com.example.template.domain.AggregateRoot
+import homelab.samples.architecture.domain.AggregateRoot
 import java.time.Instant
 import java.util.Collections
 

@@ -1,13 +1,13 @@
-package com.example.template.todo.adapter.inbound.web
+package homelab.samples.architecture.todo.adapter.inbound.web
 
-import com.example.template.support.web.RestDocsWebTest
-import com.example.template.support.web.documented
-import com.example.template.support.web.problemFields
-import com.example.template.todo.application.port.input.TodoNotFoundException
-import com.example.template.todo.application.port.input.TodoUseCase
-import com.example.template.todo.domain.todo.InvalidTodoTitleException
-import com.example.template.todo.domain.todo.Todo
-import com.example.template.todo.domain.todo.TodoId
+import homelab.samples.architecture.support.web.RestDocsWebTest
+import homelab.samples.architecture.support.web.documented
+import homelab.samples.architecture.support.web.problemFields
+import homelab.samples.architecture.todo.application.port.input.TodoNotFoundException
+import homelab.samples.architecture.todo.application.port.input.TodoUseCase
+import homelab.samples.architecture.todo.domain.todo.InvalidTodoTitleException
+import homelab.samples.architecture.todo.domain.todo.Todo
+import homelab.samples.architecture.todo.domain.todo.TodoId
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.Test

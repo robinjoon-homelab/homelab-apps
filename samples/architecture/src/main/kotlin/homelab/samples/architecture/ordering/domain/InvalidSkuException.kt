@@ -1,4 +1,4 @@
-package com.example.template.ordering.domain
+package homelab.samples.architecture.ordering.domain
 
 class InvalidSkuException(
     message: String,

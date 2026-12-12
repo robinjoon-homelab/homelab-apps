@@ -1,13 +1,13 @@
-package com.example.template.config
+package homelab.samples.architecture.config
 
-import com.example.template.ordering.adapter.outbound.persistence.ExposedOfferRepository
-import com.example.template.ordering.adapter.outbound.persistence.ExposedOrderRepository
-import com.example.template.ordering.application.port.input.OfferUseCase
-import com.example.template.ordering.application.port.input.OrderUseCase
-import com.example.template.ordering.application.port.output.OfferRepository
-import com.example.template.ordering.application.port.output.OrderRepository
-import com.example.template.ordering.application.service.OfferService
-import com.example.template.ordering.application.service.OrderService
+import homelab.samples.architecture.ordering.adapter.outbound.persistence.ExposedOfferRepository
+import homelab.samples.architecture.ordering.adapter.outbound.persistence.ExposedOrderRepository
+import homelab.samples.architecture.ordering.application.port.input.OfferUseCase
+import homelab.samples.architecture.ordering.application.port.input.OrderUseCase
+import homelab.samples.architecture.ordering.application.port.output.OfferRepository
+import homelab.samples.architecture.ordering.application.port.output.OrderRepository
+import homelab.samples.architecture.ordering.application.service.OfferService
+import homelab.samples.architecture.ordering.application.service.OrderService
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import java.time.Clock

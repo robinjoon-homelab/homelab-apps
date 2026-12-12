@@ -1,4 +1,4 @@
-package com.example.template.ordering.domain
+package homelab.samples.architecture.ordering.domain
 
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy

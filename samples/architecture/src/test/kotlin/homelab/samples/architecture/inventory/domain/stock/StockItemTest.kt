@@ -1,4 +1,4 @@
-package com.example.template.inventory.domain.stock
+package homelab.samples.architecture.inventory.domain.stock
 
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy

@@ -1,7 +1,7 @@
-package com.example.template.ordering.domain.offer
+package homelab.samples.architecture.ordering.domain.offer
 
-import com.example.template.domain.AggregateRoot
-import com.example.template.ordering.domain.Sku
+import homelab.samples.architecture.domain.AggregateRoot
+import homelab.samples.architecture.ordering.domain.Sku
 
 // Whether a SKU can be ordered. It is a separate aggregate from Order because merchandising changes it on its own
 // schedule and many orders share it; orders keep only the SKU, so discontinuing never changes a placed order.
