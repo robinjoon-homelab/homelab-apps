@@ -1,13 +1,11 @@
 import homelab.Module
 import homelab.Role
 import homelab.VerifyArchitecture
-import org.asciidoctor.gradle.jvm.AsciidoctorTask
 
 plugins {
     id("homelab.quality")
     kotlin("plugin.spring")
     id("org.springframework.boot")
-    id("org.asciidoctor.jvm.convert")
 }
 
 version = "0.0.1-SNAPSHOT"
@@ -96,25 +94,43 @@ tasks.test {
     doFirst { snippets.deleteRecursively() }
 }
 
-asciidoctorj {
-    setVersion(catalog.findVersion("asciidoctorj").get().requiredVersion)
-    fatalWarnings(missingIncludes())
-}
+// Run the renderer outside Gradle so its JRuby runtime never enters the server classpath.
+val asciidoctorCli by configurations.creating { isCanBeConsumed = false }
+dependencies { asciidoctorCli(catalog.findLibrary("asciidoctor-cli").get()) }
 
-tasks.named<AsciidoctorTask>("asciidoctor") {
-    dependsOn(tasks.test)
-    inputs.dir(snippetsDir)
-    setSourceDir(file("src/docs/asciidoc"))
-    sources { include("index.adoc") }
-    outputOptions { setSeparateOutputDirs(false) }
-    setOutputDir(
-        layout.buildDirectory
-            .dir("docs/asciidoc")
-            .get()
-            .asFile,
-    )
-    attributes(mapOf("snippets" to snippetsDir.get().asFile.absolutePath))
-}
+val asciidoctor =
+    tasks.register<JavaExec>("asciidoctor") {
+        val source = layout.projectDirectory.dir("src/docs/asciidoc")
+        val output =
+            layout.buildDirectory
+                .dir("docs/asciidoc")
+                .get()
+                .asFile
+        dependsOn(tasks.test)
+        inputs.dir(source)
+        inputs.dir(snippetsDir)
+        outputs.dir(output)
+        classpath(asciidoctorCli)
+        mainClass.set("org.asciidoctor.cli.jruby.AsciidoctorInvoker")
+        // Keep the previous empty default language while allowing :lang: in the source.
+        args(
+            "--failure-level",
+            "ERROR",
+            "-a",
+            "lang=@",
+            "-a",
+            "snippets=${snippetsDir.get().asFile.absolutePath}",
+            "-a",
+            "revnumber=${project.version}",
+            "-D",
+            output.absolutePath,
+            source.file("index.adoc").asFile.absolutePath,
+        )
+        doFirst { output.deleteRecursively() }
+        doLast {
+            require(output.resolve("index.html").length() > 0) { "Missing REST Docs index.html" }
+        }
+    }
 
 val verifyArchitecture =
     tasks.register<VerifyArchitecture>("verifyArchitecture") {
@@ -130,9 +146,8 @@ tasks.check { dependsOn(verifyArchitecture) }
 
 tasks.bootJar {
     dependsOn(verifyArchitecture)
-    dependsOn(tasks.named("asciidoctor"))
     archiveFileName.set("application.jar")
-    from(tasks.named("asciidoctor")) { into("BOOT-INF/classes/static/docs") }
+    from(asciidoctor) { into("BOOT-INF/classes/static/docs") }
 }
 
 tasks.jar { enabled = false }
