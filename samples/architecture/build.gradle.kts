@@ -5,7 +5,6 @@ plugins {
 group = "homelab.samples"
 
 dependencies {
-    implementation(libs.exposed.starter)
     runtimeOnly("com.h2database:h2")
 }
 

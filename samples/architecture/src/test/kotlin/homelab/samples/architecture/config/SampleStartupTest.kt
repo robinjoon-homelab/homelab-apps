@@ -35,11 +35,13 @@ class SampleStartupTest
             assertThat(environment.getProperty("server.port")).isEqualTo("9090")
             val url = dataSource.connection.use { it.metaData.url }
             assertThat(url).startsWith("jdbc:h2:mem:architecture-")
-            assertThat(
+            val migrationUrl =
                 flyway.configuration.dataSource.connection
-                    .use { it.metaData.url },
-            ).isEqualTo(url)
-            assertThat(flyway.info().applied().map { it.version.version }).containsExactly("1", "2", "3", "4")
+                    .use { it.metaData.url }
+            assertThat(migrationUrl).isEqualTo(url)
+            val migrations = flyway.info().applied()
+            assertThat(migrations.map { it.version.version }).containsExactly("1", "2", "3", "4")
+            assertThat(migrations.map { it.checksum }).containsExactly(-226290186, -1138626716, -1238978682, 687398221)
         }
 
         @Test
