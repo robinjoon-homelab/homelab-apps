@@ -23,12 +23,12 @@
 .request-filters label {
     width: clamp(154px, 20%, 20rem);
     max-width: 100%;
-    font-size: var(--hl-label-size, 0.8125rem);
+    font-size: var(--hl-label-size);
     font-weight: 600;
 }
 
 .request-filters select {
-    font-size: var(--hl-ui-size, 0.875rem);
+    font-size: var(--hl-ui-size);
     font-weight: 400;
 }
 
@@ -55,7 +55,7 @@
 
 :where(#request-count) span,
 #request-results nav {
-    font-size: var(--hl-label-size, 0.8125rem);
+    font-size: var(--hl-label-size);
 }
 
 #request-results .ui-table-wrap {
@@ -89,7 +89,7 @@
     top: 0;
     z-index: 1;
     height: 40px;
-    background: var(--hl-surface, var(--ui-surface));
+    background: var(--hl-surface);
 }
 
 #request-table th:first-child {
@@ -184,7 +184,7 @@
 .request-outcome dt,
 .request-meta dt {
     color: var(--ui-text-muted);
-    font-size: var(--hl-label-size, 0.8125rem);
+    font-size: var(--hl-label-size);
 }
 
 .request-outcome dd {
@@ -210,7 +210,7 @@
 }
 
 .request-meta .request-id {
-    font-size: var(--hl-mono-size, 0.8125rem);
+    font-size: var(--hl-mono-size);
     color: var(--ui-text);
 }
 
@@ -322,7 +322,7 @@
 
         .request-reason,
         .request-reason span {
-            font-size: var(--hl-label-size, 0.8125rem);
+            font-size: var(--hl-label-size);
         }
     }
 }

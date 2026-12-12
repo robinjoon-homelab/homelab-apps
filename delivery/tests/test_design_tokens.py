@@ -46,6 +46,30 @@ class ShippedStyles(unittest.TestCase):
     def test_ci_checks_current_files_and_import(self):
         subprocess.run([sys.executable, ROOT / GENERATOR, "--check"], check=True)
 
+    def test_shared_roles_resolve_without_overrides_in_each_consumer(self):
+        consumers = [
+            (UI, ROOT / app / "src/main/resources/static/app")
+            for app in ("apps/notion-blog", "apps/scraping-platform", "samples/architecture")
+        ]
+        consumers.append((DOCS, ROOT / DOCS.parent.parent))
+        for generated, directory in consumers:
+            with self.subTest(consumer=directory):
+                self.check_references(generated, directory)
+
+    def check_references(self, generated, directory):
+        files = set(directory.rglob("*.css")) - {ROOT / generated}
+        if generated == UI:
+            files.add(ROOT / UI.with_name("components.css"))
+        css = "\n".join(file.read_text(encoding="utf-8") for file in files)
+        css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+        references = set(re.findall(r"var\(\s*--((?:hl|ui)-[\w-]+)", css))
+        local = set(re.findall(r"--((?:hl|ui)-[\w-]+)\s*:", css))
+        self.assertTrue(references)
+        self.assertEqual(references - declarations(ROOT / generated).keys() - local, set())
+        self.assertFalse(any(name.startswith("hl-") for name in local))
+        if "scraping-platform" in directory.parts:
+            self.assertNotIn("ui-accent", local)
+
     def test_standalone_kit_export_includes_the_same_css_and_valid_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
             subprocess.run([sys.executable, ROOT / KIT / "scripts/sync-ui-kit.py", "--target", directory], check=True)

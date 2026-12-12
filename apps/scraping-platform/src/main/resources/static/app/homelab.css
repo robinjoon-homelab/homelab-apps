@@ -2,8 +2,8 @@
 #homelab-requests {
     max-width: 1440px;
     margin-inline: auto;
-    font-size: var(--hl-ui-size, 0.875rem);
-    line-height: var(--hl-ui-leading, 1.5);
+    font-size: var(--hl-ui-size);
+    line-height: var(--hl-ui-leading);
     overflow-wrap: anywhere;
 }
 
@@ -13,8 +13,8 @@
 }
 
 :is(#homelab, #homelab-requests) h1 {
-    font-size: var(--hl-heading-size, 1.875rem);
-    line-height: var(--hl-heading-leading, 1.3333);
+    font-size: var(--hl-heading-size);
+    line-height: var(--hl-heading-leading);
 }
 
 :is(#homelab, #homelab-requests) h2 {
@@ -26,13 +26,13 @@
 }
 
 :is(#homelab, #homelab-requests) :is(.ui-button, .ui-input) {
-    min-height: var(--hl-touch-min, 44px);
+    min-height: var(--hl-touch-min);
 }
 
 :where(#homelab, #homelab-requests) :is(code, time),
 .homelab-time {
     font-family: var(--ui-font-mono);
-    font-size: var(--hl-mono-size, 0.8125rem);
+    font-size: var(--hl-mono-size);
     font-variant-numeric: tabular-nums;
     letter-spacing: normal;
 }
@@ -41,7 +41,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: var(--hl-touch-min, 44px);
+    min-height: var(--hl-touch-min);
     padding: 4px;
     border: 0;
     border-radius: var(--ui-radius);
@@ -61,7 +61,7 @@
 :where(#homelab, #homelab-requests) .ui-table-wrap {
     border: none;
     border-radius: 0;
-    background: var(--hl-paper, var(--ui-bg));
+    background: var(--hl-paper);
 }
 
 :where(#homelab, #homelab-requests) .ui-table :is(th, td) {
@@ -72,12 +72,12 @@
 }
 
 :where(#homelab, #homelab-requests) .ui-table th {
-    background: var(--hl-surface, var(--ui-surface));
-    font-size: var(--hl-label-size, 0.8125rem);
+    background: var(--hl-surface);
+    font-size: var(--hl-label-size);
 }
 
 .ui-table tbody tr:is(:hover, :focus-within) {
-    background: var(--hl-wash, var(--ui-hover));
+    background: var(--hl-wash);
 }
 
 #homelab-view > section {
@@ -87,7 +87,7 @@
 #homelab-view .ui-panel {
     grid-template-columns: minmax(0, 1fr);
     padding: clamp(12px, 2vw, 24px);
-    background: var(--hl-paper, var(--ui-surface));
+    background: var(--hl-paper);
 }
 
 #homelab-view .homelab-fields > h2,
@@ -150,7 +150,7 @@
 
 .homelab-steps button {
     flex: 0 1 10rem;
-    min-height: var(--hl-touch-min, 44px);
+    min-height: var(--hl-touch-min);
     padding: 8px;
     border: 0;
     border-bottom: 3px solid transparent;
@@ -168,7 +168,7 @@
 
 .homelab-steps button:hover,
 .homelab-modes [aria-pressed="true"] {
-    background: var(--hl-wash, var(--ui-hover));
+    background: var(--hl-wash);
     color: var(--ui-accent);
 }
 
@@ -290,7 +290,7 @@
     padding: 12px;
     border: 1px solid var(--ui-line);
     border-radius: var(--ui-radius);
-    background: var(--hl-surface, var(--ui-bg));
+    background: var(--hl-surface);
 }
 
 .homelab-processor .ui-button,
@@ -309,14 +309,14 @@
     display: flex;
     gap: 8px;
     align-items: center;
-    min-height: var(--hl-touch-min, 44px);
+    min-height: var(--hl-touch-min);
 }
 
 .homelab-json,
 .homelab-code {
     font-family: var(--ui-font-mono);
-    font-size: var(--hl-mono-size, 0.8125rem);
-    line-height: var(--hl-mono-leading, 1.54);
+    font-size: var(--hl-mono-size);
+    line-height: var(--hl-mono-leading);
 }
 
 #homelab .homelab-json {
@@ -333,7 +333,7 @@
     overflow: auto;
     border: 1px solid var(--ui-line);
     border-radius: var(--ui-radius);
-    background: var(--hl-surface, var(--ui-surface));
+    background: var(--hl-surface);
     white-space: pre;
     overflow-wrap: anywhere;
 }
@@ -356,8 +356,8 @@
 }
 
 #homelab [aria-invalid="true"] {
-    outline: var(--hl-focus-width, 2px) solid var(--ui-danger-text);
-    outline-offset: var(--hl-focus-offset, 3px);
+    outline: var(--hl-focus-width) solid var(--ui-danger-text);
+    outline-offset: var(--hl-focus-offset);
 }
 
 #homelab button:disabled {
@@ -400,7 +400,7 @@
 
     :is(.adapter-list, .adapter-history) td:nth-child(3) {
         font-family: var(--ui-font-mono);
-        font-size: var(--hl-mono-size, 0.8125rem);
+        font-size: var(--hl-mono-size);
     }
 
     :is(.adapter-list, .adapter-history) td:last-child,

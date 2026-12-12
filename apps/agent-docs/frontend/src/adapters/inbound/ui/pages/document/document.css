@@ -13,7 +13,7 @@
 
 .doc-main {
   min-width: 0;
-  padding: var(--hl-space-32, 32px) var(--hl-space-32, 32px) var(--hl-space-64, 64px) 88px;
+  padding: var(--hl-space-32) var(--hl-space-32) var(--hl-space-64) 88px;
 }
 
 .doc-body {
@@ -124,7 +124,7 @@
   min-height: 1.3em;
   field-sizing: content;
   resize: vertical;
-  word-break: var(--hl-title-break, keep-all);
+  word-break: var(--hl-title-break);
   overflow-wrap: anywhere;
   font-size: clamp(28px, 3vw, 38px);
   font-weight: 700;
@@ -261,8 +261,8 @@
 }
 
 .conflict-option:focus-within {
-  outline: var(--hl-focus-width, 2px) solid var(--focus);
-  outline-offset: var(--hl-focus-offset, 3px);
+  outline: var(--hl-focus-width) solid var(--focus);
+  outline-offset: var(--hl-focus-offset);
 }
 
 .conflict-option input {
@@ -328,7 +328,7 @@
 .rail-header .segmented button {
   flex: 1;
   padding: 4px;
-  min-height: var(--hl-compact-min, 32px);
+  min-height: var(--hl-compact-min);
   white-space: nowrap;
 }
 

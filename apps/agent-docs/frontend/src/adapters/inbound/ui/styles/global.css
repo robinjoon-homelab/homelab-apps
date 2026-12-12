@@ -214,15 +214,15 @@ kbd {
 }
 
 :focus-visible {
-  outline: var(--hl-focus-width, 2px) solid var(--focus);
-  outline-offset: var(--hl-focus-offset, 3px);
+  outline: var(--hl-focus-width) solid var(--focus);
+  outline-offset: var(--hl-focus-offset);
 }
 
 h1,
 h2,
 h3 {
   line-height: 1.3;
-  word-break: var(--hl-title-break, keep-all);
+  word-break: var(--hl-title-break);
   overflow-wrap: anywhere;
 }
 
@@ -240,9 +240,9 @@ h3 {
   background: var(--bg-elevated);
   color: var(--text);
   font: inherit;
-  font-size: var(--hl-ui-size, 14px);
-  font-weight: var(--hl-ui-weight, 500);
-  line-height: var(--hl-ui-leading, 1.5);
+  font-size: var(--hl-ui-size);
+  font-weight: var(--hl-ui-weight);
+  line-height: var(--hl-ui-leading);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -262,7 +262,7 @@ h3 {
 .btn-primary {
   border-color: var(--link);
   background: var(--link);
-  color: var(--hl-on-action, var(--bg));
+  color: var(--hl-on-action);
   font-weight: 600;
 }
 
@@ -281,7 +281,7 @@ h3 {
 }
 
 .btn-small {
-  min-height: var(--hl-compact-min, 32px);
+  min-height: var(--hl-compact-min);
   padding: 0 8px;
   font-size: 13px;
 }
@@ -587,7 +587,7 @@ h3 {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: var(--hl-touch-min, 44px);
+  min-height: var(--hl-touch-min);
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
 }
@@ -1103,7 +1103,7 @@ h3 {
   .navigation-drawer .menu-item,
   .navigation-drawer .tree-add,
   .navigation-drawer .tree-toggle {
-    min-height: var(--hl-touch-min, 44px);
+    min-height: var(--hl-touch-min);
   }
 
   .sidebar-top .theme-toggle {
@@ -1126,7 +1126,7 @@ h3 {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: var(--hl-touch-min, 44px);
+    min-height: var(--hl-touch-min);
     padding: 6px 10px;
     border-bottom: 1px solid var(--border);
     background: var(--bg);
@@ -1150,7 +1150,7 @@ h3 {
       .space-actions
     )
     :is(.btn, .icon-btn, .status-select, .segmented button) {
-    min-height: var(--hl-touch-min, 44px);
+    min-height: var(--hl-touch-min);
   }
 
   :is(.mobile-bar, .navigation-drawer, .login-screen, .doc-header, .comment-rail) .icon-btn {

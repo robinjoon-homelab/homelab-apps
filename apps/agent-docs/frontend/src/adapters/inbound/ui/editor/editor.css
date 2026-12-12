@@ -5,20 +5,20 @@
 }
 
 .doc-editor:focus-visible {
-  outline: var(--hl-focus-width, 2px) solid var(--focus);
-  outline-offset: var(--hl-focus-offset, 3px);
+  outline: var(--hl-focus-width) solid var(--focus);
+  outline-offset: var(--hl-focus-offset);
 }
 
 .doc-editor {
   min-height: 240px;
   padding-bottom: 120px;
   outline: none;
-  font-size: var(--hl-editor-size, 1rem);
-  line-height: var(--hl-editor-leading, 1.7);
-  font-weight: var(--hl-editor-weight, 400);
-  overflow-wrap: var(--hl-overflow-wrap, anywhere);
-  word-break: var(--hl-prose-break, normal);
-  line-break: var(--hl-prose-line-break, strict);
+  font-size: var(--hl-editor-size);
+  line-height: var(--hl-editor-leading);
+  font-weight: var(--hl-editor-weight);
+  overflow-wrap: var(--hl-overflow-wrap);
+  word-break: var(--hl-prose-break);
+  line-break: var(--hl-prose-line-break);
 }
 
 .doc-editor > * {

@@ -1,6 +1,5 @@
 :root {
     --ui-font-blog-brand: georgia, "Times New Roman", "AppleMyungjo", batang, serif;
-    --ui-font-blog-heading: "AppleMyungjo", batang, "Noto Serif KR", serif;
     --blog-wing: #f36a3c;
     --blog-width: 1088px;
     --blog-gutter: clamp(16px, 5vw, 64px);

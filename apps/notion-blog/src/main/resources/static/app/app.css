@@ -2,8 +2,8 @@
 body.blog-public,
 .blog-public .notion-page,
 .ui-main .nb-preview {
-    background: var(--hl-paper, var(--ui-surface));
-    color: var(--hl-ink, var(--ui-text));
+    background: var(--hl-paper);
+    color: var(--hl-ink);
     font-family: var(--ui-font-sans);
 }
 
@@ -29,13 +29,13 @@ body.blog-public,
 }
 
 .notion-page a {
-    color: var(--hl-action, var(--ui-accent));
+    color: var(--hl-action);
     text-underline-offset: 0.22em;
 }
 
 .notion-page :focus-visible {
-    outline: var(--hl-focus-width, 2px) solid var(--ui-focus);
-    outline-offset: var(--hl-focus-offset, 3px);
+    outline: var(--hl-focus-width) solid var(--ui-focus);
+    outline-offset: var(--hl-focus-offset);
 }
 
 .nb-muted {
@@ -44,7 +44,7 @@ body.blog-public,
 
 .nb-small,
 .nb-count {
-    font-size: var(--hl-label-size, 0.8125rem);
+    font-size: var(--hl-label-size);
     font-variant-numeric: tabular-nums;
 }
 
@@ -119,7 +119,7 @@ body.blog-public,
 }
 
 .nb-bird circle {
-    fill: var(--hl-paper, var(--ui-surface));
+    fill: var(--hl-paper);
 }
 
 .nb-category-nav,
@@ -140,7 +140,7 @@ body.blog-public,
     align-items: center;
     min-height: 40px;
     gap: 6px;
-    font-size: var(--hl-ui-size, 0.875rem);
+    font-size: var(--hl-ui-size);
     font-weight: 600;
     text-decoration: none;
     color: var(--ui-text-muted);
@@ -206,7 +206,7 @@ body.blog-public,
     flex: 1;
     min-width: 0;
     background: var(--ui-surface);
-    border-color: var(--hl-edge, var(--ui-text-muted));
+    border-color: var(--ui-edge);
 }
 
 .notion-page .nb-site-description,
@@ -252,7 +252,7 @@ body.blog-public,
     align-items: center;
     border-bottom: 2px solid;
     padding-bottom: 12px;
-    font-size: var(--hl-ui-size, 0.875rem);
+    font-size: var(--hl-ui-size);
 }
 
 .ui-panel h2,
@@ -263,8 +263,8 @@ body.blog-public,
 
 .notion-page .nb-list-bar h1 {
     margin: 0;
-    font-size: var(--hl-section-size, 1.3125rem);
-    line-height: var(--hl-section-leading, 1.43);
+    font-size: var(--hl-section-size);
+    line-height: var(--hl-section-leading);
     color: inherit;
 }
 
@@ -348,7 +348,7 @@ body.blog-public,
     flex-wrap: wrap;
     margin: 12px 0 0;
     color: var(--ui-text-muted);
-    font-size: var(--hl-label-size, 0.8125rem);
+    font-size: var(--hl-label-size);
     font-variant-numeric: tabular-nums;
     line-height: 1.54;
 }
@@ -371,7 +371,7 @@ body.blog-public,
     aspect-ratio: 48 / 31;
     border-radius: 3px;
     overflow: hidden;
-    background: var(--hl-surface, var(--ui-bg));
+    background: var(--hl-surface);
 }
 
 .nb-post-thumb img {
@@ -426,8 +426,8 @@ body.blog-public,
 
 .nb-feature .nb-post-body .nb-post-title {
     font-size: clamp(1.75rem, 3.65vw, 3rem);
-    font-weight: var(--hl-feature-weight, 750);
-    line-height: var(--hl-feature-leading, 1.23);
+    font-weight: var(--hl-feature-weight);
+    line-height: var(--hl-feature-leading);
     letter-spacing: -0.06em;
     text-wrap: pretty;
 }
@@ -480,7 +480,7 @@ body.blog-public,
 /* 시리즈와 본문 */
 .nb-series,
 .notion-page .nb-article {
-    width: min(100%, 680px);
+    width: min(100%, var(--hl-measure-blog-fallback));
     margin: 40px auto;
 }
 
@@ -490,7 +490,7 @@ body.blog-public,
     margin-block: 24px 16px;
     line-height: 1.25;
     letter-spacing: -0.052em;
-    word-break: keep-all;
+    word-break: var(--hl-title-break);
     text-wrap: pretty;
     font-size: clamp(1.9375rem, 4vw, 2.75rem);
 }
@@ -576,19 +576,19 @@ body.blog-public,
 }
 
 .notion-page .nb-article {
-    font-size: var(--hl-reading-size, 1.0625rem);
-    line-height: var(--hl-reading-leading, 1.7647);
-    overflow-wrap: anywhere;
+    font-size: var(--hl-reading-size);
+    line-height: var(--hl-reading-leading);
+    overflow-wrap: var(--hl-overflow-wrap);
 }
 
 .notion-page .nb-article .notion-title {
-    font-family: var(--ui-font-blog-heading);
+    font-family: var(--ui-font-serif);
 }
 
 .nb-article .notion-paragraph {
     margin-bottom: 1.1em;
-    word-break: normal;
-    line-break: strict;
+    word-break: var(--hl-prose-break);
+    line-break: var(--hl-prose-line-break);
 }
 
 .nb-article .notion-quote {
@@ -615,7 +615,13 @@ body.blog-public,
 }
 
 .notion-page.notion-content-width-standard .nb-article {
-    inline-size: min(100%, 680px);
+    inline-size: min(100%, var(--hl-measure-blog-fallback));
+}
+
+@supports (width: 1ic) {
+    .notion-page.notion-content-width-standard .nb-article {
+        inline-size: min(100%, var(--hl-measure-blog), var(--hl-measure-blog-fallback));
+    }
 }
 
 .notion-page.notion-content-width-wide .nb-article {
@@ -779,7 +785,7 @@ body.blog-public,
 
 .ui-main .ui-page-head h1,
 .ui-main .nb-page-title {
-    font-size: clamp(1.5rem, 3vw, var(--hl-heading-size, 1.875rem));
+    font-size: clamp(1.5rem, 3vw, var(--hl-heading-size));
     letter-spacing: -0.04em;
     font-weight: 700;
     line-height: 1.33;
@@ -793,7 +799,7 @@ body.blog-public,
 
 .ui-main .nb-lead,
 .ui-table :where(.nb-post-summary) {
-    font-size: var(--hl-ui-size, 0.875rem);
+    font-size: var(--hl-ui-size);
     line-height: 1.6;
 }
 
