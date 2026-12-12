@@ -1,6 +1,7 @@
 [versions]
 kotlin = "2.3.21"
 spring-boot = "4.1.3"
+spring-modulith = "2.1.3"
 detekt = "2.0.0-alpha.6"
 ktlint-plugin = "14.2.0"
 ktlint-engine = "1.8.0"
@@ -23,6 +24,8 @@ asciidoctor-plugin = { module = "org.asciidoctor:asciidoctor-gradle-jvm", versio
 node-plugin = { module = "com.github.node-gradle:gradle-node-plugin", version.ref = "node-plugin" }
 
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+spring-modulith-bom = { module = "org.springframework.modulith:spring-modulith-bom", version.ref = "spring-modulith" }
+spring-modulith-core = { module = "org.springframework.modulith:spring-modulith-core" }
 junit-bom = { module = "org.junit:junit-bom", version = "6.0.3" }
 exposed-core = { module = "org.jetbrains.exposed:exposed-core", version.ref = "exposed" }
 exposed-dao = { module = "org.jetbrains.exposed:exposed-dao", version.ref = "exposed" }
