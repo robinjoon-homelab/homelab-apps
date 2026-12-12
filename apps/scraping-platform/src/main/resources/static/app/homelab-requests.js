@@ -1,8 +1,20 @@
 import { requestJson } from "/ui/api.js";
-import { button, field, muted, node, notice, table, toolbar } from "./homelab-dom.js";
+import { button, muted, node, notice, toolbar } from "./homelab-dom.js";
+import { detailView, pageDate, requestRow, statuses } from "./homelab-request-view.js";
 
 const root = document.querySelector("#homelab-requests");
 const view = root.querySelector("#requests-view");
+const heading = root.querySelector("h1");
+const progress = root.querySelector("#request-progress");
+const refresh = root.querySelector("#request-refresh");
+const feedback = view.querySelector("#request-feedback");
+const results = view.querySelector("#request-results");
+const region = results?.querySelector(".ui-table-wrap");
+const adapter = root.querySelector("[name=adapterId]");
+const status = root.querySelector("[name=status]");
+const reset = root.querySelector("#request-reset");
+const columns = root.querySelector("#request-columns");
+const back = root.querySelector("#request-back");
 const params = new URLSearchParams(window.location.search);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const requestId = params.get("requestId");
@@ -10,38 +22,30 @@ const initialAdapter = params.get("adapterId") ?? "";
 const origin = params.get("fromAdapter") ?? initialAdapter;
 const fromAdapter = uuid.test(origin) ? origin.toLowerCase() : "";
 const pageNumber = Number(params.get("page"));
-const statuses = new Map([
-    ["PENDING", ["출력 대기", ""]],
-    ["RETRYING", ["재시도 중", "warning"]],
-    ["STORED", ["저장 완료", "success"]],
-    ["FAILED", ["처리 실패", "danger"]],
-]);
+const pageSize = 20;
 const selected = {
     adapter: uuid.test(initialAdapter) ? initialAdapter.toLowerCase() : "",
     status: statuses.has(params.get("status")) ? params.get("status") : "",
-    page: Number.isSafeInteger(pageNumber) && pageNumber > 0 ? Math.min(pageNumber, 300) : 1,
+    page: Number.isSafeInteger(pageNumber) && pageNumber > 0 ? Math.min(pageNumber, 300 / pageSize) : 1,
+    full: params.get("columns") === "all",
 };
 let loading;
-let adapterChoices;
-const stages = new Map([
-    ["INPUT", "입력"],
-    ["SCHEMA", "스키마 검증"],
-    ["TRANSFORM", "변환"],
-    ["MAPPING", "컬럼 매핑"],
-    ["QUEUE", "저장 대기열"],
-    ["STORAGE", "DB 저장"],
-]);
-const koreaTime = new Intl.DateTimeFormat("ko-KR", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    fractionalSecondDigits: 3,
-    hourCycle: "h23",
-});
+
+function filteredUrl(path) {
+    const url = new URL(path, window.location.href);
+    if (selected.adapter) url.searchParams.set("adapterId", selected.adapter);
+    if (selected.status) url.searchParams.set("status", selected.status);
+    return url;
+}
+
+function screenUrl(page = selected.page, id) {
+    const url = filteredUrl(root.dataset.requests);
+    if (page > 1) url.searchParams.set("page", page);
+    if (fromAdapter !== selected.adapter) url.searchParams.set("fromAdapter", fromAdapter);
+    if (selected.full) url.searchParams.set("columns", "all");
+    if (id) url.searchParams.set("requestId", id);
+    return url;
+}
 
 function link(label, href, className = "ui-button") {
     const anchor = node("a", className, label);
@@ -49,271 +53,168 @@ function link(label, href, className = "ui-button") {
     return anchor;
 }
 
-function screenUrl(page = selected.page, requestId) {
-    const url = new URL(root.dataset.requests, window.location.href);
-    if (selected.adapter) url.searchParams.set("adapterId", selected.adapter);
-    if (selected.status) url.searchParams.set("status", selected.status);
-    if (page > 1) url.searchParams.set("page", page);
-    if (fromAdapter !== selected.adapter) url.searchParams.set("fromAdapter", fromAdapter);
-    if (requestId) url.searchParams.set("requestId", requestId);
-    return url;
-}
-
-function adapterLink() {
-    const url = new URL(root.dataset.adapters, window.location.href);
-    if (fromAdapter) url.searchParams.set("adapterId", fromAdapter);
-    return link(fromAdapter ? "어댑터 상세로" : "어댑터 목록으로", url);
-}
-
-function listLink(requestId) {
-    const url = screenUrl();
-    url.hash = `request-${requestId}`;
-    const back = link("최근 요청 목록", url);
-    back.dataset.requestList = "";
-    return back;
-}
-
-function receivedTime(value) {
-    const date = new Date(value);
-    const time = node("time", "", koreaTime.format(date));
-    time.dateTime = date.toISOString();
-    return time;
-}
-
-function badge(status) {
-    const [label, tone] = statuses.get(status) ?? ["상태 미확인", ""];
-    return node("span", tone ? `ui-badge ui-badge-${tone}` : "ui-badge", label);
-}
-
-function responseLabel(code) {
-    if (code === 202) return "202 · 접수";
-    return code > 0 ? String(code) : "미기록";
-}
-
-function stageSummary(summary) {
-    if (summary.status !== "FAILED" && summary.status !== "RETRYING") return "—";
-    return [stages.get(summary.stage), summary.reason].filter(Boolean).join(" · ") || "사유 미기록";
-}
-
-function requestRow(summary) {
-    const open = link("상세 보기", screenUrl(selected.page, summary.id));
-    open.id = "request-" + summary.id;
-    open.setAttribute("aria-label", `${summary.id} 요청 상세 보기`);
-    open.addEventListener("click", () => window.history.replaceState({ focusId: open.id }, ""));
-    return [
-        receivedTime(summary.receivedAt),
-        node("div", "", node("strong", "", summary.adapterName), muted(`/ingest/${summary.slug}`)),
-        node("code", "homelab-request-id", summary.id),
-        responseLabel(summary.httpStatus),
-        badge(summary.status),
-        stageSummary(summary),
-        open,
-    ];
-}
-
-function snapshot(body, missing) {
-    if (body.kind === "JSON" && typeof body.json === "string") {
-        const pre = node("pre", "homelab-code");
-        pre.textContent = body.json;
-        pre.tabIndex = 0;
-        return pre;
-    }
-    if (body.kind === "TOO_LARGE") return muted(body.reason || "본문이 표시 크기 한도를 초과했습니다.");
-    if (body.kind === "UNAVAILABLE") return muted(body.reason || "본문을 표시할 수 없습니다.");
-    return muted(missing);
-}
-
-function detailView(request) {
-    const { summary, target, input, output } = request;
-    let outputTitle = "기록 예정 컬럼 값 JSON";
-    let explanation;
-    let missingOutput = "보관된 출력값이 없습니다.";
-    if (summary.status === "STORED") {
-        outputTitle = "DB에 보낸 컬럼 값 JSON";
-        explanation = "DB 자동 생성값과 트리거가 적용되기 전에 앱이 전달한 값입니다.";
-    } else if (summary.status === "FAILED") {
-        outputTitle = output.kind === "NONE" ? "출력 없음" : "DB에 보낼 예정이었던 값";
-        if (output.kind === "NONE") {
-            missingOutput = "출력값을 만들기 전에 처리가 실패했습니다.";
-        } else if (summary.stage === "MAPPING") {
-            explanation = "출력 타입 확인 중 실패해 DB에 보내지 못했습니다.";
-        } else {
-            explanation = "DB 저장 완료가 확인되지 않았습니다.";
+function detailLink(item) {
+    const open = link("상세", screenUrl(selected.page, item.id), "homelab-link request-open");
+    open.id = "request-" + item.id;
+    open.addEventListener("click", () => {
+        const position = { focusId: open.id, top: region.scrollTop, left: region.scrollLeft, y: window.scrollY };
+        window.history.replaceState(position, "", screenUrl());
+        // A link back from detail creates a new history entry, unlike the browser's Back button.
+        try {
+            sessionStorage.setItem("request-position", JSON.stringify(position));
+        } catch {
+            // With storage disabled, the fragment still identifies the request.
         }
-    }
-    const targetName = [
-        target.source === "APP_DB" ? "앱 DB" : "외부 PostgreSQL",
-        target.database,
-        `${target.schema}.${target.table}`,
-    ]
-        .filter(Boolean)
-        .join(" · ");
-    const fields = [
-        ["요청 식별자", node("code", "homelab-request-id", summary.id)],
-        ["수신 시각 (한국 시간)", receivedTime(summary.receivedAt)],
-        ["어댑터 · 수신 경로", `${summary.adapterName} · /ingest/${summary.slug}`],
-        ["처리 설정 버전", `v${summary.version}`],
-        ["출력 대상", targetName],
-        ["수신 응답", responseLabel(summary.httpStatus)],
-        ["처리 상태", badge(summary.status)],
-        ["처리 단계", stages.get(summary.stage) ?? "미기록"],
-    ];
-    if (summary.reason) fields.push(["처리 사유", summary.reason]);
-    return [
-        heading("요청 상세", listLink(summary.id)),
-        node("div", "ui-panel", metadata(fields)),
-        node(
-            "div",
-            "homelab-request-payloads",
-            payloadPanel("입력 JSON", snapshot(input, "보관된 입력 JSON이 없습니다.")),
-            payloadPanel(outputTitle, snapshot(output, missingOutput), explanation),
-        ),
-        muted("민감한 값은 ***로 가립니다. 표시 한도를 넘은 본문은 생략합니다."),
-    ];
-}
-
-function heading(label, action) {
-    const title = node("h1", "", label);
-    title.tabIndex = -1;
-    return node("div", "ui-page-head", title, action);
-}
-
-function metadata(entries) {
-    return node(
-        "dl",
-        "homelab-facts",
-        ...entries.flatMap(([name, value]) => [node("dt", "", name), node("dd", "", value)]),
-    );
-}
-
-function payloadPanel(title, content, explanation) {
-    return node("section", "ui-panel", node("h2", "", title), content, explanation && muted(explanation));
-}
-
-function emptyList(filtered, reset) {
-    return node(
-        "div",
-        "ui-empty",
-        node("strong", "", filtered ? "조건에 맞는 최근 요청이 없습니다." : "최근 요청이 없습니다."),
-        filtered ? muted("다른 어댑터나 처리 상태를 선택하세요.") : muted("수신한 요청이 생기면 여기에 표시됩니다."),
-        filtered ? toolbar(reset) : null,
-    );
-}
-
-function filterBar(adapterChoices, change, refresh) {
-    const statusChoices = Array.from(statuses, ([key, [label]]) => [key, label]);
-    const adapter = field("어댑터", "adapter", selected.adapter, (value) => change("adapter", value), {
-        type: "select",
-        choices: [["", "전체 어댑터"], ...adapterChoices],
     });
-    const status = field("처리 상태", "status", selected.status, (value) => change("status", value), {
-        type: "select",
-        choices: [["", "전체 상태"], ...statusChoices],
-    });
-    const reload = button("새로고침", refresh);
-    reload.dataset.focus = "refresh";
-    return node("div", "homelab-request-filters", adapter, status, reload);
+    return open;
 }
 
-function pagination(page, pages, count) {
-    const nav = node(
-        "nav",
-        "ui-toolbar",
-        page > 1 ? link("이전 페이지", screenUrl(page - 1)) : null,
-        muted(`${page} / ${pages}페이지 · ${count}건`),
-        page < pages ? link("다음 페이지", screenUrl(page + 1)) : null,
-    );
-    nav.setAttribute("aria-label", "최근 요청 페이지");
-    return nav;
-}
-
-function requestTable(rows) {
-    const container = table(
-        [
-            "수신 시각 (한국 시간)",
-            "어댑터 · 수신 경로",
-            "요청 식별자",
-            "수신 응답",
-            "처리 상태",
-            "실패 단계와 요약",
-            "상세",
-        ],
-        rows,
-    );
-    container.querySelector("table").setAttribute("aria-label", "최근 요청 목록");
-    container.querySelector("th").setAttribute("aria-sort", "descending");
-    return container;
-}
-
-function listView(result, adapterChoices, reload) {
-    const isFiltered = Boolean(selected.adapter || selected.status);
-    const pages = Math.max(1, Math.ceil(result.total / result.size));
-    const applyFilters = (focus) => {
-        selected.page = 1;
-        window.history.replaceState(null, "", screenUrl());
-        reload(focus);
-    };
-    const change = (key, value) => {
-        selected[key] = value;
-        applyFilters(key);
-    };
-    const reset = button("필터 초기화", () => {
-        selected.adapter = "";
-        selected.status = "";
-        applyFilters("adapter");
-    });
-    const filters = filterBar(adapterChoices, change, () => reload("refresh"));
-    if (isFiltered && result.items.length) filters.append(reset);
-    const results = node("div", "homelab-fields");
-    results.dataset.results = "";
-    if (result.items.length) {
-        results.append(requestTable(result.items.map(requestRow)), pagination(selected.page, pages, result.total));
-    } else {
-        results.append(emptyList(isFiltered, reset));
-    }
-    return [
-        heading("최근 요청", adapterLink()),
-        muted("앱 전체 최근 최대 300건 · 수신 시각 최신순 · 필터는 이 범위 안에서 적용됩니다."),
-        filters,
-        results,
-    ];
-}
-
-function focusAfterLoad(key) {
+function focusAfterLoad() {
     if (document.activeElement !== document.body && !view.contains(document.activeElement)) return;
     const focusId = window.location.hash.slice(1) || window.history.state?.focusId;
     const opener = focusId?.startsWith("request-") ? document.getElementById(focusId) : null;
-    const control =
-        key === "refresh"
-            ? view.querySelector("[data-focus=refresh]")
-            : [...view.querySelectorAll("[data-field]")].find((item) => item.dataset.field === key);
-    (control ?? opener ?? view.querySelector("h1")).focus();
+    if (!opener || !region) {
+        heading.focus();
+        return;
+    }
+    let position = window.history.state;
+    if (!position) {
+        try {
+            position = JSON.parse(sessionStorage.getItem("request-position"));
+        } catch {
+            // Browser privacy settings may block storage.
+        }
+    }
+    if (position?.focusId === opener.id) {
+        region.scrollTo(position.left, position.top);
+        window.scrollTo(0, position.y);
+    }
+    opener.focus({ preventScroll: true });
+    opener.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
-function loadFailure(error, id, retry) {
-    let message = "요청 이력을 불러오지 못했습니다.";
-    let action = button("다시 불러오기", retry);
-    if ([200, 401, 403].includes(error.status)) {
-        message = "관리자 로그인 상태와 요청 이력 조회 권한을 확인하세요.";
-        action = link("페이지 다시 열기", screenUrl(selected.page, id));
-    }
-    if (id && error.status === 404) message = "이 요청은 현재 보관 중인 최근 300건에서 찾을 수 없습니다.";
-    view.replaceChildren(
-        heading(id ? "요청 상세" : "최근 요청", id ? listLink(id) : adapterLink()),
-        notice(message, true),
-        toolbar(action),
+function pagination(page) {
+    const start = (selected.page - 1) * pageSize;
+    const pages = Math.ceil(page.total / pageSize);
+    const controls = toolbar(
+        selected.page > 1 ? link("이전 페이지", screenUrl(selected.page - 1)) : null,
+        node("span", "", `${selected.page} / ${pages}`),
+        selected.page < pages ? link("다음 페이지", screenUrl(selected.page + 1)) : null,
     );
-    focusAfterLoad();
+    const range = muted(`${page.total}건 중 ${start + 1}–${start + page.items.length}건`);
+    results.querySelector("nav").replaceChildren(range, ...(pages > 1 ? [controls] : []));
+}
+
+function updateColumns() {
+    results.classList.toggle("request-full", selected.full);
+    columns.textContent = selected.full ? "요약 행" : "전체 7열";
+    columns.setAttribute("aria-pressed", String(selected.full));
+}
+
+function renderPage(page) {
+    if (!page.items.length) {
+        const empty = selected.adapter || selected.status;
+        feedback.append(
+            node(
+                "div",
+                "ui-empty",
+                node("strong", "", empty ? "조건에 맞는 최근 요청이 없습니다." : "최근 요청이 없습니다."),
+                muted(
+                    empty ? "필터를 초기화하거나 다른 조건을 선택하세요." : "수신한 요청이 생기면 여기에 표시됩니다.",
+                ),
+            ),
+        );
+        return;
+    }
+    const day = pageDate(page.items);
+    results
+        .querySelector("#request-count")
+        .replaceChildren(
+            node("strong", "", `${page.total}건`),
+            node("span", "ui-muted", day ? `${day} · 한국 시간` : "한국 시간"),
+        );
+    updateColumns();
+    results
+        .querySelector("tbody")
+        .replaceChildren(...page.items.map((item) => requestRow(item, detailLink(item), !day)));
+    pagination(page);
+    results.hidden = false;
+    region.scrollTo(0, 0);
+}
+
+function chooseAdapters(choices, fallback) {
+    const options = [
+        new Option("전체 어댑터", ""),
+        ...choices.map(({ id, current }) => new Option(current.settings.name, id)),
+    ];
+    if (selected.adapter && !choices.some(({ id }) => id === selected.adapter)) {
+        options.push(new Option(fallback ?? selected.adapter, selected.adapter));
+    }
+    adapter.replaceChildren(...options);
+    adapter.value = selected.adapter;
+}
+
+function applyFilters() {
+    selected.adapter = adapter.value;
+    selected.status = status.value;
+    selected.page = 1;
+    reset.hidden = !selected.adapter && !selected.status;
+    window.history.replaceState(null, "", screenUrl());
+    load();
+}
+
+function setupList() {
+    window.addEventListener("resize", () => {
+        const focused = document.activeElement;
+        if (focused?.matches(".request-open")) focused.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    if (params.has("page") && pageNumber !== selected.page) window.history.replaceState(null, "", screenUrl());
+    chooseAdapters([]);
+    status.value = selected.status;
+    reset.hidden = !selected.adapter && !selected.status;
+    adapter.addEventListener("change", applyFilters);
+    status.addEventListener("change", applyFilters);
+    reset.addEventListener("click", () => {
+        adapter.value = "";
+        status.value = "";
+        (adapter.disabled ? status : adapter).focus();
+        applyFilters();
+    });
+    columns.addEventListener("click", () => {
+        selected.full = !selected.full;
+        updateColumns();
+        window.history.replaceState(null, "", screenUrl());
+        for (const anchor of results.querySelectorAll("a")) {
+            const url = new URL(anchor.href);
+            if (selected.full) url.searchParams.set("columns", "all");
+            else url.searchParams.delete("columns");
+            anchor.href = url;
+        }
+    });
+    const returnTo = root.querySelector("#adapter-back");
+    if (fromAdapter) {
+        const url = new URL(root.dataset.adapters, window.location.href);
+        url.searchParams.set("adapterId", fromAdapter);
+        returnTo.href = url;
+        returnTo.hidden = false;
+    }
+}
+
+function setupDetail() {
+    const url = screenUrl();
+    if (uuid.test(requestId)) url.hash = `request-${requestId.toLowerCase()}`;
+    back.href = url;
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing) window.location.assign(back.href);
+    });
 }
 
 async function fetchPage(signal) {
-    const url = new URL(root.dataset.api, window.location.href);
-    if (selected.adapter) url.searchParams.set("adapterId", selected.adapter);
-    if (selected.status) url.searchParams.set("status", selected.status);
-    url.searchParams.set("size", "20");
+    const url = filteredUrl(root.dataset.api);
+    url.searchParams.set("size", pageSize);
     url.searchParams.set("page", selected.page);
     const page = await requestJson(url, { signal, cache: "no-store" });
-    const last = Math.max(1, Math.ceil(page.total / page.size));
+    const last = Math.max(1, Math.ceil(page.total / pageSize));
     if (!signal.aborted && selected.page > last) {
         selected.page = last;
         window.history.replaceState(null, "", screenUrl());
@@ -322,65 +223,96 @@ async function fetchPage(signal) {
     return page;
 }
 
-async function fetchAdapterChoices(signal) {
-    const adapters = await requestJson(root.dataset.adapterApi, { signal, cache: "no-store" });
-    return adapters.map(({ id, current }) => [id, current.settings.name]);
+async function loadList(signal, refreshChoices) {
+    const [page, choices] = await Promise.all([
+        fetchPage(signal),
+        adapter.disabled || refreshChoices ? requestJson(root.dataset.adapterApi, { signal, cache: "no-store" }) : null,
+    ]);
+    if (signal.aborted) return;
+    if (choices) {
+        chooseAdapters(choices, page.items[0]?.adapterName);
+        adapter.disabled = false;
+    }
+    renderPage(page);
+    progress.textContent = `최근 요청 ${page.total}건, ${selected.page}페이지`;
 }
 
-async function load(focus) {
+async function loadDetail(signal) {
+    const detail = await requestJson(`${root.dataset.api}/${requestId}`, { signal, cache: "no-store" });
+    if (signal.aborted) return;
+    heading.textContent = `${detail.summary.adapterName} 요청 상세`;
+    feedback.replaceChildren(...detailView(detail));
+    progress.textContent = "요청 상세 조회 완료";
+}
+
+function loadFailure(error) {
+    let message = "이력을 불러오지 못했습니다. 선택한 조건은 유지됩니다.";
+    let action = button("다시 불러오기", () => load(true));
+    if ([200, 401, 403].includes(error.status)) {
+        message = "관리자 로그인 상태와 요청 이력 조회 권한을 확인하세요.";
+        action = link("페이지 다시 열기", screenUrl(selected.page, requestId));
+    } else if (back && error.status === 404) {
+        message = "이 요청은 현재 보관 중인 최근 300건에서 찾을 수 없습니다.";
+    }
+    feedback.replaceChildren(notice(message, true), toolbar(action));
+    progress.textContent = "조회 실패";
+}
+
+function clearResults() {
+    view.setAttribute("aria-busy", "true");
+    refresh.disabled = true;
+    progress.textContent = "요청 이력을 불러오는 중입니다.";
+    feedback.replaceChildren();
+    if (back) heading.textContent = "요청 상세";
+    if (results) {
+        results.hidden = true;
+        region.querySelector("tbody").replaceChildren();
+    }
+}
+
+async function load(reload = false) {
+    if (back && !uuid.test(requestId)) {
+        view.setAttribute("aria-busy", "false");
+        progress.textContent = "";
+        feedback.replaceChildren(notice("요청 식별자가 올바르지 않습니다.", true));
+        heading.focus();
+        return;
+    }
     loading?.abort();
     const controller = new AbortController();
     const { signal } = controller;
     loading = controller;
-    view.setAttribute("aria-busy", "true");
-    view.querySelector("[data-results]")?.replaceChildren(muted("요청 이력을 불러오는 중입니다."));
+    clearResults();
     try {
-        if (requestId !== null) {
-            if (!uuid.test(requestId)) {
-                view.replaceChildren(
-                    heading("요청 상세", link("최근 요청 목록", screenUrl())),
-                    notice("요청 식별자가 올바르지 않습니다.", true),
-                );
-            } else {
-                const detail = await requestJson(`${root.dataset.api}/${requestId}`, { signal, cache: "no-store" });
-                if (signal.aborted) return;
-                view.replaceChildren(...detailView(detail));
-            }
-        } else {
-            const [page, choices] = await Promise.all([
-                fetchPage(signal),
-                adapterChoices && focus !== "refresh" ? adapterChoices : fetchAdapterChoices(signal),
-            ]);
-            if (signal.aborted) return;
-            adapterChoices = choices;
-            const displayedChoices = [...choices];
-            if (selected.adapter && !choices.some(([id]) => id === selected.adapter)) {
-                displayedChoices.push([selected.adapter, page.items[0]?.adapterName ?? selected.adapter]);
-            }
-            view.replaceChildren(...listView(page, displayedChoices, load));
-        }
-        focusAfterLoad(focus);
+        if (back) await loadDetail(signal);
+        else await loadList(signal, reload);
     } catch (error) {
-        if (!signal.aborted) {
-            controller.abort();
-            loadFailure(error, requestId, () => load());
-        }
+        if (signal.aborted) return;
+        controller.abort();
+        loadFailure(error);
     } finally {
-        if (loading === controller) view.setAttribute("aria-busy", "false");
+        if (loading === controller) {
+            view.setAttribute("aria-busy", "false");
+            refresh.disabled = false;
+            if (reload && document.activeElement === document.body) refresh.focus();
+            else if (!reload) focusAfterLoad();
+        }
     }
 }
 
 window.addEventListener("pagehide", () => {
     loading?.abort();
-    adapterChoices = null;
-    view.replaceChildren(muted("요청 이력을 불러오는 중입니다."));
+    loading = null;
+    clearResults();
+    if (adapter) {
+        chooseAdapters([]);
+        adapter.disabled = true;
+    }
 });
 window.addEventListener("pageshow", (event) => {
     if (event.persisted) load();
 });
-document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-    const back = view.querySelector("[data-request-list]");
-    if (back) window.location.assign(back.href);
-});
+refresh.addEventListener("click", () => load(true));
+if (back) setupDetail();
+else setupList();
 load();

@@ -22,11 +22,27 @@ export function muted(text) {
     return node("p", "ui-muted", text);
 }
 
-export function table(headers, rows) {
+export function table(headers, rows, className, label) {
     const head = node("tr", "", ...headers.map((text) => node("th", "", text)));
     for (const cell of head.cells) cell.scope = "col";
-    const body = rows.map((row) => node("tr", "", ...row.map((value) => node("td", "", value))));
-    return node("div", "ui-table-wrap", node("table", "ui-table", node("thead", "", head), node("tbody", "", ...body)));
+    const body = rows.map((row) =>
+        node(
+            "tr",
+            "",
+            ...row.map((value, index) => {
+                const cell = node("td", "", value);
+                cell.dataset.label = headers[index];
+                return cell;
+            }),
+        ),
+    );
+    const grid = node("table", `ui-table ${className}`, node("thead", "", head), node("tbody", "", ...body));
+    grid.setAttribute("aria-label", label);
+    const region = node("div", "ui-table-wrap", grid);
+    region.tabIndex = 0;
+    region.setAttribute("role", "region");
+    region.setAttribute("aria-label", label);
+    return region;
 }
 
 function option([value, label]) {
@@ -58,7 +74,7 @@ export function field(label, path, value, update, options = {}) {
     const type = options.type ?? "text";
     const input = control(type, options.choices);
     input.dataset.field = path;
-    if (options.placeholder) input.placeholder = options.placeholder;
+    if (type === "textarea") input.spellcheck = false;
     if (options.autocomplete) input.autocomplete = options.autocomplete;
     if (options.readOnly) input.readOnly = true;
     if (options.required) input.required = true;
@@ -68,12 +84,20 @@ export function field(label, path, value, update, options = {}) {
         if (options.min !== undefined) input.min = options.min;
         if (options.max !== undefined) input.max = options.max;
     }
-    input.addEventListener("input", () => update(type === "checkbox" ? input.checked : input.value));
+    input.addEventListener("input", () => {
+        input.removeAttribute("aria-invalid");
+        update(type === "checkbox" ? input.checked : input.value);
+    });
+    const hint = options.hint ? muted(options.hint) : null;
+    if (hint) {
+        hint.id = `hint-${path}`;
+        input.setAttribute("aria-describedby", hint.id);
+    }
     return node(
         "div",
         "ui-field",
         node("label", type === "checkbox" ? "homelab-check" : "homelab-label", label, input),
-        options.hint && muted(options.hint),
+        hint,
     );
 }
 
@@ -91,6 +115,8 @@ export function notice(text, error = false) {
     return message;
 }
 
-export function code(value) {
-    return node("pre", "homelab-code", JSON.stringify(value, null, 2));
+export function code(text) {
+    const pre = node("pre", "homelab-code", text);
+    pre.tabIndex = 0;
+    return pre;
 }

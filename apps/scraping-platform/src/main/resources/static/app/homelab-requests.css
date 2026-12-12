@@ -1,0 +1,378 @@
+#homelab-requests {
+    gap: 8px;
+}
+
+#homelab-requests [hidden],
+#request-columns,
+.request-scroll-help {
+    display: none;
+}
+
+#request-back {
+    align-self: start;
+}
+
+.request-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 12px;
+    margin-block: 16px 8px;
+}
+
+.request-filters label {
+    width: clamp(154px, 20%, 20rem);
+    max-width: 100%;
+    font-size: var(--hl-label-size, 0.8125rem);
+    font-weight: 600;
+}
+
+.request-filters select {
+    font-size: var(--hl-ui-size, 0.875rem);
+    font-weight: 400;
+}
+
+#adapter-back {
+    margin-inline-start: auto;
+}
+
+#request-feedback {
+    display: grid;
+    gap: 16px;
+    margin-top: 8px;
+}
+
+#request-feedback:empty {
+    display: none;
+}
+
+#request-count {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+}
+
+:where(#request-count) span,
+#request-results nav {
+    font-size: var(--hl-label-size, 0.8125rem);
+}
+
+#request-results .ui-table-wrap {
+    display: block;
+    max-height: 538px;
+    overflow: auto;
+    scroll-padding: 48px 8px 8px;
+    margin-top: 8px;
+}
+
+#request-results nav {
+    margin-top: 16px;
+    font-variant-numeric: tabular-nums;
+}
+
+#request-table {
+    width: 100%;
+    min-width: 950px;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+#request-table :is(td, th) {
+    padding: 8px 12px;
+    vertical-align: middle;
+}
+
+#request-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: 40px;
+    background: var(--hl-surface, var(--ui-surface));
+}
+
+#request-table th:first-child {
+    width: 14%;
+}
+
+#request-table th:nth-child(2) {
+    width: 16%;
+}
+
+#request-table th:nth-child(3) {
+    width: 11%;
+}
+
+#request-table th:nth-child(4) {
+    width: 12%;
+}
+
+#request-table th:nth-child(6) {
+    width: 18%;
+}
+
+#request-table th:last-child {
+    width: 9%;
+}
+
+#request-table tbody tr {
+    height: 64px;
+}
+
+#request-table td:nth-child(3) {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.ui-table .request-route,
+.ui-table .request-id,
+.request-reason span {
+    display: block;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--ui-text-muted);
+    overflow-wrap: anywhere;
+    word-break: keep-all;
+}
+
+.homelab-time span {
+    display: block;
+}
+
+.request-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 650;
+    white-space: nowrap;
+    color: var(--ui-text-muted);
+}
+
+.request-status span {
+    width: 1em;
+    text-align: center;
+    line-height: 1;
+    font-size: 1rem;
+}
+
+.request-stored {
+    color: var(--ui-success-text);
+}
+
+.request-failed {
+    color: var(--ui-danger-text);
+}
+
+.request-retry {
+    color: var(--ui-warning-text);
+}
+
+.request-open {
+    min-width: 48px;
+}
+
+.request-outcome {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px 36px;
+    margin: 0;
+    padding-block: 20px;
+    border-block: 1px solid var(--ui-line);
+}
+
+.request-outcome dt,
+.request-meta dt {
+    color: var(--ui-text-muted);
+    font-size: var(--hl-label-size, 0.8125rem);
+}
+
+.request-outcome dd {
+    margin: 8px 0 0;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+
+.request-meta {
+    display: grid;
+    gap: 12px;
+    margin: 8px 0;
+}
+
+.request-meta div {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr);
+    gap: 16px;
+}
+
+.request-meta dd {
+    margin: 0;
+}
+
+.request-meta .request-id {
+    font-size: var(--hl-mono-size, 0.8125rem);
+    color: var(--ui-text);
+}
+
+.request-meta .homelab-time span {
+    display: inline;
+    margin-right: 8px;
+    color: var(--ui-text);
+}
+
+.homelab-request-payloads {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+}
+
+.homelab-request-payloads .request-payload {
+    min-width: 0;
+    gap: 12px;
+}
+
+#request-progress:has(+ [aria-busy="false"]) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+@media (width < 1040px) {
+    #request-columns {
+        display: inline-flex;
+    }
+
+    .request-full .request-scroll-help {
+        display: block;
+    }
+
+    #request-results:not(.request-full) {
+        .ui-table-wrap {
+            max-height: 560px;
+            scroll-padding-top: 8px;
+        }
+
+        #request-table,
+        #request-table tbody {
+            display: block;
+            min-width: 0;
+        }
+
+        thead {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+        }
+
+        #request-table tbody tr {
+            display: grid;
+            grid-template-columns: clamp(5.75rem, 32vw, 15rem) minmax(0, 1fr) auto;
+            grid-template-areas:
+                "name time open"
+                "code state open"
+                "why why why";
+            align-items: center;
+            gap: 4px 8px;
+            height: auto;
+            padding: 12px 8px 12px 4px;
+            border-bottom: 1px solid var(--ui-line);
+        }
+
+        tr td {
+            padding: 0;
+            border: 0;
+        }
+
+        td:first-child {
+            grid-area: time;
+            color: var(--ui-text-muted);
+        }
+
+        td:nth-child(2) {
+            grid-area: name;
+        }
+
+        td:nth-child(3) {
+            grid-area: code;
+        }
+
+        td:nth-child(4) {
+            grid-area: state;
+        }
+
+        td:nth-child(5) {
+            grid-area: why;
+        }
+
+        td:last-child {
+            grid-area: open;
+        }
+
+        .request-route,
+        td:nth-child(6),
+        td:nth-child(5):not(:has(.request-reason)) {
+            display: none;
+        }
+
+        .request-reason,
+        .request-reason span {
+            font-size: var(--hl-label-size, 0.8125rem);
+        }
+    }
+}
+
+@media (width <= 680px) {
+    .request-filters label {
+        width: auto;
+        min-width: min(120px, 100%);
+        flex: 1;
+    }
+
+    .request-filters select {
+        padding-inline: 8px;
+    }
+
+    #request-results .ui-table-wrap,
+    #request-results:not(.request-full) .ui-table-wrap {
+        max-height: 490px;
+    }
+
+    .request-outcome {
+        gap: 16px 20px;
+    }
+
+    .request-meta div {
+        grid-template-columns: 76px minmax(0, 1fr);
+        gap: 12px;
+    }
+
+    .homelab-request-payloads {
+        grid-template-columns: 100%;
+    }
+}
+
+@media (width <= 22.5rem) {
+    #request-results:not(.request-full) #request-table tbody tr {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+        grid-template-areas:
+            "name name open"
+            "time time open"
+            "code state open"
+            "why why why";
+    }
+
+    :where(#request-count) span,
+    .homelab-time {
+        font-size: 0.75rem;
+    }
+
+    #request-count {
+        gap: 4px;
+    }
+}

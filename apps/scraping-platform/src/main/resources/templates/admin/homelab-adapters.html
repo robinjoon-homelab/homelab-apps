@@ -7,9 +7,9 @@
     <div id="homelab" th:data-api="@{/admin/adapters/data}" th:data-requests="@{/admin/requests}">
         <link rel="stylesheet" th:href="@{/app/homelab.css}">
         <script type="module" th:src="@{/app/homelab.js}"></script>
+        <p class="ui-muted" role="status" id="adapter-progress">어댑터를 불러오는 중입니다.</p>
         <div id="homelab-view" aria-busy="true">
             <h1>어댑터 목록</h1>
-            <p class="ui-muted">어댑터를 불러오는 중입니다.</p>
         </div>
         <noscript>어댑터 관리 화면에는 JavaScript가 필요합니다.</noscript>
     </div>
