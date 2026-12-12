@@ -68,7 +68,7 @@ function stageSummary(summary) {
 
 export function requestRow(summary, open, includeDate) {
     const time = receivedTime(summary.receivedAt, includeDate);
-    open.setAttribute("aria-label", `${summary.adapterName} ${time.title} 요청 상세`);
+    open.setAttribute("aria-label", `${summary.adapterName} ${time.title} 요청 상세, 요청 ID ${summary.id}`);
     const cells = [
         time,
         node(
