@@ -28,7 +28,8 @@ dependencies {
 tasks.processResources {
     from(kitAssets) { include("static/ui/**", "templates/ui/**", "templates/error/**") }
 }
-node { nodeProjectDir.set(uiWorkspace) }
+// Keep the generated package out of PnpmInstallTask's configuration-time file probes.
+tasks.withType<PnpmTask>().configureEach { workingDir.set(uiWorkspace) }
 
 // The install owns node_modules. Sync only the source subtrees so a deleted input vanishes on the next run.
 val prepareUiPackage =
@@ -49,13 +50,7 @@ val prepareUiSources =
         duplicatesStrategy = DuplicatesStrategy.FAIL
     }
 tasks.named("pnpmSetup") { dependsOn(prepareUiPackage) }
-tasks.named<PnpmInstallTask>("pnpmInstall") {
-    dependsOn(prepareUiPackage)
-    inputs.file(kit.file("pnpm-lock.yaml"))
-    args.set(listOf("--frozen-lockfile"))
-}
 
-// PnpmInstallTask probes the generated manifest while Gradle builds the task graph.
 val installUiDependencies =
     tasks.register<PnpmTask>("installUiDependencies") {
         dependsOn(prepareUiPackage, ":verifyUiTools")
@@ -65,6 +60,12 @@ val installUiDependencies =
         inputs.file(uiWorkspace.map { it.file("pnpm-lock.yaml") })
         outputs.dir(uiWorkspace.map { it.dir("node_modules") })
     }
+
+// The plugin's pnpm_* commands depend on pnpmInstall. Keep that entry point with a single installer.
+tasks.named<PnpmInstallTask>("pnpmInstall") {
+    dependsOn(installUiDependencies)
+    enabled = false
+}
 
 val uiLint =
     tasks.register<PnpmTask>("uiLint") {
