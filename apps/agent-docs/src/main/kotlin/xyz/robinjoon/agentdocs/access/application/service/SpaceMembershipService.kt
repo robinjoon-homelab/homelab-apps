@@ -1,7 +1,6 @@
 package xyz.robinjoon.agentdocs.access.application.service
 
 import org.springframework.transaction.annotation.Transactional
-import xyz.robinjoon.agentdocs.access.application.model.Caller
 import xyz.robinjoon.agentdocs.access.application.model.MembershipInvite
 import xyz.robinjoon.agentdocs.access.application.model.MembershipView
 import xyz.robinjoon.agentdocs.access.application.port.input.OwnerOnlyException
@@ -20,6 +19,7 @@ import xyz.robinjoon.agentdocs.access.domain.user.Allowlist
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
 import xyz.robinjoon.agentdocs.access.domain.user.UserRole
 import xyz.robinjoon.agentdocs.application.model.ActivitySubject
+import xyz.robinjoon.agentdocs.application.model.Caller
 import java.util.UUID
 
 // Membership changes carry their target space and stay visible only in the instance log.

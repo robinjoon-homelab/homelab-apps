@@ -6,7 +6,6 @@ import xyz.robinjoon.agentdocs.access.application.model.ApprovalRequest
 import xyz.robinjoon.agentdocs.access.application.model.AuthorizationStart
 import xyz.robinjoon.agentdocs.access.application.model.AuthorizationView
 import xyz.robinjoon.agentdocs.access.application.model.AuthorizeRequest
-import xyz.robinjoon.agentdocs.access.application.model.Caller
 import xyz.robinjoon.agentdocs.access.application.model.ClientMetadataUnavailableException
 import xyz.robinjoon.agentdocs.access.application.model.OAuthException
 import xyz.robinjoon.agentdocs.access.application.port.input.AuthorizationRequestNotFoundException
@@ -24,6 +23,7 @@ import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionScope
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionTerm
 import xyz.robinjoon.agentdocs.access.domain.connection.Grant
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
+import xyz.robinjoon.agentdocs.application.model.Caller
 import java.util.UUID
 
 @Transactional(readOnly = true)

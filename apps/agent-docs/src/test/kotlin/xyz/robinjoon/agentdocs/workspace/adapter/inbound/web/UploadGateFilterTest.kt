@@ -14,11 +14,11 @@ import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.core.context.SecurityContextHolder
 import xyz.robinjoon.agentdocs.access.adapter.inbound.web.BearerTokenFilter
 import xyz.robinjoon.agentdocs.access.adapter.inbound.web.RateLimitFilter
-import xyz.robinjoon.agentdocs.access.application.model.Caller
-import xyz.robinjoon.agentdocs.access.application.model.CallerAgent
-import xyz.robinjoon.agentdocs.access.application.model.CallerScope
-import xyz.robinjoon.agentdocs.access.application.model.UploadToken
 import xyz.robinjoon.agentdocs.access.application.port.input.CallerUseCase
+import xyz.robinjoon.agentdocs.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.CallerAgent
+import xyz.robinjoon.agentdocs.application.model.CallerScope
+import xyz.robinjoon.agentdocs.application.model.UploadToken
 import xyz.robinjoon.agentdocs.workspace.application.port.input.UploadGrantUseCase
 import java.time.Clock
 import java.time.Instant

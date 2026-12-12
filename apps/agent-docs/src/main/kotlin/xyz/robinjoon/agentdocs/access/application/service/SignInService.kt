@@ -1,7 +1,6 @@
 package xyz.robinjoon.agentdocs.access.application.service
 
 import org.springframework.transaction.annotation.Transactional
-import xyz.robinjoon.agentdocs.access.application.model.Caller
 import xyz.robinjoon.agentdocs.access.application.model.GitHubIdentity
 import xyz.robinjoon.agentdocs.access.application.port.input.SignInRefusedException
 import xyz.robinjoon.agentdocs.access.application.port.input.SignInUseCase
@@ -16,6 +15,7 @@ import xyz.robinjoon.agentdocs.access.domain.user.UserId
 import xyz.robinjoon.agentdocs.access.domain.user.UserProfile
 import xyz.robinjoon.agentdocs.access.domain.user.UserRole
 import xyz.robinjoon.agentdocs.application.model.ActivitySubject
+import xyz.robinjoon.agentdocs.application.model.Caller
 import java.util.UUID
 
 // GitHub only says who the person is. Whether they may enter is decided here: the allowlist, a live invitation of the

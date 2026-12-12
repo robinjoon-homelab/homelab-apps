@@ -21,9 +21,6 @@ import org.springframework.restdocs.request.RequestDocumentation.queryParameters
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
-import xyz.robinjoon.agentdocs.access.application.model.Caller
-import xyz.robinjoon.agentdocs.access.application.model.CallerAgent
-import xyz.robinjoon.agentdocs.access.application.model.CallerScope
 import xyz.robinjoon.agentdocs.access.application.model.MembershipInvite
 import xyz.robinjoon.agentdocs.access.application.model.MembershipView
 import xyz.robinjoon.agentdocs.access.application.port.input.OwnerOnlyException
@@ -38,6 +35,9 @@ import xyz.robinjoon.agentdocs.access.domain.membership.SpaceMembership
 import xyz.robinjoon.agentdocs.access.domain.membership.SpaceMembershipId
 import xyz.robinjoon.agentdocs.access.domain.membership.SpaceRole
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
+import xyz.robinjoon.agentdocs.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.CallerAgent
+import xyz.robinjoon.agentdocs.application.model.CallerScope
 import xyz.robinjoon.agentdocs.support.web.RestDocsWebTest
 import xyz.robinjoon.agentdocs.support.web.documented
 import xyz.robinjoon.agentdocs.support.web.problemFields

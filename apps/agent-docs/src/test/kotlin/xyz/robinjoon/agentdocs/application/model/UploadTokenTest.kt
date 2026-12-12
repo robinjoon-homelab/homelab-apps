@@ -1,8 +1,7 @@
-package xyz.robinjoon.agentdocs.access.application
+package xyz.robinjoon.agentdocs.application.model
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import xyz.robinjoon.agentdocs.access.application.model.UploadToken
 import java.util.UUID
 
 class UploadTokenTest {

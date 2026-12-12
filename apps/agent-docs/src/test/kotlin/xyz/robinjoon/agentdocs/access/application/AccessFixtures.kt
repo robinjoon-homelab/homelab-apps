@@ -1,9 +1,6 @@
 package xyz.robinjoon.agentdocs.access.application
 
 import xyz.robinjoon.agentdocs.access.application.model.AccessSettings
-import xyz.robinjoon.agentdocs.access.application.model.Caller
-import xyz.robinjoon.agentdocs.access.application.model.CallerAgent
-import xyz.robinjoon.agentdocs.access.application.model.CallerScope
 import xyz.robinjoon.agentdocs.access.domain.GitHubLogin
 import xyz.robinjoon.agentdocs.access.domain.TokenHash
 import xyz.robinjoon.agentdocs.access.domain.client.ClientKind
@@ -25,6 +22,9 @@ import xyz.robinjoon.agentdocs.access.domain.membership.SpaceMembership
 import xyz.robinjoon.agentdocs.access.domain.membership.SpaceMembershipId
 import xyz.robinjoon.agentdocs.access.domain.membership.SpaceRole
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
+import xyz.robinjoon.agentdocs.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.CallerAgent
+import xyz.robinjoon.agentdocs.application.model.CallerScope
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant

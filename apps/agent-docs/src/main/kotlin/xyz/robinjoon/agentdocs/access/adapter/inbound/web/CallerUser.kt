@@ -3,7 +3,7 @@ package xyz.robinjoon.agentdocs.access.adapter.inbound.web
 import org.springframework.security.core.GrantedAuthority
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.oauth2.core.user.OAuth2User
-import xyz.robinjoon.agentdocs.access.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.Caller
 import java.io.Serializable
 
 // The GitHub login result once the allowlist accepted it. Only lives until SignInSuccessHandler starts a stored sign-in

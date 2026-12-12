@@ -1,7 +1,7 @@
 package xyz.robinjoon.agentdocs.webhook.adapter.inbound.web
 
 import org.springframework.security.core.Authentication
-import xyz.robinjoon.agentdocs.access.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.Caller
 import xyz.robinjoon.agentdocs.webhook.application.model.WebhookOperator
 import java.security.Principal
 
