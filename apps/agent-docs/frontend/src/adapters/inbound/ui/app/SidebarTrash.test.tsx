@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DocumentEditorSession } from '../../../../application/document/editorSession';
@@ -58,11 +58,13 @@ function setup({
   permission = 'edit',
   trash,
   failSave = false,
+  assets,
 }: {
   url?: string;
   permission?: 'edit' | 'read';
   trash?: Services['documents']['trash'];
   failSave?: boolean;
+  assets?: Partial<Services['assets']>;
 } = {}) {
   const me = { userId: 'editor', login: 'editor', name: 'Editor', avatarUrl: '', owner: false };
   const store = new MemoryStore(me);
@@ -79,6 +81,7 @@ function setup({
   const fakeServices = fakeServicesOf(store, 'UTC');
   const services: Services = {
     ...fakeServices,
+    assets: { ...fakeServices.assets, ...assets },
     documents: trash === undefined ? fakeServices.documents : { ...fakeServices.documents, trash },
     openEditor: failSave
       ? (document) => new DocumentEditorSession(new FailingSaveGateway(store), fakeServices.clock, document)
@@ -337,3 +340,69 @@ it('같은 본문을 유지하며 저장 후 읽기로 전환하고 기존 위�
   expect(editor.getAttribute('contenteditable')).toBe('true');
   expect(editor.textContent).toContain('대기 중인 입력');
 });
+
+it.each(['upload', 'importUrl', 'rejected', 'saveFailed'] as const)(
+  '편집 마치기는 진행 중인 첨부의 결과를 확인한다 (%s)',
+  async (mode) => {
+    let resolve = () => {};
+    let reject: (error: Error) => void = () => {};
+    const request = new Promise<void>((done, fail) => {
+      resolve = done;
+      reject = fail;
+    });
+    const asset = {
+      id: 'image-id',
+      mediaType: 'image/png',
+      size: 5,
+      fileName: 'file.png',
+      contentUrl: '/file.png',
+    };
+    const store = setup({
+      url: '/s/team/d/leaf',
+      failSave: mode === 'saveFailed',
+      assets: {
+        upload: async () => {
+          await request;
+          return { ok: true, value: asset };
+        },
+        importUrl: async () => {
+          await request;
+          return asset;
+        },
+      },
+    });
+    const editor = await screen.findByRole('textbox', { name: '문서 본문' });
+    fireEvent.paste(editor, {
+      clipboardData: {
+        types: ['text/plain'],
+        files: mode === 'importUrl' ? [] : [new File(['image'], 'file.png', { type: 'image/png' })],
+        getData: (type: string) => (type === 'text/plain' ? 'https://images.example.com/file.png' : ''),
+      },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '편집 마치기' }));
+      await Promise.resolve();
+    });
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+    expect(screen.queryByRole('button', { name: '본문 편집' })).toBeNull();
+    if (mode === 'rejected') {
+      act(() => reject(new Error('파일 전송 실패')));
+      expect((await screen.findByRole('alert')).textContent).toContain('파일 전송 실패');
+      expect(editor.getAttribute('contenteditable')).toBe('true');
+      expect(store.document('leaf').blocks.map(blockPlainText)).toEqual(['본문']);
+      return;
+    }
+    act(() => resolve());
+    if (mode === 'saveFailed') {
+      await screen.findByRole('button', { name: '다시 저장' });
+      expect(editor.getAttribute('contenteditable')).toBe('true');
+      expect(store.document('leaf').blocks.map(blockPlainText)).toEqual(['본문']);
+      return;
+    }
+    await screen.findByRole('button', { name: '본문 편집' });
+    expect(editor.getAttribute('contenteditable')).toBe('false');
+    expect(store.document('leaf').blocks).toContainEqual(
+      expect.objectContaining({ type: 'image', assetId: asset.id }),
+    );
+  },
+);

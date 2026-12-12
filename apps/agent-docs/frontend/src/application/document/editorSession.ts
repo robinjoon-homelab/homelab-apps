@@ -150,6 +150,7 @@ export class DocumentEditorSession {
   private drawingInputs: readonly DrawingInput[] = [];
   /** 호출자가 쓸 수 없는 동안 닫혀 있다. 이때 로컬 입력은 계속 쌓이고 아무것도 보내지 않는다. */
   private writable = true;
+  private writeGeneration = 0;
   private inputSequence = 0;
   private bodyBatchSequence: number | null = null;
   private readonly metaBases = new Map<keyof DocumentMeta, { value: unknown; version: number }>();
@@ -248,8 +249,16 @@ export class DocumentEditorSession {
    */
   setWritable(writable: boolean): void {
     const closing = this.writable && !writable;
+    if (closing) this.writeGeneration++;
     this.writable = writable;
     if (closing && this.metaBases.size > 0) this.update({ meta: { ...this.savedMeta, ...this.pendingMeta } });
+  }
+
+  /** 권한이 닫혔다 다시 열려도 이전 권한으로 시작한 첨부를 적용하지 않는다. */
+  captureWriteAccess(): () => boolean {
+    const generation = this.writeGeneration;
+    const allowed = this.writable;
+    return () => allowed && this.writable && this.writeGeneration === generation;
   }
 
   isWritable(): boolean {
