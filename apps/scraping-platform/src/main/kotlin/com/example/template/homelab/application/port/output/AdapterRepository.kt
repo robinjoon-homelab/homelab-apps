@@ -15,4 +15,9 @@ interface AdapterRepository {
     fun add(adapter: HomelabAdapter)
 
     fun update(adapter: HomelabAdapter)
+
+    fun updateState(
+        id: UUID,
+        active: Boolean,
+    )
 }

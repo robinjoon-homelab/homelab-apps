@@ -11,6 +11,10 @@ class HomelabAdapter private constructor(
     val active: Boolean,
     val versions: List<SettingsVersion>,
 ) {
+    init {
+        require(versions.isNotEmpty()) { "현재 설정 버전이 없습니다." }
+    }
+
     val current: SettingsVersion get() = versions.first()
 
     fun save(
@@ -20,6 +24,10 @@ class HomelabAdapter private constructor(
     ): HomelabAdapter {
         val checked = settings.checkedFor(id)
         if (checked == current.settings) return this
+        // Reading legacy history is safe. Applying the normal window here would discard multiple versions.
+        if (versions.size > HISTORY_LIMIT) {
+            throw SettingsConflictException("기존 설정 이력이 ${HISTORY_LIMIT}개를 초과해 새 버전을 만들 수 없습니다. 이력을 보존한 뒤 정리해 주세요.")
+        }
         val version = SettingsVersion(current.number + 1, at, checked, restoredFrom)
         return HomelabAdapter(id, active, Collections.unmodifiableList((listOf(version) + versions).take(HISTORY_LIMIT)))
     }
