@@ -21,7 +21,6 @@ import java.util.UUID
 
 class ExposedSpaceMembershipRepositoryTest {
     private val database = MigratedH2Database()
-    private val users = ExposedUserRepository()
     private val memberships = ExposedSpaceMembershipRepository()
     private val at = Instant.parse("2026-11-16T03:00:00.123456Z")
     private val space = UUID.fromString("33333333-3333-4333-8333-333333333333")
@@ -32,8 +31,8 @@ class ExposedSpaceMembershipRepositoryTest {
     @BeforeEach
     fun addUsers() {
         database.inTransaction {
-            users.add(owner)
-            users.add(bob)
+            insertUser(owner)
+            insertUser(bob)
         }
     }
 
