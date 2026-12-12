@@ -44,4 +44,4 @@
 
 ## 검사 범위
 
-공통 ArchUnit·DDD·BC 검사, detekt와 fixture 테스트를 기본 빌드에 유지한다. 앱별 소스 정규식, HTTP 경로 전체 허용 목록, CI 파일의 문구·단계 순서를 고정한 테스트를 추가하지 않는다. 범위 밖 테스트를 `@Disabled`·태그 제외로 남기지 않는다. [검사와 리뷰의 역할](code-quality.md#검사와-리뷰의-역할) · [검사기 유지보수](quality-maintenance.md)
+[공통 구조 검사](architecture.md#자동-검사와-완료-조건), detekt와 fixture 테스트를 기본 빌드에 유지한다. 앱별 소스 정규식, HTTP 경로 전체 허용 목록, CI 파일의 문구·단계 순서를 고정한 테스트를 추가하지 않는다. 범위 밖 테스트를 `@Disabled`·태그 제외로 남기지 않는다. [검사와 리뷰의 역할](code-quality.md#검사와-리뷰의-역할) · [검사기 유지보수](quality-maintenance.md)

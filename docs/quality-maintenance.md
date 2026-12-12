@@ -44,9 +44,9 @@ detekt는 분석 전에 컴파일된 규칙 JAR를 플러그인으로 읽으므�
 
 ## 아키텍처 검사기
 
-공용 규칙과 Java·Kotlin fixture는 [platform/architecture-tests](../platform/architecture-tests)에 있다. 앱의 `HexagonalArchitectureTest`는 소유 패키지와 허용 목록을 선언하고 자기 운영 클래스에 검사기를 적용한다.
+공용 규칙과 Java·Kotlin fixture는 [platform/architecture-tests](../platform/architecture-tests)에 있다. 서버와 예제의 `HexagonalArchitectureTest`는 시작 클래스와 BC별 루트를 선언하고 [공통 검사](architecture.md#자동-검사와-완료-조건)를 자기 운영 클래스에 적용한다.
 
-- 공통 검사기에 앱 이름을 넣지 않는다. 앱별 값은 `ArchitectureRules`의 루트 패키지·시작 클래스명(블로그 `BlogApplication`, 수집 플랫폼 `TemplateApplication`, Agent Docs `AgentDocsApplication`, 예제 `ArchitectureApplication`)·추가 운영 타입 인자로 전달한다.
+- 공통 검사기에 앱 이름을 넣지 않는다. `ProductionArchitectureTest`는 시작 클래스(블로그 `BlogApplication`, 수집 플랫폼 `TemplateApplication`, Agent Docs `AgentDocsApplication`, 예제 `ArchitectureApplication`)에서 루트 패키지를 얻는다. `contextAggregates`와 추가 운영 타입은 모듈마다 지정한다.
 - 새 `ArchRule`은 고유한 설명을 붙여 프로퍼티나 인자 없는 함수로 선언하고 해당 `all()`에 한 번만 등록한다. `ProductionArchitectureChecksTest`가 컴파일된 선언과 앱의 실제 동적 검사 목록을 대조한다.
 
 | 구성 | 책임 |
@@ -55,6 +55,7 @@ detekt는 분석 전에 컴파일된 규칙 JAR를 플러그인으로 읽으므�
 | `ArchitectureRules` | 공통 헥사고날 검사 |
 | `DddArchitectureRules` | 도메인 비공개·어그리게이트 검사 |
 | `BoundedContextArchitectureRules` | BC 코어·어댑터 격리와 공용 코드의 역참조 검사 |
+| `BusinessModules` | 등록된 BC만 탐지해 Modulith 모듈 이름·패키지·폐쇄 여부와 순환·비공개 참조 검사 |
 
 ### 패키지 해석과 범용 레이아웃
 

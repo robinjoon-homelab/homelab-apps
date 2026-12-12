@@ -53,6 +53,8 @@ python3 delivery/ci.py select --plan --event workflow_dispatch
 ./gradlew :samples:architecture:build
 ```
 
+의존성이 바뀌면 `./gradlew verifyRuntimeClasspath verifyTestRuntimeClasspath --write-locks`로 잠금을 갱신하고 [버전과 산출물](architecture.md#빌드와-실행-경계)을 대조한다. 설정 캐시는 같은 빌드 명령에 `--configuration-cache`를 붙여 두 번 실행하고 두 번째 실행의 재사용 여부를 확인한다. REST Docs는 테스트 스니펫을 입력으로 사용해 별도 AsciidoctorJ CLI에서 생성한다.
+
 로컬 이미지 검증에는 Docker가 필요하다. `APP`에 검증할 ID를 설정한다. `image-context`가 해당 앱의 JAR, Dockerfile, 신뢰 검사 소스와 .dockerignore만 준비하고 사용할 Java 이미지 버전을 출력한다.
 
 ```sh
@@ -74,7 +76,7 @@ bash delivery/verify-runtime-image.sh "$APP:local" "apps/$APP/build/libs/applica
 
 `apps/<id>/deploy/release-mode`를 생략하면 새 앱은 검증 전용(`off`)이다. 운영 전환 전에 하네스에 같은 이름·이미지 경로의 워크로드가 있어야 한다.
 
-서버와 예제에 공통 ArchUnit·DDD·BC 검사를 기본 적용한다. `architecture-tests`를 선택 기능으로 적지 않는다. 각 모듈은 자기 루트 패키지·시작 클래스·BC·어그리게이트를 등록한다. 공통 모듈을 추가할 때는 [CI 소비자 선택](../delivery/ci.py)과 [검증 사례](../delivery/tests/test_ci.py)도 함께 갱신한다.
+서버와 예제에 [ArchUnit·DDD·BC·Spring Modulith 검사](architecture.md#자동-검사와-완료-조건)를 기본 적용한다. `architecture-tests`를 선택 기능으로 적지 않는다. 각 모듈은 자기 시작 클래스와 BC·어그리게이트를 등록한다. 공통 모듈을 추가할 때는 [CI 소비자 선택](../delivery/ci.py)과 [검증 사례](../delivery/tests/test_ci.py)도 함께 갱신한다.
 
 - `thymeleaf-kit`은 공통 정적 자원·템플릿과 UI 검사에 사용한다. 블로그·수집 플랫폼·독립 예제가 선택한다.
 - `postgres-test-support`는 PostgreSQL 전용 SQL을 검증한다. `h2-test-support`는 H2와 Flyway로 어댑터 테스트를 준비한다.
