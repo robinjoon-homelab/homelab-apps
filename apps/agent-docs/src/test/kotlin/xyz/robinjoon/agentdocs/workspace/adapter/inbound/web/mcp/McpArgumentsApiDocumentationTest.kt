@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.ResultActions
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import tools.jackson.databind.json.JsonMapper
+import xyz.robinjoon.agentdocs.config.AgentDocsProperties
 import xyz.robinjoon.agentdocs.config.McpConfig
 import xyz.robinjoon.agentdocs.support.web.RestDocsWebTest
 import xyz.robinjoon.agentdocs.support.web.documented
@@ -77,6 +78,8 @@ class McpArgumentsApiDocumentationTest : RestDocsWebTest() {
     private val assets = mockk<xyz.robinjoon.agentdocs.workspace.application.port.input.AssetUseCase>()
     private val uploads = mockk<UploadGrantUseCase>()
     private val navigation = mockk<NavigationUseCase>()
+    private val config = McpConfig()
+    private val properties = AgentDocsProperties("https://docs.example.com/", "robinjoon", emptyList(), mockk())
     private val tools =
         listOf(
             CommentsQueryTool(threads, mockk()),
@@ -89,13 +92,12 @@ class McpArgumentsApiDocumentationTest : RestDocsWebTest() {
             DocsHistoryTool(queries, documents, mockk(relaxed = true)),
             DocsSearchTool(search),
             NavigationTool(navigation),
-            DocsUploadTool(assets, uploads, "https://docs.example.com/api/uploads", documentAssets),
+            config.docsUploadTool(assets, uploads, properties, documentAssets),
             ChangesSinceTool(mockk()),
             SpacesResolveTool(mockk()),
         )
     private val json = JsonMapper.builder().build()
     private val meters = SimpleMeterRegistry()
-    private val config = McpConfig()
     private val mapper = config.mcpJsonMapper(json)
     private val settings = McpSettings(setOf("https://docs.example.com"))
 
@@ -238,7 +240,7 @@ class McpArgumentsApiDocumentationTest : RestDocsWebTest() {
             .andExpect(jsonPath("$.result.content[0].text", containsString("Authorization: Bearer adt_u_$connectionId.s3cret")))
             .andExpect(jsonPath("$.result.content[0].text", containsString("<FILE_PATH>")))
             .andExpect(jsonPath("$.result.content[0].text", containsString("no quotes or escaping")))
-            .andExpect(jsonPath("$.result.content[0].text", containsString("https://docs.example.com/api/uploads")))
+            .andExpect(jsonPath("$.result.content[0].text", containsString("'https://docs.example.com/api/uploads'")))
             .andExpect(jsonPath("$.result.content[0].text", containsString("\"expiresAt\":\"$at\"")))
     }
 

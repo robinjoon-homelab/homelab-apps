@@ -1,4 +1,4 @@
-package xyz.robinjoon.agentdocs.workspace.adapter.inbound.web
+package xyz.robinjoon.agentdocs.config
 
 import io.mockk.every
 import io.mockk.mockk
@@ -19,6 +19,8 @@ import xyz.robinjoon.agentdocs.application.model.Caller
 import xyz.robinjoon.agentdocs.application.model.CallerAgent
 import xyz.robinjoon.agentdocs.application.model.CallerScope
 import xyz.robinjoon.agentdocs.application.model.UploadToken
+import xyz.robinjoon.agentdocs.support.CapturedLogs
+import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.UploadGateFilter
 import xyz.robinjoon.agentdocs.workspace.application.port.input.UploadGrantUseCase
 import java.time.Clock
 import java.time.Instant
@@ -27,7 +29,8 @@ import java.util.UUID
 
 class UploadGateFilterTest {
     private val connection = UUID.randomUUID()
-    private val forged = UploadToken.of(connection, "made-up")
+    private val wrongSecret = "made-up-${UUID.randomUUID()}"
+    private val forged = UploadToken.of(connection, wrongSecret)
     private val genuine = UploadToken.of(connection, "secret")
     private val agent =
         Caller(
@@ -56,16 +59,23 @@ class UploadGateFilterTest {
 
     @Test
     fun `a made-up secret naming a real connection is refused and costs that connection nothing`() {
-        every { uploads.admits(connection, "made-up") } returns false
+        every { uploads.admits(connection, wrongSecret) } returns false
         every { callers.callerForUpload(forged) } returns agent
         every { callers.callerFor("adt_a_real") } returns agent
 
-        val refused = send(post(forged))
+        val refused = MockHttpServletResponse()
+        val logs = CapturedLogs.during { send(post(forged), refused) }
         val owner = send(MockHttpServletRequest("POST", "/mcp").apply { addHeader("Authorization", "Bearer adt_a_real") })
 
         assertThat(refused.status).isEqualTo(401)
         assertThat(refused.contentType).isEqualTo("application/problem+json")
-        assertThat(refused.contentAsString).contains("\"code\":\"upload_rejected\"", "docs_upload").doesNotContain("reached", "made-up")
+        assertThat(refused.contentAsString)
+            .contains("\"code\":\"upload_rejected\"", "\"status\":401", "call docs_upload again for a new command")
+            .doesNotContain("reached", "made-up", wrongSecret)
+        assertThat(refused.redirectedUrl).isNull()
+        val headers = refused.headerNames.associateWith { refused.getHeaders(it) }
+        assertThat(headers.toString()).doesNotContain(wrongSecret)
+        assertThat(logs.fullText()).doesNotContain(wrongSecret)
         assertThat(owner.status).isEqualTo(200)
         assertThat(owner.contentAsString).isEqualTo("reached")
     }
@@ -80,6 +90,8 @@ class UploadGateFilterTest {
 
         assertThat(first.contentAsString).isEqualTo("reached")
         assertThat(second.status).isEqualTo(429)
+        assertThat(second.getHeader("Retry-After")).isEqualTo("15")
+        assertThat(second.contentAsString).contains("\"code\":\"rate_limited\"")
     }
 
     @Test
@@ -99,8 +111,10 @@ class UploadGateFilterTest {
     private fun post(token: String): MockHttpServletRequest =
         MockHttpServletRequest("POST", "/api/uploads").apply { addHeader("Authorization", "Bearer $token") }
 
-    private fun send(request: MockHttpServletRequest): MockHttpServletResponse {
-        val response = MockHttpServletResponse()
+    private fun send(
+        request: MockHttpServletRequest,
+        response: MockHttpServletResponse = MockHttpServletResponse(),
+    ): MockHttpServletResponse {
         SecurityContextHolder.clearContext()
         MockFilterChain(endpoint, UploadGateFilter(uploads), BearerTokenFilter(callers), limiter).doFilter(request, response)
         return response
