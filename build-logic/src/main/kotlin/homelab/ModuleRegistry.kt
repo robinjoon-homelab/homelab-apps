@@ -1,6 +1,7 @@
 package homelab
 
 import tools.jackson.core.StreamReadFeature
+import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.io.File
@@ -50,17 +51,40 @@ class ModuleRegistry {
     }
 
     internal fun readApps(json: String) {
-        val mapper = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build()
+        val mapper =
+            JsonMapper
+                .builder()
+                .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .build()
         val apps = mapper.readTree(json)
         require(apps.isObject && !apps.isEmpty) { "delivery/apps.json must register at least one app" }
         for ((id, entry) in apps.properties()) {
-            require(id.matches(Regex("[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?"))) { "Invalid app id: $id" }
+            require(id.length <= 50 && id.matches(Regex("[a-z0-9]+(?:-[a-z0-9]+)*"))) { "Invalid app id: $id" }
+            validateImage(id, entry)
             val capabilities = entry.path("capabilities")
             require(capabilities.isArray && capabilities.all(JsonNode::isString)) { "Invalid capabilities for $id" }
             val names = capabilities.asSequence().map { it.asString() }.toSet()
             require(names.size == capabilities.size()) { "Duplicate capability for $id" }
             register(Module(":apps:$id", Role.SERVER, names))
             if ("kotlin-cli" in names) register(Module(":apps:$id:cli", Role.CLI))
+        }
+    }
+
+    private fun validateImage(
+        id: String,
+        entry: JsonNode,
+    ) {
+        require(entry.isObject && entry.propertyNames().toSet() == setOf("capabilities", "imageRepository", "javaImageVersion")) {
+            "Invalid app registration fields for $id"
+        }
+        val image = entry.path("imageRepository")
+        require(image.isString && image.asString().length <= 253 && image.asString().matches(Regex("[a-z0-9]+(?:[._/-][a-z0-9]+)*"))) {
+            "Invalid image repository for $id"
+        }
+        val version = entry.path("javaImageVersion")
+        require(version.isString && version.asString().matches(Regex("[0-9]+(?:[._][0-9]+)*"))) {
+            "Invalid Temurin version for $id"
         }
     }
 
@@ -85,7 +109,7 @@ class ModuleRegistry {
         val directories = parent.listFiles().orEmpty().filter { it.isDirectory }
         return directories.flatMap { dir ->
             listOf(dir, dir.resolve("cli"))
-                .filter { it.resolve("build.gradle.kts").isFile || it.resolve("build.gradle").isFile }
+                .filter { it.resolve("build.gradle.kts").isFile }
                 .map { ":${parent.name}:${it.relativeTo(parent).invariantSeparatorsPath.replace('/', ':')}" }
         }
     }
