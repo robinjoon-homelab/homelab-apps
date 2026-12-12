@@ -88,7 +88,17 @@ describe('saving a drawing while edit permission can be taken away', () => {
 
     const pair = { svgAssetId: 'stored-dialog-1.svg', sceneAssetId: 'stored-dialog-1.excalidraw' };
     expect(result).toEqual({ kind: 'saved', blockId: 'draw000001', pair });
-    expect(server.assets.map((asset) => asset.fileName)).toEqual(['dialog-1.excalidraw', 'dialog-1.svg']);
+    expect(server.assets.find((asset) => asset.id === pair.sceneAssetId)).toMatchObject({
+      fileName: 'dialog-1.excalidraw',
+      mediaType: 'application/vnd.excalidraw+json',
+      size: new Blob([request.snapshot.sceneJson]).size,
+    });
+    expect(server.assets.find((asset) => asset.id === pair.svgAssetId)).toMatchObject({
+      fileName: 'dialog-1.svg',
+      mediaType: 'image/svg+xml',
+      size: new Blob([request.snapshot.svg]).size,
+    });
+    expect(server.assets).toHaveLength(2);
     expect(server.block).toEqual(pair);
   });
 
@@ -108,7 +118,7 @@ describe('saving a drawing while edit permission can be taken away', () => {
       resume();
 
       expect(await saving).toEqual({ kind: 'kept', message: CANNOT_EDIT });
-      expect(server.assets.map((asset) => asset.fileName)).toEqual(stored);
+      expect(server.assets.map((asset) => asset.fileName).sort()).toEqual(stored);
       expect(server.block).toEqual(oldPair);
     },
   );
