@@ -6,9 +6,10 @@ import { selectedAppTable } from "./homelab-table.js";
 
 const root = document.querySelector("#homelab");
 const view = root.querySelector("#homelab-view");
+const progress = root.querySelector("#adapter-progress");
 const endpoint = root.dataset.api;
 const requestsNav = document.querySelector("[data-requests-nav]");
-const time = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
+const time = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
 let currentPreview;
 let editor;
 
@@ -34,6 +35,11 @@ async function send(path = "", body, signal) {
             },
         );
     } catch (error) {
+        if ([200, 401, 403].includes(error.status)) {
+            error.message = "관리자 로그인 상태와 권한을 확인하세요. 다시 로그인한 후 이 페이지를 열어 주세요.";
+        } else if (error.name === "TypeError") {
+            error.message = "서버와 연결하지 못했습니다. 네트워크와 처리 결과를 확인하세요.";
+        }
         error.field = field;
         throw error;
     }
@@ -43,9 +49,16 @@ function screen(title, actions, ...contents) {
     return node("section", "", node("div", "ui-page-head", node("h1", "", title), actions), ...contents);
 }
 
-function show(content) {
+function focusHeading() {
+    const title = view.querySelector("h1");
+    title.tabIndex = -1;
+    title.focus();
+}
+
+function show(content, focus = true) {
     currentPreview?.abort();
     view.replaceChildren(content);
+    if (focus && !view.inert) focusHeading();
     const entry = content.querySelector("[data-requests-entry]");
     if (requestsNav) requestsNav.href = entry?.href ?? root.dataset.requests;
     const adapterId = entry?.dataset.requestsEntry || null;
@@ -54,10 +67,11 @@ function show(content) {
     }
 }
 
-async function run(action, failure) {
+async function run(action, failure, message = "어댑터를 불러오는 중입니다.") {
     if (view.getAttribute("aria-busy") === "true") return;
     view.setAttribute("aria-busy", "true");
     view.inert = true;
+    progress.textContent = message;
     try {
         await action();
     } catch (error) {
@@ -66,6 +80,8 @@ async function run(action, failure) {
     } finally {
         view.inert = false;
         view.setAttribute("aria-busy", "false");
+        progress.textContent = "";
+        if (document.activeElement === document.body) focusHeading();
     }
 }
 
@@ -75,7 +91,10 @@ function renderError(error) {
 
 function date(version) {
     const timestamp = typeof version.changedAt === "number" ? version.changedAt * 1000 : version.changedAt;
-    return time.format(new Date(timestamp));
+    const changedAt = new Date(timestamp);
+    const element = node("time", "", time.format(changedAt));
+    element.dateTime = changedAt.toISOString();
+    return element;
 }
 
 function stateLabel(active) {
@@ -88,13 +107,18 @@ function badge(active) {
 
 function listRow(adapter) {
     return [
-        adapter.current.settings.name,
+        node(
+            "div",
+            "",
+            node("strong", "", adapter.current.settings.name),
+            node("code", "adapter-route", `/ingest/${adapter.current.settings.slug}`),
+        ),
         badge(adapter.active),
-        `v${adapter.current.number}`,
+        node("code", "", `v${adapter.current.number}`),
         date(adapter.current),
         toolbar(
-            button("상세 보기", () => detail(adapter)),
-            button("설정 편집", () => edit(adapter)),
+            button("상세 보기", () => detail(adapter), { title: `${adapter.current.settings.name} 상세 보기` }),
+            button("설정 편집", () => edit(adapter), { title: `${adapter.current.settings.name} 설정 편집` }),
         ),
     ];
 }
@@ -112,8 +136,18 @@ function list() {
     return run(async () => {
         const adapters = await send();
         const contents = adapters.length
-            ? table(["이름", "실행 상태", "설정 버전", "최근 설정 변경", "관리"], adapters.map(listRow))
-            : node("div", "ui-panel", muted("아직 어댑터가 없습니다."));
+            ? table(
+                  ["이름 · 경로", "실행 상태", "설정 버전", "최근 설정 변경", "관리"],
+                  adapters.map(listRow),
+                  "adapter-list",
+                  "어댑터 목록",
+              )
+            : node(
+                  "div",
+                  "ui-empty",
+                  node("strong", "", "아직 어댑터가 없습니다."),
+                  muted("새 어댑터에서 수신 경로와 변환, 저장할 DB를 설정하세요."),
+              );
         show(
             screen(
                 "어댑터 목록",
@@ -121,6 +155,7 @@ function list() {
                     recentRequests(),
                     button("새 어댑터", () => edit(null), { primary: true }),
                 ),
+                adapters.length ? muted(`${adapters.length}개 · 최근 설정 변경 시각은 한국 시간입니다.`) : null,
                 contents,
             ),
         );
@@ -150,8 +185,11 @@ function detail(adapter, message, error = false) {
                 facts([
                     ["실행 상태", badge(active)],
                     ["현재 설정 버전", `v${current.number}`],
-                    ["최근 설정 변경", date(current)],
-                    ["HTTP JSON 수신", `POST /ingest/${slug} · 입력 필드 ${input.length}개`],
+                    ["최근 설정 변경", node("span", "", date(current), " (한국 시간)")],
+                    [
+                        "HTTP JSON 수신",
+                        node("span", "", node("code", "", `POST /ingest/${slug}`), ` · 입력 필드 ${input.length}개`),
+                    ],
                     ["변환", `시퀀스 ${sequences.length}개`],
                     [
                         "PostgreSQL",
@@ -178,6 +216,7 @@ function confirmState(adapter, direction) {
                 detail(updated, active ? "활성화했습니다." : "비활성화했습니다. 새 HTTP 요청은 404로 응답합니다.");
             },
             (error) => detail(adapter, error.message, true),
+            "실행 상태를 변경하는 중입니다.",
         );
     show(
         screen(
@@ -231,11 +270,13 @@ function historyRow(adapter, version, index) {
           : "보관 중인 가장 오래된 설정";
     const restored = version.restoredFrom ? `v${version.restoredFrom} 복원 · ` : "";
     return [
-        `v${version.number}`,
+        node("code", "", `v${version.number}`),
         index === 0 ? "현재 설정" : "복원 가능",
         date(version),
         restored + summary,
-        index > 0 ? button("비교 및 복원", () => restoreView(adapter, version)) : "",
+        index > 0
+            ? button("비교 및 복원", () => restoreView(adapter, version), { title: `v${version.number} 비교 및 복원` })
+            : "",
     ];
 }
 
@@ -244,10 +285,15 @@ function history(adapter) {
         screen(
             "설정 이력",
             button("상세", () => detail(adapter)),
-            muted(`${adapter.current.settings.name} · 현재 설정 포함 최근 5개 보관`),
+            muted(`${adapter.current.settings.name} · 현재 설정 포함 최근 5개 보관 · 한국 시간`),
+            adapter.versions.length > 5
+                ? notice("보관 중인 설정이 5개를 초과해 새 버전 저장과 복원이 제한됩니다.", true)
+                : null,
             table(
                 ["버전", "상태", "시각", "변경", "작업"],
                 adapter.versions.map((version, index) => historyRow(adapter, version, index)),
+                "adapter-history",
+                "설정 이력",
             ),
         ),
     );
@@ -271,6 +317,7 @@ function restoreView(adapter, source, error) {
                 );
             },
             (failure) => restoreView(adapter, source, failure.message),
+            "설정을 복원하는 중입니다.",
         );
     show(
         screen(
@@ -280,15 +327,22 @@ function restoreView(adapter, source, error) {
                 `현재 v${adapter.current.number} · 복원 원본 v${source.number} · 실행 상태 ${stateLabel(adapter.active)}`,
             ),
             error && notice(error, true),
+            diff.length ? muted("복원하면 새 버전이 생깁니다. 이미 접수한 요청에는 기존 설정이 적용됩니다.") : null,
             diff.length
                 ? table(
                       ["설정", "현재", "복원할 값"],
-                      diff.map(([label, before, after]) => [label, code(before), code(after)]),
+                      diff.map(([label, before, after]) => [
+                          label,
+                          code(JSON.stringify(before, null, 2)),
+                          code(JSON.stringify(after, null, 2)),
+                      ]),
+                      "adapter-diff",
+                      "이전 버전과 현재 설정 비교",
                   )
                 : muted("현재와 같은 설정입니다."),
             toolbar(
                 button("취소", () => history(adapter)),
-                button("이 버전으로 복원", restore, { primary: true }),
+                button("이 버전으로 복원", restore, { primary: true, disabled: !diff.length }),
             ),
         ),
     );
@@ -317,7 +371,7 @@ async function loadCatalog(editing) {
     }
 }
 
-function drawEditor(error) {
+function drawEditor(error, field) {
     const app = editor.settings.output.source === "APP_DB";
     const connectionFailure = !app && error?.field?.startsWith("output.connection");
     const tableFailure = app && editor.newTable && error?.field?.startsWith("newTable");
@@ -347,12 +401,16 @@ function drawEditor(error) {
             return adapter ? detail(adapter) : list();
         },
     };
-    show(renderEditor(context));
+    show(renderEditor(context), false);
     refreshPreview(context);
     if (app && editor.stage === 2 && !editor.catalog && !editor.catalogError) loadCatalog(editor);
     if (tableFailure) context.openTable(error);
     else if (connectionFailure) context.openConnection(error);
-    else if (error) focusError(view, error.field)?.focus();
+    else {
+        const target = error ? focusError(view, error.field) : field && view.querySelector(`[data-field="${field}"]`);
+        if (target) target.focus();
+        else focusHeading();
+    }
 }
 
 function refreshPreview(context) {
@@ -366,7 +424,8 @@ function refreshPreview(context) {
         return;
     }
     const hasSample = editor.sample.trim() !== "";
-    preview.replaceChildren(muted(hasSample ? "계산 중…" : "변환 설정에서 원본 JSON 샘플을 입력하면 값이 표시됩니다."));
+    preview.setAttribute("aria-busy", String(hasSample));
+    preview.replaceChildren(muted(hasSample ? "계산 중…" : "변환 설정에서 원본 JSON을 입력하면 값이 표시됩니다."));
     focusError(view);
     if (!hasSample) return;
     const timer = setTimeout(() => loadPreview(context, controller.signal), 180);
@@ -409,6 +468,8 @@ async function loadPreview(context, signal) {
                   })
                 : null;
         preview.replaceChildren(previewMessage(error), fix ?? "");
+    } finally {
+        if (!signal.aborted) preview.setAttribute("aria-busy", "false");
     }
 }
 
@@ -435,7 +496,9 @@ function saveSettings(context) {
             });
             const message =
                 saved.current.number === adapter?.current.number
-                    ? "현재와 같은 설정입니다."
+                    ? !app && editor.password
+                        ? "비밀번호를 교체했습니다. 설정 버전은 유지됩니다."
+                        : "현재와 같은 설정입니다."
                     : `v${saved.current.number} 설정을 저장했습니다.`;
             editor.password = undefined;
             editor = null;
@@ -445,6 +508,7 @@ function saveSettings(context) {
             editor.stage = errorStage(error.field) ?? editor.stage;
             drawEditor(error);
         },
+        "설정을 저장하는 중입니다.",
     );
 }
 

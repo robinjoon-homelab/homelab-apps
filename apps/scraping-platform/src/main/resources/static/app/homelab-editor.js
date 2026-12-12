@@ -1,4 +1,4 @@
-import { button, field, muted, node, notice, toolbar } from "./homelab-dom.js";
+import { button, code, field, muted, node, notice, toolbar } from "./homelab-dom.js";
 import { connectionSection } from "./homelab-connection.js";
 import { appTableSection, selectedAppTable } from "./homelab-table.js";
 
@@ -92,21 +92,32 @@ function fixedRows(items, render, addButton) {
     return node("div", "homelab-fields", ...items.map(render), toolbar(addButton));
 }
 
+function focusRow(context, items, index) {
+    const { input, sequences, output } = context.editor.settings;
+    if (items === input) return input.length ? `input.${index}.path` : "input";
+    if (items === output.columns) {
+        if (!items.length) return "output.columns";
+        return `output.columns.${index}.${output.source === "APP_DB" ? "path" : "column"}`;
+    }
+    if (items === sequences) return `sequences.${index}.0.kind`;
+    return `sequences.${sequences.indexOf(items)}.${index}.kind`;
+}
+
 function remove(context, items, index) {
     items.splice(index, 1);
-    context.redraw();
+    context.redraw(undefined, focusRow(context, items, Math.min(index, items.length - 1)));
 }
 
 function add(context, items, value) {
     items.push(value);
-    context.redraw();
+    context.redraw(undefined, focusRow(context, items, items.length - 1));
 }
 
 function move(context, items, index, offset) {
     const destination = index + offset;
     const [value] = items.splice(index, 1);
     items.splice(destination, 0, value);
-    context.redraw();
+    context.redraw(undefined, focusRow(context, items, destination));
 }
 
 function order(context, items, index, label, minimum = 0) {
@@ -139,7 +150,7 @@ function inputStage(context) {
             return node(
                 "div",
                 "homelab-form-row",
-                setting(context, "필드 경로", `${path}.path`, item, "path", { placeholder: "device.id" }),
+                setting(context, "필드 경로", `${path}.path`, item, "path"),
                 setting(context, "자료형", `${path}.type`, item, "type", { type: "select", choices: types }),
                 setting(context, "필수", `${path}.required`, item, "required", { type: "checkbox" }),
                 button("삭제", () => remove(context, settings.input, index), { title: `입력 필드 ${index + 1} 삭제` }),
@@ -150,12 +161,17 @@ function inputStage(context) {
     return node(
         "div",
         "ui-panel",
-        setting(context, "어댑터 이름", "name", settings, "name"),
+        setting(context, "어댑터 이름", "name", settings, "name", { required: true, hint: "1~120자로 입력하세요." }),
         setting(context, "HTTP JSON 수신 경로", "slug", settings, "slug", {
-            placeholder: "device-status",
-            hint: "경로는 /ingest/ 뒤에 붙습니다. 영문 소문자, 숫자, 하이픈을 사용하세요.",
+            required: true,
+            hint: "/ingest/ 뒤에 올 경로를 1~64자로 입력하세요. 영문 소문자나 숫자로 시작하고 하이픈을 쓸 수 있습니다.",
         }),
-        group("입력 스키마", "input", schema),
+        group(
+            "입력 스키마",
+            "input",
+            muted("중첩된 필드 경로는 점으로 구분합니다. 필수 필드가 빠지거나 자료형이 다르면 수신이 실패합니다."),
+            schema,
+        ),
     );
 }
 
@@ -168,11 +184,11 @@ function processorCard(context, sequence, processor, rowIndex, index) {
         (value) => {
             processor.kind = value;
             processor.argument = "";
-            context.redraw();
+            context.redraw(undefined, `${path}.kind`);
         },
         { type: "select", choices: processors },
     );
-    const target = setting(context, "대상 필드", `${path}.path`, processor, "path", { placeholder: "device.id" });
+    const target = setting(context, "대상 필드", `${path}.path`, processor, "path");
     const card = node(
         "div",
         "homelab-processor",
@@ -181,6 +197,7 @@ function processorCard(context, sequence, processor, rowIndex, index) {
         processorArgument(context, processor, path),
         order(context, sequence, index, `처리기 ${index + 1}`),
     );
+    card.tabIndex = -1;
     card.dataset.field = path;
     return card;
 }
@@ -215,6 +232,7 @@ function sequenceRow(context, sequence, index) {
             order(context, sequences, index, label, 1),
         ),
     );
+    row.tabIndex = -1;
     row.dataset.field = `sequences.${index}`;
     return row;
 }
@@ -242,18 +260,24 @@ function transformStage(context) {
             editor.sample = text;
             context.refresh();
         },
-        { type: "textarea", placeholder: '{"device":{"id":"lab-1"},"reading":"21.5"}' },
+        { type: "textarea", autocomplete: "off" },
     );
     const sequenceArea = fixedRows(
         sequences,
         (sequence, index) => sequenceRow(context, sequence, index),
         button("시퀀스 추가", () => add(context, sequences, [newProcessor()])),
     );
+    sequenceArea.tabIndex = -1;
     sequenceArea.dataset.field = "sequences";
     return node(
         "div",
         "homelab-transform",
-        node("div", "ui-panel homelab-preview-panel", sample, muted("모든 시퀀스는 이 원본에서 시작합니다.")),
+        node(
+            "div",
+            "ui-panel homelab-preview-panel",
+            sample,
+            muted("모든 시퀀스는 이 원본에서 시작합니다. 미리보기에서는 DB에 저장하지 않습니다."),
+        ),
         sequenceArea,
         previewPanel("최종 병합 JSON", context),
     );
@@ -320,7 +344,6 @@ function mappingFields(context, app, target) {
         "컬럼 매핑 추가",
         () => {
             add(context, columns, { ...newMapping(), column: next });
-            document.querySelector(`#homelab-view [data-field="output.columns.${columns.length - 1}.path"]`)?.focus();
         },
         { disabled: !choices.length },
     );
@@ -342,28 +365,28 @@ function mappingFields(context, app, target) {
 
 function outputModes(context) {
     const { editor } = context;
-    return toolbar(
+    const modes = toolbar(
         ...[
             ["EXTERNAL", "외부 PostgreSQL"],
             ["APP_DB", "앱 DB"],
         ].map(([mode, label]) => {
             const active = (editor.settings.output.source ?? "EXTERNAL") === mode;
-            const tab = button(
-                label,
-                (event) => {
-                    if (active) return;
-                    const root = event.currentTarget.closest("#homelab-view");
-                    editor.settings.output = editor.outputs[mode];
-                    context.redraw();
-                    root.querySelector(`[data-output-mode="${mode}"]`)?.focus();
-                },
-                { primary: active },
-            );
+            const tab = button(label, (event) => {
+                if (active) return;
+                const root = event.currentTarget.closest("#homelab-view");
+                editor.settings.output = editor.outputs[mode];
+                context.redraw();
+                root.querySelector(`[data-output-mode="${mode}"]`)?.focus();
+            });
             tab.dataset.outputMode = mode;
             tab.setAttribute("aria-pressed", String(active));
             return tab;
         }),
     );
+    modes.classList.add("homelab-modes");
+    modes.setAttribute("role", "group");
+    modes.setAttribute("aria-label", "저장할 DB");
+    return modes;
 }
 
 function outputStage(context) {
@@ -416,13 +439,14 @@ function editStage(editor, index, redraw) {
 
 function stepNavigation(context) {
     const { editor, redraw } = context;
-    return toolbar(
-        ...stages.map((label, index) =>
-            button(`${index + 1}. ${label}`, () => editStage(editor, index, redraw), {
-                primary: editor.stage === index,
-            }),
-        ),
-    );
+    const steps = node("nav", "homelab-steps");
+    steps.setAttribute("aria-label", "설정 단계");
+    stages.forEach((label, index) => {
+        const step = button(`${index + 1}. ${label}`, () => editStage(editor, index, redraw));
+        if (editor.stage === index) step.setAttribute("aria-current", "step");
+        steps.append(step);
+    });
+    return steps;
 }
 
 export function renderEditor(context) {
@@ -430,22 +454,19 @@ export function renderEditor(context) {
     const contents = [inputStage, transformStage, outputStage][editor.stage](context);
     return node(
         "section",
-        "",
-        node(
-            "div",
-            "ui-page-head",
-            node("h1", "", `${stages[editor.stage]} 설정`),
-            button(editor.adapter ? "상세" : "목록", cancel),
-        ),
+        "homelab-editor",
+        node("div", "ui-page-head", node("h1", "", `${stages[editor.stage]} 설정`), button("편집 취소", cancel)),
         muted(
             editor.adapter
                 ? `${editor.adapter.current.settings.name} · v${editor.adapter.current.number}`
-                : "새 어댑터",
+                : "새 어댑터는 비활성 상태로 등록됩니다.",
         ),
         stepNavigation(context),
         context.status,
         contents,
-        toolbar(
+        node(
+            "div",
+            "homelab-actions",
             editor.stage > 0 ? button("이전", () => editStage(editor, editor.stage - 1, context.redraw)) : null,
             editor.stage < 2
                 ? button(
@@ -482,7 +503,7 @@ export function previewMessage(error) {
 }
 
 export function previewValue(value) {
-    return node("pre", "homelab-code", value.json);
+    return code(value.json);
 }
 
 export function errorStage(path) {

@@ -7,10 +7,62 @@
     <section id="homelab-requests" th:data-requests="@{/admin/requests}" th:data-api="@{/admin/requests/data}"
              th:data-adapters="@{/admin/adapters}" th:data-adapter-api="@{/admin/adapters/data}">
         <link rel="stylesheet" th:href="@{/app/homelab.css}">
+        <link rel="stylesheet" th:href="@{/app/homelab-requests.css}">
         <script type="module" th:src="@{/app/homelab-requests.js}"></script>
-        <div id="requests-view" class="homelab-fields" aria-busy="true">
-            <h1 th:text="${pageTitle}">최근 요청</h1>
-            <p class="ui-muted">요청 이력을 불러오는 중입니다.</p>
+        <a id="request-back" class="homelab-link" th:href="@{/admin/requests}" th:if="${param.requestId != null}">최근 요청 목록</a>
+        <div class="ui-page-head">
+            <h1 tabindex="-1" th:text="${pageTitle}">최근 요청</h1>
+            <button class="ui-button" id="request-refresh" type="button" disabled>이력 새로고침</button>
+        </div>
+        <th:block th:if="${param.requestId == null}">
+            <p class="ui-muted">앱 전체 최근 최대 300건 · 최신순 · 페이지당 20건</p>
+            <div class="request-filters">
+                <label class="homelab-label">어댑터
+                    <select class="ui-input" name="adapterId" disabled>
+                        <option value="">전체 어댑터</option>
+                    </select>
+                </label>
+                <label class="homelab-label">처리 상태
+                    <select class="ui-input" name="status">
+                        <option value="">전체 상태</option>
+                        <option value="PENDING">출력 대기</option>
+                        <option value="RETRYING">재시도 중</option>
+                        <option value="STORED">저장 완료</option>
+                        <option value="FAILED">처리 실패</option>
+                    </select>
+                </label>
+                <button id="request-reset" class="homelab-link" type="button" hidden>필터 초기화</button>
+                <a id="adapter-back" class="homelab-link" th:href="@{/admin/adapters}" hidden>어댑터 상세로</a>
+            </div>
+        </th:block>
+        <p id="request-progress" role="status" class="ui-muted">요청 이력을 불러오는 중입니다.</p>
+        <div id="requests-view" aria-busy="true">
+            <div id="request-feedback"></div>
+            <div id="request-results" th:if="${param.requestId == null}" hidden>
+                <div class="ui-page-head">
+                    <p id="request-count"></p>
+                    <button class="homelab-link" id="request-columns" type="button" aria-controls="request-table"
+                            aria-pressed="false">전체 7열</button>
+                </div>
+                <p class="ui-muted request-scroll-help">표를 좌우로 움직여 모든 열을 비교하세요.</p>
+                <section class="ui-table-wrap" aria-label="최근 요청 목록" tabindex="0">
+                    <table id="request-table" class="ui-table" aria-label="최근 요청">
+                        <thead>
+                        <tr>
+                            <th scope="col" aria-sort="descending">수신 시각</th>
+                            <th scope="col">어댑터 · 경로</th>
+                            <th scope="col">수신 응답</th>
+                            <th scope="col">처리 상태</th>
+                            <th scope="col">단계와 사유</th>
+                            <th scope="col">요청 ID</th>
+                            <th scope="col">상세</th>
+                        </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </section>
+                <nav class="ui-page-head" aria-label="최근 요청 페이지"></nav>
+            </div>
         </div>
         <noscript>요청 이력 조회에는 JavaScript가 필요합니다.</noscript>
     </section>
