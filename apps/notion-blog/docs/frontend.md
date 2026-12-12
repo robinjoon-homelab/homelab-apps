@@ -36,14 +36,14 @@ Thymeleaf 화면·공용 UI 키트·관리자 인증·응답 헤더를 바꿀 �
 | `ui/layout` fragment | 용도 |
 | --- | --- |
 | `head(title)` | meta, CSS 링크, 보안 체인을 거친 요청의 CSRF meta |
-| `shell(current, content)` | 사이드바와 본문 |
+| `shell(current, content)` | 본문 바로가기, 상단 탐색과 본문 |
 | `loginPanel(action)` | 로그인 폼과 실패·잠금·로그아웃 안내. 제출 경로는 `templates/app/login.html`이 넘긴다 |
 | `notice(text, isError)` | 값이 있을 때만 알림 표시 |
 | `badge(label, tone)` | 상태 배지. `tone`은 `success`, `warning`, `danger` |
 | `emptyState(title, body)` | 빈 목록 |
 | `errorPage(code, title, detail)` | 오류 화면 본문 |
 
-- 키트의 `ui-` 클래스를 먼저 쓰고 앱 전용 스타일만 `static/app/app.css`에 둔다. 색·글꼴은 `var(--ui-*)` 또는 `theme.css`의 앱 토큰으로 참조한다.
+- 키트의 `ui-` 클래스를 먼저 쓰고 앱 전용 스타일만 `static/app/app.css`에 둔다. [공통 디자인 토큰](../../../docs/design.md)의 `--hl-*`와 `--ui-*` 별칭을 참조한다. 글꼴은 `--ui-font-*`로 지정한다.
 - 1280px과 390px에서 페이지에 가로 스크롤이 없어야 한다. 표는 `ui-table-wrap` 안에 둔다.
 - `fetch`가 필요한 페이지는 `static/app/`의 ES 모듈에서 `/ui/api.js`의 `requestJson`, `csrfHeaders`, `problemMessage`, `ApiError`를 import한다. CSRF 읽기와 오류 변환을 페이지마다 다시 만들지 않는다.
 
@@ -51,6 +51,7 @@ Thymeleaf 화면·공용 UI 키트·관리자 인증·응답 헤더를 바꿀 �
 
 - 공개 페이지는 `ui/layout :: head`를 쓰지 않는다. 이 fragment가 `noindex, nofollow`를 고정하기 때문이다. 공개 페이지는 `templates/app/blog/`에 두며 이 경로는 `missing-layout` 규칙에서 제외된다.
 - 공개 페이지의 head는 `/ui/tokens.css`, `/app/theme.css`, `/ui/components.css`, 표현 자산, `/app/app.css` 순서로 링크한다. 새 공개 페이지도 같은 순서를 따른다.
+- [홈의 표지 조건](ddd-architecture.md#홈과-카테고리)을 따른다. 사용자 지정 머리글이 있으면 새 모양 로고와 한강 삽화를 생략한다. 제목·링크와 원래 글 순서는 이미지 로드에 실패해도 유지한다.
 - 공개 페이지도 `missing-layout`을 뺀 모든 [원본 규칙](#thymeleaf-원본-규칙)을 통과해야 하고 `renderedPage` 스냅샷을 저장한다.
 - 관리자 페이지와 오류 페이지(`error/`, `templates/blog/`)는 반드시 키트 head를 쓴다.
 
@@ -130,7 +131,8 @@ Thymeleaf 화면·공용 UI 키트·관리자 인증·응답 헤더를 바꿀 �
 
 | 경로 | CSP |
 | --- | --- |
-| 공개 블로그 `/`, `/posts/**`, `/series`, `/series/**`, `/feed.xml`, `/media/**` | 앱 공개 CSP. 외부 `img-src`·`media-src`(http·https), YouTube·Vimeo `frame-src`, `form-action 'none'`, `connect-src 'none'` |
+| 공개 홈 `/` | 아래 공개 CSP에서 GET 검색을 위해 `form-action 'self'`만 허용한다. `connect-src 'none'`을 유지한다. |
+| `/posts/**`, `/series`, `/series/**`, `/feed.xml`, `/media/**` | 앱 공개 CSP. 외부 `img-src`·`media-src`(http·https), YouTube·Vimeo `frame-src`, `form-action 'none'`, `connect-src 'none'` |
 | 글 미리보기·검토 `/admin/posts/{id}`, `/admin/posts/{id}/review` | 템플릿 CSP에 공개 콘텐츠 출처(`img-src`, `media-src`, `frame-src`)를 더한 값 |
 | 그 밖의 모든 경로 | 템플릿 CSP |
 

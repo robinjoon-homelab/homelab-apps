@@ -30,5 +30,6 @@ JDK 25를 선택하고 저장소 **루트**에서 실행한다.
 ## 작업 시작
 
 - 에이전트는 [공통 지침](AGENTS.md)을 읽고 대상 앱의 지침으로 이동한다. 앱의 소스·Flyway 이력·데이터·배포 단위는 각각 독립적이다.
+- 화면을 바꿀 때는 [공통 디자인 토큰과 검증 절차](docs/design.md)를 따른다.
 - 새 앱은 `apps/<id>/build.gradle.kts`에 정의하고 [앱 목록](delivery/apps.json)에 같은 ID를 키로 등록한다. 이미지 경로와 Java 이미지 버전을 정한 뒤 필요한 capability만 선택한다. 루트에서 `./gradlew :apps:<id>:build`로 검증한다. [새 앱과 빌드 구성](docs/verification.md#새-앱)
 - 배포 기준 SHA, 수용한 테스트, 이전 계획과 앱별 문서 공간은 [이관 출처](docs/provenance.md)에서 확인한다.

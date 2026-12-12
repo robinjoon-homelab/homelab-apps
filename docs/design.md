@@ -10,6 +10,13 @@
 - Agent Docs는 [global.css](../apps/agent-docs/frontend/src/adapters/inbound/ui/styles/global.css)에서 같은 디렉터리의 [tokens.css](../apps/agent-docs/frontend/src/adapters/inbound/ui/styles/tokens.css)를 한 번 불러온다. `--bg`, `--text`, `--text-muted`, `--link`, `--focus`, `--danger` 등 기존 이름으로 접근한다. 편집기 글꼴, 보관 상태와 화면 흐름 전용 색은 앱이 소유한다. [개발 서버와 운영 빌드](../apps/agent-docs/docs/frontend-architecture.md#명령)는 같은 CSS를 읽는다.
 - 색은 `light-dark()`로 현재 `color-scheme`을 따른다. 키트의 시스템 설정과 React의 시스템 설정·명시적 `data-theme` 선택을 지킨다. 공통 값은 `--hl-*`로 참조하고 앱에서 재정의하지 않는다. 전용 화면의 상태·마크업·동작은 앱에 둔다. 외부 글꼴이나 CDN을 추가하지 않는다.
 
+## 앱별 적용과 확인
+
+- [블로그](../apps/notion-blog/docs/frontend.md#공개-페이지-예외)에서는 사용자 머리글, 첫 글의 실제 표지, 표지 없는 목록, 태그와 검색어 해제의 조합을 확인한다. [표시 조건](../apps/notion-blog/docs/ddd-architecture.md#홈과-카테고리)에 맞춰 사이트 삽화와 글 표지를 구분한다.
+- [수집 플랫폼](../apps/scraping-platform/docs/frontend.md#최근-요청)에서는 접수와 저장 결과, 요약 행과 전체 열, 상세 복귀 후 선택한 조건과 초점을 확인한다.
+- [Agent Docs](../apps/agent-docs/docs/frontend-architecture.md#화면과-입력-복구)에서는 읽기 전환 전 저장, 권한 변경 시 입력 복구, 충돌 선택과 댓글 복귀를 확인한다.
+- 두 Thymeleaf 앱과 [예제](../samples/architecture/README.md#검증)는 [공용 상단 탐색](../platform/thymeleaf-kit/src/main/resources/templates/ui/layout.html)을 사용한다. Tab으로 첫 링크를 열고 Enter로 본문에 진입한 뒤 다음 Tab이 본문 조작 요소로 이동하는지 확인한다.
+
 ## 역할과 조합
 
 색 배열은 밝은 값, 어두운 값, 쓰임 순이다. 두 모드 각각에서 상대 휘도로 계산한 대비가 기준 이상이어야 한다. 반올림 전 값을 비교한다.
@@ -38,6 +45,6 @@ python3 platform/design-tokens/generate.py --check
 python3 -m unittest discover -s delivery/tests
 ```
 
-[CI](../.github/workflows/ci.yml)의 저장소 검사에서 [토큰 검증](../delivery/tests/test_design_tokens.py)을 실행한다. 생성물 누락·불일치, React import 누락·별칭 덮어쓰기, 필수 역할 누락·중복, 범위 위반, 대비 미달, 키트 반출 실패를 확인한다. `--check`는 파일을 고치지 않는다.
+[CI](../.github/workflows/ci.yml)의 저장소 검사에서 [토큰 검증](../delivery/tests/test_design_tokens.py)을 실행한다. 생성물 누락·불일치, React import 누락·별칭 덮어쓰기, 필수 역할 누락·중복, 범위 위반, 대비 미달, 키트 반출 실패를 확인한다. 소비자 CSS가 정의된 공통 역할을 참조하는지, 수집 화면이 동작 색을 덮어쓰지 않는지도 확인한다. `--check`는 파일을 고치지 않는다.
 
 [키트 변경 절차](quality-maintenance.md#ui-검사기)에 따라 반출을 검증하고 [앱별 빌드](../README.md#빌드)와 [예제 검증](../samples/architecture/README.md#검증)을 실행한다. 화면에 적용할 때는 두 모드의 실제 글자와 배경 조합, 키보드 초점, 긴 한글·ID, 좁은 화면과 확대 상태를 따로 확인한다.
