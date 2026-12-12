@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="brand" class="ui-brand">아키텍처 예제</div>
+<nav th:fragment="items(current)" aria-label="주요 메뉴">
+    <a class="ui-nav-link" th:href="@{/admin/todos}" th:aria-current="${current == 'todos'} ? 'page'">할 일</a>
+    <a class="ui-nav-link" th:href="@{/docs/index.html}">API 문서</a>
+</nav>
+<p th:fragment="logout" class="ui-muted">서버를 종료하면 예제 데이터가 사라집니다.</p>
+</body>
+</html>

@@ -1,8 +1,3 @@
-.todo-done {
-    color: var(--ui-text-muted);
-    text-decoration: line-through;
-}
-
 .homelab-login {
     display: grid;
     gap: 12px;

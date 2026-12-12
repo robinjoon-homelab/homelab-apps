@@ -6,6 +6,7 @@ import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.not
 import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.Test
+import org.springframework.boot.test.context.TestComponent
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
@@ -21,6 +22,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException
 private const val BROWSER_ACCEPT = "text/html,application/xhtml+xml,*/*;q=0.8"
 private const val NOT_FOUND_MESSAGE = "페이지를 찾을 수 없습니다"
 
+@TestComponent
 @RestController
 private class MissingResourceController {
     @GetMapping("/**")
@@ -29,7 +31,7 @@ private class MissingResourceController {
 }
 
 class UiNotFoundExceptionHandlerTest {
-    private val mockMvc: MockMvc = pageMockMvc(MissingResourceController(), UiNotFoundExceptionHandler())
+    private val mockMvc: MockMvc = pageMockMvc(MissingResourceController(), ApiExceptionHandler(), UiNotFoundExceptionHandler())
 
     @Test
     fun `browser gets the not found page`() {

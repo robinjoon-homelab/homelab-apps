@@ -6,6 +6,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.springframework.boot.test.context.TestComponent
 import org.springframework.stereotype.Controller
 import org.springframework.ui.Model
 import org.springframework.web.bind.annotation.GetMapping
@@ -80,6 +81,7 @@ class UiKitRenderingTest {
     }
 }
 
+@TestComponent
 @Controller
 class UiKitPreviewController {
     @GetMapping("/preview/login")
