@@ -33,6 +33,14 @@ internal data class ArchitectureLocation(
 internal class ArchitecturePackages(
     private val root: String,
 ) {
+    // A type directly in a BC package has no layer, but still belongs to that BC.
+    fun featurePath(packageName: String): List<String> =
+        if (packageName.startsWith("$root.")) {
+            packageName.removePrefix("$root.").split('.').takeWhile { it !in layerNames }
+        } else {
+            emptyList()
+        }
+
     fun location(packageName: String): ArchitectureLocation? {
         if (!packageName.startsWith("$root.")) return null
         val segments = packageName.removePrefix("$root.").split('.')
@@ -44,7 +52,7 @@ internal class ArchitecturePackages(
     }
 
     private companion object {
-        val layerNames = setOf("domain", "application", "adapter", "config")
+        val layerNames = ArchitectureLayer.entries.map { it.segments.first() }.toSet()
     }
 }
 
