@@ -201,23 +201,38 @@ describe('NewDocumentDialog', () => {
       },
       documents: {
         ...fake.documents,
-        create: (_space, _path, _title, options) =>
-          options?.template?.version === latest.version
-            ? Promise.resolve(ok(created))
-            : Promise.reject(new ApiError('conflict', 409, '선택한 템플릿의 판본이 바뀌었습니다.')),
+        create: (_space, _path, _title, options) => {
+          const choice = options?.template;
+          if (choice?.id !== template.id) return Promise.reject(new Error('선택한 템플릿이 다릅니다.'));
+          if (choice.version === template.version)
+            return Promise.reject(new ApiError('conflict', 409, '선택한 템플릿의 판본이 바뀌었습니다.'));
+          if (choice.version === latest.version) return Promise.resolve(ok(created));
+          return Promise.reject(new Error('알 수 없는 템플릿 판본입니다.'));
+        },
       },
     };
     renderDialog(services, created);
-    await screen.findByText('작성할 내용');
-    fireEvent.click(screen.getByRole('button', { name: '문서 만들기' }));
-    const review = await screen.findByRole('button', { name: '최신 본문 확인' });
+    const form = within(await screen.findByRole('dialog', { name: '새 문서' }));
+    const body = within(form.getByRole('region', { name: '본문 미리보기' }));
+    await body.findByText('작성할 내용');
+    fireEvent.click(form.getByRole('button', { name: '문서 만들기' }));
+    const review = await form.findByRole('button', { name: '최신 본문 확인' });
+    expect(form.getByRole('alert').textContent).toBe('선택한 템플릿의 판본이 바뀌었습니다.');
+    expect(form.getByRole<HTMLButtonElement>('button', { name: '문서 만들기' }).disabled).toBe(true);
     expect(screen.queryByRole('heading', { name: created.title })).toBeNull();
-    expect(screen.getByText('작성할 내용')).toBeDefined();
+    expect(body.getByText('작성할 내용')).toBeDefined();
+
     fireEvent.click(review);
-    await screen.findByText('새 판본의 본문');
-    fireEvent.click(screen.getByRole('button', { name: '이 본문 사용' }));
-    await screen.findByText('새 판본의 본문');
-    fireEvent.click(screen.getByRole('button', { name: '문서 만들기' }));
+    // The preview text can be mounted before showModal makes the new dialog accessible.
+    const preview = within(await screen.findByRole('dialog', { name: '본문 미리보기' }));
+    expect(preview.getByText('새 판본의 본문')).toBeDefined();
+    fireEvent.click(await preview.findByRole('button', { name: '이 본문 사용' }));
+
+    await body.findByText('새 판본의 본문');
+    expect(screen.queryByRole('dialog', { name: '본문 미리보기' })).toBeNull();
+    const submit = form.getByRole<HTMLButtonElement>('button', { name: '문서 만들기' });
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
     expect(await screen.findByRole('heading', { name: created.title })).toBeDefined();
   });
 });
