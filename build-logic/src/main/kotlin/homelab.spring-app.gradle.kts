@@ -1,4 +1,6 @@
 import homelab.Module
+import homelab.Role
+import homelab.VerifyArchitecture
 import org.asciidoctor.gradle.jvm.AsciidoctorTask
 
 plugins {
@@ -17,7 +19,7 @@ kotlin {
 }
 
 val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
-val capabilities = extensions.getByType<Module>().capabilities
+val module = extensions.getByType<Module>()
 val snippetsDir = layout.buildDirectory.dir("generated-snippets")
 
 dependencies {
@@ -44,7 +46,7 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-for (capability in capabilities) {
+for (capability in module.capabilities) {
     when (capability) {
         "thymeleaf-kit" -> {
             pluginManager.apply("homelab.thymeleaf")
@@ -59,13 +61,23 @@ for (capability in capabilities) {
             tasks.check { dependsOn("$cli:check") }
         }
 
-        "postgres-test-support" -> {
-            dependencies { testImplementation(project(":platform:postgres-test-support")) }
-            tasks.test { dependsOn(":platform:postgres-test-support:test") }
-        }
-
         else -> {
-            error("Unknown capability '$capability' for $path")
+            val feature = ":platform:$capability"
+            when (module.platformFeatures.getValue(capability)) {
+                Role.TEST_SUPPORT -> {
+                    dependencies { testImplementation(project(feature)) }
+                    tasks.test { dependsOn("$feature:test") }
+                }
+
+                Role.LIBRARY -> {
+                    dependencies { implementation(project(feature)) }
+                    tasks.check { dependsOn("$feature:check") }
+                }
+
+                else -> {
+                    error("Unknown capability '$capability' for $path")
+                }
+            }
         }
     }
 }
@@ -104,7 +116,20 @@ tasks.named<AsciidoctorTask>("asciidoctor") {
     attributes(mapOf("snippets" to snippetsDir.get().asFile.absolutePath))
 }
 
+val verifyArchitecture =
+    tasks.register<VerifyArchitecture>("verifyArchitecture") {
+        results.from(
+            tasks.test.map {
+                it.reports.junitXml.outputLocation
+                    .get()
+            },
+        )
+        dependsOn(tasks.test)
+    }
+tasks.check { dependsOn(verifyArchitecture) }
+
 tasks.bootJar {
+    dependsOn(verifyArchitecture)
     dependsOn(tasks.named("asciidoctor"))
     archiveFileName.set("application.jar")
     from(tasks.named("asciidoctor")) { into("BOOT-INF/classes/static/docs") }

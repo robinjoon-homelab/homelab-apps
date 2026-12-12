@@ -24,6 +24,7 @@ data class Module(
     val path: String,
     val role: Role,
     val capabilities: Set<String> = emptySet(),
+    val platformFeatures: Map<String, Role> = emptyMap(),
 ) : Serializable {
     val spring get() = role == Role.SERVER || role == Role.SAMPLE
 }
@@ -43,6 +44,7 @@ class ModuleRegistry {
         name: String,
         vararg capabilities: String,
     ) {
+        require(capabilities.toSet().size == capabilities.size) { "Duplicate capability for $name" }
         register(Module(":samples:$name", Role.SAMPLE, capabilities.toSet()))
     }
 
@@ -89,9 +91,9 @@ class ModuleRegistry {
     }
 
     internal fun validated(root: File): Map<String, Module> {
-        val capabilities = registrations.values.filter { it.optional }.map { it.path.substringAfterLast(':') }
+        val features = registrations.values.filter { it.optional }.associate { it.path.substringAfterLast(':') to it.role }
         for (module in registrations.values) {
-            val allowed = if (module.role == Role.SERVER) capabilities + "kotlin-cli" else capabilities
+            val allowed = if (module.role == Role.SERVER) features.keys + "kotlin-cli" else features.keys
             val unknown = module.capabilities - allowed.toSet() - "react-vite"
             require(unknown.isEmpty()) { "Unknown capability $unknown for ${module.path}" }
         }
@@ -99,7 +101,7 @@ class ModuleRegistry {
         require(files == registrations.keys) {
             "Unregistered modules: ${files - registrations.keys}. Missing modules: ${registrations.keys - files}"
         }
-        return registrations.toMap()
+        return registrations.mapValues { (_, module) -> module.copy(platformFeatures = features.filterKeys { it in module.capabilities }) }
     }
 
     private val Module.optional: Boolean
