@@ -107,7 +107,7 @@ Thymeleaf 화면·공용 UI 키트·관리자 인증·응답 헤더를 바꿀 �
 
 - `uiCheck`는 린트·포맷 확인·`node --test`를 실행하고, 전체 `test`로 만든 렌더링 결과를 html-validate로 검사한다.
 - 포맷 위반은 `pnpm_format`으로 고치고 결과를 검토해 커밋한다. `uiCheck`는 파일을 고치지 않는다.
-- Node와 pnpm은 Gradle이 `platform/thymeleaf-kit/config/ui/tool-versions.properties`의 버전으로 내려받는다. 전역 Node·pnpm을 쓰지 않는다.
+- Gradle이 [버전 카탈로그](../../../gradle/libs.versions.toml)의 Node와 pnpm을 내려받는다. 전역 설치본을 쓰지 않는다. [키트 변경 절차](../../../docs/quality-maintenance.md#ui-검사기)를 따른다.
 
 ## 관리자 자격과 닫힘 동작
 

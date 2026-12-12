@@ -39,14 +39,14 @@ detekt는 분석 전에 컴파일된 규칙 JAR를 플러그인으로 읽으므�
 - 키트 파일을 바꾸면 루트에서 `python3 platform/thymeleaf-kit/scripts/sync-ui-kit.py --write-manifest`를 실행한다. 모노레포 앱은 빌드에서 키트 원본을 직접 사용한다. 매니페스트의 범위 밖인 Kotlin 보안·검사 코드와 Gradle·동기화 스크립트의 변경은 리뷰한다.
 - 모노레포 밖의 독립 앱에 키트를 내보낼 때만 `python3 platform/thymeleaf-kit/scripts/sync-ui-kit.py --target <대상-체크아웃>`을 쓴다. 원본 매니페스트를 검증하고 대상의 기존 매니페스트에 있었던 파일만 `removed:`로 지운다. 기존 매니페스트가 없으면 삭제하지 않는다. 미등록 파일은 보존하고 `unlisted:`로 실패하므로 키트 밖으로 옮기거나 정리한 뒤 다시 검증한다. `.DS_Store`는 제외한다. 소비 앱의 파일에 맞춰 원본 매니페스트를 다시 만들지 않는다.
 - 키트 경로 목록을 바꾸면 `scripts/sync-ui-kit.py`의 `KIT_FILES`·`KIT_DIRS`와 `UiKitManifest`의 `kitFiles`·`kitDirs`를 함께 고친다.
-- 도구 버전은 범위 지정자 없이 고정하고 공개 후 2주가 지난 버전만 쓴다. Node·pnpm 버전은 `config/ui/tool-versions.properties`에서 바꾼다.
+- 도구 버전은 범위 지정자 없이 고정하고 공개 후 2주가 지난 버전만 쓴다. Node·pnpm 버전은 [카탈로그](../gradle/libs.versions.toml)에서 바꾼다. 반출용 `config/ui/tool-versions.properties`와 키트·React의 `packageManager`를 대조한다. `./gradlew verifyUiTools`로 두 UI의 `@eslint/js`·`eslint`·`globals`·`prettier` 고정 버전도 확인한다.
 - `uiCheck`를 `check`에 연결한 상태로 유지하고 검사가 파일을 수정하게 하지 않는다. 검사 대상과 렌더링 결과가 0개일 때의 실패를 유지한다.
 
 ## 아키텍처 검사기
 
 공용 규칙과 Java·Kotlin fixture는 [platform/architecture-tests](../platform/architecture-tests)에 있다. 앱의 `HexagonalArchitectureTest`는 소유 패키지와 허용 목록을 선언하고 자기 운영 클래스에 검사기를 적용한다.
 
-- 공통 검사기에 앱 이름을 넣지 않는다. 앱별 값은 `ArchitectureRules`의 루트 패키지·시작 클래스명(블로그 `BlogApplication`, 수집 플랫폼 `TemplateApplication`, Agent Docs `AgentDocsApplication`)·추가 운영 타입 인자로 전달한다.
+- 공통 검사기에 앱 이름을 넣지 않는다. 앱별 값은 `ArchitectureRules`의 루트 패키지·시작 클래스명(블로그 `BlogApplication`, 수집 플랫폼 `TemplateApplication`, Agent Docs `AgentDocsApplication`, 예제 `ArchitectureApplication`)·추가 운영 타입 인자로 전달한다.
 - 새 `ArchRule`은 고유한 설명을 붙여 프로퍼티나 인자 없는 함수로 선언하고 해당 `all()`에 한 번만 등록한다. `ProductionArchitectureChecksTest`가 컴파일된 선언과 앱의 실제 동적 검사 목록을 대조한다.
 
 | 구성 | 책임 |
@@ -59,13 +59,13 @@ detekt는 분석 전에 컴파일된 규칙 JAR를 플러그인으로 읽으므�
 ### 패키지 해석과 범용 레이아웃
 
 - 패키지를 `<root>.[feature...].<layer>.[role/implementation...]`로 해석하고 첫 `domain`·`application`·`adapter`·`config`를 계층 시작으로 취급한다. 이 이름은 기능 이름으로 쓰지 않는다.
-- 공통 검사에서 계층 우선·다단계 기능 우선 구조를 검증한다. **세 앱은 최상위 BC만 허용**하며 각 앱의 패키지 배치를 따른다.
+- 공통 검사에서 계층 우선·다단계 기능 우선 구조를 검증한다. **세 앱과 예제는 최상위 BC만 허용**하며 [공통 패키지 배치](architecture.md#패키지-배치)를 따른다.
 - 포트 구현은 같은 기능이나 루트 공용 포트에 대해, 계층 뒤 경로가 포트의 역할 경로를 순서를 유지한 연속된 완전한 패키지 세그먼트로 포함하는지 검증한다. 구현 세그먼트는 앞뒤에 둘 수 있다.
-- 기능은 전체 경로로 비교한다. 하위 역할 없는 포트·루트 공용 포트의 허용은 각 앱의 역할과 위치를 따른다.
-- 입력 어댑터는 자기 기능·루트 공용 입력 포트와 역할을 맞춘다. 공통 검사에서는 애플리케이션 서비스의 다른 기능 입력 계약 호출을 허용하되, 세 앱에는 BC 검사도 함께 적용한다.
+- 기능은 전체 경로로 비교한다. 하위 역할 없는 포트·루트 공용 포트의 허용은 [공통 역할과 위치](architecture.md#역할과-위치)를 따른다.
+- 입력 어댑터는 자기 기능·루트 공용 입력 포트와 역할을 맞춘다. 공통 검사에서는 애플리케이션 서비스의 다른 기능 입력 계약 호출을 허용하되, 세 앱과 예제에는 BC 검사도 함께 적용한다.
 - 어댑터는 기능 경로·방향·첫 그룹 단위로 격리한다. 하위 이름으로 공급자 경계를 추측하지 않는다.
 - 공통 검사는 다른 기능의 도메인 값·입력 계약·모델을 허용하고 서비스 구현·출력 포트·어댑터·설정을 금지한다. 공용 포트·`config`는 소유권 예외지만 계층·순수성 검사는 받는다. **이 허용을 현재 앱에 단독 적용하지 않는다.**
-- Kotlin companion·기본 구현 보조 클래스를 일반 구현과 구분한다. 포트의 데이터 계약·인터페이스 판정은 각 앱의 역할과 위치와 맞춘다.
+- Kotlin companion·기본 구현 보조 클래스를 일반 구현과 구분한다. 포트의 데이터 계약·인터페이스 판정은 [공통 역할과 위치](architecture.md#역할과-위치)와 맞춘다.
 - JDBC·Exposed는 출력 어댑터 경로의 `persistence` 세그먼트와 `config`에만 허용한다. 순환은 루트 아래 모든 패키지 단위로 검사한다.
 
 ### 명시적 추가 운영 타입
