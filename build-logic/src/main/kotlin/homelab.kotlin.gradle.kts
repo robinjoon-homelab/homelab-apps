@@ -13,6 +13,10 @@ repositories {
 
 kotlin { jvmToolchain(25) }
 
+dependencyLocking { lockMode.set(LockMode.STRICT) }
+configurations.runtimeClasspath { resolutionStrategy.activateDependencyLocking() }
+configurations.testRuntimeClasspath { resolutionStrategy.activateDependencyLocking() }
+
 val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
 
 ktlint {

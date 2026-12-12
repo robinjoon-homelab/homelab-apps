@@ -1,5 +1,4 @@
 import org.asciidoctor.gradle.jvm.AsciidoctorTask
-import org.springframework.boot.gradle.plugin.SpringBootPlugin
 
 plugins {
     id("homelab.quality")
@@ -21,14 +20,7 @@ val capabilities = extensions.extraProperties["homelabCapabilities"] as Set<*>
 val snippetsDir = layout.buildDirectory.dir("generated-snippets")
 
 dependencies {
-    implementation(platform(SpringBootPlugin.BOM_COORDINATES))
-    // Apply the production Tomcat patch above the Spring Boot BOM.
-    constraints {
-        val tomcat = catalog.findVersion("tomcat").get()
-        listOf("core", "el", "jasper", "websocket").forEach {
-            implementation("org.apache.tomcat.embed:tomcat-embed-$it:$tomcat")
-        }
-    }
+    implementation(platform(project(":platform:server-versions")))
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
@@ -36,6 +28,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("tools.jackson.module:jackson-module-kotlin")
+    implementation(catalog.findLibrary("exposed-starter").get())
     implementation(catalog.findLibrary("exposed-java-time").get())
     runtimeOnly(catalog.findLibrary("postgresql").get())
     runtimeOnly("org.flywaydb:flyway-database-postgresql")
@@ -82,7 +75,7 @@ tasks.test {
 }
 
 asciidoctorj {
-    setVersion("3.0.1")
+    setVersion(catalog.findVersion("asciidoctorj").get().requiredVersion)
     fatalWarnings(missingIncludes())
 }
 
