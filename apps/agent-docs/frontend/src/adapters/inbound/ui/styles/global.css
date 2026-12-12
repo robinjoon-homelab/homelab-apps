@@ -1,3 +1,5 @@
+@import './tokens.css';
+
 /*
  * Design tokens and shared component styles. The document is the hero: neutral surfaces, and color
  * only where it carries meaning (status badges, the agent change marker, diff markers, comment marks).
@@ -57,51 +59,13 @@
   --flow-comment-text: #3d3200;
   --flow-bezel: #1f1f1d;
   --flow-guide: #df5d9b;
-  --bg: #ffffff;
-  --bg-sunken: #f7f7f5;
-  --bg-elevated: #ffffff;
-  --bg-hover: #efefec;
-  --bg-active: #e7e7e3;
-  --text: #1f1f1d;
-  --text-muted: #5f5e5a;
-  --text-faint: #8e8d88;
-  --border: #e3e2de;
-  --border-strong: #cfcdc7;
-  --focus: #2f6feb;
-  --link: #2a5bd7;
-  --danger: #c4361f;
-  --danger-bg: #fdece8;
 
-  --agent: #7c4dff;
-  --agent-bg: #f1ecff;
-  --comment-mark: #fff1a8;
-  --comment-mark-active: #ffd84d;
-
-  --status-draft: #6b6b66;
-  --status-draft-bg: #efefec;
-  --status-review: #9a5b00;
-  --status-review-bg: #fff2d6;
-  --status-confirmed: #1d7a3d;
-  --status-confirmed-bg: #e3f5e8;
   --status-archived: #55606e;
   --status-archived-bg: #e8ecf0;
 
-  --diff-added: #1d7a3d;
-  --diff-added-bg: #e6f6ea;
-  --diff-modified: #9a5b00;
-  --diff-modified-bg: #fff4dc;
-  --diff-removed: #c4361f;
-  --diff-removed-bg: #fdecea;
-
-  --warning: #9a5b00;
-  --warning-bg: #fff4dc;
-
-  --radius: 8px;
-  --radius-small: 5px;
   --shadow: 0 6px 24px rgba(20, 20, 18, 0.12), 0 1px 3px rgba(20, 20, 18, 0.08);
   --sidebar-width: 260px;
   --rail-width: 320px;
-  --reading-width: 760px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -151,40 +115,9 @@
     --flow-bezel: #5b5b57;
     --flow-guide: #ff8bc5;
 
-    --bg: #191918;
-    --bg-sunken: #202020;
-    --bg-elevated: #252524;
-    --bg-hover: #2c2c2b;
-    --bg-active: #343432;
-    --text: #e9e8e4;
-    --text-muted: #b0aea8;
-    --text-faint: #807e78;
-    --border: #353533;
-    --border-strong: #474744;
-    --focus: #6f9bff;
-    --link: #8fb0ff;
-    --danger: #ff7a63;
-    --danger-bg: #3a201b;
-    --agent: #a98bff;
-    --agent-bg: #2b2342;
-    --comment-mark: #5a4a12;
-    --comment-mark-active: #806714;
-    --status-draft: #b0aea8;
-    --status-draft-bg: #2f2f2d;
-    --status-review: #f0b75a;
-    --status-review-bg: #3b2f17;
-    --status-confirmed: #6fd38f;
-    --status-confirmed-bg: #1d3424;
     --status-archived: #a8b4c2;
     --status-archived-bg: #262d35;
-    --diff-added: #6fd38f;
-    --diff-added-bg: #1b3022;
-    --diff-modified: #f0b75a;
-    --diff-modified-bg: #362c18;
-    --diff-removed: #ff8f7c;
-    --diff-removed-bg: #3a201d;
-    --warning: #f0b75a;
-    --warning-bg: #362c18;
+
     --shadow: 0 6px 24px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
   }
 }
@@ -235,40 +168,10 @@
   --flow-guide: #ff8bc5;
 
   color-scheme: dark;
-  --bg: #191918;
-  --bg-sunken: #202020;
-  --bg-elevated: #252524;
-  --bg-hover: #2c2c2b;
-  --bg-active: #343432;
-  --text: #e9e8e4;
-  --text-muted: #b0aea8;
-  --text-faint: #807e78;
-  --border: #353533;
-  --border-strong: #474744;
-  --focus: #6f9bff;
-  --link: #8fb0ff;
-  --danger: #ff7a63;
-  --danger-bg: #3a201b;
-  --agent: #a98bff;
-  --agent-bg: #2b2342;
-  --comment-mark: #5a4a12;
-  --comment-mark-active: #806714;
-  --status-draft: #b0aea8;
-  --status-draft-bg: #2f2f2d;
-  --status-review: #f0b75a;
-  --status-review-bg: #3b2f17;
-  --status-confirmed: #6fd38f;
-  --status-confirmed-bg: #1d3424;
+
   --status-archived: #a8b4c2;
   --status-archived-bg: #262d35;
-  --diff-added: #6fd38f;
-  --diff-added-bg: #1b3022;
-  --diff-modified: #f0b75a;
-  --diff-modified-bg: #362c18;
-  --diff-removed: #ff8f7c;
-  --diff-removed-bg: #3a201d;
-  --warning: #f0b75a;
-  --warning-bg: #362c18;
+
   --shadow: 0 6px 24px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 
