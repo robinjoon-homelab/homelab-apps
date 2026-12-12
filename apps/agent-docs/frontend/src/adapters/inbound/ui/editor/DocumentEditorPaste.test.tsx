@@ -217,3 +217,25 @@ it('waits until composition ends to autosave an input with the existing block ID
     vi.useRealTimers();
   }
 });
+
+it.each(['file', 'url'] as const)(
+  'ignores a delayed %s after edit permission is withdrawn and restored',
+  async (kind) => {
+    const { session, saved, flush } = setupEditor([stored(paragraph('para000001', '원문'))]);
+    const editor = await screen.findByRole('textbox', { name: '문서 본문' });
+    dispatchPaste(
+      editor,
+      kind === 'file'
+        ? { files: [new File(['image'], 'file.png', { type: 'image/png' })] }
+        : { text: 'https://images.example.com/file.png' },
+    );
+    session.setWritable(false);
+    session.setWritable(true);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await flush();
+    expect(saved()).toMatchObject([paragraph('para000001', '원문')]);
+    expect(session.currentBlocks()).toEqual([paragraph('para000001', '원문')]);
+  },
+);

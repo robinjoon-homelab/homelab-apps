@@ -359,7 +359,12 @@ function DocumentWorkspace({
     const warn = (event: BeforeUnloadEvent): void => {
       const status = session.getState().status;
       // 'error' counts too: a failed save leaves the typed text only in this tab.
-      if (status !== 'saved' || editorRef.current?.hasDrawingDraft() === true) event.preventDefault();
+      if (
+        status !== 'saved' ||
+        editorRef.current?.hasDrawingDraft() ||
+        editorRef.current?.hasPendingUploads()
+      )
+        event.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
@@ -469,7 +474,7 @@ function DocumentWorkspace({
     }
     setFinishing(true);
     try {
-      if ((await saveFirst()) && session.isWritable()) setReading(true);
+      if ((await editorRef.current?.finishEditing(saveFirst)) && session.isWritable()) setReading(true);
     } finally {
       setFinishing(false);
     }
@@ -525,7 +530,7 @@ function DocumentWorkspace({
     }
     const thread = await start(anchor, body);
     if (thread === null) return false;
-    setPending(null);
+    setPending((current) => (current === anchor ? null : current));
     setActiveThreadId(thread.id);
     if (filter === 'detached') setFilter('open');
     return true;
@@ -668,6 +673,7 @@ function DocumentWorkspace({
     : null;
   const rail = (flowScope?: string, onlyThreadId?: string) => (
     <CommentRail
+      documentId={document.id}
       actionError={actionError}
       flowBlocks={document.type === 'flow' ? visibleBlocks : undefined}
       flowTargetVersion={state.status === 'saved' ? state.version : undefined}
@@ -759,7 +765,7 @@ function DocumentWorkspace({
                       disabled={finishing || state.status === 'conflict'}
                       onClick={() => void switchBodyMode()}
                     >
-                      {reading ? '본문 편집' : '편집 마치기'}
+                      {finishing ? '저장 확인 중…' : reading ? '본문 편집' : '편집 마치기'}
                     </button>
                   ) : null
                 }
