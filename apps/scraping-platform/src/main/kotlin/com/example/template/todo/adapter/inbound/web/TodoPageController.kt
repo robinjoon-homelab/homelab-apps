@@ -22,7 +22,7 @@ import java.util.UUID
 
 private const val LIST_PATH = "redirect:/admin/todos"
 
-// Domain failures become flash notices on the list page, because these local handlers win over the global ApiExceptionHandler.
+// Form submissions report domain failures as flash notices after the redirect.
 @Controller
 @RequestMapping("/admin/todos")
 class TodoPageController(

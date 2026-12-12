@@ -40,7 +40,6 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.context.WebApplicationContext
 import org.springframework.web.servlet.config.annotation.EnableWebMvc
-import java.time.Clock
 import java.util.UUID
 
 private const val LOGIN_PASSWORD = "fixture-admin-login-6bc4e18f"
@@ -193,11 +192,8 @@ internal fun securedMockMvc(context: WebApplicationContext): MockMvc =
 @Configuration(proxyBeanMethods = false)
 @EnableWebMvc
 @EnableWebSecurity
-@Import(AdminSecurityConfig::class)
+@Import(AdminSecurityConfig::class, ApplicationConfig::class)
 class AdminSecurityProbeConfig {
-    @Bean
-    fun clock(): Clock = Clock.systemUTC()
-
     @Bean
     fun adminSecurityProbeController(): AdminSecurityProbeController = AdminSecurityProbeController()
 }

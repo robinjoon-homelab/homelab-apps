@@ -41,7 +41,7 @@ class TodoApiDocumentationTest : RestDocsWebTest() {
     private val missingId: UUID = UUID.fromString("00000000-0000-0000-0000-000000000000")
     private val createdAt: Instant = Instant.parse("2026-10-13T00:00:00Z")
     private val todoUseCase = mockk<TodoUseCase>()
-    private val mockMvc = restDocsMockMvc(TodoController(todoUseCase), ApiExceptionHandler())
+    private val mockMvc = restDocsMockMvc(TodoController(todoUseCase), TodoExceptionHandler())
 
     @Test
     fun `create with an untrimmed title returns the created todo with its location`() {

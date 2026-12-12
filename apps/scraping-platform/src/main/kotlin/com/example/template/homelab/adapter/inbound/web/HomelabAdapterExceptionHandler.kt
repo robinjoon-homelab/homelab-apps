@@ -3,6 +3,8 @@ package com.example.template.homelab.adapter.inbound.web
 import com.example.template.homelab.application.port.input.AdapterNotFoundException
 import com.example.template.homelab.domain.adapter.AdapterRuleViolation
 import com.example.template.homelab.domain.adapter.SettingsConflictException
+import org.springframework.core.Ordered
+import org.springframework.core.annotation.Order
 import org.springframework.http.HttpStatus
 import org.springframework.http.ProblemDetail
 import org.springframework.http.converter.HttpMessageNotReadableException
@@ -11,6 +13,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 import tools.jackson.core.JacksonException
 
 @RestControllerAdvice(assignableTypes = [HomelabAdapterController::class])
+@Order(Ordered.HIGHEST_PRECEDENCE)
 class HomelabAdapterExceptionHandler {
     @ExceptionHandler
     fun invalid(failure: AdapterRuleViolation): ProblemDetail =

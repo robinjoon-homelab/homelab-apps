@@ -29,7 +29,7 @@ private class MissingResourceController {
 }
 
 class UiNotFoundExceptionHandlerTest {
-    private val mockMvc: MockMvc = pageMockMvc(MissingResourceController(), UiNotFoundExceptionHandler())
+    private val mockMvc: MockMvc = pageMockMvc(MissingResourceController(), ApiExceptionHandler(), UiNotFoundExceptionHandler())
 
     @Test
     fun `browser gets the not found page`() {

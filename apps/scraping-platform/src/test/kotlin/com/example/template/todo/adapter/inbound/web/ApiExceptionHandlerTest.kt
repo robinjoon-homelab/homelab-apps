@@ -1,5 +1,6 @@
 package com.example.template.todo.adapter.inbound.web
 
+import com.example.template.adapter.inbound.web.ApiExceptionHandler
 import io.mockk.mockk
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -14,7 +15,7 @@ class ApiExceptionHandlerTest {
     private val mockMvc =
         MockMvcBuilders
             .standaloneSetup(TodoController(mockk()))
-            .setControllerAdvice(ApiExceptionHandler())
+            .setControllerAdvice(ApiExceptionHandler(), TodoExceptionHandler())
             .build()
 
     @ParameterizedTest
