@@ -34,6 +34,7 @@ jobs:
     outputs:
       targets: ${{ steps.matrix.outputs.targets }}
       releases: ${{ steps.matrix.outputs.releases }}
+      revisions: ${{ steps.matrix.outputs.revisions }}
     steps:
       - name: Check out the event commit and its history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,22 +56,74 @@ jobs:
             plan=$(python3 delivery/deploy.py select <<< "$plan")
           fi
           echo "releases=$(jq -c '.releases // []' <<< "$plan")" >> "$GITHUB_OUTPUT"
-          targets=$(jq -c '.targets' <<< "$plan")
-          revisions=$(jq -r '.revisions | join(" ")' <<< "$plan")
-          echo "targets=$targets" >> "$GITHUB_OUTPUT"
-          echo "revisions=$revisions" >> "$GITHUB_OUTPUT"
-      - name: Check guides and test CI tooling on each selected revision
+          echo "targets=$(jq -c '.targets' <<< "$plan")" >> "$GITHUB_OUTPUT"
+          echo "revisions=$(jq -c '.revisions' <<< "$plan")" >> "$GITHUB_OUTPUT"
+
+  # Every revision has guide and tooling checks. Skipping the sample step keeps this job successful.
+  checks:
+    name: Check repository${{ matrix.mode == 'merge' && ' (merge)' || '' }}
+    needs: select
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.revisions) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the selected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ matrix.mode == 'source' && github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - name: Check guides and test CI tooling
         env:
           PYTHONDONTWRITEBYTECODE: '1'
-          REVISIONS: ${{ steps.matrix.outputs.revisions }}
         run: |
           set -euo pipefail
-          for revision in $REVISIONS; do
-            git checkout --detach "$revision"
-            python3 delivery/ci.py check-docs
-            python3 -m unittest discover -s delivery/tests -v
-            python3 -m unittest discover -s platform/thymeleaf-kit/scripts/tests -v
-          done
+          python3 delivery/ci.py check-docs
+          python3 -m unittest discover -s delivery/tests -v
+          python3 -m unittest discover -s platform/thymeleaf-kit/scripts/tests -v
+      - name: Check workflow matrices and release conditions
+        if: matrix.buildLogic && !matrix.legacy
+        working-directory: delivery/tests/workflow
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --test
+      - name: Set up Java 25
+        if: matrix.buildLogic || matrix.sample
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Set up Gradle
+        if: matrix.buildLogic || matrix.sample
+        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Check Gradle plugins and TestKit fixtures
+        id: plugins
+        if: matrix.buildLogic
+        run: ./gradlew -p build-logic check --no-daemon --max-workers=2
+      - name: Build and test the architecture sample, UI and REST Docs
+        id: sample
+        if: matrix.sample
+        run: ./gradlew :samples:architecture:build --no-daemon --max-workers=2
+      - name: Require committed formatting changes
+        run: git diff --exit-code
+      - name: Save verification reports and sample documentation
+        if: always() && (matrix.buildLogic || matrix.sample)
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: checks-${{ matrix.mode }}-${{ matrix.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build-logic/build/reports/
+            build-logic/build/test-results/
+            samples/architecture/build/reports/
+            samples/architecture/build/test-results/
+            samples/architecture/build/docs/
+          if-no-files-found: ignore
+          retention-days: 7
 
   verify:
     name: Verify ${{ matrix.app }}${{ matrix.mode == 'merge' && ' (merge)' || '' }}
@@ -172,11 +225,11 @@ jobs:
 
   deploy:
     name: Release ${{ matrix.app }}
-    needs: [select, verify]
+    needs: [select, checks, verify]
     if: >-
       github.repository_id == '1490772404' && github.repository_owner_id == '328391212' &&
       github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      needs.verify.result == 'success' && needs.select.outputs.releases != '[]'
+      needs.checks.result == 'success' && needs.verify.result == 'success' && needs.select.outputs.releases != '[]'
     strategy:
       fail-fast: false
       matrix:
