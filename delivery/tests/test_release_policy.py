@@ -104,11 +104,12 @@ class ReleaseTests(GitFixture):
                 self.tags[SCRAPER] = tag(head)
                 previous = head
 
-    def test_shared_changes_release_all_three_even_when_the_sample_does_not_consume_them(self):
+    def test_shared_changes_release_all_three_independently_of_optional_consumers(self):
         self.register_agent_docs()
         self.set_mode(AGENT_DOCS, "auto")
         previous = self.commit()
-        for path, sample in [("platform/admin-login/x", False), ("platform/h2-test-support/x", False),
+        for path, sample in [("platform/admin-login/x", True), ("platform/h2-test-support/x", True),
+                             ("platform/postgres-test-support/x", False),
                              ("platform/thymeleaf-kit/x", True), ("platform/design-tokens/x", True),
                              ("samples/architecture-other/x", True)]:
             with self.subTest(path=path):

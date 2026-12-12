@@ -108,7 +108,9 @@ class CiTests(GitFixture):
 
     def test_platform_changes_select_the_consuming_projects_and_unknown_inputs_verify_everything(self):
         self.register_agent_docs()
-        self.apps[SCRAPER]["capabilities"].append("postgres-test-support")
+        self.apps[BLOG]["capabilities"].append("admin-login")
+        self.apps[SCRAPER]["capabilities"].extend(["postgres-test-support", "h2-test-support", "admin-login"])
+        self.apps[AGENT_DOCS]["capabilities"].append("h2-test-support")
         self.write("delivery/apps.json", json.dumps(self.apps))
         base = self.commit()
         all_apps = sorted(self.apps)
@@ -118,9 +120,9 @@ class CiTests(GitFixture):
             ("platform/quality-rules/Rule.kt", all_apps, True, False),
             ("platform/design-tokens/tokens.json", all_apps, True, False),
             ("platform/thymeleaf-kit/ui.css", [BLOG, SCRAPER], True, False),
-            ("platform/h2-test-support/Test.kt", [AGENT_DOCS, SCRAPER], False, False),
+            ("platform/h2-test-support/Test.kt", [AGENT_DOCS, SCRAPER], True, False),
             ("platform/postgres-test-support/Test.kt", [BLOG, SCRAPER], False, False),
-            ("platform/admin-login/Login.kt", [BLOG, SCRAPER], False, False),
+            ("platform/admin-login/Login.kt", [BLOG, SCRAPER], True, False),
             ("platform/unknown/X.kt", all_apps, True, True),
             ("samples/architecture-extra/src/Main.kt", all_apps, True, True),
             ("gradle/libs.versions.toml", all_apps, True, True),
@@ -134,6 +136,24 @@ class CiTests(GitFixture):
                 self.assertEqual([row["app"] for row in plan["targets"]], expected)
                 self.assertEqual(plan["revisions"], [checks(head, sample=sample, build_logic=build_logic)])
                 base = head
+
+    def test_optional_module_consumers_are_recomputed_at_each_revision(self):
+        self.register_agent_docs()
+        self.apps[BLOG]["capabilities"].append("h2-test-support")
+        self.write("delivery/apps.json", json.dumps(self.apps))
+        fork = self.commit()
+        for module in ["admin-login", "h2-test-support"]:
+            self.write(f"platform/{module}/Feature.kt", "source")
+        source = self.commit()
+        self.git("checkout", "-q", "--detach", fork)
+        self.apps[BLOG]["capabilities"].remove("h2-test-support")
+        self.apps[SCRAPER]["capabilities"].append("h2-test-support")
+        self.apps[AGENT_DOCS]["capabilities"].append("admin-login")
+        self.write("delivery/apps.json", json.dumps(self.apps))
+        merge, plan = self.pr_plan(self.commit(), source)
+        self.assertEqual(plan["revisions"], [checks(source, sample=True), checks(merge, "merge", sample=True)])
+        self.assertEqual([(row["sha"], row["app"]) for row in plan["targets"]],
+                         [(source, BLOG), (merge, AGENT_DOCS), (merge, SCRAPER)])
 
     def test_pr_recomputes_sample_and_server_ownership_after_a_move_on_main(self):
         old = f"apps/{SCRAPER}/source.kt"
@@ -424,6 +444,33 @@ class CiTests(GitFixture):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(reason, result.stderr)
                     self.assertFalse(result.stdout)
+
+    def test_app_id_repository_and_image_version_boundaries_match_gradle(self):
+        app = "a" * 50
+        settings = {"capabilities": [], "javaImageVersion": "25.0.5.1_2", "imageRepository": "x" * 253}
+        self.write(f"apps/{app}/build.gradle.kts", "")
+        self.apps[app] = settings
+        self.write("delivery/apps.json", json.dumps(self.apps))
+        head = self.commit()
+        self.assertEqual(self.select(self.base, head), sorted(self.apps))
+        preview = self.cli("select", "--event", "workflow_dispatch")
+        self.assertEqual([row["app"] for row in json.loads(preview.stdout)], sorted(self.apps))
+        for invalid, reason in [
+            ({app + "a": settings}, "Invalid registered app ID"),
+            ({app: {"capabilities": []}}, "registration fields"),
+            ({app: {**settings, "javaImageVersion": 25}}, "Temurin"),
+            ({app: {**settings, "javaImageVersion": "２５"}}, "Temurin"),
+            ({app: {**settings, "javaImageVersion": "25..1"}}, "Temurin"),
+            ({app: {**settings, "imageRepository": "x" * 254}}, "image repository"),
+            ({app: {**settings, "imageRepository": "apps//invalid"}}, "image repository"),
+            ({app: {**settings, "imageRepository": "apps/invalid:tag"}}, "image repository"),
+        ]:
+            with self.subTest(reason=reason):
+                self.write("delivery/apps.json", json.dumps(invalid))
+                result = self.cli("select", "--event", "push", "--head", self.commit(), check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(reason, result.stderr)
+                self.assertFalse(result.stdout)
 
     def test_app_and_cli_build_files_must_match_the_registry_at_the_selected_revision(self):
         self.register_agent_docs()
