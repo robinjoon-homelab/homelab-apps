@@ -35,6 +35,8 @@ def requested_apps(apps, environment):
 
 def affects(app, apps, base, head):
     for path in ci.git_paths(base, head):
+        if path.startswith(ci.SAMPLE):
+            continue
         parts = path.split("/", 2)
         if len(parts) != 3 or parts[0] != "apps" or parts[1] not in apps:
             return True
@@ -100,7 +102,7 @@ def should_release(app, apps, operation, candidate, latest, tag, environment, re
         if not ancestor(base, candidate):
             raise ValueError(f"{app}: deployed SHA is outside the candidate history; verify and import the deployed code first")
         return True
-    previous = ci.read_apps(base, deployed=True).get(app)
+    previous = ci.read_apps(base, historical=True).get(app)
     if (not previous or previous["imageRepository"] != apps[app]["imageRepository"]
             or previous["releaseMode"] not in ("bootstrap", "auto") or not ancestor(base, latest)):
         raise ValueError(f"{app}: deployed SHA is not an enabled app in this main history")
@@ -124,6 +126,8 @@ def add_releases(plan, environment, read_tag, latest_main, read_run):
         targets = {row["app"]: row for row in plan["targets"]}
         if environment["GITHUB_EVENT_NAME"] == "workflow_dispatch":
             targets = {app: targets[app] for app in requested}
+            for checks in plan["revisions"]:
+                checks.update(sample=False, buildLogic=False)
         for app, operation in requested.items():
             if not current_registration(app, candidate, latest):
                 continue

@@ -13,6 +13,13 @@ from urllib.parse import unquote, urlsplit
 
 
 CAPABILITIES = {"thymeleaf-kit", "postgres-test-support", "react-vite", "kotlin-cli"}
+SAMPLE = "samples/architecture/"
+SHARED_BY_ALL = {"architecture-tests", "quality-rules", "server-versions", "design-tokens"}
+# These dependencies are declared by the consuming projects, outside the app registry.
+PROJECT_CONSUMERS = {
+    "h2-test-support": {"scraping-platform", "agent-docs"},
+    "admin-login": {"notion-blog", "scraping-platform"},
+}
 
 
 def release_mode(revision, app):
@@ -44,7 +51,7 @@ def unique_fields(pairs):
     return fields
 
 
-def read_apps(revision=None, *, deployed=False):
+def read_apps(revision=None, *, historical=False):
     manifest = "delivery/apps.json"
     if revision:
         content = subprocess.check_output(["git", "show", f"{revision}:{manifest}"])
@@ -53,8 +60,7 @@ def read_apps(revision=None, *, deployed=False):
     apps = json.loads(content, object_pairs_hook=unique_fields)
     if not isinstance(apps, dict) or not apps:
         raise ValueError("delivery/apps.json must register at least one app")
-    # The previous workload can still point at a commit from before the default changed.
-    allowed = CAPABILITIES | {"architecture-tests"} if deployed and revision else CAPABILITIES
+    allowed = CAPABILITIES | {"architecture-tests"} if historical and revision else CAPABILITIES
     for app, settings in apps.items():
         if len(app) > 50 or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", app):
             raise ValueError("Invalid registered app ID")
@@ -102,6 +108,8 @@ def is_guide(path, apps):
         path = parts[2]
         if path == "cli/README.md" and is_cli_path(apps[parts[1]], path):
             return True
+    elif path.startswith(SAMPLE):
+        path = path.removeprefix(SAMPLE)
     return path in {"README.md", "AGENTS.md", "CLAUDE.md"} or (path.startswith("docs/") and path.endswith(".md"))
 
 
@@ -194,14 +202,27 @@ def git_paths(base, revision):
     return os.fsdecode(diff).split("\0")[:-1]
 
 
+def platform_consumers(apps, module):
+    if module in SHARED_BY_ALL:
+        return apps.keys()
+    if module in PROJECT_CONSUMERS:
+        return PROJECT_CONSUMERS[module] & apps.keys()
+    if module in {"thymeleaf-kit", "postgres-test-support"}:
+        return {app for app, settings in apps.items() if module in settings["capabilities"]}
+    return None
+
+
 def selected_scopes(apps, paths):
-    full_builds = dict.fromkeys(apps, False)
+    full_build = dict.fromkeys(apps, False), True, True
     if paths is None:
-        return full_builds
+        return full_build
     selected = {}
+    sample = False
     for path in paths:
         parts = path.split("/", 2)
-        if len(parts) == 3 and parts[0] == "apps" and parts[1] in apps:
+        if path.startswith(SAMPLE):
+            sample = True
+        elif len(parts) == 3 and parts[0] == "apps" and parts[1] in apps:
             app, relative = parts[1:]
             if is_cli_path(apps[app], relative):
                 selected.setdefault(app, True)
@@ -209,14 +230,15 @@ def selected_scopes(apps, paths):
                 selected[app] = False
         elif is_guide(path, apps):
             continue
-        elif len(parts) == 3 and parts[0] == "platform" and parts[1] != "quality-rules":
-            consumers = {app for app, settings in apps.items() if parts[1] in settings["capabilities"]}
-            if not consumers:
-                return full_builds
+        elif len(parts) == 3 and parts[0] == "platform":
+            consumers = platform_consumers(apps, parts[1])
+            if consumers is None:
+                return full_build
             selected.update(dict.fromkeys(consumers, False))
+            sample |= parts[1] in SHARED_BY_ALL or parts[1] == "thymeleaf-kit"
         else:
-            return full_builds
-    return selected
+            return full_build
+    return selected, sample, False
 
 
 def verification_plan(event, base, head, merge):
@@ -230,15 +252,24 @@ def verification_plan(event, base, head, merge):
         if trees[0] != trees[1]:
             revisions["merge"] = merge
     targets = []
+    checks = []
     for mode, revision in revisions.items():
         paths = changed_paths(event, mode, base, revision)
         # Without --head, local previews use the working copy of the manifest.
         tree = revision if head else None
-        apps = read_apps(tree)
+        # A PR forked before migration may inherit the old manifest. Always validate its merge strictly.
+        inherited = mode == "source" and "merge" in revisions and paths is not None and "delivery/apps.json" not in paths
+        apps = read_apps(tree, historical=inherited)
         check_projects(apps, tree)
-        for app, cli_only in sorted(selected_scopes(apps, paths).items()):
+        scopes, sample, build_logic = selected_scopes(apps, paths)
+        row = {"mode": mode, "sha": revision, "sample": sample, "buildLogic": build_logic}
+        if inherited and any("architecture-tests" in app["capabilities"] for app in apps.values()):
+            # The historical tree predates the independent sample and the workflow tests.
+            row.update(legacy=True, sample=False)
+        checks.append(row)
+        for app, cli_only in sorted(scopes.items()):
             targets.append(verification_target(apps, app, revision, mode, cli_only))
-    return {"revisions": list(revisions.values()), "targets": targets}
+    return {"revisions": checks, "targets": targets}
 
 
 def verification_target(apps, app, revision, mode="source", cli_only=False):
@@ -283,7 +314,7 @@ def main():
     select.add_argument("--base", default="")
     select.add_argument("--head", default="")
     select.add_argument("--merge", default="", help="GitHub's PR merge commit")
-    select.add_argument("--plan", action="store_true", help="Include revisions for guide and tooling checks")
+    select.add_argument("--plan", action="store_true", help="Include per-revision guides, tooling and sample checks")
     context = commands.add_parser("image-context", help="Stage the app JAR and print its JAVA_IMAGE_VERSION")
     context.add_argument("app")
     context.add_argument("destination", type=Path, help="New directory under an existing parent")

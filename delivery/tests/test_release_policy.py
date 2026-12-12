@@ -5,7 +5,7 @@ import subprocess
 import sys
 from unittest.mock import patch
 
-from test_ci import AGENT_DOCS, BLOG, SCRAPER, DELIVERY, GitFixture
+from test_ci import AGENT_DOCS, BLOG, SCRAPER, DELIVERY, SAMPLE, GitFixture, checks
 
 sys.path.insert(0, str(DELIVERY))
 import ci
@@ -63,6 +63,62 @@ class ReleaseTests(GitFixture):
         self.assertCountEqual([row["app"] for row in plan["targets"] if row.get("publish")], releases)
         self.assertCountEqual([row["app"] for row in plan["targets"]], verify)
 
+    def test_sample_changes_and_deletions_preserve_pending_releases_without_new_workloads(self):
+        self.register_agent_docs()
+        self.set_mode(AGENT_DOCS, "auto")
+        base = self.commit()
+        self.tags = dict.fromkeys(self.apps, tag(base))
+        path = f"{SAMPLE}/src/Main.kt"
+        sample = self.change(path)
+        plan = self.plan(base, sample)
+        self.assert_selection(plan, [], [])
+        self.assertEqual(plan["revisions"], [checks(sample, sample=True)])
+        server = self.change(f"apps/{BLOG}/source.kt")
+        frontend = self.change(f"apps/{AGENT_DOCS}/frontend/index.html")
+        (self.root / path).unlink()
+        removed = self.commit()
+        pending = [BLOG, AGENT_DOCS]
+        plan = self.plan(frontend, removed)
+        self.assert_selection(plan, pending, pending)
+        self.assertEqual(plan["revisions"], [checks(removed, sample=True)])
+        self.assertTrue(self.eligible(server, removed))
+        self.assertTrue(self.eligible(frontend, removed, AGENT_DOCS))
+        self.tags[BLOG] = tag(server)
+        self.assert_selection(self.plan(frontend, removed), [AGENT_DOCS], [AGENT_DOCS])
+        self.tags[AGENT_DOCS] = tag(frontend)
+        self.assert_selection(self.plan(frontend, removed), [], [])
+        self.assertFalse(self.eligible(removed, removed))
+
+    def test_moving_between_sample_and_server_verifies_both_and_releases_only_the_server(self):
+        original = f"apps/{SCRAPER}/source.kt"
+        example = f"{SAMPLE}/renamed with\na newline.kt"
+        (self.root / SAMPLE).mkdir(parents=True)
+        previous = self.enabled
+        for old, new in [(original, example), (example, original)]:
+            with self.subTest(source=old):
+                self.git("mv", old, new)
+                head = self.commit()
+                plan = self.plan(previous, head)
+                self.assert_selection(plan, [SCRAPER], [SCRAPER])
+                self.assertEqual(plan["revisions"], [checks(head, sample=True)])
+                self.tags[SCRAPER] = tag(head)
+                previous = head
+
+    def test_shared_changes_release_all_three_even_when_the_sample_does_not_consume_them(self):
+        self.register_agent_docs()
+        self.set_mode(AGENT_DOCS, "auto")
+        previous = self.commit()
+        for path, sample in [("platform/admin-login/x", False), ("platform/h2-test-support/x", False),
+                             ("platform/thymeleaf-kit/x", True), ("platform/design-tokens/x", True),
+                             ("samples/architecture-other/x", True)]:
+            with self.subTest(path=path):
+                self.tags = dict.fromkeys(self.apps, tag(previous))
+                head = self.change(path)
+                plan = self.plan(previous, head)
+                self.assert_selection(plan, self.apps, self.apps)
+                self.assertEqual(plan["revisions"][0]["sample"], sample)
+                previous = head
+
     def test_release_paths_include_guides_shared_unknown_paths_and_both_sides_of_a_move(self):
         previous = self.enabled
         for path, owners in [
@@ -115,6 +171,7 @@ class ReleaseTests(GitFixture):
                             OPERATION="rebuild", REQUESTED_APP=AGENT_DOCS)
         self.assert_selection(rebuild, [AGENT_DOCS], [AGENT_DOCS])
         self.assertFalse(rebuild["targets"][0].get("cliOnly"))
+        self.assertEqual(rebuild["revisions"], [checks(next_cli)])
 
     def test_newer_relevant_commit_shutdown_and_removed_registration_skip_before_harness_read(self):
         a = self.change(f"apps/{BLOG}/source.kt")
