@@ -240,7 +240,7 @@ body.blog-public,
 }
 
 .blog-public
-    .notion-page:has(.nb-landscape)
+    .notion-page:not(.notion-content-width-wide):has(.nb-landscape)
     > :where(.nb-masthead, .nb-index, .nb-site-description, .nb-landscape, .notion-page-footer) {
     max-width: 944px;
 }
@@ -624,7 +624,18 @@ body.blog-public,
     }
 }
 
-.notion-page.notion-content-width-wide .nb-article {
+.notion-page.notion-content-width-wide
+    > :where(
+        .nb-masthead,
+        .nb-index,
+        .nb-site-description,
+        .nb-landscape,
+        .nb-feature,
+        .notion-page-footer,
+        .ui-notice,
+        .nb-series,
+        .nb-article
+    ) {
     inline-size: min(100%, var(--notion-wide-content-width, 1120px));
 }
 
