@@ -31,8 +31,8 @@ class ExposedExportCatalogTest {
 
     @Test
     fun `code examples do not bring another spaces assets into an export`() {
-        val selected = database.inTransaction { ExposedSpaceRepository().add(space("selected")) }
-        val other = database.inTransaction { ExposedSpaceRepository().add(space("other")) }
+        val selected = database.inTransaction { insertSpace(space("selected")) }
+        val other = database.inTransaction { insertSpace(space("other")) }
         val external = asset(other.id, byteArrayOf(9))
         val code =
             xyz.robinjoon.agentdocs.workspace.domain.document.CodeBlock(
@@ -43,8 +43,8 @@ class ExposedExportCatalogTest {
             )
         val sample = document(selected.id, "sample", listOf(code, paragraph("plainuuid", external.id.value.toString())))
         database.inTransaction {
-            ExposedAssetRepository().add(external)
-            ExposedDocumentRepository().add(sample, revisionOf(sample))
+            insertAsset(external)
+            insertDocument(sample)
         }
         val result = database.inTransaction { catalog.snapshot(selected.slug) }
         assertThat(result.assets).isEmpty()
@@ -61,7 +61,7 @@ class ExposedExportCatalogTest {
     fun `workspace and space exports retain owner saved local path links`() {
         val path = "/owner-saved/workspace"
         val profile = SpaceProfile.of("docs", "", listOf(ExternalLink.of(ExternalLinkKind.LOCAL_PATH, path)))
-        val saved = database.inTransaction { ExposedSpaceRepository().add(space("docs").describe(profile)) }
+        val saved = database.inTransaction { insertSpace(space("docs").describe(profile)) }
 
         val workspace = database.inTransaction { catalog.snapshot(null) }
         val scoped = database.inTransaction { catalog.snapshot(saved.slug) }
@@ -80,19 +80,17 @@ class ExposedExportCatalogTest {
 
     @Test
     fun `space export keeps only its document bindings and resolves old asset ids to stored originals`() {
-        val source = database.inTransaction { ExposedSpaceRepository().add(space("source")) }
-        val destination = database.inTransaction { ExposedSpaceRepository().add(space("destination")) }
+        val source = database.inTransaction { insertSpace(space("source")) }
+        val destination = database.inTransaction { insertSpace(space("destination")) }
         val originalAsset = asset(source.id, byteArrayOf(1))
         val destinationAsset = asset(destination.id, byteArrayOf(2))
         val moved = document(destination.id, "moved", listOf(paragraph("imageblock", "[file](asset:${originalAsset.id.value})")))
         val outside = document(source.id, "outside", emptyList())
         database.inTransaction {
-            val assets = ExposedAssetRepository()
-            val documents = ExposedDocumentRepository()
-            documents.add(moved, revisionOf(moved))
-            documents.add(outside, revisionOf(outside))
-            assets.add(originalAsset)
-            assets.add(destinationAsset)
+            insertDocument(moved)
+            insertDocument(outside)
+            insertAsset(originalAsset)
+            insertAsset(destinationAsset)
             binding(moved.id.value, originalAsset.id.value, destinationAsset.id.value)
             binding(outside.id.value, originalAsset.id.value, originalAsset.id.value)
         }
@@ -126,13 +124,13 @@ class ExposedExportCatalogTest {
 
     @Test
     fun `destination export is independent of the original asset and space rows`() {
-        val destination = database.inTransaction { ExposedSpaceRepository().add(space("standalone")) }
+        val destination = database.inTransaction { insertSpace(space("standalone")) }
         val logicalReference = UUID.randomUUID()
         val stored = asset(destination.id, byteArrayOf(3, 4))
         val moved = document(destination.id, "moved", listOf(paragraph("boundimage", "[file](asset:$logicalReference)")))
         database.inTransaction {
-            ExposedAssetRepository().add(stored)
-            ExposedDocumentRepository().add(moved, revisionOf(moved))
+            insertAsset(stored)
+            insertDocument(moved)
             binding(moved.id.value, logicalReference, stored.id.value)
         }
 
@@ -182,15 +180,14 @@ class ExposedExportCatalogTest {
 
     @Test
     fun `export retains trash archived spaces and unconfirmed edits without changing their versions`() {
-        val archived = database.inTransaction { ExposedSpaceRepository().add(space("archive").archive(at)) }
+        val archived = database.inTransaction { insertSpace(space("archive").archive(at)) }
         val original = document(archived.id, "pending", listOf(paragraph("firstblock", "before")))
         val pending = original.amend(original.header, listOf(paragraph("firstblock", "after")), at.plusSeconds(1))
         val trashed = requireNotNull(document(archived.id, "trash", emptyList()).trash(at))
         database.inTransaction {
-            val repository = ExposedDocumentRepository()
-            repository.add(original, revisionOf(original))
-            repository.savePending(pending, revisionOf(pending).copy(number = original.revision + 1))
-            repository.add(trashed, revisionOf(trashed))
+            insertDocument(pending, revisionOf(original))
+            RevisionRows.insert(revisionOf(pending).copy(number = original.revision + 1), pending = true)
+            insertDocument(trashed)
         }
         val first = database.inTransaction { catalog.snapshot(null) }
         val second = database.inTransaction { catalog.snapshot(archived.slug) }
