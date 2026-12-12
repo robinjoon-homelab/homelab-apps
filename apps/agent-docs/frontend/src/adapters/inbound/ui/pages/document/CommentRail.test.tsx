@@ -27,6 +27,7 @@ function rail(threads: readonly Thread[], filter: ThreadFilter, onCollapse?: () 
         }}
       >
         <CommentRail
+          documentId="doc-1"
           threads={threads}
           filter={filter}
           onFilter={() => undefined}
@@ -137,6 +138,7 @@ describe('comment rail layout', () => {
           >
             <DocumentPermissionContext value="comment">
               <CommentRail
+                documentId="doc-1"
                 threads={[baseThread]}
                 filter="open"
                 onFilter={() => undefined}

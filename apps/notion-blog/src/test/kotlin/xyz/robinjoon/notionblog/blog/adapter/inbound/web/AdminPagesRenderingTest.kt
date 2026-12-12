@@ -193,8 +193,8 @@ class AdminPagesRenderingTest {
 
         val html = html("/admin/posts/${postId.value}/review")
 
-        assertThat(html).contains("발행 확인", "Hello", "A summary", "/app/default-post-thumbnail.svg", "분류 편집", "Notion에서 수정", "최신 내용 가져오기")
-        assertThat(html).contains("class=\"ui-shell\"")
+        assertThat(html).contains("발행 확인", "Hello", "A summary", "분류 편집", "Notion에서 수정", "최신 내용 가져오기")
+        assertThat(html).contains("class=\"ui-shell\"").doesNotContain("default-post-thumbnail", "nb-review-cover")
         assertThat(html.substringAfter("nb-preview")).contains("Imported body")
         assertThat(html.substringAfter("nb-preview").substringBefore("<h2>발행</h2>")).doesNotContain("<form", "contenteditable")
         assertThat(

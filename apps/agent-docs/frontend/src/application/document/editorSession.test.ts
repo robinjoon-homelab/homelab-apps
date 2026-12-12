@@ -724,6 +724,30 @@ describe('closing writes while edit permission changes', () => {
     expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(A, 'mine')]);
   });
 
+  it.each(['comment', 'read', 'unauthenticated', 'not_found'] as const)(
+    'preserves both local paragraphs when the conflict check first reports %s',
+    async (permission) => {
+      const server = new FakeDocumentServer(
+        document({ version: 1, blocks: [stored(paragraph(A, 'one')), stored(paragraph(B, 'two'))] }),
+      );
+      const session = open(server);
+      server.agentWrites({ blocks: [paragraph(A, 'agent'), paragraph(B, 'two')] });
+      const mine = [paragraph(A, 'mine'), paragraph(B, 'also mine')];
+      expect(await session.saveContent(mine)).toBe('conflict');
+      if (permission === 'read' || permission === 'comment') server.doc = { ...server.doc, permission };
+      else
+        server.get = () =>
+          Promise.reject(
+            new ApiError(permission, permission === 'unauthenticated' ? 401 : 404, 'unavailable'),
+          );
+      const resolved = await session.resolveConflicts(new Map([[A, 'theirs' as const]]));
+      expect(resolved).toEqual({ blocks: mine, outcome: 'error' });
+      expect(session.isWritable()).toBe(false);
+      expect(session.currentBlocks()).toEqual(mine);
+      expect(session.getState().status).toBe('conflict');
+      expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(A, 'agent'), paragraph(B, 'two')]);
+    },
+  );
   it('neither finalizes nor resolves a conflict while writes are closed', async () => {
     const server = new FakeDocumentServer(document({ version: 1, revision: 1 }));
     const session = open(server);
@@ -740,4 +764,37 @@ describe('closing writes while edit permission changes', () => {
     await session.finalize();
     expect(server.doc.revision).toBe(2);
   });
+});
+
+it.each(['delete', 'edit'] as const)(
+  'requires a fresh choice for a local %s when the remote edit was reverted',
+  async (local) => {
+    const original = paragraph(A, '원본');
+    const server = new FakeDocumentServer(
+      document({ version: 1, blocks: [stored(original), stored(paragraph(B, '둘째'))] }),
+    );
+    const session = open(server);
+    const draft = [...(local === 'delete' ? [] : [paragraph(A, '내 수정')]), paragraph(B, '둘째 수정')];
+    server.agentWrites({ blocks: [paragraph(A, '상대 수정'), paragraph(B, '둘째')] });
+    expect(await session.saveContent(draft)).toBe('conflict');
+    server.agentWrites({ blocks: [original, paragraph(B, '둘째')] });
+    const current = new Map([[A, 'theirs' as const]]);
+    expect(await session.resolveConflicts(current)).toEqual({ blocks: draft, outcome: 'conflict' });
+    expect(server.doc.version).toBe(3);
+    expect(session.currentBlocks()).toEqual(draft);
+    expect(session.getState().conflicts).toMatchObject([{ blockId: A, current: original }]);
+    expect((await session.resolveConflicts(new Map())).outcome).toBe('conflict');
+    expect((await session.resolveConflicts(current)).outcome).toBe('saved');
+    expect(server.doc.blocks.map(withoutHash)).toEqual([original, paragraph(B, '둘째 수정')]);
+  },
+);
+
+it('honors a reviewed local deletion of a concurrent addition with a colliding ID', async () => {
+  const server = new FakeDocumentServer(document({ blocks: [stored(paragraph(B, '본문'))] }));
+  const session = open(server);
+  server.agentWrites({ blocks: [paragraph(A, '서버가 추가'), paragraph(B, '본문')] });
+  expect(await session.saveContent([paragraph(A, '내가 추가'), paragraph(B, '본문')])).toBe('conflict');
+  session.markEdited([paragraph(B, '본문')]);
+  expect((await session.resolveConflicts(new Map([[A, 'mine' as const]]))).outcome).toBe('saved');
+  expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(B, '본문')]);
 });

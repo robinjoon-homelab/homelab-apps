@@ -1,5 +1,7 @@
 import { useSearchParams } from 'react-router';
 import { GITHUB_AUTHORIZATION_PATH, loginErrorOf } from '../../../../../domain/session/me';
+import { ThemeToggle } from '../../common/ThemeToggle';
+import { Icon } from '../../common/Icon';
 import { rememberNext } from '../../app/nextPath';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import './login.css';
@@ -31,9 +33,10 @@ export function LoginPage() {
 
   return (
     <main className="login-screen">
+      <ThemeToggle />
       <div className="login-card">
         <div className="login-logo" aria-hidden="true">
-          A
+          <Icon name="doc" size={28} />
         </div>
         <h1>Agent Docs</h1>
         <p className="muted">사람과 에이전트가 같은 문서를 읽고 씁니다.</p>

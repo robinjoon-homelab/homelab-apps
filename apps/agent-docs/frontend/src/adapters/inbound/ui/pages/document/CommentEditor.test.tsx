@@ -106,3 +106,24 @@ describe('comment mention menu', () => {
     expect(screen.getByLabelText('저장된 댓글').textContent).toBe('Hello @rose , thanks');
   });
 });
+
+it('keeps a failed reply in the form with recovery guidance and clears it only after a successful submission', async () => {
+  let online = false;
+  render(
+    <CommentEditor
+      initial=""
+      placeholder="답글"
+      submitLabel="보내기"
+      mentionLogins={[]}
+      onSubmit={() => Promise.resolve(online)}
+    />,
+  );
+  const input = type('전송 전 댓글');
+  fireEvent.click(screen.getByRole('button', { name: '보내기' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('다시 제출');
+  expect(input.value).toBe('전송 전 댓글');
+  online = true;
+  fireEvent.click(screen.getByRole('button', { name: '보내기' }));
+  await waitFor(() => expect(input.value).toBe(''));
+  expect(screen.queryByRole('alert')).toBeNull();
+});

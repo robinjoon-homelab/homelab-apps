@@ -46,6 +46,7 @@ data class HomeSearchView(
     val categoryId: String?,
     val error: String?,
     val resultLabel: String?,
+    val clearHref: String?,
 )
 
 data class ActionLinkView(
@@ -63,6 +64,8 @@ data class PostListView(
     val entries: List<PostListEntryView>,
     val pagination: PaginationView,
     val layout: String,
+    val lead: PostListEntryView?,
+    val showLandscape: Boolean,
     val empty: EmptyStateView?,
 )
 

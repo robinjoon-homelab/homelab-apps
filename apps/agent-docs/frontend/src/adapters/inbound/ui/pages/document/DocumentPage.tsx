@@ -6,6 +6,7 @@ import { flowPreview } from './flowPreview';
 import type { Block } from '../../../../../domain/document/block';
 import { FlowThreadHistory, FlowSnapshot } from './FlowThreadHistory';
 import { FlowDocument, type FlowHandle } from './FlowDocument';
+import { Drawer } from '../../common/Drawer';
 import { Dialog } from '../../common/Dialog';
 import { DocumentAccessBanner } from './DocumentAccessBanner';
 import { commentAnchorPreparation } from '../../../../../domain/document/commentAnchor';
@@ -211,6 +212,8 @@ function DocumentWorkspace({
   const visibleBlocks = useSyncExternalStore(session.subscribe, () => session.currentBlocks());
   const design = document.type === 'flow' && isDesignFlow(visibleBlocks);
   const editorRef = useRef<DocumentEditorHandle>(null);
+  const [reading, setReading] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const flowRef = useRef<FlowHandle>(null);
   const [flowModeTarget, setFlowModeTarget] = useState<HTMLDivElement | null>(null);
   const [flowStatsTarget, setFlowStatsTarget] = useState<HTMLSpanElement | null>(null);
@@ -222,13 +225,14 @@ function DocumentWorkspace({
     route: string;
   } | null>(null);
   const flowSnapshot = snapshot?.route === location.key ? snapshot : null;
-  const layoutRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const {
     threads,
     start,
     update,
     actions,
     reload: reloadThreads,
+    actionError,
   } = useThreadState(document.id, initialThreads, services.threads, () => access.refresh());
   const stopEvents = useDocumentEvents(document.id, services.documentEvents, {
     revoked: access.revoked !== null,
@@ -283,9 +287,9 @@ function DocumentWorkspace({
   const { setRailCollapsed } = shell;
   // Pointing at a comment brings the rail back however it was put away: the drawer on narrow screens, folding on wide.
   const showRail = useCallback(() => {
-    setRailOpen(true);
-    setRailCollapsed(false);
-  }, [setRailCollapsed]);
+    if (wide) setRailCollapsed(false);
+    else setRailOpen(true);
+  }, [setRailCollapsed, wide]);
   const editable = access.writable && !transferring && !upgrading;
   const frame = useRef<number | null>(null);
   const spaceSlug = document.space.slug;
@@ -339,15 +343,28 @@ function DocumentWorkspace({
   }, []);
 
   useEffect(() => {
+    // A wrapped title or a save message moves the anchors without resizing the window.
+    if (!docked || document.type === 'flow' || !bodyRef.current) return;
+    const observer = new ResizeObserver(relayout);
+    observer.observe(bodyRef.current);
     window.addEventListener('resize', relayout);
-    return () => window.removeEventListener('resize', relayout);
-  }, [relayout]);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', relayout);
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+    };
+  }, [docked, document.type, relayout]);
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent): void => {
       const status = session.getState().status;
       // 'error' counts too: a failed save leaves the typed text only in this tab.
-      if (status !== 'saved' || editorRef.current?.hasDrawingDraft() === true) event.preventDefault();
+      if (
+        status !== 'saved' ||
+        editorRef.current?.hasDrawingDraft() ||
+        editorRef.current?.hasPendingUploads()
+      )
+        event.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
@@ -355,7 +372,9 @@ function DocumentWorkspace({
 
   // Deep links: #thread-<id> opens the thread at its anchor, #block-<id> scrolls to the block.
   const hash = location.hash;
+  const openedLink = useRef<string | null>(null);
   useEffect(() => {
+    if (openedLink.current === location.key) return;
     if (!hash.startsWith('#thread-') && !hash.startsWith('#block-')) return;
     let id: string;
     try {
@@ -364,6 +383,7 @@ function DocumentWorkspace({
       return;
     }
     const timer = setTimeout(() => {
+      openedLink.current = location.key;
       const thread = hash.startsWith('#thread-') ? threads.find((item) => item.id === id) : undefined;
       if (hash.startsWith('#thread-')) {
         setActiveThreadId(id);
@@ -386,7 +406,18 @@ function DocumentWorkspace({
       } else flowRef.current?.selectBlock(block);
     }, 50);
     return () => clearTimeout(timer);
-  }, [hash, showRail, threads, design, session, location.pathname, location.search, navigate, document.type]);
+  }, [
+    hash,
+    location.key,
+    showRail,
+    threads,
+    design,
+    session,
+    location.pathname,
+    location.search,
+    navigate,
+    document.type,
+  ]);
 
   const measure = useMemo(
     () => ({
@@ -414,9 +445,14 @@ function DocumentWorkspace({
       toast('문서 정보를 저장하지 못했습니다. 입력을 확인하세요.');
       return false;
     }
-    const outcome = (await editorRef.current?.flushSave()) ?? 'saved';
+    const outcome = editorRef.current
+      ? await editorRef.current.flushSave()
+      : session.getState().status === 'error'
+        ? await session.saveContent(session.currentBlocks())
+        : await session.idle();
     if (outcome === 'saved' && (await session.idle()) === 'saved' && session.getState().status === 'saved')
       return true;
+    if (!session.isWritable()) return false;
     toast(
       outcome === 'conflict'
         ? '저장 충돌을 먼저 해결하세요.'
@@ -424,6 +460,25 @@ function DocumentWorkspace({
     );
     return false;
   }, [currentAccess, session, toast]);
+
+  const switchBodyMode = async () => {
+    if (!editable || finishing || !session.isWritable()) return;
+    if (reading) {
+      setReading(false);
+      requestAnimationFrame(() => editorRef.current?.resumeEditing());
+      return;
+    }
+    if (editorRef.current?.hasDrawingDraft()) {
+      toast('손그림을 먼저 저장하거나 취소하세요.');
+      return;
+    }
+    setFinishing(true);
+    try {
+      if ((await editorRef.current?.finishEditing(saveFirst)) && session.isWritable()) setReading(true);
+    } finally {
+      setFinishing(false);
+    }
+  };
 
   const [sidebarTrashing, setSidebarTrashing] = useState(false);
   useLayoutEffect(() => {
@@ -475,7 +530,7 @@ function DocumentWorkspace({
     }
     const thread = await start(anchor, body);
     if (thread === null) return false;
-    setPending(null);
+    setPending((current) => (current === anchor ? null : current));
     setActiveThreadId(thread.id);
     if (filter === 'detached') setFilter('open');
     return true;
@@ -593,6 +648,7 @@ function DocumentWorkspace({
   ): Promise<void> => {
     if (!access.beginConflictResolution()) return;
     const { outcome } = await session.resolveConflicts(choices, orderChoice);
+    if (!session.isWritable()) return;
     if (outcome === 'saved') {
       await access.refresh();
       toast('선택한 내용으로 저장했습니다');
@@ -617,6 +673,8 @@ function DocumentWorkspace({
     : null;
   const rail = (flowScope?: string, onlyThreadId?: string) => (
     <CommentRail
+      documentId={document.id}
+      actionError={actionError}
       flowBlocks={document.type === 'flow' ? visibleBlocks : undefined}
       flowTargetVersion={state.status === 'saved' ? state.version : undefined}
       flowScope={flowScope}
@@ -688,31 +746,29 @@ function DocumentWorkspace({
       <DocumentPermissionContext value={access.permission}>
         <div
           className={`doc-layout${document.type === 'flow' ? ' is-flow' : ''}${docked ? '' : ' is-undocked'}`}
-          ref={layoutRef}
           inert={sidebarTrashing}
         >
           <div className="doc-main">
-            <div className="doc-body">
-              <DocumentAccessBanner
-                access={access}
-                onCopy={() => {
-                  const text = JSON.stringify(
-                    { metadata: session.getState().meta, blocks: session.currentBlocks() },
-                    null,
-                    2,
-                  );
-                  void navigator.clipboard.writeText(text).then(
-                    () => toast('입력을 복사했습니다'),
-                    () => toast('복사하지 못했습니다. 본문을 선택해 복사하세요.'),
-                  );
-                }}
-              />
+            <div className="doc-body" ref={bodyRef}>
+              <DocumentAccessBanner access={access} session={session} />
               {access.resuming ? (
                 <p className="muted" role="status">
                   최신 문서를 확인하고 있습니다.
                 </p>
               ) : null}
               <DocumentHeader
+                bodyModeSlot={
+                  document.type !== 'flow' && editable ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-small body-mode"
+                      disabled={finishing || state.status === 'conflict'}
+                      onClick={() => void switchBodyMode()}
+                    >
+                      {finishing ? '저장 확인 중…' : reading ? '본문 편집' : '편집 마치기'}
+                    </button>
+                  ) : null
+                }
                 flowModeSlot={document.type === 'flow' ? <div ref={setFlowModeTarget} /> : undefined}
                 flowStatsSlot={document.type === 'flow' ? <span ref={setFlowStatsTarget} /> : undefined}
                 lifecycleSlot={
@@ -962,7 +1018,7 @@ function DocumentWorkspace({
                   ref={editorRef}
                   document={document}
                   session={session}
-                  editable={editable}
+                  editable={editable && !reading}
                   github={spaceInfo.state === 'ready' ? githubContextOf(spaceInfo.data) : undefined}
                   onInput={() => inputTime.mark('body')}
                   drawingInput={inputTime.drawing}
@@ -972,6 +1028,8 @@ function DocumentWorkspace({
                   mentionLogins={mentionLogins}
                   onActivateThread={(threadId) => {
                     setActiveThreadId(threadId);
+                    if (!filterThreads(threads, filter).some((thread) => thread.id === threadId))
+                      setFilter('all');
                     showRail();
                   }}
                   onRequestComment={requestComment}
@@ -1008,14 +1066,17 @@ function DocumentWorkspace({
               <button
                 type="button"
                 className="rail-toggle"
-                onClick={() => setRailOpen((value) => !value)}
+                onClick={() => setRailOpen(true)}
+                aria-haspopup="dialog"
                 aria-expanded={railOpen}
                 aria-label={`댓글 ${openCount}개`}
               >
                 <Icon name="comment" />
                 {openCount > 0 ? <span className="nav-count">{openCount}</span> : null}
               </button>
-              {railOpen ? <div className="rail-drawer">{rail()}</div> : null}
+              <Drawer label="댓글" className="rail-drawer" open={railOpen} onClose={() => setRailOpen(false)}>
+                {rail()}
+              </Drawer>
             </>
           )}
         </div>

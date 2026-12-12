@@ -28,16 +28,22 @@ Thymeleaf 화면·공용 UI 키트·관리자 인증을 바꿀 때 읽는다. �
 | `ui/layout` fragment | 용도 |
 | --- | --- |
 | `head(title)` | meta, CSS 링크, 보안 체인을 거친 요청의 CSRF meta |
-| `shell(current, content)` | 사이드바와 본문 |
+| `shell(current, content)` | 본문 바로가기, 상단 탐색과 본문 |
 | `loginPanel(action)` | 로그인 폼과 실패·잠금·로그아웃 안내. 제출 경로는 `templates/app/login.html`이 넘긴다 |
 | `notice(text, isError)` | 값이 있을 때만 알림 표시 |
 | `badge(label, tone)` | 상태 배지. `tone`은 `success`, `warning`, `danger` |
 | `emptyState(title, body)` | 빈 목록 |
 | `errorPage(code, title, detail)` | 오류 화면 본문 |
 
-- 키트의 `ui-` 클래스를 먼저 쓰고 앱 전용 스타일만 `static/app/app.css`에 둔다. 색·글꼴은 `var(--ui-*)`로 참조한다.
+- 키트의 `ui-` 클래스를 먼저 쓰고 앱 전용 스타일은 `static/app/`에 둔다. [공통 디자인 토큰](../../../docs/design.md)의 `--hl-*`와 `--ui-*` 별칭을 참조한다. 글꼴은 `--ui-font-*`로 지정하고 `--ui-accent`는 공통 동작 색을 유지한다.
 - 1280px과 390px에서 페이지에 가로 스크롤이 없어야 한다. 표는 `ui-table-wrap` 안에 둔다.
 - `fetch`가 필요한 페이지는 `static/app/`의 ES 모듈에서 `/ui/api.js`의 `requestJson`, `csrfHeaders`, `problemMessage`, `ApiError`를 import한다. CSRF 읽기와 오류 변환을 페이지마다 다시 만들지 않는다.
+
+## 최근 요청
+
+- [홈랩 어댑터](ddd-architecture.md#홈랩-어댑터)의 앱 전체 최근 300건 안에서 필터를 적용하고 한 쪽에 최대 20건을 보여 준다. 1040px 미만에서 요약 행과 전체 7열을 전환한다. 상세에서 돌아오면 필터·쪽·열 선택과 요청 링크 초점을 복구한다.
+- 수신 응답과 처리 상태를 나란히 표시한다. 202는 접수이며 `STORED`만 저장 완료다. `RETRYING`은 서버가 자동으로 다시 시도하는 상태다. 이력을 새로고침해 확인하고 입력을 다시 보내지 않는다.
+- 상세 JSON은 서버가 가린 문자열 그대로 표시한다. 4 KiB 초과·미기록·출력 없음과 조회 실패를 구분한다. [요청 목록과 상세](../src/main/resources/static/app/homelab-requests.js) · [응답과 상태 표시](../src/main/resources/static/app/homelab-request-view.js)
 
 ## 토큰 덮어쓰기
 

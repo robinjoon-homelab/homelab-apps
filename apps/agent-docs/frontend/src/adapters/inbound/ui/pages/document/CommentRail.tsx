@@ -12,6 +12,7 @@ import { layoutRail } from '../../../../../domain/thread/railLayout';
 import { Icon } from '../../common/Icon';
 import type { ThreadActions } from './ThreadCard';
 import { ThreadCard } from './ThreadCard';
+import { commentKey, OtherCommentDrafts } from '../../app/CommentDrafts';
 import { CommentEditor } from './CommentEditor';
 
 const FILTERS: readonly ThreadFilter[] = ['open', 'all', 'detached'];
@@ -29,6 +30,8 @@ export type RailMeasure = {
  * would overlap); in the drawer used on narrower screens they simply stack.
  */
 function CommentRailContent({
+  documentId,
+  actionError,
   flowTargets,
   snapshots,
   flowBlocks,
@@ -53,6 +56,8 @@ function CommentRailContent({
   onClose,
   onCollapse,
 }: {
+  documentId: string;
+  actionError?: string | null;
   flowTargets?: ReadonlyMap<string, FlowAnchorTarget>;
   snapshots?: Readonly<Record<string, readonly Block[]>>;
   flowTargetVersion?: number;
@@ -95,6 +100,7 @@ function CommentRailContent({
         )
     : threads;
   const visible = flowBlocks && filter === 'detached' ? available : filterThreads(available, filter);
+  const newTarget = pending === null ? undefined : { documentId, anchor: pending };
   const listRef = useRef<HTMLDivElement>(null);
   const latestMeasure = useRef(measure);
 
@@ -141,6 +147,7 @@ function CommentRailContent({
       list.style.minHeight = `${bottom + 40}px`;
     };
     place();
+    if (!aligned) return;
     const observer = new ResizeObserver(place);
     for (const card of cards) observer.observe(card);
     return () => observer.disconnect();
@@ -200,11 +207,27 @@ function CommentRailContent({
             </button>
           )}
           {onClose === undefined ? null : (
-            <button type="button" className="icon-btn" onClick={onClose} aria-label="댓글 닫기">
+            <button
+              type="button"
+              className="icon-btn"
+              data-drawer-close
+              onClick={onClose}
+              aria-label="댓글 닫기"
+            >
               <Icon name="close" />
             </button>
           )}
         </div>
+        {!commentable && (
+          <p className="small muted" role="status">
+            댓글 작성 권한이 없습니다. 입력 중인 댓글은 복사해 두세요.
+          </p>
+        )}
+        {actionError && (
+          <p className="error-text" role="alert">
+            {actionError} {commentable && '문제를 해결한 뒤 다시 시도하세요.'}
+          </p>
+        )}
         {flowBlocks && flowScope === undefined && (
           <p className="flow-comments-hint">
             {filter === 'detached'
@@ -215,15 +238,18 @@ function CommentRailContent({
         {visible.length === 0 && pending === null ? (
           <p className="rail-empty faint small">
             {threads.length === 0
-              ? '댓글이 없습니다. 텍스트를 선택하고 댓글을 남기세요.'
+              ? commentable
+                ? '댓글이 없습니다. 텍스트를 선택하고 댓글을 남기세요.'
+                : '아직 댓글이 없습니다.'
               : filter === 'detached'
                 ? '분리된 댓글이 없습니다.'
                 : '열린 댓글이 없습니다.'}
           </p>
         ) : null}
       </div>
+      <OtherCommentDrafts readOnly={!commentable} documentId={documentId} />
       <div className="rail-list" ref={listRef}>
-        {pending === null ? null : (
+        {pending === null || !newTarget ? null : (
           <div className="rail-item" data-rail-id={PENDING_ID}>
             <article className="thread-card is-active is-pending">
               <header className="thread-head">
@@ -235,17 +261,18 @@ function CommentRailContent({
                       : (anchorQuote(pending) ?? '')}
                 </span>
               </header>
-              <fieldset disabled={!commentable} style={{ border: 0, padding: 0, margin: 0 }}>
-                <CommentEditor
-                  mentionLogins={mentionLogins}
-                  initial=""
-                  placeholder="댓글을 남기세요. @로 멘션 (⌘Enter)"
-                  submitLabel="댓글"
-                  autoFocus
-                  onSubmit={onStart}
-                  onCancel={onCancelPending}
-                />
-              </fieldset>
+              <CommentEditor
+                readOnly={!commentable}
+                key={commentKey(newTarget)}
+                target={newTarget}
+                mentionLogins={mentionLogins}
+                initial=""
+                placeholder="댓글을 남기세요. @로 멘션 (⌘Enter)"
+                submitLabel="댓글"
+                autoFocus
+                onSubmit={onStart}
+                onCancel={onCancelPending}
+              />
             </article>
           </div>
         )}

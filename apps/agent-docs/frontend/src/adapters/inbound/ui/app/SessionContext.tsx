@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { createContext, useContext } from 'react';
+import { CommentDraftsProvider } from './CommentDrafts';
 import type { Me } from '../../../../domain/session/me';
 
 export type Session = {
@@ -12,7 +13,11 @@ export type Session = {
 const SessionContext = createContext<Session | null>(null);
 
 export function SessionProvider({ session, children }: { session: Session; children: ReactNode }) {
-  return <SessionContext value={session}>{children}</SessionContext>;
+  return (
+    <SessionContext value={session}>
+      <CommentDraftsProvider key={session.me.userId}>{children}</CommentDraftsProvider>
+    </SessionContext>
+  );
 }
 
 export function useSession(): Session {

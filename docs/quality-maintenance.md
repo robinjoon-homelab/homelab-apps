@@ -32,6 +32,8 @@ detekt는 분석 전에 컴파일된 규칙 JAR를 플러그인으로 읽으므�
 
 ## UI 검사기
 
+공통 색·간격·조판을 바꿀 때는 [토큰 생성과 검증](design.md#변경과-검증)을 따른다. 키트의 `tokens.css`와 React의 `styles/tokens.css`는 생성물이다.
+
 검사 대상과 예외는 [블로그 화면](../apps/notion-blog/docs/frontend.md#검사-규칙)과 [수집 플랫폼 화면](../apps/scraping-platform/docs/frontend.md#검사-규칙)을 따른다. Agent Docs의 검사와 도구 버전은 [React 프런트엔드](../apps/agent-docs/docs/frontend-architecture.md#명령)를 따른다. 다음 키트 파일은 저장소 루트의 `platform/thymeleaf-kit/` 기준이다.
 
 - 린트 규칙을 바꾸면 `src/test/ui/lint-rules.test.mjs`의 정상·위반·경계 사례를 함께 고친다.

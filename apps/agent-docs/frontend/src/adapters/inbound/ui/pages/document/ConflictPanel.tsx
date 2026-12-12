@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Block } from '../../../../../domain/document/block';
+import { blocksEqual, type Block } from '../../../../../domain/document/block';
 import { blockPreview } from '../../../../../domain/document/blockText';
 import type { SaveConflict } from '../../../../../domain/document/document';
 import type { ConflictChoice } from '../../../../../domain/document/merge';
@@ -38,32 +38,58 @@ export function ConflictPanel({
   mine: readonly Block[];
   onResolve: (choices: ReadonlyMap<string, ConflictChoice>, orderChoice?: ConflictChoice) => Promise<void>;
 }) {
-  const [choices, setChoices] = useState<ReadonlyMap<string, ConflictChoice>>(new Map());
+  const [selection, setSelection] = useState<
+    ReadonlyMap<
+      string,
+      {
+        conflict: SaveConflict;
+        local: Block | undefined;
+        choice: ConflictChoice;
+      }
+    >
+  >(new Map());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const mineById = new Map(mine.map((block) => [block.id, block]));
+  const choices = new Map<string, ConflictChoice>();
+  for (const conflict of conflicts) {
+    const selected = selection.get(conflict.blockId);
+    const block = mineById.get(conflict.blockId);
+    if (selected?.conflict !== conflict) continue;
+    if (block && selected.local ? blocksEqual(block, selected.local) : block === selected.local)
+      choices.set(conflict.blockId, selected.choice);
+  }
   const [orderSelection, setOrderSelection] = useState<{
     server: readonly Block[];
+    local: readonly Block[];
     choice: ConflictChoice;
   } | null>(null);
-  const orderChoice = orderSelection?.server === orderConflict ? orderSelection.choice : undefined;
+  const orderChoice =
+    orderSelection?.server === orderConflict &&
+    orderSelection.local.length === mine.length &&
+    orderSelection.local.every((block, index) => block.id === mine[index]?.id)
+      ? orderSelection.choice
+      : undefined;
   const complete =
     conflicts.every((conflict) => choices.has(conflict.blockId)) &&
     (orderConflict === null || orderChoice !== undefined);
   const chooseOrder = (choice: ConflictChoice): void => {
-    if (orderConflict !== null) setOrderSelection({ server: orderConflict, choice });
+    if (orderConflict !== null) setOrderSelection({ server: orderConflict, local: mine, choice });
   };
 
-  const choose = (blockId: string, choice: ConflictChoice): void => {
-    setChoices((current) => new Map(current).set(blockId, choice));
+  const choose = (conflict: SaveConflict, choice: ConflictChoice): void => {
+    const local = mineById.get(conflict.blockId);
+    setSelection((current) => new Map(current).set(conflict.blockId, { conflict, local, choice }));
   };
 
   return (
     <section className="conflict-panel" role="alert" aria-label="저장 충돌">
       <h2>다른 변경과 충돌했습니다</h2>
-      <p className="small">입력한 내용은 그대로 있습니다. 변경이 겹친 항목에서 남길 쪽을 고르세요.</p>
+      <p className="small">
+        입력한 내용은 그대로 있습니다. 겹친 항목마다 남길 버전을 고르세요. 나머지 변경은 유지됩니다.
+      </p>
       {orderConflict === null ? null : (
-        <fieldset>
+        <fieldset disabled={busy}>
           <legend>블록 순서가 서로 다르게 바뀌었습니다</legend>
           <div className="conflict-row">
             {(['mine', 'theirs'] as const).map((side) => (
@@ -86,51 +112,69 @@ export function ConflictPanel({
           </div>
         </fieldset>
       )}
-      {conflicts.map((conflict) => {
+      {conflicts.map((conflict, index) => {
         const myVersion = blockMarkdown(mineById.get(conflict.blockId));
         const current =
           conflict.current === null ? conflict.currentMarkdown : blockMarkdown(conflict.current);
         const choice = choices.get(conflict.blockId);
         return (
-          <div key={conflict.blockId} className="conflict-row">
-            <label className={`conflict-option${choice === 'mine' ? ' is-chosen' : ''}`}>
-              <input
-                type="radio"
-                name={`conflict-${conflict.blockId}`}
-                checked={choice === 'mine'}
-                onChange={() => choose(conflict.blockId, 'mine')}
-              />
-              <span className="conflict-label">내 버전</span>
-              <pre>{myVersion ?? '(내 쪽에서 삭제함)'}</pre>
-            </label>
-            <label className={`conflict-option${choice === 'theirs' ? ' is-chosen' : ''}`}>
-              <input
-                type="radio"
-                name={`conflict-${conflict.blockId}`}
-                checked={choice === 'theirs'}
-                onChange={() => choose(conflict.blockId, 'theirs')}
-              />
-              <span className="conflict-label">현재 버전</span>
-              <pre>{current ?? '(삭제됨)'}</pre>
-            </label>
-          </div>
+          <fieldset key={conflict.blockId} disabled={busy}>
+            <legend>변경이 겹친 블록 {index + 1}</legend>
+            <div className="conflict-row">
+              <label className={`conflict-option${choice === 'mine' ? ' is-chosen' : ''}`}>
+                <input
+                  type="radio"
+                  name={`conflict-${conflict.blockId}`}
+                  checked={choice === 'mine'}
+                  onChange={() => choose(conflict, 'mine')}
+                />
+                <span className="conflict-label">내 버전</span>
+                <pre>{myVersion ?? '(내 쪽에서 삭제함)'}</pre>
+              </label>
+              <label className={`conflict-option${choice === 'theirs' ? ' is-chosen' : ''}`}>
+                <input
+                  type="radio"
+                  name={`conflict-${conflict.blockId}`}
+                  checked={choice === 'theirs'}
+                  onChange={() => choose(conflict, 'theirs')}
+                />
+                <span className="conflict-label">현재 저장된 버전</span>
+                <pre>{current ?? '(삭제됨)'}</pre>
+              </label>
+            </div>
+          </fieldset>
         );
       })}
-      {error === null ? null : <p className="error-text">{errorMessage(error)}</p>}
+      {error === null ? null : (
+        <p role="alert" className="error-text">
+          {errorMessage(error)} 선택을 확인한 뒤 다시 저장하세요.
+        </p>
+      )}
       <div className="conflict-actions">
+        {(['mine', 'theirs'] as const).map((side) => (
+          <button
+            key={side}
+            type="button"
+            className="btn btn-small"
+            disabled={busy}
+            onClick={() => {
+              setSelection(
+                new Map(
+                  conflicts.map((conflict) => [
+                    conflict.blockId,
+                    { conflict, local: mineById.get(conflict.blockId), choice: side },
+                  ]),
+                ),
+              );
+              chooseOrder(side);
+            }}
+          >
+            {side === 'mine' ? '모두 내 버전으로' : '모두 현재 버전으로'}
+          </button>
+        ))}
         <button
           type="button"
-          className="btn btn-small"
-          onClick={() => {
-            setChoices(new Map(conflicts.map((conflict) => [conflict.blockId, 'theirs' as const])));
-            chooseOrder('theirs');
-          }}
-        >
-          모두 현재 버전으로
-        </button>
-        <button
-          type="button"
-          className="btn btn-small btn-primary"
+          className={complete ? 'btn btn-primary' : 'btn'}
           disabled={!complete || busy}
           onClick={() => {
             setBusy(true);

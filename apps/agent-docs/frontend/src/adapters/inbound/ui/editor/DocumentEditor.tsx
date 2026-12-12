@@ -29,6 +29,7 @@ import { errorMessage } from '../common/States';
 import { filterMentionLogins } from '../common/mentions';
 import { useDebouncedCallback } from '../hooks/useDebouncedCallback';
 import { hasMod } from '../hooks/useHotkey';
+import { useEditorUploads, type CheckedEditor } from './useEditorUploads';
 import { useTheme } from '../hooks/useTheme';
 import { BlockBehavior } from './behavior';
 import { clipboardMarkdown } from './clipboardMarkdown';
@@ -94,6 +95,8 @@ export type DocumentEditorHandle = {
    * callers that need saved content (anchors, trash) continue only on 'saved'.
    */
   readonly flushSave: () => Promise<SaveOutcome>;
+  readonly finishEditing: (save: () => Promise<boolean>) => Promise<boolean>;
+  readonly hasPendingUploads: () => boolean;
   /** Brings the content to `blocks`, e.g. the merge result after a save conflict. */
   readonly setBlocks: (blocks: readonly Block[]) => void;
   /** Viewport top of a thread's anchor, or null when it is not in the document. */
@@ -101,6 +104,7 @@ export type DocumentEditorHandle = {
   readonly blockTop: (blockId: string) => number | null;
   readonly scrollToThread: (threadId: string) => void;
   readonly scrollToBlock: (blockId: string) => void;
+  readonly resumeEditing: () => void;
   readonly commentOnSelection: () => void;
   /** An open drawing dialog holds something the server has not accepted (changed, saving, or kept while read-only). */
   readonly hasDrawingDraft: () => boolean;
@@ -133,6 +137,24 @@ type PendingUrlImport = {
   readonly documentId: string;
   readonly blockId: string | null;
 };
+
+// Continue a batch after an individual file fails, but stop if its editing context is gone.
+async function transferEach<T>(
+  items: readonly T[],
+  checked: CheckedEditor,
+  transfer: (item: T) => Promise<void>,
+): Promise<void> {
+  const errors: string[] = [];
+  for (const item of items) {
+    checked();
+    try {
+      await transfer(item);
+    } catch (error) {
+      errors.push(errorMessage(error));
+    }
+  }
+  if (errors.length > 0) throw new Error(errors.join(' '));
+}
 
 function isHtmlClipboardFile(file: File): boolean {
   const mime = file.type.split(';')[0]?.trim().toLowerCase() ?? '';
@@ -344,6 +366,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
   const latest = useRef(props);
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Editor | null>(null);
+  const uploads = useEditorUploads(editorRef, latest, session);
   const fileInput = useRef<HTMLInputElement>(null);
   const [store] = useState(() => new SuggestionStore());
   const [bridge] = useState(() => new EditorBridge());
@@ -360,43 +383,46 @@ export function DocumentEditor(props: DocumentEditorProps) {
   useEffect(() => {
     latest.current = props;
     bridge.sync(props, () => fileInput.current?.click());
-    bridge.setReplaceHtml(async (blockId, previousAsset, file) => {
-      const editor = editorRef.current;
-      if (editor === null || !editor.isEditable) throw new Error('편집할 수 없습니다.');
-      const draft = latest.current.onDraftChange !== undefined;
-      if (!draft) {
+    bridge.setReplaceHtml((blockId, previousAsset, file) =>
+      uploads.track(async (checked) => {
+        const editor = checked();
+        const draft = latest.current.onDraftChange !== undefined;
+        if (!draft) {
+          if ((await session.saveContent(savableBlocks(editor, session))) !== 'saved')
+            throw new Error('먼저 현재 입력을 저장해 주세요.');
+          await session.finalize();
+          if (session.getState().errorMessage !== null)
+            throw new Error('기존 입력 기록을 확정하지 못했습니다.');
+        }
+        checked();
+        const uploaded = await services.assets.upload(document.space.slug, {
+          name: file.name,
+          type: file.type || 'text/html',
+          size: file.size,
+          data: file,
+        });
+        if (!uploaded.ok) throw new Error(UPLOAD_ERROR_TEXT[uploaded.error]);
+        if (uploaded.value.mediaType !== 'text/html') throw new Error('HTML 파일을 선택해 주세요.');
+        checked();
+        const found = findBlock(editor.state.doc, blockId);
+        if (found === null || found.node.attrs.assetId !== previousAsset)
+          throw new Error('시안이 바뀌었습니다. 다시 읽어 주세요.');
+        const { node, pos: position } = found;
+        editor.view.dispatch(
+          editor.state.tr.setNodeMarkup(position, undefined, {
+            ...node.attrs,
+            assetId: uploaded.value.id,
+            caption: 'mockup',
+          }),
+        );
+        if (draft) return;
         if ((await session.saveContent(savableBlocks(editor, session))) !== 'saved')
-          throw new Error('먼저 현재 입력을 저장해 주세요.');
+          throw new Error('시안 변경을 저장하지 못했습니다.');
         await session.finalize();
         if (session.getState().errorMessage !== null)
-          throw new Error('기존 입력 기록을 확정하지 못했습니다.');
-      }
-      const uploaded = await services.assets.upload(document.space.slug, {
-        name: file.name,
-        type: file.type || 'text/html',
-        size: file.size,
-        data: file,
-      });
-      if (!uploaded.ok) throw new Error(UPLOAD_ERROR_TEXT[uploaded.error]);
-      if (uploaded.value.mediaType !== 'text/html') throw new Error('HTML 파일을 선택해 주세요.');
-      const found = findBlock(editor.state.doc, blockId);
-      if (found === null || found.node.attrs.assetId !== previousAsset)
-        throw new Error('시안이 바뀌었습니다. 다시 읽어 주세요.');
-      const { node, pos: position } = found;
-      editor.view.dispatch(
-        editor.state.tr.setNodeMarkup(position, undefined, {
-          ...node.attrs,
-          assetId: uploaded.value.id,
-          caption: 'mockup',
-        }),
-      );
-      if (draft) return;
-      if ((await session.saveContent(savableBlocks(editor, session))) !== 'saved')
-        throw new Error('시안 변경을 저장하지 못했습니다.');
-      await session.finalize();
-      if (session.getState().errorMessage !== null)
-        throw new Error(session.getState().errorMessage ?? '시안 기록을 확정하지 못했습니다.');
-    });
+          throw new Error(session.getState().errorMessage ?? '시안 기록을 확정하지 못했습니다.');
+      }),
+    );
     bridge.setDrawing(
       (request) => {
         const editor = editorRef.current;
@@ -522,6 +548,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
     setDrawing(null);
   };
 
+  const composing = useRef(false);
   const save = (): void => {
     const editor = editorRef.current;
     if (editor === null || editor.isDestroyed) return;
@@ -529,9 +556,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
   };
   const autosave = useDebouncedCallback(save, AUTOSAVE_DELAY_MS);
 
-  const insertAsset = (asset: Asset, at: number | null): void => {
-    const editor = editorRef.current;
-    if (editor === null) return;
+  const insertAsset = (editor: Editor, asset: Asset, at: number | null): void => {
     if (at !== null) editor.commands.setTextSelection(Math.min(at, editor.state.doc.content.size));
     if (isImageMediaType(asset.mediaType) || asset.mediaType === 'text/html') {
       insertBlock(editor, {
@@ -559,72 +584,46 @@ export function DocumentEditor(props: DocumentEditorProps) {
     }
   };
 
-  const uploadFiles = async (files: readonly File[], at: number | null): Promise<void> => {
-    for (const file of files) {
-      latest.current.onMessage(`${file.name} 올리는 중…`);
-      try {
+  const uploadFiles = (files: readonly File[], at: number | null) =>
+    uploads.track(async (checked) => {
+      await transferEach(files, checked, async (file) => {
+        latest.current.onMessage(`${file.name} 올리는 중…`);
         const result = await services.assets.upload(document.space.slug, {
           name: file.name,
           type: file.type || (isHtmlClipboardFile(file) ? 'text/html' : ''),
           size: file.size,
           data: file,
         });
-        if (result.ok) insertAsset(result.value, at);
-        else latest.current.onMessage(UPLOAD_ERROR_TEXT[result.error]);
-      } catch (error) {
-        latest.current.onMessage(errorMessage(error));
+        if (!result.ok) throw new Error(UPLOAD_ERROR_TEXT[result.error]);
+        insertAsset(checked(), result.value, at);
+      });
+    });
+
+  const importPendingUrl = (pending: PendingUrlImport) =>
+    uploads.track(async (checked) => {
+      if (pending.documentId !== latest.current.document.id) return;
+      setImportingUrl(true);
+      try {
+        checked();
+        const asset = await services.assets.importUrl(document.space.slug, pending.url);
+        const editor = checked();
+        if (!replacePastedUrlParagraph(editor, pending.blockId, pending.url, asset))
+          insertAsset(editor, asset, null);
+      } finally {
+        setPendingUrlImport(null);
+        setImportingUrl(false);
       }
-    }
-  };
+    });
 
-  const importImage = async (url: string): Promise<void> => {
-    try {
-      insertAsset(await services.assets.importUrl(document.space.slug, url), null);
-    } catch (error) {
-      latest.current.onMessage(errorMessage(error));
-    }
-  };
-
-  const importPendingUrl = async (pending: PendingUrlImport): Promise<void> => {
-    const startEditor = editorRef.current;
-    if (
-      startEditor === null ||
-      startEditor.isDestroyed ||
-      !startEditor.isEditable ||
-      !session.isWritable() ||
-      latest.current.document.id !== pending.documentId
-    ) {
-      setPendingUrlImport(null);
-      return;
-    }
-    setImportingUrl(true);
-    try {
-      const asset = await services.assets.importUrl(document.space.slug, pending.url);
-      setPendingUrlImport(null);
-      const current = editorRef.current;
-      if (
-        current === null ||
-        current !== startEditor ||
-        current.isDestroyed ||
-        !current.isEditable ||
-        !session.isWritable() ||
-        latest.current.document.id !== pending.documentId
-      ) {
-        return;
-      }
-      if (!replacePastedUrlParagraph(current, pending.blockId, pending.url, asset)) insertAsset(asset, null);
-    } catch (error) {
-      setPendingUrlImport(null);
-      if (latest.current.document.id === pending.documentId) latest.current.onMessage(errorMessage(error));
-    } finally {
-      setImportingUrl(false);
-    }
-  };
-
-  // One at a time, so the images land in page order after the pasted text.
-  const importImages = async (urls: readonly string[]): Promise<void> => {
-    for (const url of urls) await importImage(url);
-  };
+  const importImages = (urls: readonly string[], afterPaste = false) =>
+    uploads.track(async (checked) => {
+      // Register before deferring, so even a finish in the paste event waits for these requests.
+      if (afterPaste) await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+      await transferEach(urls, checked, async (url) => {
+        const asset = await services.assets.importUrl(document.space.slug, url);
+        insertAsset(checked(), asset, null);
+      });
+    });
 
   const follow = (href: string | null): void => {
     if (href === null) return;
@@ -662,13 +661,20 @@ export function DocumentEditor(props: DocumentEditorProps) {
       content: initialContent,
       editable,
       editorProps: {
-        attributes: { class: 'doc-editor', 'aria-label': '문서 본문', spellcheck: 'true' },
+        attributes: {
+          class: 'doc-editor',
+          'aria-label': '문서 본문',
+          'aria-multiline': 'true',
+          tabindex: '0',
+          spellcheck: 'true',
+        },
         clipboardTextSerializer: (slice) =>
           clipboardMarkdown(
             slice,
             (assetId) => new URL(services.assets.contentUrl(assetId), window.location.href).href,
           ),
         handleKeyDown: (_view, event) => {
+          if (event.isComposing) return false;
           if (!latest.current.onDraftChange && hasMod(event) && event.altKey && event.code === 'KeyM') {
             requestComment(latest.current.reanchoring);
             return true;
@@ -676,6 +682,16 @@ export function DocumentEditor(props: DocumentEditorProps) {
           return false;
         },
         handleDOMEvents: {
+          compositionstart: () => {
+            composing.current = true;
+            autosave.cancel();
+            return false;
+          },
+          compositionend: () => {
+            composing.current = false;
+            if (!latest.current.onDraftChange && session.getState().status !== 'saved') autosave.call();
+            return false;
+          },
           copy: (view) => {
             if (!view.editable) selectionFromDom(view);
             return false;
@@ -689,7 +705,11 @@ export function DocumentEditor(props: DocumentEditorProps) {
             }
             const mark = target.closest('[data-thread-id]');
             const threadId = mark?.getAttribute('data-thread-id');
-            if (threadId !== null && threadId !== undefined) latest.current.onActivateThread(threadId);
+            if (threadId !== null && threadId !== undefined) {
+              // Closing the drawer should return to the same editor and selection, even for a read-only cell.
+              view.dom.focus({ preventScroll: true });
+              latest.current.onActivateThread(threadId);
+            }
             return false;
           },
           mouseup: (view) => {
@@ -711,7 +731,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
           const text = event.clipboardData?.getData('text/plain') ?? '';
           if (isExternalImageUrl(text)) {
             setPendingUrlImport(null);
-            void importImage(text.trim());
+            void importImages([text.trim()]);
             return true;
           }
           if (pasteStructuredText(view, event)) {
@@ -722,7 +742,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
           const images = pastedImageUrls(event.clipboardData?.getData('text/html') ?? '');
           if (images.length > 0) {
             setPendingUrlImport(null);
-            setTimeout(() => void importImages(images), 0);
+            void importImages(images, true);
             return false;
           }
           const url = standaloneHttpUrl(text);
@@ -754,7 +774,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
         }
         if (transaction.getMeta(DRAWING_APPLY_META) !== true) latest.current.onInput?.();
         session.markEdited(savableBlocks(editor, session));
-        autosave.call();
+        if (!composing.current) autosave.call();
         latest.current.onContentChange();
       },
     },
@@ -763,6 +783,9 @@ export function DocumentEditor(props: DocumentEditorProps) {
 
   useEffect(() => {
     editorRef.current = editor;
+    return () => {
+      editorRef.current = null;
+    };
   }, [editor]);
 
   useEffect(() => {
@@ -771,7 +794,8 @@ export function DocumentEditor(props: DocumentEditorProps) {
   }, [editor, bridge, props.github]);
 
   useEffect(() => {
-    if (editor.isEditable !== editable) editor.setEditable(editable);
+    editor.view.dom.setAttribute('aria-readonly', String(!editable));
+    if (editor.isEditable !== editable) editor.setEditable(editable, false);
   }, [editor, editable]);
 
   const activePendingUrl =
@@ -825,6 +849,8 @@ export function DocumentEditor(props: DocumentEditorProps) {
     const topOf = (element: HTMLElement | null): number | null =>
       element === null ? null : element.getBoundingClientRect().top;
     return {
+      finishEditing: uploads.finish,
+      hasPendingUploads: uploads.hasPending,
       flushSave: () => {
         autosave.cancel();
         if (latest.current.onDraftChange) {
@@ -846,13 +872,21 @@ export function DocumentEditor(props: DocumentEditorProps) {
           block: 'center',
           behavior: 'smooth',
         }),
+      resumeEditing: () => {
+        if (!editor.isDestroyed && editor.isEditable && session.isWritable()) editor.view.focus();
+      },
       commentOnSelection: () => requestComment(false),
       hasDrawingDraft: () => drawingDraft.current,
     };
-  }, [editor, session, autosave]);
+  }, [editor, session, autosave, uploads]);
 
   return (
     <div className="editor-shell" ref={containerRef}>
+      {uploads.problem && (
+        <div className="error-box" role="alert">
+          {uploads.problem} 첨부할 파일이나 주소를 확인하고 다시 시도하세요.
+        </div>
+      )}
       {activePendingUrl !== null ? (
         <div className="editor-paste-import" role="status">
           <span className="editor-paste-import-text">

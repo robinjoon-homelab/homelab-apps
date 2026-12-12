@@ -1,148 +1,831 @@
-/* 공개 블로그 화면과 관리 화면이 함께 쓰는 앱 전용 스타일. 색은 키트 토큰(--ui-*)과 theme.css의 --blog-*만 쓴다. */
+/* 공개 화면의 색과 서체는 앱에서 정하고, 본문의 폭·밀도·색 모드는 저장된 표현 프로필을 따른다. */
+body.blog-public,
+.blog-public .notion-page,
+.ui-main .nb-preview {
+    background: var(--hl-paper);
+    color: var(--hl-ink);
+    font-family: var(--ui-font-sans);
+}
+
+.blog-public .notion-page {
+    padding: 0 var(--blog-gutter) 64px;
+    min-block-size: 100vh;
+    overflow-wrap: anywhere;
+}
+
+.blog-public
+    .notion-page
+    > :where(
+        .nb-masthead,
+        .nb-index,
+        .nb-site-description,
+        .nb-landscape,
+        .nb-feature,
+        .notion-page-footer,
+        .ui-notice
+    ) {
+    width: min(100%, var(--blog-width));
+    margin-inline: auto;
+}
+
+.notion-page a {
+    color: var(--hl-action);
+    text-underline-offset: 0.22em;
+}
+
+.notion-page :focus-visible {
+    outline: var(--hl-focus-width) solid var(--ui-focus);
+    outline-offset: var(--hl-focus-offset);
+}
+
 .nb-muted {
     color: var(--ui-text-muted);
 }
 
-.nb-small {
-    font-size: 12px;
+.nb-small,
+.nb-count {
+    font-size: var(--hl-label-size);
+    font-variant-numeric: tabular-nums;
 }
 
-.nb-button {
+.nb-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* 머리글과 실제 사이트 이름 */
+.notion-page-header {
+    padding-block: 32px 16px;
+}
+
+.notion-page-footer {
+    display: grid;
+    gap: 24px;
+    margin-top: 48px;
+}
+
+.notion-page-footer > a {
+    justify-self: start;
+    font-size: 0.875rem;
+}
+
+.nb-masthead {
+    position: relative;
+}
+
+.nb-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 84px;
+    padding-block: 12px;
+    border-bottom: 1px solid var(--ui-line);
+}
+
+.nb-masthead:has(.nb-search) .nb-topbar {
+    padding-inline-end: 60px;
+}
+
+.notion-page .nb-wordmark {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    padding: 5px 10px;
-    border: 1px solid var(--ui-line);
-    border-radius: 4px;
-    background: var(--ui-surface);
+    gap: 9px;
+    min-width: 0;
+    min-height: 44px;
     color: inherit;
-    font: inherit;
+    font-family: var(--ui-font-blog-brand);
+    font-size: 1.9375rem;
+    font-weight: 700;
+    letter-spacing: -0.063em;
+    line-height: 1.1;
     text-decoration: none;
+    word-break: keep-all;
+}
+
+.nb-bird {
+    flex: none;
+}
+
+.nb-bird .nb-wing {
+    fill: var(--blog-wing);
+}
+
+.nb-bird circle {
+    fill: var(--hl-paper);
+}
+
+.nb-category-nav,
+.nb-home-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px 22px;
+}
+
+.nb-home-tabs {
+    flex: none;
+}
+
+.nb-filter,
+.notion-page .nb-filter {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    min-height: 40px;
+    gap: 6px;
+    font-size: var(--hl-ui-size);
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--ui-text-muted);
+    word-break: keep-all;
+}
+
+.ui-main .nb-filter {
+    padding: 4px 8px;
+}
+
+.ui-main .ui-button {
+    white-space: normal;
+    text-align: center;
+}
+
+.nb-filter[aria-current],
+.notion-page .nb-filter[aria-current],
+.nb-filter:hover,
+.notion-page .nb-filter:hover {
+    color: var(--ui-accent);
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 7px;
+}
+
+.notion-page .nb-home-tabs [aria-current] {
+    color: inherit;
+}
+
+.nb-count {
+    color: var(--ui-text-muted);
+    font-weight: 400;
+}
+
+.ui-main :where(details) > summary {
     cursor: pointer;
 }
 
-.nb-button:hover {
-    background: var(--ui-hover);
-}
-
-.nb-filter {
-    padding: 4px 9px;
-    border-radius: 4px;
-    font-size: 13px;
-    text-decoration: none;
+.nb-search > summary {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    inset: 20px 0 auto auto;
+    width: 44px;
+    height: 44px;
+    cursor: pointer;
     color: var(--ui-text-muted);
+    border-radius: var(--ui-radius);
+    list-style: none;
 }
 
-.nb-filter[aria-current="true"] {
-    background: var(--ui-hover);
-    color: var(--ui-text);
+.nb-search > summary::-webkit-details-marker {
+    display: none;
 }
 
-.nb-search {
+.nb-home-search {
     display: flex;
-    gap: 6px;
+    gap: 8px;
+    margin-top: 24px;
 }
 
-.nb-search input {
+.nb-home-search input {
+    flex: 1;
     min-width: 0;
-    padding: 5px 8px;
-    border: 1px solid var(--ui-line);
-    border-radius: 4px;
     background: var(--ui-surface);
+    border-color: var(--ui-edge);
+}
+
+.notion-page .nb-site-description,
+.blog-public .ui-notice {
+    margin-top: 24px;
+}
+
+.notion-page .nb-site-description {
+    color: var(--ui-text-muted);
+    margin-bottom: 0;
+}
+
+/* 표지가 없는 첫쪽은 사이트 삽화를 한 번만 쓴다. */
+.nb-landscape {
+    display: block;
+    aspect-ratio: 2.32;
+    height: auto;
+    margin-block: clamp(24px, 2.5vw, 32px);
+    object-fit: cover;
+    object-position: 50% 22%;
+    border-radius: 3px;
+}
+
+.nb-masthead:has(.nb-search[open]) ~ .nb-landscape {
+    display: none;
+}
+
+/* 글 목록과 관리자 설정 미리보기 */
+.nb-index {
+    margin-top: clamp(28px, 2.5vw, 32px);
+}
+
+.blog-public
+    .notion-page:not(.notion-content-width-wide):has(.nb-landscape)
+    > :where(.nb-masthead, .nb-index, .nb-site-description, .nb-landscape, .notion-page-footer) {
+    max-width: 944px;
+}
+
+.nb-list-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    align-items: center;
+    border-bottom: 2px solid;
+    padding-bottom: 12px;
+    font-size: var(--hl-ui-size);
+}
+
+.ui-panel h2,
+.nb-summary-title {
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.notion-page .nb-list-bar h1 {
+    margin: 0;
+    font-size: var(--hl-section-size);
+    line-height: var(--hl-section-leading);
     color: inherit;
-    font: inherit;
+}
+
+.nb-category-nav {
+    margin-inline-start: auto;
+    flex-wrap: wrap;
+}
+
+.nb-home-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.nb-home-list,
+.notion-page .nb-home-list,
+.notion-page .nb-series-grid,
+.notion-page .nb-series-posts {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.nb-home-post,
+.nb-series-post,
+.nb-series-card > a {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    padding: 26px 0;
+    margin: 0;
+    border-bottom: 1px solid var(--ui-line);
+    min-width: 0;
+}
+
+.nb-post-body,
+.nb-series-card-body {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .nb-post-title {
-    font-weight: 500;
-    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.035em;
+    word-break: keep-all;
+    line-height: 1.45;
+}
+
+.nb-post-title,
+.notion-page .nb-post-title,
+.nb-series-card > a {
+    color: inherit;
     text-decoration: none;
 }
 
-.nb-post-title:hover {
+.notion-page .nb-post-title {
+    font-size: clamp(1.125rem, 1.86vw, 1.4375rem);
+}
+
+.nb-post-title:hover,
+.nb-series-card :where(a:hover) .nb-post-title,
+.notion-page .nb-post-title:hover {
+    color: var(--ui-accent);
     text-decoration: underline;
     text-underline-offset: 4px;
 }
 
-.nb-post-summary {
+.nb-post-summary,
+.notion-page .nb-post-summary {
+    display: block;
     color: var(--ui-text-muted);
-    font-size: 12px;
-    margin-top: 4px;
+    font-size: 0.9375rem;
+    margin: 5px 0 0;
+}
+
+.nb-post-meta,
+.notion-page .nb-post-meta {
+    display: flex;
+    align-items: center;
+    gap: 4px 12px;
+    flex-wrap: wrap;
+    margin: 12px 0 0;
+    color: var(--ui-text-muted);
+    font-size: var(--hl-label-size);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.54;
+}
+
+.nb-badge,
+.notion-page .nb-category-badge {
+    color: var(--ui-accent);
+    font-weight: 650;
+    text-decoration: none;
+}
+
+.notion-page .nb-category-badge:hover {
+    text-decoration: underline;
+}
+
+.nb-post-thumb {
+    flex: none;
+    display: block;
+    width: clamp(96px, 14vw, 164px);
+    aspect-ratio: 48 / 31;
+    border-radius: 3px;
+    overflow: hidden;
+    background: var(--hl-surface);
+}
+
+.nb-post-thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.nb-home-thumbnails .nb-post-thumb,
+.nb-series-card .nb-post-thumb {
+    order: 1;
+}
+
+.nb-home-plain .nb-post-thumb {
+    display: none;
+}
+
+.nb-home-list.nb-home-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+    gap: 0 28px;
+}
+
+.nb-home-cards .nb-home-post {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+}
+
+.nb-home-cards .nb-post-thumb {
+    width: 100%;
+}
+
+.nb-feature {
+    display: flex;
+    align-items: center;
+    gap: 5%;
+    padding-block: clamp(34px, 4.2vw, 58px) 16px;
+}
+
+.nb-feature .nb-post-thumb {
+    width: 52.25%;
+}
+
+.nb-feature .nb-post-body {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: 16px;
+}
+
+.nb-feature .nb-post-body .nb-post-title {
+    font-size: clamp(1.75rem, 3.65vw, 3rem);
+    font-weight: var(--hl-feature-weight);
+    line-height: var(--hl-feature-leading);
+    letter-spacing: -0.06em;
+    text-wrap: pretty;
+}
+
+.nb-feature .nb-post-body .nb-post-summary {
+    max-width: 26em;
+    margin: 0;
+    font-size: clamp(0.9375rem, 1.44vw, 1.125rem);
+    line-height: 1.78;
+    word-break: keep-all;
+}
+
+.nb-feature .nb-post-body .nb-post-meta {
+    margin: 0;
+    order: -1;
+}
+
+.nb-pager,
+.nb-empty-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-top: 24px;
+    color: var(--ui-text-muted);
+    font-size: 0.875rem;
+}
+
+.nb-pager > a {
+    padding-block: 12px;
+}
+
+.nb-empty {
+    padding-block: 48px;
+    text-align: center;
+}
+
+.notion-page .nb-empty h2 {
+    margin: 0 0 20px;
+    font-size: 1.25rem;
+    word-break: keep-all;
+}
+
+.notion-page .nb-empty .ui-button {
+    text-decoration: none;
+    color: var(--ui-text);
+}
+
+/* 시리즈와 본문 */
+.nb-series,
+.notion-page .nb-article {
+    width: min(100%, var(--hl-measure-blog-fallback));
+    margin: 40px auto;
+}
+
+.notion-page .nb-series .notion-title,
+.notion-page .nb-article .notion-title {
+    color: inherit;
+    margin-block: 24px 16px;
+    line-height: 1.25;
+    letter-spacing: -0.052em;
+    word-break: var(--hl-title-break);
+    text-wrap: pretty;
+    font-size: clamp(1.9375rem, 4vw, 2.75rem);
+}
+
+.notion-page .nb-series-grid,
+.notion-page .nb-series-posts {
+    border-top: 1px solid;
+    margin-top: 32px;
+}
+
+.nb-series-card-body {
+    display: grid;
+    gap: 4px;
+}
+
+.nb-series-post {
+    align-items: baseline;
+}
+
+.nb-series-ordinal {
+    min-width: 2ch;
+    font-size: 0.9375rem;
+    color: var(--ui-accent);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+}
+
+.nb-series-toc {
+    margin: 24px 0;
+    padding-block: 12px;
+    border-block: 1px solid var(--ui-line);
+    font-size: 0.9375rem;
+}
+
+.nb-series-toc summary {
+    cursor: pointer;
+    line-height: 2;
+}
+
+.nb-search[open] > summary,
+.nb-search > summary:hover {
+    color: var(--ui-accent);
+    background: var(--ui-hover);
+}
+
+.nb-series-toc .nb-count {
+    margin-left: 8px;
+}
+
+.nb-series-toc li {
+    padding-block: 4px;
+}
+
+.nb-series-toc li[aria-current="page"] {
+    font-weight: 700;
+}
+
+.nb-series-pager {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    margin-top: 40px;
+    padding-top: 20px;
+    border-top: 1px solid var(--ui-line);
+}
+
+.nb-series-pager > a {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+    font-weight: 600;
+    text-decoration: none;
+    word-break: keep-all;
+}
+
+.nb-series-pager > a:hover {
+    text-decoration: underline;
+}
+
+.nb-series-next {
+    grid-column: 2;
+    text-align: end;
+}
+
+.notion-page .nb-article {
+    font-size: var(--hl-reading-size);
+    line-height: var(--hl-reading-leading);
+    overflow-wrap: var(--hl-overflow-wrap);
+}
+
+.notion-page .nb-article .notion-title {
+    font-family: var(--ui-font-serif);
+}
+
+.nb-article .notion-paragraph {
+    margin-bottom: 1.1em;
+    word-break: var(--hl-prose-break);
+    line-break: var(--hl-prose-line-break);
+}
+
+.nb-article .notion-quote {
+    border-inline-start: 3px solid var(--ui-accent);
+    padding-inline-start: 20px;
+}
+
+.notion-page .nb-article .nb-post-meta {
+    margin-bottom: 26px;
+}
+
+.notion-page .nb-article .nb-intro {
+    color: var(--ui-text-muted);
+    margin-block: 28px;
+    font-size: 1.1em;
+}
+
+.notion-density-compact .nb-article {
+    line-height: 1.5;
+}
+
+.notion-density-compact .nb-article .notion-paragraph {
+    margin-bottom: var(--notion-block-space, 0.3rem);
+}
+
+.notion-page.notion-content-width-standard .nb-article {
+    inline-size: min(100%, var(--hl-measure-blog-fallback));
+}
+
+@supports (width: 1ic) {
+    .notion-page.notion-content-width-standard .nb-article {
+        inline-size: min(100%, var(--hl-measure-blog), var(--hl-measure-blog-fallback));
+    }
+}
+
+.notion-page.notion-content-width-wide
+    > :where(
+        .nb-masthead,
+        .nb-index,
+        .nb-site-description,
+        .nb-landscape,
+        .nb-feature,
+        .notion-page-footer,
+        .ui-notice,
+        .nb-series,
+        .nb-article
+    ) {
+    inline-size: min(100%, var(--notion-wide-content-width, 1120px));
+}
+
+.nb-cover {
+    display: block;
+    width: 100%;
+    max-height: 350px;
+    border-radius: 3px;
+    object-fit: cover;
+}
+
+@media (width > 650px) {
+    .nb-home-list:not(.nb-home-cards, :has(.nb-post-summary, .nb-post-thumb, .nb-category-badge)) .nb-post-body {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: baseline;
+        column-gap: 24px;
+    }
+
+    .nb-home-list:not(.nb-home-cards, :has(.nb-post-summary, .nb-post-thumb, .nb-category-badge)) .nb-post-meta {
+        margin: 0;
+    }
+}
+
+@media (width <= 650px) {
+    .nb-topbar {
+        min-height: 68px;
+        gap: 8px;
+    }
+
+    .nb-masthead:has(.nb-search) .nb-topbar {
+        padding-inline-end: 48px;
+    }
+
+    .nb-home-tabs,
+    .nb-category-nav {
+        column-gap: 12px;
+    }
+
+    .nb-home-tabs .nb-filter {
+        min-width: 36px;
+        justify-content: center;
+    }
+
+    .nb-search > summary {
+        inset-block-start: 12px;
+    }
+
+    .notion-page .nb-wordmark {
+        gap: 5px;
+        font-size: 1.5rem;
+    }
+
+    .nb-bird {
+        width: 26px;
+        height: auto;
+    }
+
+    .nb-landscape {
+        aspect-ratio: 1.96;
+        object-position: 50% 55%;
+    }
+
+    .nb-list-bar {
+        padding-bottom: 8px;
+    }
+
+    .notion-page .nb-list-bar h1 {
+        font-size: 1.125rem;
+    }
+
+    .nb-home-post,
+    .nb-series-card > a,
+    .nb-series-post {
+        gap: 12px;
+        padding-block: 20px;
+    }
+
+    .notion-page .nb-post-title {
+        font-size: 1.0625rem;
+    }
+
+    .notion-page .nb-post-summary {
+        font-size: 0.875rem;
+    }
+
+    .nb-post-thumb {
+        width: 25%;
+    }
+
+    .nb-feature {
+        flex-direction: column-reverse;
+        align-items: stretch;
+        gap: 20px;
+        padding-block: 24px 8px;
+    }
+
+    .nb-feature .nb-post-thumb {
+        width: 100%;
+        aspect-ratio: 1.96;
+    }
+
+    .nb-feature .nb-post-body {
+        gap: 10px;
+    }
+
+    .nb-feature .nb-post-body .nb-post-title {
+        font-size: clamp(1.625rem, 7.4vw, 2.25rem);
+    }
+
+    .nb-series,
+    .notion-page .nb-article {
+        margin-block: 24px;
+    }
+
+    .nb-series-pager {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .nb-series-next {
+        grid-column: 1;
+    }
+}
+
+@media (width <= 430px) {
+    .nb-landscape,
+    .nb-feature .nb-post-thumb {
+        aspect-ratio: 1.69;
+    }
+
+    .nb-home-thumbnails .nb-home-post,
+    .nb-series-card > a {
+        align-items: flex-start;
+    }
+}
+
+/* 미리보기에서 뒤늦게 로드되는 구 표현 자산의 body 색이 관리 영역까지 바뀌지 않게 한다. */
+.ui-shell:has(.nb-preview) {
+    background: var(--ui-bg);
+    color: var(--ui-text);
+}
+
+.ui-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    letter-spacing: -0.035em;
+}
+
+.ui-brand .nb-bird {
+    width: 26px;
+    height: auto;
+}
+
+.ui-main {
+    overflow-wrap: anywhere;
+}
+
+.ui-main .ui-page-head h1,
+.ui-main .nb-page-title {
+    font-size: clamp(1.5rem, 3vw, var(--hl-heading-size));
+    letter-spacing: -0.04em;
+    font-weight: 700;
+    line-height: 1.33;
+    word-break: keep-all;
+}
+
+.nb-lead {
+    max-width: 72ch;
+    margin-top: 8px;
+}
+
+.ui-main .nb-lead,
+.ui-table :where(.nb-post-summary) {
+    font-size: var(--hl-ui-size);
+    line-height: 1.6;
 }
 
 .nb-status-stack {
     display: flex;
     flex-wrap: wrap;
-    gap: 5px;
-}
-
-.nb-badge {
-    display: inline-block;
-    padding: 1px 6px;
-    border-radius: 3px;
-    font-size: 11px;
-    background: var(--ui-hover);
-    color: var(--ui-text-muted);
-}
-
-.nb-notice {
-    margin: 0 0 18px;
-    padding: 10px 12px;
-    border-radius: 4px;
-    background: var(--ui-hover);
-    font-size: 13px;
-}
-
-.nb-notice-error {
-    background: var(--ui-warning-bg);
-    color: var(--ui-warning-text);
-}
-
-.nb-empty {
-    padding: 23px 0;
-    color: var(--ui-text-muted);
-}
-
-.nb-empty h2 {
-    font-size: 18px;
-    font-weight: 500;
-    margin-bottom: 8px;
-    color: var(--ui-text);
-}
-
-.nb-pager {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-top: 18px;
-    font-size: 12px;
-    color: var(--ui-text-muted);
-}
-
-.nb-home-post {
-    border-top: 1px solid var(--ui-line);
-    padding: 15px 0;
-}
-
-.nb-home-post:last-of-type {
-    border-bottom: 1px solid var(--ui-line);
-}
-
-.nb-home-post .nb-post-title {
-    font-size: 16px;
-}
-
-.nb-home-post .nb-post-summary {
-    margin: 5px 0 6px;
+    gap: 4px;
 }
 
 .nb-property {
     display: grid;
     grid-template-columns: 90px minmax(0, 1fr);
-    gap: 13px;
+    gap: 12px;
     padding: 6px 0;
-    font-size: 12px;
+    font-size: 0.875rem;
     overflow-wrap: anywhere;
 }
 
@@ -150,125 +833,40 @@
     color: var(--ui-text-muted);
 }
 
-/* 홈 목록 모양(공개 홈과 관리자 미리보기가 함께 쓴다). */
-
-.nb-home-list,
-.nb-home-list * {
-    box-sizing: border-box;
-}
-
-.nb-home-list {
-    list-style: none;
-    margin: 18px 0 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-}
-
-.nb-home-list > .nb-home-post {
+.ui-main .nb-preview.notion-page {
     margin: 0;
-    padding-inline-start: 0;
-    min-width: 0;
+    padding: 0 clamp(12px, 2vw, 24px);
+    border-radius: var(--ui-radius);
+    max-width: none;
+    min-block-size: 0;
 }
 
-.nb-home-list .nb-post-body {
-    min-width: 0;
-    overflow-wrap: anywhere;
+.nb-preview-box .nb-home-post {
+    padding-block: 16px;
+    gap: 12px;
 }
 
-.nb-home-list .nb-post-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 6px;
-    margin: 0;
+.nb-preview-box .nb-sample-cover {
+    display: grid;
+    place-items: center;
+    color: var(--ui-text-muted);
+    font-size: 0.875rem;
 }
 
-.nb-home-list .nb-post-thumb {
-    display: block;
-    aspect-ratio: 16 / 9;
-    overflow: hidden;
-    border-radius: 4px;
-    background: var(--ui-hover);
-}
-
-.nb-review-cover img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-
-.nb-home-list .nb-post-thumb img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    margin: 0;
-}
-
-.nb-home-plain .nb-post-thumb {
+.nb-preview-box .nb-home-plain .nb-sample-cover {
     display: none;
 }
 
-.nb-home-thumbnails > .nb-home-post {
-    display: grid;
-    grid-template-columns: 160px minmax(0, 1fr);
-    gap: 16px;
-    align-items: start;
+.nb-preview-box .nb-home-thumbnails .nb-post-thumb {
+    width: min(25%, 120px);
 }
 
-.nb-home-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 16px;
+.nb-preview-box .nb-home-cards {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
 }
 
-.nb-home-cards > .nb-home-post {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding: 0 0 14px;
-    border: 1px solid var(--ui-line);
-    border-radius: 6px;
-    overflow: hidden;
-}
-
-.nb-home-cards > .nb-home-post:last-of-type {
-    border-bottom: 1px solid var(--ui-line);
-}
-
-.nb-home-cards .nb-post-thumb {
-    border-radius: 0;
-}
-
-.nb-home-cards .nb-post-body {
-    padding: 0 14px;
-}
-
-.nb-category-badge {
-    text-decoration: none;
-}
-
-.nb-category-badge:hover {
-    background: var(--blog-hover-strong);
-}
-
-.nb-category-nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin-top: 16px;
-}
-
-.nb-category-nav .nb-filter[aria-current="true"] {
-    background: var(--ui-hover);
-    color: var(--ui-text);
-}
-
-.nb-count {
-    color: var(--ui-text-muted);
-    font-size: 11px;
+.nb-preview-box .nb-post-meta:not(:has(> span:not([hidden]))) {
+    display: none;
 }
 
 .nb-sample-1 {
@@ -306,12 +904,12 @@
     border: 0;
     min-width: 0;
     display: grid;
-    gap: 6px;
+    gap: 8px;
 }
 
 .nb-fieldset legend {
     padding: 0;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
     font-weight: 600;
 }
 
@@ -329,6 +927,7 @@
 }
 
 .nb-choice input {
+    accent-color: var(--ui-accent);
     margin: 4px 0 0;
     flex: none;
 }
@@ -386,11 +985,6 @@
     min-width: 0;
 }
 
-.nb-lead {
-    max-width: 72ch;
-    margin-top: 8px;
-}
-
 .nb-spread {
     justify-content: space-between;
 }
@@ -413,18 +1007,6 @@
     padding: 16px;
 }
 
-.ui-panel h2,
-.nb-summary-title {
-    font-size: 16px;
-    font-weight: 700;
-}
-
-.nb-page-title {
-    font-size: 24px;
-    font-weight: 700;
-    line-height: 1.3;
-}
-
 @media (width <= 900px) {
     .nb-editor {
         grid-template-columns: minmax(0, 1fr);
@@ -437,11 +1019,6 @@
         gap: 10px;
     }
 
-    .nb-home-thumbnails > .nb-home-post {
-        grid-template-columns: 104px minmax(0, 1fr);
-        gap: 12px;
-    }
-
     .nb-field-narrow {
         width: 100%;
     }
@@ -452,9 +1029,11 @@
 }
 
 @media (pointer: coarse) {
-    .nb-button,
-    .ui-main .ui-button,
-    .ui-main .nb-filter {
+    .nb-filter,
+    .ui-button,
+    .nb-home-search .ui-input,
+    .notion-page .nb-filter,
+    .nb-series-toc summary {
         min-height: 44px;
     }
 
@@ -464,294 +1043,9 @@
     }
 
     .nb-category-nav .nb-filter {
-        padding: 10px 12px;
+        min-width: 44px;
+        justify-content: center;
     }
-}
-
-/* 공개 페이지와 미리보기. */
-
-.notion-page .nb-post-list {
-    list-style: none;
-    margin: 18px 0 0;
-    padding: 0;
-}
-
-.notion-page .nb-post-list > li {
-    margin: 0;
-    padding-inline-start: 0;
-}
-
-.nb-home-tabs .nb-filter {
-    border-radius: 4px 4px 0 0;
-    text-decoration: none;
-}
-
-.notion-page .nb-post-title,
-.notion-page .nb-category-nav .nb-filter,
-.notion-page .nb-category-badge {
-    color: inherit;
-    text-decoration: none;
-}
-
-.notion-page .nb-post-title:hover {
-    text-decoration: underline;
-}
-
-.nb-cover {
-    display: block;
-    width: 100%;
-    max-height: 240px;
-    object-fit: cover;
-    margin-bottom: 20px;
-}
-
-.nb-properties {
-    margin: 0 0 18px;
-}
-
-.nb-property > * {
-    min-width: 0;
-}
-
-.nb-preview.notion-page {
-    margin: 0;
-    padding: 0;
-    max-width: none;
-}
-
-.nb-property a,
-.nb-property span {
-    overflow-wrap: anywhere;
-}
-
-/* 내 블로그 홈 탭, 태그 탐색 2열, 검색. */
-
-.nb-visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
-}
-
-.nb-home-tabs {
-    display: flex;
-    gap: 4px;
-    margin-top: 18px;
-    border-bottom: 1px solid var(--ui-line);
-}
-
-.notion-page .nb-home-tabs .nb-filter {
-    color: var(--ui-text-muted);
-    text-decoration: none;
-}
-
-.notion-page .nb-home-tabs .nb-filter[aria-current="page"] {
-    background: var(--ui-hover);
-    color: var(--ui-text);
-}
-
-.nb-home-layout {
-    display: grid;
-    grid-template-columns: 180px minmax(0, 1fr);
-    gap: 28px;
-    align-items: start;
-    margin-top: 8px;
-}
-
-.nb-home-layout.nb-home-layout-single {
-    grid-template-columns: minmax(0, 1fr);
-}
-
-.nb-home-main {
-    min-width: 0;
-}
-
-.nb-tag-nav {
-    flex-direction: column;
-    align-items: stretch;
-    margin-top: 16px;
-}
-
-.nb-home-search {
-    margin-top: 16px;
-}
-
-.nb-home-search input[type="search"] {
-    flex: 1 1 auto;
-}
-
-.nb-home-main .nb-notice {
-    margin-top: 12px;
-}
-
-.nb-empty-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 12px;
-}
-
-.notion-page .nb-empty-actions .nb-button {
-    text-decoration: none;
-}
-
-/* 공개 시리즈 목록, 시리즈 안의 순서 목록, 글 안의 목차와 이전·다음. */
-
-.nb-series-grid {
-    list-style: none;
-    margin: 18px 0 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 16px;
-}
-
-.nb-series-card {
-    margin: 0;
-    padding: 0;
-    border: 1px solid var(--ui-line);
-    border-radius: 6px;
-    overflow: hidden;
-}
-
-.nb-series-pager a {
-    display: grid;
-    gap: 2px;
-    padding: 10px 12px;
-    border: 1px solid var(--ui-line);
-    border-radius: 4px;
-    color: inherit;
-    text-decoration: none;
-    overflow-wrap: anywhere;
-}
-
-.nb-series-card > a,
-.notion-page .nb-series-card > a {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding-bottom: 14px;
-    color: inherit;
-    text-decoration: none;
-}
-
-.nb-series-card .nb-post-thumb {
-    display: block;
-    aspect-ratio: 16 / 9;
-    overflow: hidden;
-    background: var(--ui-hover);
-}
-
-.nb-series-card .nb-post-thumb img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    margin: 0;
-}
-
-.nb-series-card-body {
-    display: grid;
-    gap: 4px;
-    padding: 0 14px;
-}
-
-.nb-series-card a:hover .nb-post-title {
-    text-decoration: underline;
-    text-underline-offset: 4px;
-}
-
-.nb-series-posts {
-    list-style: none;
-    margin: 18px 0 0;
-    padding: 0;
-}
-
-.nb-series-post {
-    display: grid;
-    grid-template-columns: 32px minmax(0, 1fr);
-    gap: 12px;
-    padding: 14px 0;
-    border-top: 1px solid var(--ui-line);
-    margin: 0;
-}
-
-.nb-series-post:last-child {
-    border-bottom: 1px solid var(--ui-line);
-}
-
-.nb-series-ordinal {
-    color: var(--ui-text-muted);
-    font-size: 14px;
-    text-align: right;
-}
-
-.nb-series-toc {
-    margin: 0 0 18px;
-    padding: 8px 12px;
-    border: 1px solid var(--ui-line);
-    border-radius: 4px;
-    background: var(--ui-bg);
-}
-
-.nb-series-toc summary {
-    cursor: pointer;
-    font-size: 14px;
-}
-
-.ui-main details > summary {
-    cursor: pointer;
-}
-
-.nb-series-toc ol {
-    margin: 8px 0;
-    padding-inline-start: 22px;
-    font-size: 14px;
-}
-
-.nb-series-toc li[aria-current="page"] {
-    font-weight: 500;
-}
-
-.nb-series-pager {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    margin-top: 32px;
-}
-
-.nb-series-pager a:hover {
-    background: var(--ui-hover);
-}
-
-.nb-series-pager .nb-series-next {
-    grid-column: 2;
-    text-align: right;
-}
-
-.nb-series-pager .nb-series-prev:only-child {
-    grid-column: 1;
-}
-
-/* 발행 확인과 시리즈 편집. */
-
-.nb-review-summary {
-    display: grid;
-    grid-template-columns: 160px minmax(0, 1fr);
-    gap: 20px;
-    align-items: start;
-}
-
-.nb-review-cover {
-    aspect-ratio: 16 / 9;
-    overflow: hidden;
-    border-radius: 4px;
-    background: var(--ui-hover);
 }
 
 .nb-series-list {
@@ -795,67 +1089,6 @@
 [data-series-candidates] [data-action="down"],
 [data-series-candidates] [data-action="remove"] {
     display: none;
-}
-
-@media (width <= 780px) {
-    .nb-home-layout {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 0;
-    }
-
-    .nb-tag-nav {
-        flex-flow: row wrap;
-    }
-
-    .nb-review-summary {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .nb-series-pager {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .nb-series-pager .nb-series-next {
-        grid-column: 1;
-    }
-}
-
-@media (pointer: coarse) {
-    .nb-home-tabs .nb-filter,
-    .nb-home-search .nb-button {
-        min-height: 44px;
-    }
-}
-
-.nb-home-list a:focus-visible,
-.nb-category-nav a:focus-visible {
-    outline: 2px solid var(--ui-focus);
-    outline-offset: 2px;
-}
-
-.nb-search input[type="search"]:focus-visible,
-.nb-home-layout a:focus-visible,
-.nb-series-pager a:focus-visible,
-.nb-series-card a:focus-visible,
-.nb-series-toc summary:focus-visible,
-.nb-home-tabs a:focus-visible {
-    outline: 2px solid var(--ui-focus);
-    outline-offset: 2px;
-}
-
-.nb-category-nav .nb-filter:hover {
-    background: var(--blog-hover-strong);
-}
-
-/* hidden 속성은 위의 display 규칙보다 항상 이기도록 마지막에 둔다. */
-.ui-main [hidden] {
-    display: none;
-}
-
-/* 공개 화면의 바탕. 표현 프로필의 페이지 색을 따르고 없으면 키트 표면색을 쓴다. */
-
-body.blog-public {
-    background: var(--notion-page, var(--ui-surface));
 }
 
 /* 원본 DB의 필드 매핑과 글별 마이그레이션 진행. */
@@ -930,4 +1163,8 @@ body.blog-public {
         white-space: normal;
         text-align: center;
     }
+}
+
+.ui-main [hidden] {
+    display: none;
 }

@@ -36,7 +36,7 @@ class HomelabRequestApiDocumentationTest : RestDocsWebTest() {
     private val summary =
         RequestSummary(
             id,
-            "2026-12-05T10:00:00Z",
+            "2026-12-05T15:00:00.005Z",
             adapterId,
             "장비 상태 수집",
             "telemetry",
@@ -54,7 +54,14 @@ class HomelabRequestApiDocumentationTest : RestDocsWebTest() {
             .perform(get("/admin/requests/data?adapterId={adapterId}&status=STORED&page=1&size=20", adapterId))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.items[0].id").value(id.toString()))
+            .andExpect(jsonPath("$.items[0].receivedAt").value("2026-12-05T15:00:00.005Z"))
+            .andExpect(jsonPath("$.items[0].httpStatus").value(202))
+            .andExpect(jsonPath("$.items[0].status").value("STORED"))
+            .andExpect(jsonPath("$.items[0].stage").value("STORAGE"))
             .andExpect(jsonPath("$.items[0].input").doesNotExist())
+            .andExpect(jsonPath("$.items[0].output").doesNotExist())
+            .andExpect(jsonPath("$.size").value(20))
+            .andExpect(jsonPath("$.total").value(1))
             .andDo(
                 documented(
                     "homelab-request-list",
@@ -76,16 +83,22 @@ class HomelabRequestApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `detail returns snapshots and an output target without credentials`() {
-        val sample = RequestSnapshot(SnapshotKind.JSON, """{"value":42,"apiKey":"***"}""")
+        val input = RequestSnapshot(SnapshotKind.JSON, """{"value":9007199254740993,"apiKey":"***"}""")
+        val output = RequestSnapshot(SnapshotKind.JSON, """{"measurement":9007199254740993}""")
         val target = RequestTarget(OutputSource.APP_DB, null, "adapter_output", "telemetry")
-        every { history.find(id) } returns RequestDetail(summary, target, sample, sample)
+        every { history.find(id) } returns RequestDetail(summary, target, input, output)
 
         mvc
             .perform(get("/admin/requests/data/{id}", id))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.summary.httpStatus").value(202))
             .andExpect(jsonPath("$.summary.status").value("STORED"))
+            .andExpect(jsonPath("$.summary.receivedAt").value("2026-12-05T15:00:00.005Z"))
             .andExpect(jsonPath("$.input.kind").value("JSON"))
+            .andExpect(jsonPath("$.input.json").value(input.json))
+            .andExpect(jsonPath("$.output.kind").value("JSON"))
+            .andExpect(jsonPath("$.output.json").value(output.json))
+            .andExpect(jsonPath("$.target.table").value("telemetry"))
             .andExpect(jsonPath("$.target.connection").doesNotExist())
             .andDo(
                 documented(
@@ -99,6 +112,35 @@ class HomelabRequestApiDocumentationTest : RestDocsWebTest() {
                     ),
                 ),
             )
+    }
+
+    @Test
+    fun `receipt code stays independent of pending delivery retries and schema failures`() {
+        val queued = summary.copy(status = RequestStatus.PENDING, stage = RequestStage.QUEUE)
+        val retrying = summary.copy(id = UUID.randomUUID(), status = RequestStatus.RETRYING, reason = "저장 결과 미확인")
+        val failed =
+            summary.copy(
+                id = UUID.randomUUID(),
+                httpStatus = 400,
+                status = RequestStatus.FAILED,
+                stage = RequestStage.SCHEMA,
+                reason = "자료형을 확인하세요.",
+            )
+        every { history.list(RequestFilter(null, null, 1, 20)) } returns RequestPage(listOf(queued, retrying, failed), 1, 20, 3)
+
+        mvc
+            .perform(get("/admin/requests/data"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.items[0].httpStatus").value(202))
+            .andExpect(jsonPath("$.items[0].status").value("PENDING"))
+            .andExpect(jsonPath("$.items[0].stage").value("QUEUE"))
+            .andExpect(jsonPath("$.items[1].httpStatus").value(202))
+            .andExpect(jsonPath("$.items[1].status").value("RETRYING"))
+            .andExpect(jsonPath("$.items[1].reason").value("저장 결과 미확인"))
+            .andExpect(jsonPath("$.items[2].httpStatus").value(400))
+            .andExpect(jsonPath("$.items[2].status").value("FAILED"))
+            .andExpect(jsonPath("$.items[2].stage").value("SCHEMA"))
+            .andExpect(jsonPath("$.items[2].reason").value("자료형을 확인하세요."))
     }
 
     @Test

@@ -53,6 +53,7 @@ function CommentItem({
 }) {
   const [editing, setEditing] = useState(false);
   const own = isOwnComment(comment, login);
+  const writable = canComment(useDocumentPermission()) && own;
   return (
     <li className="comment">
       <div className="comment-head">
@@ -66,6 +67,8 @@ function CommentItem({
         <p className="comment-deleted">삭제된 댓글</p>
       ) : editing ? (
         <CommentEditor
+          readOnly={!writable}
+          target={{ documentId: thread.documentId, threadId: thread.id, commentId: comment.id }}
           mentionLogins={mentionLogins}
           initial={comment.body}
           placeholder="댓글 수정"
@@ -83,12 +86,13 @@ function CommentItem({
       )}
       {own && !editing ? (
         <div className="comment-actions">
-          <button type="button" className="link-btn" onClick={() => setEditing(true)}>
+          <button type="button" className="link-btn" disabled={!writable} onClick={() => setEditing(true)}>
             수정
           </button>
           <button
             type="button"
             className="link-btn"
+            disabled={!writable}
             onClick={() => {
               if (window.confirm('이 댓글을 삭제할까요?')) void actions.deleteComment(thread, comment);
             }}
@@ -130,21 +134,26 @@ export function ThreadCard({
     <article
       id={`thread-${thread.id}`}
       className={`thread-card${active ? ' is-active' : ''}${thread.status === 'resolved' ? ' is-resolved' : ''}`}
+      tabIndex={-1}
+      data-drawer-focus={active || undefined}
       onClick={onActivate}
       aria-label={`댓글 스레드: ${quote}`}
     >
+      <header className="thread-head">
+        <button
+          type="button"
+          aria-label={`댓글 열기, ${quote}`}
+          aria-expanded={active}
+          className={`thread-quote${thread.anchor.kind === 'text' || thread.anchor.kind === 'cell' ? '' : ' faint'}`}
+          title={quote}
+        >
+          {quote}
+        </button>
+        <span className={`badge thread-status thread-status-${thread.status}`}>
+          {THREAD_STATUS_LABEL[thread.status]}
+        </span>
+      </header>
       <fieldset disabled={!commentable} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-        <header className="thread-head">
-          <span
-            className={`thread-quote${thread.anchor.kind === 'text' || thread.anchor.kind === 'cell' ? '' : ' faint'}`}
-            title={quote}
-          >
-            {quote}
-          </span>
-          <span className={`badge thread-status thread-status-${thread.status}`}>
-            {THREAD_STATUS_LABEL[thread.status]}
-          </span>
-        </header>
         {detached ? (
           <div className="thread-detached">
             <span className="badge badge-warning">분리됨</span>
@@ -162,61 +171,73 @@ export function ThreadCard({
           </div>
         ) : null}
         <ThreadCollaboration thread={thread} login={login} actions={actions} />
-        {compact && !active ? (
-          <p>댓글 {thread.comments.length}개</p>
-        ) : (
-          <ul className="comments">
-            {thread.comments.map((comment) => (
-              <CommentItem
-                key={comment.id}
-                thread={thread}
-                comment={comment}
-                login={login}
-                mentionLogins={mentionLogins}
-                actions={actions}
-              />
-            ))}
-          </ul>
-        )}
-        {thread.linkedRevisions.length === 0 ? null : (
-          <div className="comment-revisions">
-            {thread.linkedRevisions.map((revision) => (
-              <Link
-                key={revision}
-                className="chip"
-                to={replyHistoryHref(spaceSlug, thread.documentId, revision)}
-              >
-                rev {revision} 변경 보기
-              </Link>
-            ))}
-          </div>
-        )}
-        {active ? (
-          <CommentEditor
-            mentionLogins={mentionLogins}
-            placeholder="답글 (⌘Enter)"
-            submitLabel="답글"
-            initial=""
-            onSubmit={(body) => actions.reply(thread, body)}
-          />
-        ) : null}
-        <footer className="thread-actions">
-          {canResolveThread(permission, thread, login) ? (
-            <button type="button" className="btn btn-small" onClick={() => void actions.resolve(thread)}>
-              해결
-            </button>
-          ) : thread.status === 'resolved' ? (
-            <button type="button" className="btn btn-small" onClick={() => void actions.reopen(thread)}>
-              다시 열기
-            </button>
-          ) : null}
-          {active ? null : (
-            <span className="faint small">
-              {thread.comments.length > 1 ? `댓글 ${thread.comments.length}개` : ''}
-            </span>
-          )}
-        </footer>
       </fieldset>
+      {compact && !active ? (
+        <p>댓글 {thread.comments.length}개</p>
+      ) : (
+        <ul className="comments">
+          {thread.comments.map((comment) => (
+            <CommentItem
+              key={comment.id}
+              thread={thread}
+              comment={comment}
+              login={login}
+              mentionLogins={mentionLogins}
+              actions={actions}
+            />
+          ))}
+        </ul>
+      )}
+      {thread.linkedRevisions.length === 0 ? null : (
+        <div className="comment-revisions">
+          {thread.linkedRevisions.map((revision) => (
+            <Link
+              key={revision}
+              className="chip"
+              to={replyHistoryHref(spaceSlug, thread.documentId, revision)}
+            >
+              rev {revision} 변경 보기
+            </Link>
+          ))}
+        </div>
+      )}
+      {active ? (
+        <CommentEditor
+          readOnly={!commentable}
+          target={{ documentId: thread.documentId, threadId: thread.id }}
+          mentionLogins={mentionLogins}
+          placeholder="답글 (⌘Enter)"
+          submitLabel="답글"
+          initial=""
+          onSubmit={(body) => actions.reply(thread, body)}
+        />
+      ) : null}
+      <footer className="thread-actions">
+        {canResolveThread(permission, thread, login) ? (
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={!commentable}
+            onClick={() => void actions.resolve(thread)}
+          >
+            해결
+          </button>
+        ) : thread.status === 'resolved' ? (
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={!commentable}
+            onClick={() => void actions.reopen(thread)}
+          >
+            다시 열기
+          </button>
+        ) : null}
+        {active ? null : (
+          <span className="faint small">
+            {thread.comments.length > 1 ? `댓글 ${thread.comments.length}개` : ''}
+          </span>
+        )}
+      </footer>
     </article>
   );
 }

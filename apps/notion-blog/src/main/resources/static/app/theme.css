@@ -1,6 +1,6 @@
-/* 앱 전용 색 토큰. 키트 토큰으로 표현할 수 없는 값만 둔다. */
 :root {
-    color-scheme: light dark;
-
-    --blog-hover-strong: light-dark(#e2e6eb, #2c3440);
+    --ui-font-blog-brand: georgia, "Times New Roman", "AppleMyungjo", batang, serif;
+    --blog-wing: #f36a3c;
+    --blog-width: 1088px;
+    --blog-gutter: clamp(16px, 5vw, 64px);
 }

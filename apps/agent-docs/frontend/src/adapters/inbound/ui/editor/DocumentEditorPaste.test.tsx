@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Asset } from '../../../../domain/asset/asset';
 import type { StoredBlock } from '../../../../domain/document/block';
 import { fakeServicesOf } from '../../../../config/fakeServices';
@@ -9,7 +9,7 @@ import { ServicesProvider } from '../../../../config/ServicesContext';
 import { document as docFixture, paragraph, stored } from '../../../../test-support/fixtures';
 import { MemoryStore } from '../../../outbound/memory/shared/store';
 import type { DocumentEditorHandle } from './DocumentEditor';
-import { DocumentEditor } from './DocumentEditor';
+import { AUTOSAVE_DELAY_MS, DocumentEditor } from './DocumentEditor';
 
 afterEach(cleanup);
 
@@ -200,3 +200,42 @@ describe('DocumentEditor paste workflow', () => {
     });
   });
 });
+
+it('waits until composition ends to autosave an input with the existing block ID', async () => {
+  const { saved } = setupEditor([stored(paragraph('para000001', '원문'))]);
+  const editor = await screen.findByRole('textbox', { name: '문서 본문' });
+  vi.useFakeTimers();
+  try {
+    dispatchPaste(editor, { text: '한글' });
+    fireEvent.compositionStart(editor);
+    await act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + 50));
+    expect(saved()).toMatchObject([paragraph('para000001', '원문')]);
+    fireEvent.compositionEnd(editor, { data: '한글' });
+    await act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + 50));
+    expect(saved()).toMatchObject([paragraph('para000001', '한글원문')]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(['file', 'url'] as const)(
+  'ignores a delayed %s after edit permission is withdrawn and restored',
+  async (kind) => {
+    const { session, saved, flush } = setupEditor([stored(paragraph('para000001', '원문'))]);
+    const editor = await screen.findByRole('textbox', { name: '문서 본문' });
+    dispatchPaste(
+      editor,
+      kind === 'file'
+        ? { files: [new File(['image'], 'file.png', { type: 'image/png' })] }
+        : { text: 'https://images.example.com/file.png' },
+    );
+    session.setWritable(false);
+    session.setWritable(true);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await flush();
+    expect(saved()).toMatchObject([paragraph('para000001', '원문')]);
+    expect(session.currentBlocks()).toEqual([paragraph('para000001', '원문')]);
+  },
+);
