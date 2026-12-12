@@ -13,16 +13,37 @@ value class BlockId(
     }
 }
 
-data class BlockNode(
+// 생성된 copy는 목록을 그대로 보관한다. 공개 생성자와 copy는 모두 검증 전에 변경 불가능한 사본을 만든다.
+@ConsistentCopyVisibility
+data class BlockNode private constructor(
     val id: BlockId,
     val content: BlockContent,
-    val style: BlockStyle = BlockStyle.default,
-    val children: List<BlockNode> = emptyList(),
-)
+    val style: BlockStyle,
+    val children: List<BlockNode>,
+) {
+    constructor(
+        id: BlockId,
+        content: BlockContent,
+        style: BlockStyle = BlockStyle.default,
+        children: Collection<BlockNode> = emptyList(),
+    ) : this(id, content, style, java.util.List.copyOf(children))
 
-data class BlockTree(
+    fun copy(
+        id: BlockId = this.id,
+        content: BlockContent = this.content,
+        style: BlockStyle = this.style,
+        children: Collection<BlockNode> = this.children,
+    ): BlockNode = BlockNode(id, content, style, children)
+}
+
+@ConsistentCopyVisibility
+data class BlockTree private constructor(
     val roots: List<BlockNode>,
 ) {
+    constructor(roots: Collection<BlockNode>) : this(java.util.List.copyOf(roots))
+
+    fun copy(roots: Collection<BlockNode> = this.roots): BlockTree = BlockTree(roots)
+
     init {
         val ids = mutableSetOf<BlockId>()
         roots.forEach { node -> validate(node, ids) }

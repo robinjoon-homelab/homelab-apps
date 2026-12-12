@@ -19,6 +19,7 @@ import xyz.robinjoon.notionblog.blog.application.port.input.SynchronizeSiteConfi
 import xyz.robinjoon.notionblog.blog.domain.post.PostId
 import xyz.robinjoon.notionblog.blog.domain.publication.PublicationId
 import xyz.robinjoon.notionblog.blog.domain.sync.SyncTarget
+import xyz.robinjoon.notionblog.support.assertSynchronizationFailure
 import java.io.IOException
 import java.lang.reflect.UndeclaredThrowableException
 import java.time.Clock
@@ -35,24 +36,25 @@ class SynchronizationSchedulerTest {
     private val postService = mockk<SynchronizePostUseCase>()
 
     @Test
-    fun `isolates a runtime failure to its target and does not log exception message`(output: CapturedOutput) {
+    fun `site failure does not prevent reporting a separate post failure`(output: CapturedOutput) {
         val publicationId = PublicationId(UUID.randomUUID())
         val postId = PostId(UUID.randomUUID())
+        val siteSecret = "token=${UUID.randomUUID()}"
+        val postSecret = "signed-url=${UUID.randomUUID()}"
         every { queryService.findDueTargets(now, 7) } returns
             listOf(
                 SyncTarget.SiteConfiguration,
                 SyncTarget.Publication(publicationId),
                 SyncTarget.Post(postId),
             )
-        every { siteConfigurationService.synchronize() } throws RuntimeException("token=do-not-log")
-        every { postService.synchronize(postId) } just Runs
+        every { siteConfigurationService.synchronize() } throws RuntimeException(siteSecret)
+        every { postService.synchronize(postId) } throws IllegalArgumentException(postSecret)
 
         scheduler(dueBatchSize = 7).synchronizeDue()
 
-        val logs = output.out + output.err
-        assertThat(logs)
-            .contains("Synchronization target failed", "targetKind=SITE_CONFIGURATION", "errorType=RuntimeException")
-            .doesNotContain("token=do-not-log")
+        output.assertSynchronizationFailure("SITE_CONFIGURATION", "RuntimeException")
+        output.assertSynchronizationFailure("POST", "IllegalArgumentException")
+        assertThat(output.all).doesNotContain(siteSecret, postSecret, postId.value.toString())
     }
 
     @ParameterizedTest
@@ -94,15 +96,15 @@ class SynchronizationSchedulerTest {
         output: CapturedOutput,
     ) {
         val instance = scheduler(dueBatchSize = 7)
-        failSynchronizationAtBoundary(duringLookup, UndeclaredThrowableException(IOException("token=do-not-log")))
+        val secret = "token=${UUID.randomUUID()}"
+        failSynchronizationAtBoundary(duringLookup, UndeclaredThrowableException(IOException(secret)))
         every { postService.synchronize(any()) } just Runs
 
         instance.synchronizeDue()
 
         assertThat(Thread.currentThread().isInterrupted).isFalse()
-        assertThat(output.out + output.err)
-            .contains("targetKind=${if (duringLookup) "LOOKUP" else "SITE_CONFIGURATION"}", "errorType=UndeclaredThrowableException")
-            .doesNotContain("token=do-not-log")
+        output.assertSynchronizationFailure(if (duringLookup) "LOOKUP" else "SITE_CONFIGURATION", "UndeclaredThrowableException")
+        assertThat(output.all).doesNotContain(secret)
     }
 
     @ParameterizedTest
@@ -118,8 +120,7 @@ class SynchronizationSchedulerTest {
         instance.synchronizeDue()
 
         assertThat(Thread.currentThread().isInterrupted).isFalse()
-        assertThat(output.out + output.err)
-            .contains("targetKind=${if (duringLookup) "LOOKUP" else "SITE_CONFIGURATION"}", "errorType=UndeclaredThrowableException")
+        output.assertSynchronizationFailure(if (duringLookup) "LOOKUP" else "SITE_CONFIGURATION", "UndeclaredThrowableException")
     }
 
     @ParameterizedTest
@@ -140,13 +141,13 @@ class SynchronizationSchedulerTest {
     @Test
     fun `lookup runtime failure is isolated and logged without its message`(output: CapturedOutput) {
         val instance = scheduler(dueBatchSize = 7)
-        every { queryService.findDueTargets(now, 7) } throws IllegalStateException("token=do-not-log")
+        val secret = "token=${UUID.randomUUID()}"
+        every { queryService.findDueTargets(now, 7) } throws IllegalStateException(secret)
 
         instance.synchronizeDue()
 
-        assertThat(output.out + output.err)
-            .contains("targetKind=LOOKUP", "errorType=IllegalStateException")
-            .doesNotContain("token=do-not-log")
+        output.assertSynchronizationFailure("LOOKUP", "IllegalStateException")
+        assertThat(output.all).doesNotContain(secret)
     }
 
     private fun scheduler(dueBatchSize: Int) =

@@ -15,6 +15,7 @@ import xyz.robinjoon.notionblog.blog.domain.presentation.PresentationProfile
 import xyz.robinjoon.notionblog.blog.domain.site.SiteConfiguration
 import xyz.robinjoon.notionblog.blog.domain.site.SiteMetadata
 import java.time.Instant
+import java.util.Collections
 
 // 원래 작성 시각은 표시와 정렬에 쓰고 실제 최초 게시 이력은 별도로 유지한다.
 data class PublishedPost(
@@ -53,9 +54,22 @@ data class ContentReferences(
 
 // 리비전별 저장 사본이다. 두 리비전이 같은 원본 파일 이름으로 서로 다른 바이트를 보여 줄 수 있으므로, 파일은 그 파일을 보여 주는
 // 리비전을 통해서만 찾는다.
-data class RevisionMedia(
-    val byRevision: Map<PostRevisionId, Map<SourceMediaKey, MediaKey>>,
+class RevisionMedia(
+    byRevision: Map<PostRevisionId, Map<SourceMediaKey, MediaKey>>,
 ) {
+    val byRevision: Map<PostRevisionId, Map<SourceMediaKey, MediaKey>> =
+        Collections.unmodifiableMap(byRevision.mapValues { (_, bindings) -> java.util.Map.copyOf(bindings) })
+
+    fun copy(byRevision: Map<PostRevisionId, Map<SourceMediaKey, MediaKey>> = this.byRevision): RevisionMedia = RevisionMedia(byRevision)
+
+    operator fun component1(): Map<PostRevisionId, Map<SourceMediaKey, MediaKey>> = byRevision
+
+    override fun equals(other: Any?): Boolean = other is RevisionMedia && byRevision == other.byRevision
+
+    override fun hashCode(): Int = byRevision.hashCode()
+
+    override fun toString(): String = "RevisionMedia(byRevision=$byRevision)"
+
     fun keyFor(
         revisionId: PostRevisionId,
         source: MediaSource.SourceHosted,

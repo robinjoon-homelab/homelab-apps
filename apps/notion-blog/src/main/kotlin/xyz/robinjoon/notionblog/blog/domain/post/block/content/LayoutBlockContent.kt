@@ -14,10 +14,18 @@ sealed interface LayoutBlockContent : BlockContent {
 
     data object TabContainer : LayoutBlockContent
 
-    data class TabItem(
+    @ConsistentCopyVisibility
+    data class TabItem private constructor(
         val title: List<InlineContent>,
         val icon: BlockIcon?,
-    ) : LayoutBlockContent
+    ) : LayoutBlockContent {
+        constructor(title: Collection<InlineContent>, icon: BlockIcon?) : this(java.util.List.copyOf(title), icon)
+
+        fun copy(
+            title: Collection<InlineContent> = this.title,
+            icon: BlockIcon? = this.icon,
+        ): TabItem = TabItem(title, icon)
+    }
 
     data class Table(
         val width: Int,
@@ -29,7 +37,12 @@ sealed interface LayoutBlockContent : BlockContent {
         }
     }
 
-    data class TableRow(
+    @ConsistentCopyVisibility
+    data class TableRow private constructor(
         val cells: List<List<InlineContent>>,
-    ) : LayoutBlockContent
+    ) : LayoutBlockContent {
+        constructor(cells: Collection<List<InlineContent>>) : this(cells.snapshotCells())
+
+        fun copy(cells: Collection<List<InlineContent>> = this.cells): TableRow = TableRow(cells)
+    }
 }

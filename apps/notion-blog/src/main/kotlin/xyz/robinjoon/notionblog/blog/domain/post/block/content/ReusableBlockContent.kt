@@ -8,9 +8,14 @@ sealed interface ReusableBlockContent : BlockContent {
         val origin: SynchronizedBlockOrigin?,
     ) : ReusableBlockContent
 
-    data class Template(
-        val title: List<InlineContent> = emptyList(),
-    ) : ReusableBlockContent
+    @ConsistentCopyVisibility
+    data class Template private constructor(
+        val title: List<InlineContent>,
+    ) : ReusableBlockContent {
+        constructor(title: Collection<InlineContent> = emptyList()) : this(java.util.List.copyOf(title))
+
+        fun copy(title: Collection<InlineContent> = this.title): Template = Template(title)
+    }
 }
 
 data class SynchronizedBlockOrigin(
