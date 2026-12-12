@@ -1,6 +1,6 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp
 
-import xyz.robinjoon.agentdocs.access.application.model.UploadToken
+import xyz.robinjoon.agentdocs.application.model.UploadToken
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.EditStatisticsRecorder
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.ImageUploads
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.McpToolResult

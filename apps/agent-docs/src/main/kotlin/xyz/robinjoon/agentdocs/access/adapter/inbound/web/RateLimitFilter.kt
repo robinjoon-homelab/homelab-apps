@@ -5,7 +5,7 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.web.filter.OncePerRequestFilter
-import xyz.robinjoon.agentdocs.access.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.Caller
 import java.time.Clock
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap

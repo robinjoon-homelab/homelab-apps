@@ -1,8 +1,6 @@
 package xyz.robinjoon.agentdocs.access.application.service
 
 import org.springframework.transaction.annotation.Transactional
-import xyz.robinjoon.agentdocs.access.application.model.Caller
-import xyz.robinjoon.agentdocs.access.application.model.UploadToken
 import xyz.robinjoon.agentdocs.access.application.port.input.CallerUseCase
 import xyz.robinjoon.agentdocs.access.application.port.output.ConnectionRepository
 import xyz.robinjoon.agentdocs.access.application.port.output.UserRepository
@@ -10,6 +8,8 @@ import xyz.robinjoon.agentdocs.access.domain.TokenHash
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionId
 import xyz.robinjoon.agentdocs.access.domain.user.Allowlist
 import xyz.robinjoon.agentdocs.access.domain.user.UserRole
+import xyz.robinjoon.agentdocs.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.UploadToken
 import java.time.Clock
 
 // Runs on every agent request, so the stored connection, not a cached copy, decides: a revoked or narrowed connection

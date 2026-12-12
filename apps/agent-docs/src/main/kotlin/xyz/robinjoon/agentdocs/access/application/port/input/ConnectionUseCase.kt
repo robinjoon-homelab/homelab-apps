@@ -1,11 +1,11 @@
 package xyz.robinjoon.agentdocs.access.application.port.input
 
-import xyz.robinjoon.agentdocs.access.application.model.Caller
 import xyz.robinjoon.agentdocs.access.application.model.GrantChange
 import xyz.robinjoon.agentdocs.access.application.model.IssuedToken
 import xyz.robinjoon.agentdocs.access.application.model.ScriptTokenRequest
 import xyz.robinjoon.agentdocs.access.domain.connection.Connection
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionId
+import xyz.robinjoon.agentdocs.application.model.Caller
 
 // Owner only; anyone else fails with OwnerOnlyException.
 interface ConnectionUseCase {

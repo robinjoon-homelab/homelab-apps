@@ -1,7 +1,7 @@
 package xyz.robinjoon.agentdocs.access.application.port.input
 
-import xyz.robinjoon.agentdocs.access.application.model.Caller
 import xyz.robinjoon.agentdocs.access.application.model.GitHubIdentity
+import xyz.robinjoon.agentdocs.application.model.Caller
 
 interface SignInUseCase {
     fun confirmedOwner(login: String): Caller?
