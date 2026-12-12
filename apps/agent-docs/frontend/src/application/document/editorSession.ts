@@ -485,6 +485,13 @@ export class DocumentEditorSession {
     return null;
   }
 
+  // 검토하던 블록은 한쪽이 원본으로 돌아와도 자동 병합 대상으로 되돌리지 않는다.
+  private reviewIds(base: readonly Block[], mine: readonly Block[], theirs: readonly Block[]): string[] {
+    const ids = new Set(this.state.conflicts.map(({ blockId }) => blockId));
+    for (const id of conflictingBlocks(base, mine, theirs)) ids.add(id);
+    return [...ids];
+  }
+
   private applicableChoices(
     reviewed: readonly Block[],
     submitted: readonly Block[],
@@ -497,7 +504,7 @@ export class DocumentEditorSession {
     const after = new Map(submitted.map((block) => [block.id, block]));
     const applicable = new Map<string, ConflictChoice>();
     // 같은 ID라도 선택 뒤 다시 바뀐 문단을 이전 선택으로 덮어쓰지 않는다.
-    for (const id of conflictingBlocks(this.base, submitted, theirs)) {
+    for (const id of this.reviewIds(this.base, submitted, theirs)) {
       const choice = choices.get(id);
       if (
         !choice ||
@@ -579,7 +586,7 @@ export class DocumentEditorSession {
     theirs: readonly Block[],
   ): boolean {
     const mine = this.currentBlocks();
-    const ids = conflictingBlocks(base, mine, theirs);
+    const ids = this.reviewIds(base, mine, theirs);
     const orderConflict = hasOrderConflict(base, mine, theirs) ? theirs : null;
     if (ids.length === 0 && orderConflict === null) return false;
     const byId = new Map(document.blocks.map((block) => [block.id, block]));

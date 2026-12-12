@@ -29,11 +29,9 @@ function keepMineOnly(id: string, mine: Block, sources: Sources): boolean {
 
 /** A block only they still have: keep their additions and edits, accept my untouched removals. */
 function keepTheirsOnly(id: string, theirs: Block, sources: Sources): boolean {
-  const base = sources.base.get(id);
-  if (base === undefined) return true;
   const choice = sources.choices.get(id);
   if (choice !== undefined) return choice === 'theirs';
-  return changed(theirs, base);
+  return changed(theirs, sources.base.get(id));
 }
 
 function byId(blocks: readonly Block[]): Map<string, Block> {
