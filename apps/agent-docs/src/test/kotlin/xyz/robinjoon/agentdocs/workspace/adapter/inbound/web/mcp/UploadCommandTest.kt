@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import xyz.robinjoon.agentdocs.access.application.model.UploadToken
+import xyz.robinjoon.agentdocs.application.model.UploadToken
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID

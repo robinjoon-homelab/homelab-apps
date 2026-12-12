@@ -5,7 +5,7 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.http.HttpStatus
 import org.springframework.web.filter.OncePerRequestFilter
-import xyz.robinjoon.agentdocs.access.application.model.UploadToken
+import xyz.robinjoon.agentdocs.application.model.UploadToken
 import xyz.robinjoon.agentdocs.workspace.application.port.input.UploadGrantUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.UploadRejectedException
 

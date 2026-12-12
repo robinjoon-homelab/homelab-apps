@@ -22,8 +22,6 @@ import xyz.robinjoon.agentdocs.access.application.model.ApprovalRequest
 import xyz.robinjoon.agentdocs.access.application.model.AuthorizationStart
 import xyz.robinjoon.agentdocs.access.application.model.AuthorizationView
 import xyz.robinjoon.agentdocs.access.application.model.AuthorizeRequest
-import xyz.robinjoon.agentdocs.access.application.model.Caller
-import xyz.robinjoon.agentdocs.access.application.model.CallerScope
 import xyz.robinjoon.agentdocs.access.application.model.ClientRegistration
 import xyz.robinjoon.agentdocs.access.application.model.CodeGrant
 import xyz.robinjoon.agentdocs.access.application.model.OAuthException
@@ -43,6 +41,8 @@ import xyz.robinjoon.agentdocs.access.domain.client.ClientKind
 import xyz.robinjoon.agentdocs.access.domain.client.ClientMetadata
 import xyz.robinjoon.agentdocs.access.domain.client.OAuthClient
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionScope
+import xyz.robinjoon.agentdocs.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.CallerScope
 import xyz.robinjoon.agentdocs.support.web.RestDocsWebTest
 import xyz.robinjoon.agentdocs.support.web.documented
 import java.time.Instant

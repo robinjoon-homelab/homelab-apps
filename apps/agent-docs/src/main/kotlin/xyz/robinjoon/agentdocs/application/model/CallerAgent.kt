@@ -1,4 +1,4 @@
-package xyz.robinjoon.agentdocs.access.application.model
+package xyz.robinjoon.agentdocs.application.model
 
 import java.io.Serializable
 import java.util.UUID

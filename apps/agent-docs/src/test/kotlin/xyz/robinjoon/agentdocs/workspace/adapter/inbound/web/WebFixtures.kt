@@ -5,9 +5,9 @@ import org.springframework.restdocs.payload.JsonFieldType
 import org.springframework.restdocs.payload.PayloadDocumentation.fieldWithPath
 import org.springframework.restdocs.payload.PayloadDocumentation.subsectionWithPath
 import xyz.robinjoon.agentdocs.access.adapter.inbound.web.CallerAuthentication
-import xyz.robinjoon.agentdocs.access.application.model.Caller
-import xyz.robinjoon.agentdocs.access.application.model.CallerAgent
-import xyz.robinjoon.agentdocs.access.application.model.CallerScope
+import xyz.robinjoon.agentdocs.application.model.Caller
+import xyz.robinjoon.agentdocs.application.model.CallerAgent
+import xyz.robinjoon.agentdocs.application.model.CallerScope
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.domain.Access
 import xyz.robinjoon.agentdocs.workspace.domain.Actor

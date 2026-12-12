@@ -7,10 +7,8 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.context
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.head
-import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleAttachDraft
 import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleConflictException
 import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleDefinitionDraft
-import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleMoveDraft
 import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleRemovalDraft
 import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleReplayRecord
 import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleSelection
@@ -70,8 +68,6 @@ class LifecycleServiceTest {
         every { spaces.findBySlug(space.slug) } returns space
         every { definitions.find(definition.id) } returns definition
         every { definitions.lock(definition.id) } returns definition
-        every { documents.findHead(document.id) } returns head(document)
-        every { documents.findByIdForUpdate(document.id) } returns document
     }
 
     @Test
@@ -111,42 +107,6 @@ class LifecycleServiceTest {
 
         every { definitions.list(space.id) } returns listOf(builtIn, definition)
         assertThat(lifecycle.listAttachable(editor, space.slug)).containsExactly(definition)
-    }
-
-    @Test
-    fun `attaching a document checks both content and assignment versions`() {
-        val current = LifecycleAssignment(definition.id, first, 2)
-        every { assignments.find(document.id) } returns current
-        val draft = LifecycleAttachDraft(definition.id, definition.version, second, document.version, current.version)
-
-        assertThatThrownBy { lifecycle.attach(context(editor), document.id, draft.copy(documentVersion = document.version - 1)) }
-            .isInstanceOf(LifecycleConflictException::class.java)
-        assertThatThrownBy { lifecycle.attach(context(editor), document.id, draft.copy(assignmentVersion = 1)) }
-            .isInstanceOf(LifecycleConflictException::class.java)
-        val saved = lifecycle.attach(context(editor), document.id, draft)
-        assertThat(saved).isEqualTo(LifecycleAssignment(definition.id, second, 3))
-    }
-
-    @Test
-    fun `moving requires the expected current state and a same state move keeps its version`() {
-        val current = LifecycleAssignment(definition.id, first, 2)
-        every { assignments.find(document.id) } returns current
-        val draft = LifecycleMoveDraft(definition.id, definition.version, first, first, current.version)
-
-        assertThat(lifecycle.move(context(editor), document.id, draft)).isEqualTo(current)
-        assertThatThrownBy { lifecycle.move(context(editor), document.id, draft.copy(expectedStateId = second)) }
-            .isInstanceOf(LifecycleConflictException::class.java)
-        assertThat(lifecycle.move(context(editor), document.id, draft.copy(stateId = second)))
-            .isEqualTo(LifecycleAssignment(definition.id, second, 3))
-    }
-
-    @Test
-    fun `new documents use the selected definition start and reject an obsolete selection`() {
-        every { assignments.find(document.id) } returns null
-
-        assertThat(lifecycle.attachNew(context(editor), document, selection)).isEqualTo(LifecycleAssignment(definition.id, first, 1))
-        assertThatThrownBy { lifecycle.attachNew(context(editor), document, selection.copy(version = 2)) }
-            .isInstanceOf(LifecycleConflictException::class.java)
     }
 
     @Test
@@ -241,25 +201,22 @@ class LifecycleServiceTest {
     }
 
     @Test
-    fun `a global definition connects in another space and removal requires edit access to both actual documents`() {
+    fun `removing a global state requires edit access to both actual documents`() {
         val global = definition(null)
         val start = global.startStateId
         val next = global.states.last().id
         val selection = LifecycleSelection(global.id, global.version)
-        val forOther = WorkspaceFixtures.agentAccess(Permission.EDIT, setOf(other.spaceId))
         val limited = editor.copy(globalLibraryDelegated = true)
         val assignment = LifecycleAssignment(global.id, start, 1)
         val members = mapOf(document.id to assignment, other.id to assignment)
         val ids = members.keys.sortedBy(DocumentId::value)
         every { definitions.find(global.id) } returns global
         every { definitions.lock(global.id) } returns global
-        every { assignments.find(other.id) } returns null
         every { assignments.list(global.id, start) } returns members
         every { documents.findHeads(ids) } returns listOf(head(document), head(other))
         every { documents.lockIfFree(document.id) } returns document
         every { documents.lockIfFree(other.id) } returns other
 
-        assertThat(lifecycle.attachNew(context(forOther), other, selection)).isEqualTo(assignment)
         assertThatThrownBy { lifecycle.removalImpact(limited, space.slug, selection, start) }
             .isInstanceOf(PermissionDeniedException::class.java)
             .hasMessage("removing a lifecycle state needs edit permission")

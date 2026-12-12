@@ -1,7 +1,7 @@
 package xyz.robinjoon.agentdocs.access.application.port.input
 
-import xyz.robinjoon.agentdocs.access.application.model.Caller
 import xyz.robinjoon.agentdocs.access.application.model.SessionCaller
+import xyz.robinjoon.agentdocs.application.model.Caller
 import java.util.UUID
 
 interface WebSessionUseCase {

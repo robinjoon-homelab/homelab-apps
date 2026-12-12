@@ -1,12 +1,8 @@
-package xyz.robinjoon.agentdocs.access.application
+package xyz.robinjoon.agentdocs.application.model
 
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
-import xyz.robinjoon.agentdocs.access.application.model.Caller
-import xyz.robinjoon.agentdocs.access.application.model.CallerAgent
-import xyz.robinjoon.agentdocs.access.application.model.CallerScope
-import xyz.robinjoon.agentdocs.application.model.CurrentCallerSnapshot
 import java.util.UUID
 
 class CallerTest {

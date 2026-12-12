@@ -1,8 +1,8 @@
 package xyz.robinjoon.agentdocs.access.application.service
 
-import xyz.robinjoon.agentdocs.access.application.model.Caller
 import xyz.robinjoon.agentdocs.access.application.port.input.CallerUseCase
 import xyz.robinjoon.agentdocs.access.application.port.input.WebSessionUseCase
+import xyz.robinjoon.agentdocs.application.model.Caller
 import xyz.robinjoon.agentdocs.application.model.Credential
 import xyz.robinjoon.agentdocs.application.model.CurrentCallerSnapshot
 import xyz.robinjoon.agentdocs.application.port.input.CurrentCallerUseCase

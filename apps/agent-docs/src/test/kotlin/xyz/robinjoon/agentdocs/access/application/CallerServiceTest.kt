@@ -9,8 +9,6 @@ import xyz.robinjoon.agentdocs.access.application.AccessFixtures.connection
 import xyz.robinjoon.agentdocs.access.application.AccessFixtures.now
 import xyz.robinjoon.agentdocs.access.application.AccessFixtures.ownerId
 import xyz.robinjoon.agentdocs.access.application.AccessFixtures.space
-import xyz.robinjoon.agentdocs.access.application.model.CallerScope
-import xyz.robinjoon.agentdocs.access.application.model.UploadToken
 import xyz.robinjoon.agentdocs.access.application.port.output.ConnectionRepository
 import xyz.robinjoon.agentdocs.access.application.port.output.UserRepository
 import xyz.robinjoon.agentdocs.access.application.service.CallerService
@@ -21,6 +19,8 @@ import xyz.robinjoon.agentdocs.access.domain.user.GitHubAccount
 import xyz.robinjoon.agentdocs.access.domain.user.User
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
 import xyz.robinjoon.agentdocs.access.domain.user.UserProfile
+import xyz.robinjoon.agentdocs.application.model.CallerScope
+import xyz.robinjoon.agentdocs.application.model.UploadToken
 import java.util.UUID
 
 class CallerServiceTest {
