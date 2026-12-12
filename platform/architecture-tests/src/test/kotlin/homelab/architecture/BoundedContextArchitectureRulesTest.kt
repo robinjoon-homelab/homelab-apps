@@ -28,6 +28,7 @@ class BoundedContextArchitectureRulesTest {
             rejected("NestedForeignUseCase", badContextRules.independentContexts),
             rejected("ForeignModelAtInbound", badContextRules.independentContexts),
             rejected("ForeignModelAtOutbound", badContextRules.independentContexts),
+            rejected("ForeignPublicType", badContextRules.independentContexts),
             rejected("BusinessAwareContract", badContextRules.independentSharedCode),
             rejected("BusinessAwareService", badContextRules.independentSharedCode),
             rejected("BusinessAwareStore", badContextRules.independentSharedCode),
@@ -36,11 +37,22 @@ class BoundedContextArchitectureRulesTest {
             rejected("RootNestedInAggregate", badDddRules.aggregateRootLocations),
         )
 
+    @Test
+    fun `the shared contract in an indirect reference is the offending dependency`() {
+        val consumer = fixture("IndirectOrderAccess")
+        val contract = fixture("BusinessAwareContract")
+        assertThat(consumer.single().directDependenciesFromSelf.map { it.targetClass }).contains(contract.single())
+        assertThat(contract.single().directDependenciesFromSelf.map { it.targetClass.name })
+            .contains("$BAD.ordering.application.model.OrderView")
+        assertThat(badInstalled.evaluateInstalled(badContextRules.independentContexts, consumer).hasViolation()).isFalse()
+        assertThat(badInstalled.evaluateInstalled(badContextRules.independentSharedCode, contract).hasViolation()).isTrue()
+    }
+
     // The good rules pass vacuously if the edges they allow are missing, so the allowed references are asserted too.
     @Test
     fun `aggregates of one context refer to each other by ordinary ids that remain in bytecode`() {
         assertThat(goodClasses.filter(goodDddRules::isAggregateRoot).map { it.name })
-            .containsExactlyInAnyOrder("$ORDERING_DOMAIN.order.Order", "$ORDERING_DOMAIN.cart.Cart")
+            .containsExactlyInAnyOrder("$ORDERING_DOMAIN.order.Order", "$ORDERING_DOMAIN.cart.Cart", "$GOOD.inventory.domain.stock.Stock")
         assertThat(dependenciesOf("$ORDERING_DOMAIN.order.Order"))
             .contains("$ORDERING_DOMAIN.cart.CartId")
             .doesNotContain("$ORDERING_DOMAIN.cart.Cart")

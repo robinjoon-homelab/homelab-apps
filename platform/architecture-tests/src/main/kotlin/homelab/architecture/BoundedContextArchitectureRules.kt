@@ -31,22 +31,19 @@ internal class BoundedContextArchitectureRules(
 
     // Root shared types are allowed. Features inside the same context remain under the generic and DDD rules.
     private fun keepsContextIndependent(dependency: Dependency): Boolean {
-        val origin = location(dependency.originClass) ?: return true
-        val target = location(dependency.targetClass) ?: return true
-        val context = contextOf(origin) ?: return true
-        if (origin.layer == ArchitectureLayer.CONFIG) return true
-        return target.feature.isEmpty() || contextOf(target) == context
+        val context = contextOf(packages.featurePath(dependency.originClass.packageName)) ?: return true
+        val target = packages.featurePath(dependency.targetClass.packageName)
+        return target.isEmpty() || contextOf(target) == context
     }
 
     // Root application and adapter code is shared by every context, so it may not name any feature.
     private fun keepsSharedCodeIndependent(dependency: Dependency): Boolean {
         val origin = location(dependency.originClass) ?: return true
-        val target = location(dependency.targetClass) ?: return true
         if (origin.feature.isNotEmpty() || !(origin.isApplication || origin.isAdapter)) return true
-        return target.feature.isEmpty()
+        return packages.featurePath(dependency.targetClass.packageName).isEmpty()
     }
 
-    private fun contextOf(position: ArchitectureLocation): List<String>? = contexts.firstOrNull { position.feature.take(it.size) == it }
+    private fun contextOf(feature: List<String>): List<String>? = contexts.firstOrNull { feature.take(it.size) == it }
 
     private fun location(type: JavaClass): ArchitectureLocation? = packages.location(type.packageName)
 

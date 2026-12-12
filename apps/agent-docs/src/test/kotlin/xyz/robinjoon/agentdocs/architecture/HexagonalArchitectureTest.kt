@@ -1,11 +1,11 @@
 package xyz.robinjoon.agentdocs.architecture
 
 import homelab.architecture.ProductionArchitectureTest
+import xyz.robinjoon.agentdocs.AgentDocsApplication
 
 class HexagonalArchitectureTest :
     ProductionArchitectureTest(
-        root = "xyz.robinjoon.agentdocs",
-        applicationClass = "AgentDocsApplication",
+        applicationClass = AgentDocsApplication::class.java,
         contextAggregates =
             mapOf(
                 "workspace" to

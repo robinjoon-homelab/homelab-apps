@@ -1,11 +1,11 @@
 package homelab.samples.architecture.architecture
 
 import homelab.architecture.ProductionArchitectureTest
+import homelab.samples.architecture.ArchitectureApplication
 
 class HexagonalArchitectureTest :
     ProductionArchitectureTest(
-        root = "homelab.samples.architecture",
-        applicationClass = "ArchitectureApplication",
+        applicationClass = ArchitectureApplication::class.java,
         contextAggregates =
             mapOf(
                 "todo" to setOf("todo.Todo"),

@@ -7,6 +7,8 @@ dependencies {
     api(platform(libs.junit.bom))
     api("org.junit.jupiter:junit-jupiter-api")
     implementation(platform(project(":platform:server-versions")))
+    implementation(platform(libs.spring.modulith.bom))
+    implementation(libs.spring.modulith.core)
     implementation(libs.archunit)
     implementation("org.assertj:assertj-core")
 

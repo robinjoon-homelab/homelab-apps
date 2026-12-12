@@ -6,16 +6,19 @@ import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
 import java.io.File
 import java.nio.file.Path
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 abstract class ProductionArchitectureTest(
-    private val root: String,
-    private val applicationClass: String,
+    private val applicationClass: Class<*>,
     private val contextAggregates: Map<String, Set<String>>,
     private val additionalProductionTypes: Set<String>,
 ) {
+    private val root = applicationClass.packageName
+    private val architectureRules = ArchitectureRules(root, applicationClass.simpleName, additionalProductionTypes)
     private val packages = ArchitecturePackages(root)
     private val dddRules = DddArchitectureRules(root)
     private val contextRules = BoundedContextArchitectureRules(root, contextAggregates.keys)
@@ -37,14 +40,14 @@ abstract class ProductionArchitectureTest(
 
     @TestFactory
     fun `production code follows every architecture rule`(): List<DynamicTest> =
-        (ArchitectureRules(root, applicationClass, additionalProductionTypes).all() + dddRules.all() + contextRules.all()).map { rule ->
+        (architectureRules.all() + dddRules.all() + contextRules.all()).map { rule ->
             DynamicTest.dynamicTest(rule.description) { rule.check(productionClasses) }
         }
 
     @Test
     fun `production class scan is nonempty and excludes test fixtures`() {
         assertThat(productionClasses.map { it.name })
-            .contains("$root.$applicationClass")
+            .contains(applicationClass.name)
             .containsAll(aggregateRoots)
             .containsAll(additionalProductionTypes)
             .doesNotContain(
@@ -58,6 +61,7 @@ abstract class ProductionArchitectureTest(
 
     @Test
     fun `every production aggregate matches the declared context inventory`() {
+        assertThat(contextAggregates).isNotEmpty.allSatisfy { context, roots -> assertThat(roots).describedAs(context).isNotEmpty }
         assertThat(productionClasses.filter(dddRules::isAggregateRoot).map { it.name })
             .containsExactlyInAnyOrderElementsOf(aggregateRoots)
     }
@@ -65,14 +69,25 @@ abstract class ProductionArchitectureTest(
     // Exact feature coverage also catches unregistered contexts and accidental nested feature paths.
     @Test
     fun `every business feature is one declared context`() {
+        checkContextInventory()
+    }
+
+    @Test
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    fun `Spring Modulith verifies all production bounded contexts`() {
+        checkContextInventory()
+        BusinessModules.verify(applicationClass, contextAggregates.keys, productionClasses)
+    }
+
+    private fun checkContextInventory() {
         val features =
             productionClasses
-                .mapNotNull { packages.location(it.packageName)?.feature }
+                .map { packages.featurePath(it.packageName) }
                 .filter { it.isNotEmpty() }
                 .map { it.joinToString(".") }
                 .toSet()
 
-        assertThat(contextAggregates.keys).noneMatch { '.' in it }
+        assertThat(contextAggregates.keys).isNotEmpty.noneMatch { '.' in it }
         assertThat(features).containsExactlyInAnyOrderElementsOf(contextAggregates.keys)
     }
 
