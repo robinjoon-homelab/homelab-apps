@@ -25,18 +25,7 @@ JDK 25를 선택하고 저장소 **루트**에서 실행한다.
 
 ## 독립 실행
 
-각 앱의 실행 환경을 준비한 뒤 저장소 루트의 별도 터미널에서 필요한 명령만 실행한다. 아래 포트는 로컬에서 동시에 실행할 때의 예시다.
-
-```sh
-SERVER_PORT=8080 ./gradlew :apps:notion-blog:bootRun
-PORT=8081 ./gradlew :apps:scraping-platform:bootRun
-PORT=8082 AGENT_DOCS_PUBLIC_URL=http://localhost:8082 ./gradlew :apps:agent-docs:bootRun
-./gradlew :samples:architecture:bootRun
-```
-
-- [블로그](apps/notion-blog/docs/development.md#실행-환경)·[수집 플랫폼](apps/scraping-platform/docs/development.md#실행-환경)·[Agent Docs](apps/agent-docs/docs/development.md#실행-환경)의 자격과 DB를 분리한다. Agent Docs의 OAuth 콜백도 선택한 로컬 주소에 맞춘다.
-- JAR는 해당 모듈 디렉터리에서 `java -jar build/libs/application.jar`로 실행한다. 수집 플랫폼과 Agent Docs는 기본 H2 파일 경로가 모두 `./data/application`이므로 같은 디렉터리에서 실행하지 않는다.
-- [할 일·주문·재고 예제](samples/architecture/README.md#실행)는 `127.0.0.1:9090`과 전용 메모리 H2를 사용한다. 종료하면 데이터가 사라진다. 운영 이미지와 배포 목록에서 제외한다.
+[로컬 동시 실행](docs/verification.md#로컬-동시-실행)에서 앱별 포트·작업 디렉터리·DB 설정을 확인한다. [할 일·주문·재고 예제](samples/architecture/README.md#실행)는 운영 이미지와 배포 목록에서 제외한다.
 
 ## 작업 시작
 

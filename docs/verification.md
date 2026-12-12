@@ -4,7 +4,7 @@
 
 ## 로컬 동시 실행
 
-[블로그](../apps/notion-blog/docs/development.md#실행-환경)·[수집 플랫폼](../apps/scraping-platform/docs/development.md#실행-환경)·[Agent Docs](../apps/agent-docs/docs/development.md#실행-환경)의 개발 설정을 별도 터미널에 준비한다. 블로그의 PostgreSQL 등 앱별 데이터소스 설정을 다른 터미널에 넘기지 않는다. 아래 명령을 한 줄씩 각각의 터미널에서 실행한다. [아키텍처 예제](../samples/architecture/README.md#실행)는 `127.0.0.1:9090`과 전용 메모리 H2를 사용한다.
+[블로그](../apps/notion-blog/docs/development.md#실행-환경)·[수집 플랫폼](../apps/scraping-platform/docs/development.md#실행-환경)·[Agent Docs](../apps/agent-docs/docs/development.md#실행-환경)의 개발 설정을 별도 터미널에 준비한다. 블로그의 PostgreSQL 등 앱별 데이터소스 설정을 다른 터미널에 넘기지 않는다. Agent Docs의 OAuth 콜백은 선택한 로컬 공개 주소에 맞춘다. 아래 명령을 한 줄씩 각각의 터미널에서 실행한다. [아키텍처 예제](../samples/architecture/README.md#실행)는 `127.0.0.1:9090`과 전용 메모리 H2를 사용한다.
 
 ```sh
 SERVER_PORT=8080 ./gradlew :apps:notion-blog:bootRun
