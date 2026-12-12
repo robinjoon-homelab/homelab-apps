@@ -1,4 +1,4 @@
-package xyz.robinjoon.notionblog.adapter.inbound.web.security
+package homelab.admin.login
 
 import org.springframework.security.authentication.LockedException
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider
@@ -6,7 +6,7 @@ import org.springframework.security.core.Authentication
 import org.springframework.security.core.userdetails.UserDetailsService
 import org.springframework.security.crypto.password.PasswordEncoder
 
-internal class GuardedAuthenticationProvider(
+public class GuardedAuthenticationProvider(
     users: UserDetailsService,
     encoder: PasswordEncoder,
     private val guard: LoginAttemptGuard,
@@ -16,7 +16,7 @@ internal class GuardedAuthenticationProvider(
     }
 
     // LockedException은 계정 상태 실패라 ProviderManager가 그대로 던진다. 잠금 검사가 없는 부모 매니저로 넘어가지 않는다.
-    override fun authenticate(authentication: Authentication): Authentication {
+    public override fun authenticate(authentication: Authentication): Authentication {
         if (guard.isLocked()) {
             throw LockedException("Too many failed login attempts")
         }

@@ -1,8 +1,9 @@
 package com.example.template.config
 
-import com.example.template.adapter.inbound.web.security.GuardedAuthenticationProvider
-import com.example.template.adapter.inbound.web.security.LoginAttemptEvents
-import com.example.template.adapter.inbound.web.security.LoginAttemptGuard
+import homelab.admin.login.AdminSecurityProperties
+import homelab.admin.login.GuardedAuthenticationProvider
+import homelab.admin.login.LoginAttemptEvents
+import homelab.admin.login.LoginAttemptGuard
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
@@ -50,7 +51,7 @@ class AdminSecurityConfig(
         val admin =
             User
                 .withUsername(properties.username)
-                .password(storedPassword(properties.password, encoder))
+                .password(properties.storedPassword(encoder))
                 .authorities(ADMIN_ROLE)
                 .build()
         return InMemoryUserDetailsManager(admin)
@@ -125,14 +126,3 @@ class AdminSecurityConfig(
         }
     }
 }
-
-// Only bcrypt counts as stored: another {id} value kept as is would fail every login when no encoder maps that id.
-internal fun storedPassword(
-    raw: String,
-    encoder: PasswordEncoder,
-): String =
-    if (raw.startsWith(BCRYPT_PREFIX)) {
-        raw
-    } else {
-        requireNotNull(encoder.encode(raw)) { "The password encoder returned no value." }
-    }

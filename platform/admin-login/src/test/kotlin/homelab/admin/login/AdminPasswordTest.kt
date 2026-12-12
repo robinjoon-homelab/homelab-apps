@@ -1,4 +1,4 @@
-package com.example.template.config
+package homelab.admin.login
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -11,13 +11,13 @@ class AdminPasswordTest {
 
     @Test
     fun `a bcrypt value is kept`() {
-        assertThat(storedPassword("{bcrypt}abc", encoder)).isEqualTo("{bcrypt}abc")
+        assertThat(AdminSecurityProperties("admin", "{bcrypt}abc").storedPassword(encoder)).isEqualTo("{bcrypt}abc")
     }
 
     @ParameterizedTest
     @ValueSource(strings = ["plain", "{}x", "{foo}bar", "{BCRYPT}x"])
     fun `every other value is encoded as plaintext`(raw: String) {
-        val stored = storedPassword(raw, encoder)
+        val stored = AdminSecurityProperties("admin", raw).storedPassword(encoder)
 
         assertThat(stored).isNotEqualTo(raw)
         assertThat(encoder.matches(raw, stored)).isTrue()

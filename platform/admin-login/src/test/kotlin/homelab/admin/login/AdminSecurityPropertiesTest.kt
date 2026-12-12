@@ -1,4 +1,4 @@
-package com.example.template.config
+package homelab.admin.login
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test

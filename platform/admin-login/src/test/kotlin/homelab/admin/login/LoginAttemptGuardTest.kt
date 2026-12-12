@@ -1,19 +1,17 @@
-package xyz.robinjoon.notionblog.adapter.inbound.web.security
+package homelab.admin.login
 
+import homelab.admin.login.testing.LoginTestClock
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import java.time.Clock
 import java.time.Duration
-import java.time.Instant
-import java.time.ZoneId
-import java.time.ZoneOffset
 
 private const val MAX_FAILURES = 5
 private val lockDuration: Duration = Duration.ofMinutes(10)
 
 class LoginAttemptGuardTest {
-    private val clock = MovableClock(Instant.parse("2026-11-09T00:00:00Z"))
+    private val clock = LoginTestClock()
     private val guard = LoginAttemptGuard(MAX_FAILURES, lockDuration, clock)
+    private val events = LoginAttemptEvents(guard)
 
     @Test
     fun `failures below the limit do not lock`() {
@@ -26,6 +24,21 @@ class LoginAttemptGuardTest {
     fun `reaching the limit locks`() {
         fail(MAX_FAILURES)
 
+        assertThat(guard.isLocked()).isTrue()
+    }
+
+    @Test
+    fun `independent guards keep their own lock state and clock`() {
+        val otherClock = LoginTestClock()
+        val other = LoginAttemptGuard(1, Duration.ofSeconds(2), otherClock)
+        fail(MAX_FAILURES)
+        assertThat(other.isLocked()).isFalse()
+
+        LoginAttemptEvents(other).onBadCredentials()
+        assertThat(other.isLocked()).isTrue()
+        otherClock.advance(Duration.ofSeconds(2))
+
+        assertThat(other.isLocked()).isFalse()
         assertThat(guard.isLocked()).isTrue()
     }
 
@@ -55,7 +68,7 @@ class LoginAttemptGuardTest {
     fun `success clears the accumulated failures`() {
         fail(MAX_FAILURES - 1)
 
-        guard.recordSuccess()
+        events.onSuccess()
         fail(MAX_FAILURES - 1)
 
         assertThat(guard.isLocked()).isFalse()
@@ -66,25 +79,11 @@ class LoginAttemptGuardTest {
         fail(MAX_FAILURES)
 
         clock.advance(lockDuration.minusMinutes(1))
-        guard.recordFailure()
+        events.onBadCredentials()
         clock.advance(Duration.ofMinutes(1))
 
         assertThat(guard.isLocked()).isFalse()
     }
 
-    private fun fail(times: Int) = repeat(times) { guard.recordFailure() }
-
-    private class MovableClock(
-        private var current: Instant,
-    ) : Clock() {
-        override fun instant(): Instant = current
-
-        override fun getZone(): ZoneId = ZoneOffset.UTC
-
-        override fun withZone(zone: ZoneId): Clock = this
-
-        fun advance(duration: Duration) {
-            current = current.plus(duration)
-        }
-    }
+    private fun fail(times: Int) = repeat(times) { events.onBadCredentials() }
 }

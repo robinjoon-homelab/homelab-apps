@@ -1,5 +1,9 @@
 package xyz.robinjoon.notionblog.config
 
+import homelab.admin.login.AdminSecurityProperties
+import homelab.admin.login.GuardedAuthenticationProvider
+import homelab.admin.login.LoginAttemptEvents
+import homelab.admin.login.LoginAttemptGuard
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
@@ -18,9 +22,6 @@ import org.springframework.security.web.access.AccessDeniedHandler
 import org.springframework.security.web.access.AccessDeniedHandlerImpl
 import org.springframework.security.web.authentication.AuthenticationFailureHandler
 import org.springframework.security.web.authentication.Http403ForbiddenEntryPoint
-import xyz.robinjoon.notionblog.adapter.inbound.web.security.GuardedAuthenticationProvider
-import xyz.robinjoon.notionblog.adapter.inbound.web.security.LoginAttemptEvents
-import xyz.robinjoon.notionblog.adapter.inbound.web.security.LoginAttemptGuard
 import java.time.Clock
 import java.time.Duration
 
@@ -50,7 +51,7 @@ internal class AdminSecurityConfig(
         val admin =
             User
                 .withUsername(properties.username)
-                .password(storedPassword(properties.password, encoder))
+                .password(properties.storedPassword(encoder))
                 .authorities(ADMIN_ROLE)
                 .build()
         return InMemoryUserDetailsManager(admin)
@@ -125,14 +126,3 @@ internal class AdminSecurityConfig(
         }
     }
 }
-
-// bcrypt만 저장된 값으로 본다. 다른 {id}를 그대로 두면 그 id를 해석하는 인코더가 없어 모든 로그인이 실패한다.
-internal fun storedPassword(
-    raw: String,
-    encoder: PasswordEncoder,
-): String =
-    if (raw.startsWith(BCRYPT_PREFIX)) {
-        raw
-    } else {
-        requireNotNull(encoder.encode(raw)) { "The password encoder returned no value." }
-    }
