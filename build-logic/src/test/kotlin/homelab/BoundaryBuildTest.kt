@@ -53,6 +53,7 @@ class BoundaryBuildTest {
         for (name in listOf("architecture-tests", "thymeleaf-kit")) {
             write("platform/$name/build.gradle.kts", """plugins { id("homelab.test-support") }""")
         }
+        append("platform/thymeleaf-kit", """configurations.consumable("uiTestClasses")""")
         write(
             "platform/server-versions/build.gradle.kts",
             """
@@ -85,6 +86,8 @@ class BoundaryBuildTest {
         assertTrue("fixture:shared:7" in production, production)
         assertFalse(":platform:architecture-tests" in production)
         assertTrue(":platform:architecture-tests" in tests, tests)
+        assertFalse(":platform:thymeleaf-kit" in production)
+        assertTrue(":platform:thymeleaf-kit" in tests, tests)
         assertEquals(TaskOutcome.SUCCESS, run.task(":apps:one:verifySources")?.outcome)
         assertFalse(run.tasks.any { it.path.startsWith(":apps:two:") })
         val ui = runner(":samples:architecture:tasks", "--all").build()
@@ -98,6 +101,8 @@ class BoundaryBuildTest {
         "apps/one, detektPlugins, apps/two",
         "apps/one, runtimeOnly, platform/architecture-tests",
         "apps/one, implementation, platform/quality-rules",
+        "apps/one, implementation, platform/thymeleaf-kit",
+        "apps/one, testImplementation, platform/thymeleaf-kit",
         "apps/one/cli, implementation, apps/one",
         "apps/one/cli, implementation, platform/server-versions",
         "apps/one, implementation, apps/one/cli",

@@ -19,14 +19,7 @@ tasks.test {
     environment("SERVER_PORT", "8080")
 }
 
-val localDocs =
-    tasks.register<Sync>("localDocs") {
-        from(tasks.named("asciidoctor"))
-        into(layout.buildDirectory.dir("local-resources/static/docs"))
-    }
-
 tasks.bootRun {
     workingDir(layout.projectDirectory)
-    dependsOn(localDocs)
-    classpath(layout.buildDirectory.dir("local-resources"))
+    dependsOn(tasks.named("asciidoctor"))
 }
