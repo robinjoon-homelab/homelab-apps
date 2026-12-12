@@ -1,8 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { human, thread } from '../../test-support/fixtures';
-import { canEdit, canComment, canResolveThread, effectivePermission, permissionOf } from './permission';
+import {
+  canEdit,
+  canComment,
+  canResolveThread,
+  effectivePermission,
+  permissionOf,
+  type Permission,
+} from './permission';
 
 describe('space permission', () => {
+  it.each<[Permission | null | undefined, boolean]>([
+    ['owner', true],
+    ['edit', true],
+    ['comment', false],
+    ['read', false],
+    [null, false],
+    [undefined, false],
+  ])('allows editing with permission %s only for owners and editors', (permission, allowed) => {
+    expect(canEdit(permission)).toBe(allowed);
+  });
+
   it('keeps A edit, B comment and unknown spaces separate', () => {
     const grants = new Map([
       ['A', 'edit' as const],
@@ -13,9 +31,8 @@ describe('space permission', () => {
     expect(effectivePermission(permissionOf('future-role'), true)).toBe('read');
     expect(effectivePermission(undefined, true)).toBe('owner');
     expect(effectivePermission(undefined, false)).toBe('read');
-    expect(canEdit(null)).toBe(false);
   });
-  it('allows commenters to resolve only their own human threads and editors to decide suggestions', () => {
+  it('reserves open thread resolution for editors and the original human commenter', () => {
     const own = thread({ author: human('me') });
     expect(canResolveThread('comment', own, 'me')).toBe(true);
     expect(canResolveThread('comment', own, 'other')).toBe(false);
@@ -25,6 +42,5 @@ describe('space permission', () => {
     expect(canResolveThread('read', own, 'me')).toBe(false);
     expect(canResolveThread(null, own, 'me')).toBe(false);
     expect(canResolveThread('owner', { ...own, status: 'resolved' }, 'me')).toBe(false);
-    expect(canEdit('comment')).toBe(false);
   });
 });

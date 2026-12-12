@@ -15,32 +15,44 @@ const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve
 describe('fake services', () => {
   it('signals an open document when an agent edits it, and stops after the page closes', async () => {
     const { store, services } = fake();
-    const signals: string[] = [];
-    const stop = services.documentEvents.watch('doc-arch', () => signals.push('doc-arch'));
-    services.documentEvents.watch('doc-setup', () => signals.push('doc-setup'));
-    expect(signals).toEqual(['doc-arch', 'doc-setup']);
+    const visible = new Map<string, string>();
+    const watch = (id: string) =>
+      services.documentEvents.watch(id, () => {
+        const doc = store.document(id);
+        const paragraph = doc.blocks.find((block) => block.type === 'paragraph');
+        visible.set(id, paragraph?.text ?? doc.title);
+      });
+    const stop = watch('doc-arch');
+    watch('doc-setup');
+    expect(visible.get('doc-arch')).toContain('헥사고날 아키텍처');
+    expect(visible.get('doc-setup')).toBeTruthy();
+    visible.set('doc-setup', '편집 중인 설치 안내');
 
     simulateAgentEdit(store, 'doc-arch', 'p1archintr', '에이전트가 고친 문장');
     await settled();
-    expect(signals).toEqual(['doc-arch', 'doc-setup', 'doc-arch']);
+    expect(visible.get('doc-arch')).toBe('에이전트가 고친 문장');
+    expect(visible.get('doc-setup')).toBe('편집 중인 설치 안내');
 
     stop();
+    visible.delete('doc-arch');
     simulateAgentEdit(store, 'doc-arch', 'p1archintr', '닫힌 뒤의 수정');
     await settled();
-    expect(signals).toEqual(['doc-arch', 'doc-setup', 'doc-arch']);
+    expect(visible.has('doc-arch')).toBe(false);
+    expect(visible.get('doc-setup')).toBe('편집 중인 설치 안내');
   });
 
   it('signals the document when one of its threads changes', async () => {
-    const { services } = fake();
-    let signals = 0;
+    const { store, services } = fake();
+    let reactions: readonly string[] = [];
     services.documentEvents.watch('doc-arch', () => {
-      signals += 1;
+      reactions = store.findThread('th-cell').reactions?.map((reaction) => reaction.emoji) ?? [];
     });
+    expect(reactions).not.toContain('👍');
 
     await services.threads.react('th-cell', '👍', true);
     await settled();
 
-    expect(signals).toBe(2);
+    expect(reactions).toContain('👍');
   });
 
   it('saves a quick memo where the editor reads it', async () => {
