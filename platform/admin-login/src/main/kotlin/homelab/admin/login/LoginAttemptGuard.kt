@@ -1,11 +1,11 @@
-package com.example.template.adapter.inbound.web.security
+package homelab.admin.login
 
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 
-// Counts for the whole application because there is only one operator account to protect.
-class LoginAttemptGuard(
+// 보호할 운영자 계정이 하나뿐이라 실패 횟수와 잠금을 애플리케이션 전체에서 센다.
+public class LoginAttemptGuard(
     private val maxFailures: Int,
     private val lockDuration: Duration,
     private val clock: Clock,
@@ -14,7 +14,7 @@ class LoginAttemptGuard(
     private var lockedUntil: Instant? = null
 
     @Synchronized
-    fun isLocked(): Boolean {
+    public fun isLocked(): Boolean {
         val until = lockedUntil ?: return false
         if (clock.instant().isBefore(until)) {
             return true
@@ -24,7 +24,7 @@ class LoginAttemptGuard(
     }
 
     @Synchronized
-    fun recordFailure() {
+    internal fun recordFailure() {
         if (isLocked()) {
             return
         }
@@ -35,7 +35,7 @@ class LoginAttemptGuard(
     }
 
     @Synchronized
-    fun recordSuccess() = clear()
+    internal fun recordSuccess() = clear()
 
     private fun clear() {
         failures = 0
