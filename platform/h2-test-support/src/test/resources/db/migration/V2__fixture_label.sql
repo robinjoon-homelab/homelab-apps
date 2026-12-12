@@ -1,0 +1,1 @@
+ALTER TABLE fixture ADD COLUMN label VARCHAR(24) DEFAULT 'upgraded' NOT NULL;

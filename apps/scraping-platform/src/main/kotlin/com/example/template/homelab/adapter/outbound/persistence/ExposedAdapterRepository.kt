@@ -55,6 +55,15 @@ class ExposedAdapterRepository(
         }
     }
 
+    // A state change must not reserialize a previous version of the settings JSON.
+    override fun updateState(
+        id: UUID,
+        active: Boolean,
+    ) {
+        val count = HomelabAdapters.update({ HomelabAdapters.id eq id.toString() }) { it[HomelabAdapters.active] = active }
+        check(count == 1)
+    }
+
     private fun byId(id: UUID): Query = HomelabAdapters.selectAll().where { HomelabAdapters.id eq id.toString() }
 
     private fun write(

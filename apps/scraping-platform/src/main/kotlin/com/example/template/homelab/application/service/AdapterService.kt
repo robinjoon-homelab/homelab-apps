@@ -142,7 +142,7 @@ class AdapterService(
         val current = lock(id)
         if (current.active == active) return current
         val updated = current.changeState(active)
-        adapters.update(updated)
+        adapters.updateState(updated.id, updated.active)
         return updated
     }
 
