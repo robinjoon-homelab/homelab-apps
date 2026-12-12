@@ -15,6 +15,9 @@ val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
 val kitTests by configurations.creating { isCanBeConsumed = false }
 val kitAssets by configurations.creating { isCanBeConsumed = false }
 
+// The tests import the rendering helpers and also discover the kit's own suites at runtime.
+configurations.testCompileClasspath { extendsFrom(kitTests) }
+
 dependencies {
     kitTests(project(path = ":platform:thymeleaf-kit", configuration = "uiTestClasses"))
     kitAssets(project(path = ":platform:thymeleaf-kit", configuration = "uiResources"))

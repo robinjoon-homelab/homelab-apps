@@ -12,6 +12,11 @@ dependencies {
     implementation("org.junit.jupiter:junit-jupiter")
     implementation("org.assertj:assertj-core")
     implementation(libs.jsoup)
+    // The consuming Spring app supplies these libraries when it runs the rendering tests.
+    compileOnly("org.springframework:spring-test")
+    compileOnly("org.springframework:spring-webmvc")
+    compileOnly("org.thymeleaf:thymeleaf-spring6")
+    compileOnly("jakarta.servlet:jakarta.servlet-api")
 }
 
 val uiTestClasses by configurations.consumable("uiTestClasses")

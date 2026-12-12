@@ -30,7 +30,7 @@ internal class DependencyPolicy(
                 Role.RULES -> module != null && module.role != Role.RULES && scope == "detektPlugins"
                 Role.TEST_SUPPORT -> server && scope in testScopes && (target == ":platform:architecture-tests" || enabled)
                 Role.LIBRARY -> server && enabled && scope in jvmScopes
-                Role.UI -> server && enabled && scope in setOf("kitTests", "kitAssets")
+                Role.UI -> server && enabled && scope in setOf("kitTests", "kitAssets", "testCompileClasspath")
                 else -> false
             }
         require(allowed) { "Forbidden project dependency: $source [$scope] -> $target" }
