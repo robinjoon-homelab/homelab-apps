@@ -55,15 +55,26 @@ tasks.named<PnpmInstallTask>("pnpmInstall") {
     args.set(listOf("--frozen-lockfile"))
 }
 
+// PnpmInstallTask probes the generated manifest while Gradle builds the task graph.
+val installUiDependencies =
+    tasks.register<PnpmTask>("installUiDependencies") {
+        dependsOn(prepareUiPackage, ":verifyUiTools")
+        pnpmCommand.set(listOf("install"))
+        args.set(listOf("--frozen-lockfile"))
+        inputs.file(uiWorkspace.map { it.file("package.json") })
+        inputs.file(uiWorkspace.map { it.file("pnpm-lock.yaml") })
+        outputs.dir(uiWorkspace.map { it.dir("node_modules") })
+    }
+
 val uiLint =
     tasks.register<PnpmTask>("uiLint") {
-        dependsOn("pnpmInstall", prepareUiConfig, prepareUiSources)
+        dependsOn(installUiDependencies, prepareUiConfig, prepareUiSources)
         args.set(listOf("check"))
     }
 
 // The explicit format command edits the originals. uiCheck only reads them.
 tasks.register<PnpmTask>("pnpm_format") {
-    dependsOn("pnpmInstall")
+    dependsOn(installUiDependencies)
     args.set(
         listOf(
             "exec",
@@ -97,7 +108,7 @@ tasks.test {
 
 val uiHtmlCheck =
     tasks.register<PnpmTask>("uiHtmlCheck") {
-        dependsOn("pnpmInstall", prepareUiConfig, tasks.test)
+        dependsOn(installUiDependencies, prepareUiConfig, tasks.test)
         args.set(listOf("exec", "html-validate", "--config", "config/ui/htmlvalidate.json", "${renderedUi.get().asFile}/**/*.html"))
         val rendered = renderedUi.get().asFile
         doFirst {
