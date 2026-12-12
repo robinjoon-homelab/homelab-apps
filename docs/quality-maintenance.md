@@ -26,8 +26,8 @@ detekt 설정·Gradle 검사 연결·사용자 정의 규칙·ArchUnit 검사기
 detekt는 분석 전에 컴파일된 규칙 JAR를 플러그인으로 읽으므로 사용자 정의 규칙을 앱 소스와 분리한 `:platform:quality-rules` 모듈에서 먼저 빌드한다. 빌드 전용 모듈이며 앱 계층이 아니고 실행 JAR에 포함되지 않는다.
 
 - 앱 detekt는 `src/main`·`src/test`를 검사한다. `quality-rules`에는 자기 detekt를 적용하지 않고 ktlint·fixture 테스트를 적용하며, 전체 `build`가 이 테스트를 포함한다.
-- `CleanCodeRuleSetProvider`가 `clean-code` 규칙 `LogicalNestingDepth`·`NoMutableCollectionExposure`·`MaximumFunctionLength`·`ConsoleProtocolBoundary`를 등록한다. 동작은 [코드 품질 규칙](code-quality.md)의 조건과 맞추고 조건마다 회귀 fixture를 유지한다.
-
+- `CleanCodeRuleSetProvider`가 `clean-code` 규칙 `LogicalNestingDepth`·`NoMutableCollectionExposure`·`MaximumFunctionLength`·`ConsoleProtocolBoundary`·`NoMockKVerification`을 등록한다. 동작은 [코드 품질 규칙](code-quality.md)의 조건과 맞추고 조건마다 회귀 fixture를 유지한다.
+- [테스트 설정](../config/detekt/test.yml)에서 `NoMockKVerification`을 켠다. Kotlin 분석 API로 호출과 함수 참조를 해석해 `io.mockk`의 `verify`·`coVerify` 및 각각의 `All`·`Order`·`Sequence`·`Count`, `confirmVerified`·`checkUnnecessaryStub`를 탐지한다. 별칭·중첩 DSL은 위반, 동명의 업무 함수·`every`·`coEvery` 응답 준비와 HTTP 계약 단언은 정상으로 검증한다. 수제 호출 기록은 [공개 동작 기준](testing.md#결과를-검증하는-방법)에 따라 리뷰한다.
 - `ConsoleProtocolBoundary`는 호출·참조·재정의를 검사한다. CLI 허용 범위는 [콘솔 프로토콜 경계](code-quality.md#cli-콘솔-프로토콜-경계)와 [CLI 검사 설정](../apps/agent-docs/cli/detekt.yml)에 둔다. 서버, 오버로드, 스트림, 별칭, 지역 함수·람다와 메서드 참조의 위반 fixture를 유지한다.
 
 ## UI 검사기

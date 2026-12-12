@@ -10,6 +10,12 @@ class CleanCodeRuleSetProvider : RuleSetProvider {
     override fun instance() =
         RuleSet(
             ruleSetId,
-            listOf(::LogicalNestingDepth, ::NoMutableCollectionExposure, ::MaximumFunctionLength, ::ConsoleProtocolBoundary),
+            listOf(
+                ::LogicalNestingDepth,
+                ::NoMutableCollectionExposure,
+                ::MaximumFunctionLength,
+                ::ConsoleProtocolBoundary,
+                ::NoMockKVerification,
+            ),
         )
 }
