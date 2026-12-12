@@ -6,7 +6,7 @@ plugins {
 dependencies {
     api(platform(libs.junit.bom))
     api("org.junit.jupiter:junit-jupiter-api")
-    implementation(platform(libs.spring.boot.bom))
+    implementation(platform(project(":platform:server-versions")))
     implementation(libs.archunit)
     implementation("org.assertj:assertj-core")
 

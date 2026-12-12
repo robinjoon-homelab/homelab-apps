@@ -3,13 +3,13 @@ plugins {
 }
 
 dependencies {
-    implementation(platform(libs.spring.boot.bom))
+    implementation(platform(project(":platform:server-versions")))
     implementation("org.flywaydb:flyway-core")
     implementation(libs.exposed.jdbc)
-    implementation("io.zonky.test:embedded-postgres:2.2.3")
+    implementation(libs.embedded.postgres)
     runtimeOnly(libs.postgresql)
     runtimeOnly("org.flywaydb:flyway-database-postgresql")
-    runtimeOnly(platform("io.zonky.test.postgres:embedded-postgres-binaries-bom:17.12.0"))
+    runtimeOnly(platform(libs.postgres.binaries.bom))
     runtimeOnly("io.zonky.test.postgres:embedded-postgres-binaries-darwin-arm64v8")
     runtimeOnly("io.zonky.test.postgres:embedded-postgres-binaries-linux-arm64v8")
 

@@ -1,16 +1,16 @@
 {
   "notion-blog": {
-    "capabilities": ["architecture-tests", "thymeleaf-kit", "postgres-test-support"],
+    "capabilities": ["thymeleaf-kit", "postgres-test-support"],
     "imageRepository": "apps/notion-blog",
     "javaImageVersion": "25.0.5.1_2"
   },
   "scraping-platform": {
-    "capabilities": ["architecture-tests", "thymeleaf-kit"],
+    "capabilities": ["thymeleaf-kit"],
     "imageRepository": "apps/scraping-platform",
     "javaImageVersion": "25"
   },
   "agent-docs": {
-    "capabilities": ["architecture-tests", "react-vite", "kotlin-cli"],
+    "capabilities": ["react-vite", "kotlin-cli"],
     "imageRepository": "apps/agent-docs",
     "javaImageVersion": "25.0.5.1_2"
   }

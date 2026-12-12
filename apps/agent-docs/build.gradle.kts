@@ -17,7 +17,6 @@ dependencies {
     implementation(libs.json.schema.validator)
     implementation(libs.jsoup)
     implementation(libs.jtokkit)
-    implementation(libs.exposed.starter)
     implementation(libs.mcp.core)
     implementation(libs.mcp.jackson)
     implementation(libs.spring.ai.mcp.webmvc)

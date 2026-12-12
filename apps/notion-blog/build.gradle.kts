@@ -10,18 +10,23 @@ tasks.compileKotlin {
     compilerOptions.moduleName.set("notion-blog")
 }
 
+configurations.implementation {
+    dependencies.withType<ExternalModuleDependency>().configureEach {
+        if (group == "org.jetbrains.exposed" && name == "exposed-spring-boot4-starter") {
+            exclude(group = "org.jetbrains.exposed", module = "exposed-dao")
+        }
+    }
+}
+
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-restclient")
-    implementation(libs.exposed.starter) {
-        exclude(group = "org.jetbrains.exposed", module = "exposed-dao")
-    }
     implementation(libs.exposed.json)
-    runtimeOnly("org.webjars.npm:katex:0.17.0")
+    runtimeOnly(libs.katex)
 
     testImplementation("org.junit.jupiter:junit-jupiter")
-    testImplementation("org.assertj:assertj-core:3.27.7")
-    testImplementation("com.squareup.okhttp3:mockwebserver:5.5.0")
+    testImplementation("org.assertj:assertj-core")
+    testImplementation(libs.mockwebserver)
 }
 
 detekt {
