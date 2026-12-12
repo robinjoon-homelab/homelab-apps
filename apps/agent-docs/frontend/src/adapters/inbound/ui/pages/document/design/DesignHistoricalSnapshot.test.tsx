@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
-import { ServicesProvider } from '../../../../../../config/ServicesContext';
+import { useState } from 'react';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router';
+import { afterEach, expect, it } from 'vitest';
+import { ServicesProvider, useServices } from '../../../../../../config/ServicesContext';
 import { createFakeServices } from '../../../../../../config/fakeServices';
 import type { FlowDesignBlock } from '../../../../../../domain/document/designBlock';
-import { thread } from '../../../../../../test-support/fixtures';
+import { flowAnchorSearch } from '../../../../../../domain/flow/flowAnchorLocation';
+import { document as fixture, stored, thread } from '../../../../../../test-support/fixtures';
 import { FlowSnapshot } from '../FlowThreadHistory';
+import { DesignFlowDocument } from './DesignFlowDocument';
 
 afterEach(cleanup);
 function blocks(text: string): FlowDesignBlock[] {
@@ -44,29 +48,56 @@ function blocks(text: string): FlowDesignBlock[] {
     },
   ];
 }
-it('renders the historical revision’s component in the anchored state and returns to its current anchor', () => {
-  const jump = vi.fn();
+function SnapshotPage() {
+  const services = useServices();
+  const navigate = useNavigate();
+  const { search } = useLocation();
+  const [session] = useState(() =>
+    services.openEditor(
+      fixture({
+        type: 'flow',
+        blocks: blocks('새 문구').map((block) => stored(block)),
+      }),
+    ),
+  );
+  if (search) return <DesignFlowDocument session={session} editable={false} onInput={() => undefined} />;
+  const current = session.currentBlocks();
+  return (
+    <FlowSnapshot
+      blocks={blocks('옛 문구')}
+      current={current}
+      blockId="ann"
+      thread={thread({ anchor: { kind: 'block', blockId: 'ann', viewedStateId: 'state-block' } })}
+      revision={4}
+      onClose={() => undefined}
+      onSelectScreen={(id, state) => {
+        const destination = flowAnchorSearch(current, id, search, state);
+        if (destination) void navigate({ search: destination });
+      }}
+      threadCard={<p>이전 안내입니다.</p>}
+      threads={[]}
+      onInfo={() => undefined}
+      onComments={() => undefined}
+      onPanelCollapse={() => undefined}
+    />
+  );
+}
+
+it('renders the historical revision’s component in the anchored state and returns to its current anchor', async () => {
   const { container } = render(
     <ServicesProvider services={createFakeServices()}>
-      <FlowSnapshot
-        blocks={blocks('옛 문구')}
-        current={blocks('새 문구')}
-        blockId="ann"
-        thread={thread({ anchor: { kind: 'block', blockId: 'ann', viewedStateId: 'state-block' } })}
-        revision={4}
-        onClose={vi.fn()}
-        onSelectScreen={jump}
-        threadCard={<p>이전 안내입니다.</p>}
-        threads={[]}
-        onInfo={vi.fn()}
-        onComments={vi.fn()}
-        onPanelCollapse={vi.fn()}
-      />
+      <MemoryRouter>
+        <SnapshotPage />
+      </MemoryRouter>
     </ServicesProvider>,
   );
   expect(screen.getByText('옛 문구')).toBeTruthy();
   expect(screen.queryByText('새 문구')).toBeNull();
   expect(container.querySelector('[data-design-screen="screen"][data-design-state="busy"]')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '현재 요소 보기' }));
-  expect(jump).toHaveBeenCalledWith('ann', 'state-block');
+  expect(await screen.findByRole('heading', { name: '결제 버튼' })).toBeDefined();
+  expect(screen.getByRole('button', { name: '결제' }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByLabelText<HTMLSelectElement>('상태').value).toBe('state-block');
+  expect(screen.getByText('새 문구')).toBeDefined();
+  expect(screen.queryByText('옛 문구')).toBeNull();
 });
