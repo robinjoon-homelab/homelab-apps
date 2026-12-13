@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import tools.jackson.databind.json.JsonMapper
+import xyz.robinjoon.agentdocs.config.FlowDesignToolsConfig
 import xyz.robinjoon.agentdocs.config.McpConfig
 import xyz.robinjoon.agentdocs.support.web.RestDocsWebTest
 import xyz.robinjoon.agentdocs.support.web.documented
@@ -71,6 +72,7 @@ class McpApiDocumentationTest : RestDocsWebTest() {
     private val json = JsonMapper.builder().build()
     private val meters = SimpleMeterRegistry()
     private val config = McpConfig()
+    private val flow = FlowDesignToolsConfig()
     private val mapper = config.mcpJsonMapper(json)
     private val settings = McpSettings(setOf("https://docs.example.com"))
 
@@ -80,6 +82,7 @@ class McpApiDocumentationTest : RestDocsWebTest() {
             DocsEditTool(documents, mockk(relaxed = true), queries),
             DocsMoveTool(documents, mockk(relaxed = true)),
             config.docsTrashTool(documents),
+            flow.designSystemsTool(flow.designSystems()),
         )
 
     // Building the server installs it as the transport's handler.
@@ -141,6 +144,8 @@ class McpApiDocumentationTest : RestDocsWebTest() {
             .andExpect(jsonPath("$.result.tools[3].name").value("docs_trash"))
             .andExpect(jsonPath("$.result.tools[3].inputSchema.required[0]").value("document"))
             .andExpect(jsonPath("$.result.tools[3].annotations.readOnlyHint").value(false))
+            .andExpect(jsonPath("$.result.tools[4].name").value("design_systems"))
+            .andExpect(jsonPath("$.result.tools[4].annotations.readOnlyHint").value(true))
             .andDo(
                 documented(
                     "mcp-tools-list",
@@ -151,6 +156,23 @@ class McpApiDocumentationTest : RestDocsWebTest() {
                     ),
                 ),
             )
+    }
+
+    @Test
+    fun `the design systems tool lists installed versions and accepts only an exact selection`() {
+        fun read(arguments: String) =
+            call("""{"jsonrpc":"2.0","id":44,"method":"tools/call","params":{"name":"design_systems","arguments":$arguments}}""")
+                .andExpect(status().isOk)
+
+        read("{}")
+            .andExpect(jsonPath("$.result.isError").value(false))
+            .andExpect(jsonPath("$.result.content[0].text", containsString("minimal")))
+        read("""{"systemId":"homelab","version":"0.2.0","component":"wa-button"}""")
+            .andExpect(jsonPath("$.result.isError").value(false))
+            .andExpect(jsonPath("$.result.content[0].text", containsString("버튼")))
+        read("""{"systemId":"homelab","component":"wa-button"}""")
+            .andExpect(jsonPath("$.result.isError").value(true))
+            .andExpect(jsonPath("$.result.content[0].text", containsString("\"code\":\"invalid\"")))
     }
 
     @Test

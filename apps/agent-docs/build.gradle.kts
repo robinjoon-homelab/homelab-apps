@@ -6,6 +6,16 @@ plugins {
 
 group = "xyz.robinjoon"
 
+val designSystems = isolated.rootProject.projectDirectory.dir("platform/design-systems")
+
+tasks.named("frontendCheck") {
+    inputs.files(
+        designSystems.asFileTree.matching {
+            include("registry.json", "*/*/*.js", "*/*/*.css", "*/*/catalog.json")
+        },
+    )
+}
+
 springBoot {
     mainClass.set("xyz.robinjoon.agentdocs.AgentDocsApplicationKt")
 }

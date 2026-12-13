@@ -1,4 +1,13 @@
-import { createContext, useCallback, useContext, useSyncExternalStore, useId, useMemo, useRef } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useSyncExternalStore,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { DesignStageContext } from './DesignStageContext';
@@ -17,6 +26,8 @@ import { FlowIcon } from '../FlowIcon';
 import { FlowRichText } from '../FlowRichText';
 import { DesignGeometry, geometryViewport } from './DesignGeometry';
 import { DesignCanvasMask, geometryNode, simpleOutline } from './DesignCanvasMask';
+import { DesignLibraryPreview, libraryColumns, libraryLayout } from './DesignLibraryPreview';
+import { resolveDesignPreview } from './designSystemCatalog';
 import { DesignBoxSurface } from './DesignBoxSurface';
 import { designColor, designNodeStyle } from './designStyle';
 import { validAssetId } from './designStyleValues';
@@ -34,6 +45,7 @@ export type DesignCanvasProps = {
   scale?: number;
   onSelect?: (address: DesignAddress) => void;
   onActivate?: (address: DesignAddress) => void;
+  onInfo?: (address: DesignAddress) => void;
 };
 type CanvasContext = {
   layoutWarnings: ScrollDiagnostics;
@@ -42,6 +54,7 @@ type CanvasContext = {
   assetUrl: (id: string) => string;
   onSelect?: DesignCanvasProps['onSelect'];
   onActivate?: DesignCanvasProps['onActivate'];
+  onInfo?: DesignCanvasProps['onInfo'];
 };
 const Canvas = createContext<CanvasContext | null>(null);
 const geometric = (kind: DesignJson | undefined) =>
@@ -133,14 +146,17 @@ function GeometricLayer({
 type LayerProps = {
   layer: DesignOccurrence;
   parentMode?: string;
+  parentTheme?: string;
   annotation?: DesignAddress;
   decorative?: boolean;
 };
-function Layer({ layer, parentMode, annotation, decorative = false }: LayerProps) {
+function Layer({ layer, parentMode, parentTheme, annotation, decorative = false }: LayerProps) {
   const ctx = useContext(Canvas),
     ref = useRef<HTMLDivElement>(null),
     uid = 'design' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const [previewHeight, setPreviewHeight] = useState(0);
   const n = layer.node;
+  const theme = asText(n.themeMode) ?? parentTheme;
   useInitialScroll(ref, asObject(n.scroll), designAddressKey(layer.address), ctx?.layoutWarnings);
   if (!ctx || n.visible === false) return null;
   const target = layer.mounts.at(-1) ?? layer.address;
@@ -148,16 +164,26 @@ function Layer({ layer, parentMode, annotation, decorative = false }: LayerProps
   const ownAnchor = matches.find((a) => ctx.annotations.has(designAddressKey(a)));
   const anchorKey = ownAnchor && designAddressKey(ownAnchor);
   const anchor = ownAnchor ?? annotation;
-  const enabled = !decorative && Boolean(ctx.onSelect || (anchor && ctx.onActivate));
+  const hasLibrary = n.kind === 'box' && n.library !== undefined;
+  const preview = hasLibrary ? resolveDesignPreview(n.library) : undefined;
+  const blocked = preview?.props.disabled === true || preview?.props.loading === true;
+  const activate = blocked ? ctx.onInfo : ctx.onActivate;
+  const enabled = !decorative && Boolean(ctx.onSelect || (anchor && (activate || ctx.onActivate)));
   const selected = matches.some((a) => designAddressKey(a) === ctx.selected);
   function choose(event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) {
     if (!ctx || !enabled) return;
     event.stopPropagation();
     ctx.onSelect?.(target);
-    if (anchor) ctx.onActivate?.(anchor);
+    if (anchor) activate?.(anchor);
   }
   const node = geometric(n.kind) ? geometryNode(layer) : n;
-  const style = designNodeStyle(n, parentMode, ctx.assetUrl);
+  const layout = preview && libraryLayout(preview, asObject(n.layout));
+  const style = designNodeStyle(layout ? { ...n, layout } : n, parentMode, ctx.assetUrl);
+  if (layout?.mode === 'grid' && preview) style.gridTemplateColumns = libraryColumns(layout, preview);
+  if (preview && !asObject(n.size).y && style.height === undefined) style.minHeight ??= '44px';
+  if (preview && preview.definition.content !== 'children' && previewHeight > 0) {
+    style.minHeight = style.minHeight ? `max(${style.minHeight}, ${previewHeight}px)` : `${previewHeight}px`;
+  }
   if (n.kind === 'icon' && n.ink !== undefined) style.color = designColor(n.ink);
   if (geometric(n.kind)) {
     const g = geometryViewport(node);
@@ -180,7 +206,8 @@ function Layer({ layer, parentMode, annotation, decorative = false }: LayerProps
     <Layer
       key={designAddressKey(c.address)}
       layer={c}
-      parentMode={asText(asObject(n.layout).mode) ?? 'free'}
+      parentMode={asText((layout ?? asObject(n.layout)).mode) ?? 'free'}
+      parentTheme={theme}
       annotation={anchor}
       decorative={decorative}
     />
@@ -196,6 +223,16 @@ function Layer({ layer, parentMode, annotation, decorative = false }: LayerProps
     content = (
       <>
         <DesignBoxSurface node={n} uid={uid} assetUrl={ctx.assetUrl} />
+        {preview ? (
+          <DesignLibraryPreview
+            key={JSON.stringify([preview.system.systemId, preview.system.version])}
+            preview={preview}
+            dark={theme === 'dark'}
+            onHeight={setPreviewHeight}
+          />
+        ) : hasLibrary ? (
+          <span className="design-canvas-fallback">디자인 시스템 컴포넌트 또는 속성을 찾을 수 없습니다.</span>
+        ) : null}
         {children}
       </>
     );
@@ -218,7 +255,11 @@ function Layer({ layer, parentMode, annotation, decorative = false }: LayerProps
         data-design-kind={asText(n.kind)}
         style={style}
         role={asText(n.role) ?? (enabled && ownAnchor ? 'button' : undefined)}
-        aria-label={asText(n.accessibleName) ?? (anchorKey ? ctx.annotations.get(anchorKey) : undefined)}
+        aria-label={
+          asText(n.accessibleName) ??
+          (anchorKey ? ctx.annotations.get(anchorKey) : undefined) ??
+          preview?.caption
+        }
         tabIndex={enabled && (selected || ownAnchor) ? 0 : undefined}
         onClick={enabled ? choose : undefined}
         onKeyDown={
@@ -253,6 +294,7 @@ export function DesignCanvasView({
   mode = 'viewport',
   onSelect,
   onActivate,
+  onInfo,
 }: DesignCanvasProps & { assetUrl: (id: string) => string }) {
   const canvas = useRef<HTMLDivElement>(null);
   const stage = useContext(DesignStageContext);
@@ -283,6 +325,7 @@ export function DesignCanvasView({
     selected: selection ? designAddressKey(selection) : undefined,
     onSelect,
     onActivate,
+    onInfo,
     assetUrl,
   };
   useDesignFonts(canvas, scene.root, assetUrl, layoutWarnings);
@@ -321,7 +364,13 @@ export function DesignCanvasView({
         {block?.frame === 'note' ? (
           <FlowRichText assetUrl={assetUrl} text={asText(block.description) ?? ''} />
         ) : (
-          scene.root && <Layer key={JSON.stringify([screen, state])} layer={scene.root} />
+          scene.root && (
+            <Layer
+              key={JSON.stringify([screen, state])}
+              layer={scene.root}
+              parentTheme={asText(block?.themeMode)}
+            />
+          )
         )}
         {stage?.editing && mode === 'viewport' && (
           <div className="design-edit-clearance" aria-hidden="true" />

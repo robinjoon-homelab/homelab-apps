@@ -19,6 +19,20 @@ class ReadOptionsTest {
     }
 
     @Test
+    fun `design systems lists versions without a document and narrows by system version and component`() {
+        val command = "design-systems"
+        val route = CommandRegistry.routes.getValue(command)
+        val options = listOf(command, "--system-id", "homelab", "--version", "0.2.0", "--component", "wa-button", "--json")
+
+        assertEquals("GET", route.method)
+        assertEquals("/api/design-systems", CommandRegistry.path(route, Arguments(listOf(command))) { error("no space needed") })
+        assertEquals(
+            "/api/design-systems?systemId=homelab&version=0.2.0&component=wa-button",
+            CommandRegistry.path(route, Arguments(options)) { error("no space needed") },
+        )
+    }
+
+    @Test
     fun `flow options become encoded flow query parameters`() {
         val parameters =
             query("--flow-text", "저장 & 취소", "--flow-kind", "button", "--flow-screen", "M-01", "--flow-limit", "5", "--flow-offset", "10")

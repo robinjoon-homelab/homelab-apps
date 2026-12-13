@@ -1,0 +1,680 @@
+{
+  "schemaVersion": 1,
+  "systemId": "homelab",
+  "label": "Homelab",
+  "name": "@robinjoon-homelab/design-system",
+  "version": "0.2.0",
+  "webAwesomeVersion": "3.16.0",
+  "components": {
+    "wa-button": {
+      "label": "버튼",
+      "content": "text",
+      "props": {
+        "variant": {
+          "label": "의미",
+          "type": "enum",
+          "options": [
+            {
+              "value": "neutral",
+              "label": "기본"
+            },
+            {
+              "value": "brand",
+              "label": "브랜드"
+            },
+            {
+              "value": "success",
+              "label": "성공"
+            },
+            {
+              "value": "warning",
+              "label": "주의"
+            },
+            {
+              "value": "danger",
+              "label": "위험"
+            }
+          ]
+        },
+        "appearance": {
+          "label": "모양",
+          "type": "enum",
+          "options": [
+            {
+              "value": "accent",
+              "label": "강조"
+            },
+            {
+              "value": "filled",
+              "label": "채움"
+            },
+            {
+              "value": "outlined",
+              "label": "윤곽선"
+            },
+            {
+              "value": "filled-outlined",
+              "label": "채움과 윤곽선"
+            },
+            {
+              "value": "plain",
+              "label": "배경 없음"
+            }
+          ]
+        },
+        "size": {
+          "label": "크기",
+          "type": "enum",
+          "options": [
+            {
+              "value": "xs",
+              "label": "아주 작게"
+            },
+            {
+              "value": "s",
+              "label": "작게"
+            },
+            {
+              "value": "m",
+              "label": "보통"
+            },
+            {
+              "value": "l",
+              "label": "크게"
+            },
+            {
+              "value": "xl",
+              "label": "아주 크게"
+            }
+          ]
+        },
+        "pill": {
+          "label": "둥근 모서리",
+          "type": "boolean"
+        },
+        "disabled": {
+          "label": "비활성화",
+          "type": "boolean"
+        },
+        "loading": {
+          "label": "불러오는 중",
+          "type": "boolean"
+        }
+      }
+    },
+    "wa-input": {
+      "label": "한 줄 입력",
+      "content": "none",
+      "props": {
+        "label": {
+          "label": "레이블",
+          "type": "string"
+        },
+        "placeholder": {
+          "label": "입력 예시",
+          "type": "string"
+        },
+        "value": {
+          "label": "입력값",
+          "type": "string"
+        },
+        "hint": {
+          "label": "도움말",
+          "type": "string"
+        },
+        "size": {
+          "label": "크기",
+          "type": "enum",
+          "options": [
+            {
+              "value": "xs",
+              "label": "아주 작게"
+            },
+            {
+              "value": "s",
+              "label": "작게"
+            },
+            {
+              "value": "m",
+              "label": "보통"
+            },
+            {
+              "value": "l",
+              "label": "크게"
+            },
+            {
+              "value": "xl",
+              "label": "아주 크게"
+            }
+          ]
+        },
+        "appearance": {
+          "label": "모양",
+          "type": "enum",
+          "options": [
+            {
+              "value": "filled",
+              "label": "채움"
+            },
+            {
+              "value": "outlined",
+              "label": "윤곽선"
+            },
+            {
+              "value": "filled-outlined",
+              "label": "채움과 윤곽선"
+            }
+          ]
+        },
+        "disabled": {
+          "label": "비활성화",
+          "type": "boolean"
+        },
+        "readonly": {
+          "label": "읽기 전용",
+          "type": "boolean"
+        },
+        "pill": {
+          "label": "둥근 모서리",
+          "type": "boolean"
+        }
+      }
+    },
+    "wa-badge": {
+      "label": "배지",
+      "content": "text",
+      "props": {
+        "variant": {
+          "label": "의미",
+          "type": "enum",
+          "options": [
+            {
+              "value": "neutral",
+              "label": "기본"
+            },
+            {
+              "value": "brand",
+              "label": "브랜드"
+            },
+            {
+              "value": "success",
+              "label": "성공"
+            },
+            {
+              "value": "warning",
+              "label": "주의"
+            },
+            {
+              "value": "danger",
+              "label": "위험"
+            }
+          ]
+        },
+        "appearance": {
+          "label": "모양",
+          "type": "enum",
+          "options": [
+            {
+              "value": "accent",
+              "label": "강조"
+            },
+            {
+              "value": "filled",
+              "label": "채움"
+            },
+            {
+              "value": "outlined",
+              "label": "윤곽선"
+            },
+            {
+              "value": "filled-outlined",
+              "label": "채움과 윤곽선"
+            }
+          ]
+        },
+        "pill": {
+          "label": "둥근 모서리",
+          "type": "boolean"
+        }
+      }
+    },
+    "wa-checkbox": {
+      "label": "체크박스",
+      "content": "text",
+      "props": {
+        "checked": {
+          "label": "선택됨",
+          "type": "boolean"
+        },
+        "size": {
+          "label": "크기",
+          "type": "enum",
+          "options": [
+            {
+              "value": "xs",
+              "label": "아주 작게"
+            },
+            {
+              "value": "s",
+              "label": "작게"
+            },
+            {
+              "value": "m",
+              "label": "보통"
+            },
+            {
+              "value": "l",
+              "label": "크게"
+            },
+            {
+              "value": "xl",
+              "label": "아주 크게"
+            }
+          ]
+        },
+        "disabled": {
+          "label": "비활성화",
+          "type": "boolean"
+        },
+        "hint": {
+          "label": "도움말",
+          "type": "string"
+        },
+        "indeterminate": {
+          "label": "일부 선택",
+          "type": "boolean"
+        }
+      }
+    },
+    "wa-textarea": {
+      "label": "여러 줄 입력",
+      "content": "none",
+      "props": {
+        "label": {
+          "label": "레이블",
+          "type": "string"
+        },
+        "placeholder": {
+          "label": "입력 예시",
+          "type": "string"
+        },
+        "value": {
+          "label": "입력값",
+          "type": "string"
+        },
+        "hint": {
+          "label": "도움말",
+          "type": "string"
+        },
+        "size": {
+          "label": "크기",
+          "type": "enum",
+          "options": [
+            {
+              "value": "xs",
+              "label": "아주 작게"
+            },
+            {
+              "value": "s",
+              "label": "작게"
+            },
+            {
+              "value": "m",
+              "label": "보통"
+            },
+            {
+              "value": "l",
+              "label": "크게"
+            },
+            {
+              "value": "xl",
+              "label": "아주 크게"
+            }
+          ]
+        },
+        "appearance": {
+          "label": "모양",
+          "type": "enum",
+          "options": [
+            {
+              "value": "filled",
+              "label": "채움"
+            },
+            {
+              "value": "outlined",
+              "label": "윤곽선"
+            },
+            {
+              "value": "filled-outlined",
+              "label": "채움과 윤곽선"
+            }
+          ]
+        },
+        "disabled": {
+          "label": "비활성화",
+          "type": "boolean"
+        },
+        "readonly": {
+          "label": "읽기 전용",
+          "type": "boolean"
+        }
+      }
+    },
+    "wa-switch": {
+      "label": "스위치",
+      "content": "text",
+      "props": {
+        "checked": {
+          "label": "선택됨",
+          "type": "boolean"
+        },
+        "size": {
+          "label": "크기",
+          "type": "enum",
+          "options": [
+            {
+              "value": "xs",
+              "label": "아주 작게"
+            },
+            {
+              "value": "s",
+              "label": "작게"
+            },
+            {
+              "value": "m",
+              "label": "보통"
+            },
+            {
+              "value": "l",
+              "label": "크게"
+            },
+            {
+              "value": "xl",
+              "label": "아주 크게"
+            }
+          ]
+        },
+        "disabled": {
+          "label": "비활성화",
+          "type": "boolean"
+        },
+        "hint": {
+          "label": "도움말",
+          "type": "string"
+        }
+      }
+    },
+    "wa-callout": {
+      "label": "안내문",
+      "content": "text",
+      "props": {
+        "variant": {
+          "label": "의미",
+          "type": "enum",
+          "options": [
+            {
+              "value": "neutral",
+              "label": "기본"
+            },
+            {
+              "value": "brand",
+              "label": "브랜드"
+            },
+            {
+              "value": "success",
+              "label": "성공"
+            },
+            {
+              "value": "warning",
+              "label": "주의"
+            },
+            {
+              "value": "danger",
+              "label": "위험"
+            }
+          ]
+        },
+        "appearance": {
+          "label": "모양",
+          "type": "enum",
+          "options": [
+            {
+              "value": "accent",
+              "label": "강조"
+            },
+            {
+              "value": "filled",
+              "label": "채움"
+            },
+            {
+              "value": "outlined",
+              "label": "윤곽선"
+            },
+            {
+              "value": "filled-outlined",
+              "label": "채움과 윤곽선"
+            },
+            {
+              "value": "plain",
+              "label": "배경 없음"
+            }
+          ]
+        },
+        "size": {
+          "label": "크기",
+          "type": "enum",
+          "options": [
+            {
+              "value": "xs",
+              "label": "아주 작게"
+            },
+            {
+              "value": "s",
+              "label": "작게"
+            },
+            {
+              "value": "m",
+              "label": "보통"
+            },
+            {
+              "value": "l",
+              "label": "크게"
+            },
+            {
+              "value": "xl",
+              "label": "아주 크게"
+            }
+          ]
+        }
+      }
+    },
+    "wa-card": {
+      "label": "카드",
+      "content": "children",
+      "props": {
+        "appearance": {
+          "label": "모양",
+          "type": "enum",
+          "options": [
+            {
+              "value": "accent",
+              "label": "강조"
+            },
+            {
+              "value": "filled",
+              "label": "채움"
+            },
+            {
+              "value": "outlined",
+              "label": "윤곽선"
+            },
+            {
+              "value": "filled-outlined",
+              "label": "채움과 윤곽선"
+            },
+            {
+              "value": "plain",
+              "label": "배경 없음"
+            }
+          ]
+        },
+        "orientation": {
+          "label": "방향",
+          "type": "enum",
+          "options": [
+            {
+              "value": "horizontal",
+              "label": "가로"
+            },
+            {
+              "value": "vertical",
+              "label": "세로"
+            }
+          ]
+        }
+      }
+    },
+    "hl-stack": {
+      "label": "한 방향 배치",
+      "content": "children",
+      "props": {
+        "direction": {
+          "label": "방향",
+          "type": "enum",
+          "options": [
+            {
+              "value": "row",
+              "label": "가로"
+            },
+            {
+              "value": "column",
+              "label": "세로"
+            }
+          ]
+        },
+        "gap": {
+          "label": "간격",
+          "type": "enum",
+          "options": [
+            {
+              "value": "4",
+              "label": "4px"
+            },
+            {
+              "value": "8",
+              "label": "8px"
+            },
+            {
+              "value": "12",
+              "label": "12px"
+            },
+            {
+              "value": "16",
+              "label": "16px"
+            },
+            {
+              "value": "20",
+              "label": "20px"
+            },
+            {
+              "value": "24",
+              "label": "24px"
+            },
+            {
+              "value": "32",
+              "label": "32px"
+            }
+          ]
+        },
+        "wrap": {
+          "label": "줄 바꿈",
+          "type": "boolean"
+        },
+        "align": {
+          "label": "정렬",
+          "type": "enum",
+          "options": [
+            {
+              "value": "start",
+              "label": "시작"
+            },
+            {
+              "value": "center",
+              "label": "가운데"
+            },
+            {
+              "value": "end",
+              "label": "끝"
+            },
+            {
+              "value": "stretch",
+              "label": "늘리기"
+            }
+          ]
+        }
+      }
+    },
+    "hl-grid": {
+      "label": "격자 배치",
+      "content": "children",
+      "props": {
+        "columns": {
+          "label": "열 수",
+          "type": "enum",
+          "options": [
+            {
+              "value": "1",
+              "label": "1열"
+            },
+            {
+              "value": "2",
+              "label": "2열"
+            },
+            {
+              "value": "3",
+              "label": "3열"
+            },
+            {
+              "value": "4",
+              "label": "4열"
+            }
+          ]
+        },
+        "gap": {
+          "label": "간격",
+          "type": "enum",
+          "options": [
+            {
+              "value": "4",
+              "label": "4px"
+            },
+            {
+              "value": "8",
+              "label": "8px"
+            },
+            {
+              "value": "12",
+              "label": "12px"
+            },
+            {
+              "value": "16",
+              "label": "16px"
+            },
+            {
+              "value": "20",
+              "label": "20px"
+            },
+            {
+              "value": "24",
+              "label": "24px"
+            },
+            {
+              "value": "32",
+              "label": "32px"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

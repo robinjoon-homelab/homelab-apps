@@ -40,6 +40,7 @@ internal class DesignProjectionEdits(
     ) {
         val path = edit.change.designString("path")
         val value = edit.change.get("value")
+        if (rules.facts.checking && path.startsWith("library.")) DesignLibraryRules.validateEdit(rec.source, path, value)
         if (path.startsWith("style.radius.")) tree.resolveRadius(rec)
         rec.patch.leaf(path, value)
         if (value?.isDesignBinding() == true) {
@@ -124,6 +125,9 @@ internal class DesignProjectionEdits(
             return rules.facts.missing(fact, "ordering sibling is not a child of the destination")
         }
         if (parent.source.designString("kind") !in containers) return rules.facts.invalid("destination cannot contain children")
+        if (rules.facts.checking && !DesignLibraryRules.acceptsChildren(parent.source)) {
+            return rules.facts.invalid("library component cannot contain children")
+        }
         val index = destination(at, parent, adjacent)
         val layer = moving(edit, parent, fact) ?: return
         if (layer === adjacent) return rules.facts.invalid("cannot place a node beside itself")

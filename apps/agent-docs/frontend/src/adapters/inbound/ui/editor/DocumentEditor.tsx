@@ -5,7 +5,7 @@ import { TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { EditorContent, useEditor } from '@tiptap/react';
 import type { Ref } from 'react';
-import { Suspense, lazy, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { UPLOAD_ERROR_TEXT } from '../../../../application/asset/assetUseCases';
 import type {
@@ -793,7 +793,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
     editor.view.dispatch(editor.state.tr);
   }, [editor, bridge, props.github]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     editor.view.dom.setAttribute('aria-readonly', String(!editable));
     if (editor.isEditable !== editable) editor.setEditable(editable, false);
   }, [editor, editable]);

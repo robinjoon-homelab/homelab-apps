@@ -69,6 +69,7 @@ internal object DesignGraphRules {
         node: JsonNode,
         tokens: DesignTokenRules,
     ) {
+        DesignLibraryRules.validate(node)
         DesignGeometryRules.validate(node)
         tokens.validateFields(node)
         node.path("overrides").forEach { validatePatchValues(it, tokens) }

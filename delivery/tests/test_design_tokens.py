@@ -11,11 +11,17 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 GENERATOR = Path("platform/design-tokens/generate.py")
-SOURCE = GENERATOR.with_name("tokens.json")
+REGISTRY = Path("platform/design-systems/registry.json")
 KIT = Path("platform/thymeleaf-kit")
 UI = KIT / "src/main/resources/static/ui/tokens.css"
 DOCS = Path("apps/agent-docs/frontend/src/adapters/inbound/ui/styles/tokens.css")
 GLOBAL = DOCS.with_name("global.css")
+
+
+def default_source():
+    pin = json.loads((ROOT / REGISTRY).read_text(encoding="utf-8"))["default"]
+    source = ROOT / REGISTRY.parent / pin["id"] / pin["version"] / "tokens.json"
+    return REGISTRY.parent / source.resolve().relative_to(ROOT / REGISTRY.parent)
 
 
 def declarations(path):
@@ -81,7 +87,7 @@ class ShippedStyles(unittest.TestCase):
         ui, docs = declarations(ROOT / UI), declarations(ROOT / DOCS)
         common = {k: v for k, v in ui.items() if k.startswith("hl-")}
         self.assertEqual(common, {k: v.replace("'", '"') for k, v in docs.items() if k.startswith("hl-")})
-        source = json.loads((ROOT / SOURCE).read_text(encoding="utf-8"))
+        source = json.loads((ROOT / default_source()).read_text(encoding="utf-8"))
         for role, pair in source["color"].items():
             self.assertEqual(colors(common, "hl-" + role), pair[:2])
         for role, (size, leading, weight, _) in source["type"].items():
@@ -132,7 +138,8 @@ class GeneratorFailures(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        for file in (GENERATOR, SOURCE, UI, DOCS, GLOBAL):
+        self.source = default_source()
+        for file in (GENERATOR, REGISTRY, self.source, UI, DOCS, GLOBAL):
             (self.root / file).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / file, self.root / file)
 
@@ -140,6 +147,52 @@ class GeneratorFailures(unittest.TestCase):
         result = subprocess.run([sys.executable, GENERATOR, "--check"], cwd=self.root, text=True, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(message, result.stderr)
+
+    def test_registry_selects_exact_release_for_both_consumers(self):
+        registry = json.loads((self.root / REGISTRY).read_text())
+        pin = {"id": "test-2", "version": "1.0.3"}
+        registry["systems"].extend([pin, {**pin, "version": "1.0.4"}])
+        registry["default"] = pin
+        (self.root / REGISTRY).write_text(json.dumps(registry))
+        source = self.root / REGISTRY.parent / "test-2/1.0.3/tokens.json"
+        source.parent.mkdir(parents=True)
+        data = json.loads((self.root / self.source).read_text())
+        data["radius"]["control"] = 15
+        source.write_text(json.dumps(data))
+        self.reject("stale generated file")
+        subprocess.run([sys.executable, GENERATOR, "--write"], cwd=self.root, check=True)
+        subprocess.run([sys.executable, GENERATOR, "--check"], cwd=self.root, check=True)
+        for path in (UI, DOCS):
+            self.assertEqual(declarations(self.root / path)["hl-radius-control"], "15px")
+            self.assertIn("test-2@1.0.3", (self.root / path).read_text())
+
+    def test_registry_requires_an_exact_unambiguous_default(self):
+        file = self.root / REGISTRY
+        registry = json.loads(file.read_text())
+        pin = registry["default"]
+        for update, message in [
+            ({"schemaVersion": True}, "unsupported design system registry version"),
+            ({"default": {"id": pin["id"]}}, "registry.default: missing or unknown roles"),
+            ({"default": {**pin, "id": "../other"}}, "invalid registry.default.id"),
+            ({"default": {**pin, "version": "^1.2.3"}}, "invalid registry.default.version"),
+            ({"default": {**pin, "version": "1.02.3"}}, "invalid registry.default.version"),
+            ({"systems": None}, "invalid registry.systems"),
+            ({"systems": [{**pin, "version": "2.3.4"}]}, "expected one registered release"),
+            ({"systems": [pin, pin]}, "expected one registered release"),
+        ]:
+            with self.subTest(update=update):
+                file.write_text(json.dumps({**registry, **update}))
+                self.reject(message)
+        file.write_text(json.dumps(registry).replace('"default":', '"default": null, "default":'))
+        self.reject("duplicate key: default")
+
+    def test_missing_or_linked_snapshot_rejected_even_with_legacy_file(self):
+        source = self.root / self.source
+        legacy = self.root / GENERATOR.with_name("tokens.json")
+        source.rename(legacy)
+        self.reject(f"expected a regular file: {self.source}")
+        source.symlink_to(legacy)
+        self.reject(f"expected a regular file: {self.source}")
 
     def test_missing_and_stale_generated_files_are_not_repaired_by_check(self):
         for path in (UI, DOCS):
@@ -154,9 +207,9 @@ class GeneratorFailures(unittest.TestCase):
             file.write_bytes(original)
 
     def test_valid_source_change_requires_regenerating_both_files(self):
-        data = json.loads((self.root / SOURCE).read_text())
+        data = json.loads((self.root / self.source).read_text())
         data["interaction"]["stateMs"] += 1
-        (self.root / SOURCE).write_text(json.dumps(data))
+        (self.root / self.source).write_text(json.dumps(data))
         self.reject("stale generated file")
         subprocess.run([sys.executable, GENERATOR, "--write"], cwd=self.root, check=True)
         subprocess.run([sys.executable, GENERATOR, "--check"], cwd=self.root, check=True)
@@ -172,7 +225,7 @@ class GeneratorFailures(unittest.TestCase):
         self.reject("overrides generated --text")
 
     def test_duplicate_key_and_missing_role(self):
-        file = self.root / SOURCE
+        file = self.root / self.source
         data = json.loads(file.read_text())
         file.write_text(json.dumps(data).replace('"ink":', '"ink": null, "ink":'))
         self.reject("duplicate key: ink")
@@ -196,23 +249,24 @@ class GeneratorFailures(unittest.TestCase):
             ("color", "ink", ["#123456", "#ff00ff;}", "ink"], "#rrggbb"),
         ]:
             with self.subTest(group=group, role=role):
-                data = json.loads((ROOT / SOURCE).read_text())
+                data = json.loads((ROOT / self.source).read_text())
                 data[group][role] = value
-                (self.root / SOURCE).write_text(json.dumps(data))
+                (self.root / self.source).write_text(json.dumps(data))
                 self.reject(error)
 
     def test_contrast_is_checked_for_specific_pairs_in_each_scheme(self):
-        for role, mode, color, error in [
-            ("muted", 0, "#888888", "light muted/paper"),
-            ("muted", 0, "#6363b9", "light muted/wash"),  # 4.49946 rounds to 4.50.
-            ("edge", 1, "#171b1d", "dark edge/paper"),
-            ("focus", 0, "#ffffff", "light focus/paper"),
-            ("on-action", 1, "#76dfc7", "dark on-action/action"),
-            ("warn-bg", 0, "#d7c2ac", "light warn/warn-bg"),
-            ("mark", 1, "#f1f3ed", "dark ink/mark"),
+        for mode, pair, error in [
+            (0, {"muted": "#888888", "paper": "#fffefa"}, "light muted/paper"),
+            (0, {"muted": "#6363b9", "wash": "#e4f1ea"}, "light muted/wash"),  # 4.49946 rounds to 4.50.
+            (1, {"edge": "#171b1d", "paper": "#171b1d"}, "dark edge/paper"),
+            (0, {"focus": "#ffffff", "paper": "#fffefa"}, "light focus/paper"),
+            (1, {"on-action": "#76dfc7", "action": "#76dfc7"}, "dark on-action/action"),
+            (0, {"warn": "#8a4e00", "warn-bg": "#d7c2ac"}, "light warn/warn-bg"),
+            (1, {"ink": "#f1f3ed", "mark": "#f1f3ed"}, "dark ink/mark"),
         ]:
-            with self.subTest(role=role, mode=mode):
-                data = json.loads((ROOT / SOURCE).read_text())
-                data["color"][role][mode] = color
-                (self.root / SOURCE).write_text(json.dumps(data))
+            with self.subTest(pair=pair, mode=mode):
+                data = json.loads((ROOT / self.source).read_text())
+                for role, color in pair.items():
+                    data["color"][role][mode] = color
+                (self.root / self.source).write_text(json.dumps(data))
                 self.reject(error)

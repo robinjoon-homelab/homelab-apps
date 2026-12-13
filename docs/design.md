@@ -1,10 +1,15 @@
 # 공통 디자인 토큰
 
-색·글자·간격·크기·상태는 [운영 원본 v1](../platform/design-tokens/tokens.json)에서 바꾼다. 보관 시안 `~/Design/homelab-apps/238c34c/`의 `index.html`, `README.md`, `tokens.json`을 기준으로 삼았다. 시안의 밝은 색과 어두운 색 16쌍을 유지하고, 실제 상태 조합을 검사하려고 기존 키트의 완료·주의 배경과 Agent Docs의 에이전트·활성 댓글 배경을 더했다.
+색·글자·간격·크기·상태는 [디자인 시스템 저장소](https://github.com/robinjoon-homelab/homelab-design-system)의 `systems/<id>/tokens.json`에서 바꾼다. 앱과 예제의 공통 CSS는 [등록부](../platform/design-systems/registry.json)의 `default.id`와 `default.version`으로 [homelab@0.2.0의 토큰](../platform/design-systems/homelab/0.2.0/tokens.json)을 선택한다. 토큰 파일의 `version: 1`은 JSON 형식의 버전이다.
 
 [생성기와 별칭](../platform/design-tokens/generate.py)은 Python 표준 라이브러리만 사용한다. CSS 두 벌을 저장소에 함께 기록한다. 앱 빌드·실행 시 Python이나 다른 앱의 산출물이 필요 없고 외부로 내보낸 키트도 그대로 동작한다. API 전용 서버에는 Node나 새 클래스패스 의존성이 생기지 않는다.
 
 ## 소비 방법
+
+여러 시스템의 배포 파일은 [가져오기 절차](../platform/design-systems/README.md)를 따른다. 앱의 공통 색상 원본, 앱이 직접 등록하는 부품 버전, 사용자가 화면에 삽입하는 부품 버전은 따로 선택한다.
+
+- 화면 흐름 편집기는 [버전별 카탈로그](../platform/design-systems/registry.json)에 있는 부품만 삽입한다. [Agent Docs의 화면 흐름](../apps/agent-docs/docs/frontend-architecture.md#화면-흐름-문서)과 [에이전트용 명령](../apps/agent-docs/cli/README.md#v4-화면에-디자인-시스템-부품-넣기)을 따른다.
+- 일반 문서의 편집 모드 버튼은 [제품용 등록 모듈](../apps/agent-docs/frontend/src/config/productDesignSystem.ts)의 버전을 사용한다. 관리자용 글 목록과 어댑터 목록은 [공용 템플릿](../platform/thymeleaf-kit/src/main/resources/templates/ui/layout.html)에서 같은 버전의 배지와 스타일을 선택한다. 이 버전을 변경할 때는 [패키징 허용 파일](../build-logic/src/main/kotlin/homelab/DesignResources.kt)도 함께 맞춘다.
 
 - 블로그·수집 플랫폼·예제는 [키트의 tokens.css](../platform/thymeleaf-kit/src/main/resources/static/ui/tokens.css)를 기존 [uiResources 구성](../platform/thymeleaf-kit/build.gradle.kts)과 [Thymeleaf 관례](../build-logic/src/main/kotlin/homelab.thymeleaf.gradle.kts)로 받는다. 앱에 복사하거나 CSS에서 `@import`하지 않는다. 제목·본문 색은 `--ui-text`, 기본 면은 `--ui-surface`, 보조 영역은 `--ui-bg`다. 글꼴은 `--ui-font-sans`, `--ui-font-mono`, `--ui-font-serif`로 참조한다. [Notion 표현 자산](../apps/notion-blog/docs/frontend.md#표현-자산)의 기존 버전을 수정하지 않는다.
 - Agent Docs는 [global.css](../apps/agent-docs/frontend/src/adapters/inbound/ui/styles/global.css)에서 같은 디렉터리의 [tokens.css](../apps/agent-docs/frontend/src/adapters/inbound/ui/styles/tokens.css)를 한 번 불러온다. `--bg`, `--text`, `--text-muted`, `--link`, `--focus`, `--danger` 등 기존 이름으로 접근한다. 편집기 글꼴, 보관 상태와 화면 흐름 전용 색은 앱이 소유한다. [개발 서버와 운영 빌드](../apps/agent-docs/docs/frontend-architecture.md#명령)는 같은 CSS를 읽는다.
@@ -36,7 +41,11 @@
 
 ## 변경과 검증
 
-토큰 값이나 역할을 바꾸면 저장소 루트에서 다음 명령을 실행한다. 키트 스크립트에는 Python 3.10 이상을 사용한다. 생성 CSS와 [키트 매니페스트](../platform/thymeleaf-kit/config/ui/kit.sha256)를 함께 커밋한다.
+공통 토큰을 바꿀 때는 [기본값 전환](../platform/design-systems/README.md#기본값-전환) 절차를 따른다. 추가 등록만 하면 기존 CSS는 유지된다. 가져온 토큰과 생성 CSS는 직접 수정하지 않는다. 기존 앱에서 쓰는 역할을 바꾸면 생성기의 별칭과 소비자도 함께 확인한다.
+
+기본값을 전환해도 화면 부품의 번들 버전은 바뀌지 않는다. 부품도 교체할 때는 [소비 방법](#소비-방법)의 제품 등록 모듈과 패키징 허용 파일, 공용 템플릿의 고정 경로를 함께 확인한다.
+
+저장소 루트에서 Python 3.10 이상으로 다음 명령을 실행한다. 등록부·배포 파일·생성 CSS와 [키트 매니페스트](../platform/thymeleaf-kit/config/ui/kit.sha256)를 함께 커밋한다.
 
 ```sh
 python3 platform/design-tokens/generate.py --write
@@ -45,6 +54,6 @@ python3 platform/design-tokens/generate.py --check
 python3 -m unittest discover -s delivery/tests
 ```
 
-[CI](../.github/workflows/ci.yml)의 저장소 검사에서 [토큰 검증](../delivery/tests/test_design_tokens.py)을 실행한다. 생성물 누락·불일치, React import 누락·별칭 덮어쓰기, 필수 역할 누락·중복, 범위 위반, 대비 미달, 키트 반출 실패를 확인한다. 소비자 CSS가 정의된 공통 역할을 참조하는지, 수집 화면이 동작 색을 덮어쓰지 않는지도 확인한다. `--check`는 파일을 고치지 않는다.
+[CI](../.github/workflows/ci.yml)의 저장소 검사에서 [토큰 검증](../delivery/tests/test_design_tokens.py)을 실행한다. 기본 ID와 버전에 일치하는 항목은 정확히 하나여야 한다. 생성물 누락·불일치, React import 누락·별칭 덮어쓰기, 필수 역할 누락·중복, 범위 위반, 대비 미달, 키트 반출 실패를 확인한다. 소비자 CSS가 정의된 공통 역할을 참조하는지, 수집 화면이 동작 색을 덮어쓰지 않는지도 확인한다. `--check`는 파일을 고치지 않는다.
 
 [키트 변경 절차](quality-maintenance.md#ui-검사기)에 따라 반출을 검증하고 [앱별 빌드](../README.md#빌드)와 [예제 검증](../samples/architecture/README.md#검증)을 실행한다. 화면에 적용할 때는 두 모드의 실제 글자와 배경 조합, 키보드 초점, 긴 한글·ID, 좁은 화면과 확대 상태를 따로 확인한다.

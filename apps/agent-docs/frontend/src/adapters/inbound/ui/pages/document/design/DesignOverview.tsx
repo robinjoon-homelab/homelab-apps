@@ -10,6 +10,7 @@ import { ACTION_MODES } from '../FlowElementOptions';
 import { KINDS } from '../../../../../../domain/flow/flow';
 import type { FlowKind } from '../../../../../../domain/document/block';
 import type { DesignRow } from './designLocation';
+import { resolveDesignPreview } from './designSystemCatalog';
 
 export type DesignHotspot = {
   block: FlowDesignBlock;
@@ -25,6 +26,8 @@ export function designKind(row: DesignRow, source?: string) {
     return KINDS[source.slice(5) as FlowKind];
   if (row.occurrence.mounts.some((m) => designAddressKey(m) === designAddressKey(row.address)))
     return '컴포넌트';
+  const library = row.occurrence.node.library;
+  if (library) return resolveDesignPreview(library)?.definition.label ?? '부품';
   const labels: Record<string, string> = {
     box: '상자',
     text: '텍스트',

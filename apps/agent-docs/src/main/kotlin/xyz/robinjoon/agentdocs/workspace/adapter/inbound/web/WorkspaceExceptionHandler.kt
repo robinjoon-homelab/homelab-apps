@@ -53,7 +53,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadActionException
         SearchController::class, InboxController::class, ActivityController::class,
         DocumentTransferController::class, DocumentAssetController::class, NavigationController::class,
         PortabilityController::class, SuggestionController::class, EditStatisticsController::class,
-        FlowDesignController::class, FlowDesignAuthorController::class, FlowUpgradeController::class,
+        FlowDesignController::class, FlowDesignAuthorController::class, FlowUpgradeController::class, DesignSystemsController::class,
         TemplateController::class, LifecycleController::class,
     ],
 )

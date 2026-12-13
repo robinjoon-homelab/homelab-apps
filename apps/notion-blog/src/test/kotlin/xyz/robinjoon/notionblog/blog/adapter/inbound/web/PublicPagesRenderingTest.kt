@@ -84,7 +84,7 @@ class PublicPagesRenderingTest {
         val html = html("/posts/${WebFixtures.postId.value}", "public-post")
 
         assertThat(html).contains("A summary", "&lt;b&gt;App tag&lt;/b&gt;", "href=\"/?tag=${tag.id.value}\"", "발행일", "href=\"/\"")
-        assertThat(html).doesNotContain("source-kotlin", "source-notion", "<b>App tag")
+        assertThat(html).doesNotContain("source-kotlin", "source-notion", "<b>App tag", "/design-systems/")
         assertThat(html.indexOf("A summary")).isLessThan(html.indexOf("RSS 구독"))
     }
 
@@ -227,14 +227,14 @@ class PublicPagesRenderingTest {
         assertThat(listOf("/ui/tokens.css", "/app/theme.css", "/ui/components.css", "/app/app.css").map(html::indexOf))
             .doesNotContain(-1)
             .isSorted()
-        assertThat(html).doesNotContain("noindex")
+        assertThat(html).doesNotContain("noindex", "/design-systems/")
     }
 
     @Test
     fun `an unknown post is a kit error page with a 404 status`() {
         val html = errorHtml("/posts/not-a-uuid", HttpStatus.NOT_FOUND, "public-not-found")
 
-        assertThat(html).contains("Page not found", "404", "ui-error")
+        assertThat(html).contains("Page not found", "404", "ui-error").doesNotContain("/design-systems/")
     }
 
     @Test
@@ -243,7 +243,7 @@ class PublicPagesRenderingTest {
 
         val html = errorHtml("/", HttpStatus.SERVICE_UNAVAILABLE, "public-unavailable")
 
-        assertThat(html).contains("Blog temporarily unavailable", "503", "ui-error")
+        assertThat(html).contains("Blog temporarily unavailable", "503", "ui-error").doesNotContain("/design-systems/")
     }
 
     private fun htmlOf(request: MockHttpServletRequestBuilder): String =

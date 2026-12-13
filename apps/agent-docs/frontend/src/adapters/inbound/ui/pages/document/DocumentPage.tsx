@@ -54,6 +54,7 @@ import { DocumentEditor } from '../../editor/DocumentEditor';
 import { useLoad, type Load } from '../../hooks/useLoad';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { BodyModeButton } from './BodyModeButton';
 import { CommentRail } from './CommentRail';
 import { ConflictPanel } from './ConflictPanel';
 import { DocumentHeader } from './DocumentHeader';
@@ -759,14 +760,12 @@ function DocumentWorkspace({
               <DocumentHeader
                 bodyModeSlot={
                   document.type !== 'flow' && editable ? (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-small body-mode"
+                    <BodyModeButton
                       disabled={finishing || state.status === 'conflict'}
                       onClick={() => void switchBodyMode()}
                     >
                       {finishing ? '저장 확인 중…' : reading ? '본문 편집' : '편집 마치기'}
-                    </button>
+                    </BodyModeButton>
                   ) : null
                 }
                 flowModeSlot={document.type === 'flow' ? <div ref={setFlowModeTarget} /> : undefined}

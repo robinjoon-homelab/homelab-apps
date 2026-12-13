@@ -58,4 +58,44 @@ push 요청은 전송 전에 0600 `.pending.json`에 opId·본문·편집본을 
 
 import-folder는 폴더 파일들을 상대 경로와 함께 서버 가져오기 API로 전달한다. 각 파일은 서버가 created/failed/skipped로 응답하며 전체 폴더가 원자적으로 처리되지는 않는다. 이미 성공한 파일은 실패 시에도 남고 기존 문서를 덮어쓰지 않는다. symlink로 루트 밖을 읽지 않는다. 대형 폴더는 전송 전체를 메모리에 담으므로 나누어 실행한다. 전체 내보내기는 사람 소유자 전용 API이므로 에이전트 토큰 CLI 명령으로 제공하지 않는다.
 
+## v4 화면에 디자인 시스템 부품 넣기
+
+인증 후 문서 ID 없이 설치된 버전과 부품 명세를 조회한다. MCP에서는 읽기 전용 `design_systems`에 `{}`를 보낸 뒤 목록의 한 항목을 골라 `{"systemId":"homelab","version":"0.2.0","component":"wa-button"}`처럼 요청한다.
+
+```sh
+adocs design-systems --json
+adocs design-systems --system-id homelab --version 0.2.0 --json
+adocs design-systems --system-id homelab --version 0.2.0 --component wa-button --json
+```
+
+`adocs pull DOCUMENT_UUID document.md` 또는 `docs_read`로 읽은 본문에서 바꿀 화면의 `flow-design` 코드 블록 하나를 여닫는 줄까지 `screen.md`에 복사한다. 앞의 `b:ID h:HASH` 주석은 따로 기록한다. 기존 `box`의 ID와 배치를 유지하고 아래 예시처럼 `library`를 지정한다.
+
+```json
+{
+  "kind": "box",
+  "id": "finish",
+  "layout": { "mode": "row" },
+  "children": [],
+  "library": {
+    "systemId": "homelab",
+    "version": "0.2.0",
+    "component": "wa-button",
+    "props": { "variant": "brand", "appearance": "plain", "size": "s" },
+    "text": "편집 마치기"
+  }
+}
+```
+
+`props`와 `text`는 생략할 수 있다. 선택형 속성은 명세의 `value`를 사용한다. `content`가 `text`인 부품에만 `library.text`를 넣고, `children`인 부품에만 자식 레이어를 넣는다.
+
+다음 예시는 `jq`로 화면 블록 하나를 교체하는 요청을 만든다. `BLOCK_ID`와 `HASH`를 읽은 주석 값으로 바꾼다. MCP로 편집할 때는 `edits.json` 최상위에 문서 UUID를 `document`로 추가해 `docs_edit`에 보낸다. 충돌하면 최신 블록을 다시 읽고 변경을 합친다.
+
+```sh
+jq -n --rawfile md screen.md --arg id BLOCK_ID --arg hash HASH \
+  '{operations:[{op:"replace",blockId:$id,ifHash:$hash,markdown:$md}]}' > edits.json
+adocs edit DOCUMENT_UUID --body edits.json --json
+```
+
+## 검증
+
 검증은 `./gradlew :apps:agent-docs:cli:check`로 수행한다. 앱 전체 검증은 [개발 지침](../docs/development.md#실행과-검증)을 따른다.

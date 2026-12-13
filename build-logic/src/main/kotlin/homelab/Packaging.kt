@@ -20,6 +20,7 @@ import org.gradle.api.tasks.bundling.Zip
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.named
 import org.gradle.kotlin.dsl.register
+import org.gradle.language.jvm.tasks.ProcessResources
 import java.io.InputStream
 import java.security.DigestInputStream
 import java.security.MessageDigest
@@ -33,11 +34,22 @@ internal fun Project.verifyPackaging(module: Module) {
     val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
     val runtime = configurations.getByName("runtimeClasspath")
     val kit = configurations.findByName("kitAssets")
+    val design = DesignResources.forModule(module)
+    val designFiles = design?.sources(this)
+    if (design != null && designFiles != null) {
+        tasks.named<ProcessResources>("processResources") {
+            from(designFiles) { into(design.destination) }
+        }
+    }
     val verify =
         tasks.register<VerifyApplicationJar>("verifyApplicationJar") {
             archive.set(jar.flatMap { it.archiveFile })
             classes.from(main.output.classesDirs)
             resources.from(layout.projectDirectory.dir("src/main/resources"))
+            if (design != null && designFiles != null) {
+                designResources.from(designFiles)
+                designPath.set(design.destination)
+            }
             if (module.spring) {
                 libraries.from(runtime)
                 bootVersion.set(catalog.findVersion("spring-boot").get().requiredVersion)
@@ -89,6 +101,11 @@ abstract class VerifyApplicationJar : DefaultTask() {
 
     @get:InputFiles abstract val resources: ConfigurableFileCollection
 
+    @get:InputFiles abstract val designResources: ConfigurableFileCollection
+
+    @get:Optional @get:Input
+    abstract val designPath: Property<String>
+
     @get:InputFiles abstract val libraries: ConfigurableFileCollection
 
     @get:InputFiles abstract val frontend: ConfigurableFileCollection
@@ -101,6 +118,7 @@ abstract class VerifyApplicationJar : DefaultTask() {
         val root = if (bootVersion.isPresent) "BOOT-INF/classes/" else ""
         expected.addTree(classes.asFileTree, root)
         expected.addTree(resources.asFileTree, root)
+        if (designPath.isPresent) expected.addTree(designResources.asFileTree, root + designPath.get())
         if (bootVersion.isPresent) {
             expected.addTree(docs.asFileTree, root + "static/docs/")
             expected.addTree(frontend.asFileTree, root + "static/")

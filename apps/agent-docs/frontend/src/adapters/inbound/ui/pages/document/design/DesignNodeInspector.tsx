@@ -19,6 +19,7 @@ import {
 } from '../../../../../../domain/flow/editDesign';
 import { DesignPrecisionInspector } from './DesignPrecisionInspector';
 import { DesignProperty } from './DesignProperty';
+import { DesignLibraryFields } from './DesignLibraryFields';
 import { designRows, type DesignRow, lookupRow } from './designLocation';
 import { DesignActions } from './DesignActions';
 import { DesignInspectorGeometry, type MeasuredDesignRect } from './DesignInspectorGeometry';
@@ -91,6 +92,7 @@ export function DesignNodeInspector({
   if (!source) return null;
   const mounted = source.kind === 'instance',
     view = original || mounted ? source : row.occurrence.node;
+  const library = object(view.library);
   const sourceScope = original && owner?.design.kind === 'component',
     scope = { screen, state, original: sourceScope };
   const prop = (name: string) =>
@@ -101,8 +103,15 @@ export function DesignNodeInspector({
     ? object(source.inputs)
     : (inputs.get(designAddressKey(a)) ?? object(source.inputs));
   const current = (name: string) => stringValue(values?.[name], stringValue(prop(name)?.initial));
-  const write = (path: string, value: string | number) =>
-    mutate((bs) => editDesignNode(bs, scope, a, { kind: 'leaf', path, value }));
+  const write = (path: string, value: string | number | boolean | undefined) =>
+    mutate((bs) =>
+      editDesignNode(
+        bs,
+        scope,
+        a,
+        value === undefined ? { kind: 'mask', path } : { kind: 'leaf', path, value },
+      ),
+    );
   const layout = object(view.layout),
     style = object(view.style),
     overflow = style?.overflow;
@@ -222,6 +231,7 @@ export function DesignNodeInspector({
         </label>
       )}
       <div key={scopeKey}>
+        {library && <DesignLibraryFields library={library} write={write} />}
         {mounted &&
           !appearance &&
           records(sourceBlock(blocks, stringValue(source.component), 'component')?.design.props)
@@ -254,20 +264,22 @@ export function DesignNodeInspector({
             }
           />
         )}
-        {!mounted && ['row', 'column', 'grid'].includes(stringValue(layout?.mode)) && (
-          <DesignProperty
-            type="number"
-            label="자식 간격 (px)"
-            value={String(typeof layout?.gap === 'number' ? layout.gap : 0)}
-            onCommit={(v) =>
-              mutate((bs) => {
-                if (!v.trim() || !Number.isFinite(Number(v)) || Number(v) < 0)
-                  throw Error('0 이상의 간격을 입력하세요.');
-                return editDesignNode(bs, scope, a, { kind: 'leaf', path: 'layout.gap', value: Number(v) });
-              })
-            }
-          />
-        )}
+        {!mounted &&
+          (!library || layout?.gap !== undefined) &&
+          ['row', 'column', 'grid'].includes(stringValue(layout?.mode)) && (
+            <DesignProperty
+              type="number"
+              label="자식 간격 (px)"
+              value={String(typeof layout?.gap === 'number' ? layout.gap : 0)}
+              onCommit={(v) =>
+                mutate((bs) => {
+                  if (!v.trim() || !Number.isFinite(Number(v)) || Number(v) < 0)
+                    throw Error('0 이상의 간격을 입력하세요.');
+                  return editDesignNode(bs, scope, a, { kind: 'leaf', path: 'layout.gap', value: Number(v) });
+                })
+              }
+            />
+          )}
         {!mounted &&
           view.kind === 'box' &&
           (['auto', 'scroll'].includes(stringValue(object(overflow)?.y, stringValue(overflow))) ||

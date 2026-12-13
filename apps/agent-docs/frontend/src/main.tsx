@@ -5,6 +5,7 @@ import { restoreThemePreference } from './adapters/inbound/ui/hooks/useTheme';
 import './adapters/inbound/ui/styles/global.css';
 import { configureExcalidrawRuntime } from './config/excalidrawRuntime';
 import { createHttpServices } from './config/httpServices';
+import './config/productDesignSystem';
 import type { Services } from './config/services';
 import { ServicesProvider } from './config/ServicesContext';
 

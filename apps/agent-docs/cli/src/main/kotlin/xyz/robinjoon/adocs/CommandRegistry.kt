@@ -31,6 +31,12 @@ internal object CommandRegistry {
             "flow-read" to Route("POST", "/api/documents/{id}/flow-design/read"),
             "flow-patch" to Route("POST", "/api/documents/{id}/flow-design/patch"),
             "flow-upgrade" to Route("POST", "/api/documents/{id}/flow-design/upgrade"),
+            "design-systems" to
+                Route(
+                    "GET",
+                    "/api/design-systems",
+                    mapOf("system-id" to "systemId", "version" to "version", "component" to "component"),
+                ),
             "open" to Route("GET", "/api/documents/{id}"),
             "create" to Route("POST", "/api/spaces/{space}/documents"),
             "edit" to Route("POST", "/api/documents/{id}/edits"),

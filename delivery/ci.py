@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlsplit
 OPTIONAL_MODULES = {"thymeleaf-kit", "postgres-test-support", "h2-test-support", "admin-login"}
 CAPABILITIES = OPTIONAL_MODULES | {"react-vite", "kotlin-cli"}
 SAMPLE = "samples/architecture/"
-SHARED_BY_ALL = {"architecture-tests", "quality-rules", "server-versions", "design-tokens"}
+SHARED_BY_ALL = {"architecture-tests", "quality-rules", "server-versions", "design-tokens", "design-systems"}
 SAMPLE_CHECKS = SHARED_BY_ALL | {"thymeleaf-kit", "h2-test-support", "admin-login"}
 
 

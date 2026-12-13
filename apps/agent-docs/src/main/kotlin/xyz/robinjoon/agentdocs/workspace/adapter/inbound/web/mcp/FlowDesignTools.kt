@@ -16,7 +16,7 @@ class FlowDesignReadTool(
                 "Pass a selected URL unchanged as document, with no other fields. For a numbered board search just the number: " +
                     "a board may be a screen or state. Use the returned block IDs with view=nodes; query scrollable finds scroll owners. " +
                     "In view=blocks, entry previews the stored entry path. A missing or blank state entry inherits its screen entry. " +
-                    "Search reusable components and tokens with view=library. " +
+                    "Search document components and tokens with view=library. Browse bundled components with design_systems. " +
                     "For a vector, pass its target and view=parts to read stable vertex IDs, guarded coordinates and the viewer link.",
             properties =
                 mapOf(

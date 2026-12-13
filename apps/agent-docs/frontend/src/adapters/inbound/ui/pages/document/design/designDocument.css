@@ -151,6 +151,13 @@
   flex-basis: 100%;
   color: var(--text-muted);
 }
+.design-preview .flow-palette .design-field {
+  flex: none;
+  margin: 0 0 8px;
+  max-width: 100%;
+  color: var(--text-muted);
+  font-size: 12px;
+}
 .design-preview .flow-palette .design-tree-scroll {
   max-height: 240px;
 }
