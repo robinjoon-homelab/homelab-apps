@@ -5,6 +5,7 @@ import tools.jackson.databind.JsonNode
 internal class DesignProjections(
     private val blocks: Map<String, JsonNode>,
     private val inputs: DesignInputRules,
+    private val library: DesignLibraryRules,
 ) {
     private val annotations =
         blocks.values.filter { it.designString("kind") == "annotation" }.groupBy {
@@ -17,7 +18,7 @@ internal class DesignProjections(
         val screen = if (kind == "state") blocks[block.designString("screen")] ?: return else block
         val root = screen.get("root") ?: return
         val scope = DesignProjectionScope(screen.designString("id"), DesignBindingScope(props = screen.designProps()))
-        val tree = DesignProjectionTree(blocks, inputs)
+        val tree = DesignProjectionTree(blocks, inputs, library)
         tree.emit(root, scope, null)
         if (kind == "component") tree.variants(block.path("variants"), scope)
         if (kind == "state") changes(block, tree, scope)

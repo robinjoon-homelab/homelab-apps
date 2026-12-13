@@ -4,7 +4,9 @@ import tools.jackson.databind.JsonNode
 import xyz.robinjoon.agentdocs.workspace.application.model.DesignValidationWarning
 import java.util.IdentityHashMap
 
-internal class DesignReuseWarnings {
+internal class DesignReuseWarnings(
+    private val library: DesignLibraryRules,
+) {
     private val shapes = HashMap<LayerShape, Int>()
     private val layers = LinkedHashMap<Int, Sites>()
     private val components = LinkedHashMap<Int, Sites>()
@@ -64,7 +66,7 @@ internal class DesignReuseWarnings {
     private fun JsonNode.shape(childShapes: Map<JsonNode, Int>): LayerShape =
         LayerShape(
             designString("kind"),
-            get("library")?.let { listOf(it.designString("systemId"), it.designString("version"), it.designString("component")) },
+            get("library")?.let(library::identity),
             path("style").declaredKeys() + styleFields.filter(::has),
             propertyGroups(),
             designChildren().map(childShapes::getValue).toList(),

@@ -46,6 +46,38 @@ def key(system_id, version):
     return system_id, version
 
 
+def theme_contract(catalog):
+    if "themeContract" not in catalog:
+        return None
+    require(type(catalog["themeContract"]) is int and catalog["themeContract"] == 1,
+            "unknown document theme contract")
+    elements = catalog.get("elements")
+    require(isinstance(elements, dict) and elements, "missing document elements")
+    return catalog["components"], elements
+
+
+def verify_themes(registry, candidate=None):
+    # A pinned legacy release remains readable, but is not a selectable document theme.
+    common = None
+    choices = []
+    for system in registry["systems"]:
+        identity = key(system["id"], system["version"])
+        if candidate and identity == candidate[0]:
+            catalog = document(candidate[1], "catalog.json")
+        else:
+            path = ROOT.joinpath(*identity, "catalog.json")
+            catalog = document(path.read_bytes(), path)
+        api = theme_contract(catalog)
+        if api is None:
+            continue
+        if common is not None:
+            require(common == api, f"incompatible document theme: {identity}")
+        common = api
+        choices.append({"id": identity[0], "version": identity[1]})
+    if choices or "documentTheme" in registry:
+        require(registry.get("documentTheme") in choices, "unknown default document theme")
+
+
 def verify_release(files):
     require("release.json" in files, "missing release.json")
     release = document(files["release.json"], "release.json")
@@ -127,10 +159,11 @@ def verified_registry(bootstrap=False):
     default = registry["default"]
     require(any(default == {"id": s["id"], "version": s["version"]} for s in registry["systems"]),
             "unknown default release")
+    verify_themes(registry)
     return registry
 
 
-def update(path, expected_hash, make_default):
+def update(path, expected_hash, make_default, document_theme):
     entry, files = read_package(path, expected_hash)
     registry = verified_registry(bootstrap=True)
     selection = {"id": entry["id"], "version": entry["version"]}
@@ -140,10 +173,14 @@ def update(path, expected_hash, make_default):
         registry["systems"].append(entry)
     else:
         require(entry in registry["systems"], f"immutable release: {directory}")
-        if not make_default or selection == registry["default"]:
+        if ((not make_default or selection == registry["default"])
+                and (not document_theme or selection == registry.get("documentTheme"))):
             return
     if make_default or registry["default"] is None:
         registry["default"] = selection
+    if document_theme:
+        registry["documentTheme"] = selection
+    verify_themes(registry, ((entry["id"], entry["version"]), files["catalog.json"]))
 
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
         staged = Path(temp) / REGISTRY.name
@@ -165,8 +202,9 @@ def main():
     action.add_argument("--package", type=Path)
     parser.add_argument("--sha256", help="expected SHA-256 of the .tgz")
     parser.add_argument("--default", action="store_true", help="select this release as the default")
+    parser.add_argument("--document-theme", action="store_true", help="use this release for new design documents")
     args = parser.parse_args()
-    if args.check and (args.sha256 is not None or args.default):
+    if args.check and (args.sha256 is not None or args.default or args.document_theme):
         parser.error("--check takes no update options")
     if args.package and not args.sha256:
         parser.error("--package requires --sha256")
@@ -174,7 +212,7 @@ def main():
         if args.check:
             verified_registry()
         else:
-            update(args.package, args.sha256, args.default)
+            update(args.package, args.sha256, args.default, args.document_theme)
     except (OSError, EOFError, tarfile.TarError, ValueError, TypeError, KeyError) as error:
         parser.exit(1, f"design systems: {error}\n")
 

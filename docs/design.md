@@ -6,9 +6,9 @@
 
 ## 소비 방법
 
-여러 시스템의 배포 파일은 [가져오기 절차](../platform/design-systems/README.md)를 따른다. 앱의 공통 색상 원본, 앱이 직접 등록하는 부품 버전, 사용자가 화면에 삽입하는 부품 버전은 따로 선택한다.
+여러 시스템의 배포 파일은 [가져오기 절차](../platform/design-systems/README.md)를 따른다. 앱의 공통 색상 원본, 앱이 직접 등록하는 부품 버전, 화면 흐름 문서 전체의 테마는 따로 선택한다.
 
-- 화면 흐름 편집기는 [버전별 카탈로그](../platform/design-systems/registry.json)에 있는 부품만 삽입한다. [Agent Docs의 화면 흐름](../apps/agent-docs/docs/frontend-architecture.md#화면-흐름-문서)과 [에이전트용 명령](../apps/agent-docs/cli/README.md#v4-화면에-디자인-시스템-부품-넣기)을 따른다.
+- 화면 흐름 편집기는 [버전별 카탈로그](../platform/design-systems/registry.json)에 있는 테마를 문서에서 한 번 선택한다. 각 테마에 제공하는 기본 요소와 공통 부품은 같다. [Agent Docs의 화면 흐름](../apps/agent-docs/docs/frontend-architecture.md#화면-흐름-문서)과 [에이전트용 명령](../apps/agent-docs/cli/README.md#v4-화면에-디자인-시스템-부품-넣기)을 따른다.
 - 일반 문서의 편집 모드 버튼은 [제품용 등록 모듈](../apps/agent-docs/frontend/src/config/productDesignSystem.ts)의 버전을 사용한다. 관리자용 글 목록과 어댑터 목록은 [공용 템플릿](../platform/thymeleaf-kit/src/main/resources/templates/ui/layout.html)에서 같은 버전의 배지와 스타일을 선택한다. 이 버전을 변경할 때는 [패키징 허용 파일](../build-logic/src/main/kotlin/homelab/DesignResources.kt)도 함께 맞춘다.
 
 - 블로그·수집 플랫폼·예제는 [키트의 tokens.css](../platform/thymeleaf-kit/src/main/resources/static/ui/tokens.css)를 기존 [uiResources 구성](../platform/thymeleaf-kit/build.gradle.kts)과 [Thymeleaf 관례](../build-logic/src/main/kotlin/homelab.thymeleaf.gradle.kts)로 받는다. 앱에 복사하거나 CSS에서 `@import`하지 않는다. 제목·본문 색은 `--ui-text`, 기본 면은 `--ui-surface`, 보조 영역은 `--ui-bg`다. 글꼴은 `--ui-font-sans`, `--ui-font-mono`, `--ui-font-serif`로 참조한다. [Notion 표현 자산](../apps/notion-blog/docs/frontend.md#표현-자산)의 기존 버전을 수정하지 않는다.

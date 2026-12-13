@@ -26,8 +26,9 @@ class JsonFlowDesignValidator(
         val previous = previousSource?.let(::parse)
         if (previous != null) DesignReferenceHistory.requireSameDocument(candidate.path("id"), previous.path("id"))
         DesignSchema.validate(candidate)
-        return DesignGraphRules.validate(candidate) + DesignOccurrenceRules.validate(candidate, previous) +
-            DesignReuseWarnings().collect(candidate)
+        val library = DesignLibraryRules(candidate)
+        return DesignGraphRules(library).validate(candidate) + DesignOccurrenceRules.validate(candidate, previous, library) +
+            DesignReuseWarnings(library).collect(candidate)
     }
 
     private fun parse(source: String): JsonNode =

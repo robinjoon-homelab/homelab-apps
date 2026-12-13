@@ -27,8 +27,8 @@ class DesignGraphRulesTest {
     ): String = """{"kind":"component","id":"$id","name":"C","props":[],"root":${box("root", child)}}"""
 
     private fun validate(vararg blocks: String) {
-        val document = """{"id":"doc","blocks":[${blocks.joinToString(",")}]}"""
-        DesignGraphRules.validate(mapper.readTree(document))
+        val document = mapper.readTree("""{"id":"doc","blocks":[${blocks.joinToString(",")}]}""")
+        DesignGraphRules(DesignLibraryRules(document)).validate(document)
     }
 
     @Test

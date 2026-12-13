@@ -18,6 +18,7 @@ import { useServices } from '../../../../../../config/ServicesContext';
 import type { Anchor, Thread } from '../../../../../../domain/thread/thread';
 import type { DesignJson, FlowDesignBlock } from '../../../../../../domain/document/designBlock';
 import { useDesignEditHistory } from './useDesignEditHistory';
+import { designTheme } from '../../../../../../domain/flow/editDesignTheme';
 import { type DesignAddress, designAddressKey } from '../../../../../../domain/flow/designAddress';
 import { useDesignScreenScene } from './useDesignScreenScene';
 import {
@@ -48,7 +49,8 @@ import {
   addNamedDesignScreen,
 } from './DesignScreenProperties';
 import { DesignElementPalette } from './DesignElementPalette';
-import { resolveDesignPreview } from './designSystemCatalog';
+import { DesignThemePicker } from './DesignThemePicker';
+import { findDesignTheme, resolveDesignPreview } from './designSystemCatalog';
 import {
   DesignEditCanvas,
   useDesignCanvasSelection,
@@ -162,6 +164,7 @@ export function DesignFlowDocument({
   const sc = stringValue(screen?.design.id),
     st = typeof state?.design.id === 'string' ? state.design.id : undefined;
   const { scene, allRows, scopedAnnotations } = useDesignScreenScene(blocks, sc, st);
+  const theme = designTheme(blocks);
   const rows = edit ? allRows : allRows.filter((r) => r.visible),
     row = lookupRow(rows, address);
   const [requestedTab, setTab] = useState<'details' | 'comments'>('details');
@@ -288,7 +291,7 @@ export function DesignFlowDocument({
       row: r,
       target: r.address,
       name: stringValue(b.design.name, r.label),
-      kind: designKind(r, stringValue(source?.component)),
+      kind: designKind(r, stringValue(source?.component), theme),
       comments: threadCounts.get(b.id) ?? 0,
     });
   }
@@ -453,7 +456,7 @@ export function DesignFlowDocument({
       : undefined;
   const library = selectedContainer?.occurrence.node.library;
   const insertParent =
-    !library || resolveDesignPreview(library)?.definition.content === 'children'
+    !library || resolveDesignPreview(library, theme)?.definition.content === 'children'
       ? (selectedContainer?.address ?? rootAddr)
       : undefined;
   const controls = (
@@ -690,12 +693,14 @@ export function DesignFlowDocument({
                     >
                       ↷
                     </button>
+                    {canWrite && <DesignThemePicker blocks={blocks} mutate={mutate} />}
                   </>
                 ) : undefined
               }
               palette={
                 canWrite && !showNote ? (
                   <DesignElementPalette
+                    themed={!!findDesignTheme(theme)}
                     screen={screen}
                     state={state}
                     selected={row?.address}

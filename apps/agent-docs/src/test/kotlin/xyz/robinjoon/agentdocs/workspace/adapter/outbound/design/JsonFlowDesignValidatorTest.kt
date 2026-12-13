@@ -74,7 +74,7 @@ class JsonFlowDesignValidatorTest {
         val sources = (1..26_381).map { component("badge-$it", "") }.toTypedArray()
         val source = mapper.readTree(document("", *sources))
 
-        val warnings = DesignReuseWarnings().collect(source)
+        val warnings = DesignReuseWarnings(DesignLibraryRules(source)).collect(source)
 
         assertThat(warnings.filter { it.code == "unusedComponent" }).hasSize(6)
         assertThat(warnings.last().detail).contains("26376")

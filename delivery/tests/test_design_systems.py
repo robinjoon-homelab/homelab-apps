@@ -43,6 +43,29 @@ class ShippedSystems(unittest.TestCase):
     def test_checked_in_releases(self):
         subprocess.run([sys.executable, SYNC, "--check"], check=True)
 
+    def test_every_theme_covers_the_existing_wire_definitions_and_pinned_components(self):
+        registry = json.loads((SYNC.parent / "registry.json").read_text())
+        path = ROOT / "apps/agent-docs/frontend/src/domain/flow/wireComponentTemplates.json"
+        templates = json.loads(path.read_text())
+        catalogs = [json.loads((SYNC.parent / row["id"] / row["version"] / "catalog.json").read_text())
+                    for row in registry["systems"]]
+        themes = [c for c in catalogs if c.get("themeContract") == 1]
+        self.assertGreaterEqual(len(themes), 2)
+        for theme in themes:
+            self.assertEqual(set(templates), set(theme["elements"]))
+            for old in catalogs:
+                if "themeContract" not in old:
+                    for tag, spec in old["components"].items():
+                        self.assertEqual(spec, theme["components"][tag])
+            for kind, template in templates.items():
+                entry = theme["elements"][kind]
+                self.assertEqual({prop["id"] for prop in template["props"]},
+                                 set(entry["props"]) | set(entry.get("slots", {})))
+                for prop in template["props"]:
+                    if prop["type"] == "choice":
+                        self.assertEqual({item["id"] for item in prop["choices"]},
+                                         {item["value"] for item in entry["props"][prop["id"]]["options"]})
+
 
 class PackageImport(unittest.TestCase):
     def setUp(self):
@@ -103,6 +126,23 @@ class PackageImport(unittest.TestCase):
         self.install(package(content=b"replacement"), "--default", error="immutable release")
         self.assertEqual(self.registry.read_bytes(), before)
         self.assertEqual((self.root / "home/1.0.0/index.js").read_bytes(), b"export {}")
+        self.run_cli("--check")
+
+    def test_document_theme_selection_and_rejection_are_independent_of_app_tokens(self):
+        self.install(package())
+        common = {"themeContract": 1, "elements": {"button": {"label": "버튼"}}}
+        self.install(package("seaside", catalog_changes=common), "--document-theme")
+        cloud = package("cloud", catalog_changes=common)
+        self.install(cloud)
+        self.install(cloud, "--document-theme")
+        state = json.loads(self.registry.read_text())
+        self.assertEqual(state["default"]["id"], "home")
+        self.assertEqual(state["documentTheme"], {"id": "cloud", "version": "1.0.0"})
+        self.install(package(), "--document-theme", error="unknown default document theme")
+        incompatible = {**common, "components": {"other": {}}}
+        self.install(package("bad", catalog_changes=incompatible), error="incompatible document theme")
+        self.assertFalse((self.root / "bad").exists())
+        self.assertEqual(json.loads(self.registry.read_text()), state)
         self.run_cli("--check")
 
     def test_package_requires_a_pin_and_check_never_updates(self):

@@ -117,6 +117,11 @@ const panel = () => within(screen.getByRole('complementary', { name: '설명과 
 const preview = () => within(screen.getByRole('region', { name: '화면 미리보기' }));
 const palette = () => within(screen.getByRole('complementary', { name: '요소 추가' }));
 const libraryFields = () => within(panel().getByRole('region', { name: '디자인 시스템 속성' }));
+const themePicker = () => preview().getByRole<HTMLSelectElement>('combobox', { name: '문서 전체 테마' });
+
+function selectTheme(value: string) {
+  fireEvent.change(themePicker(), { target: { value } });
+}
 
 function selectLibraryOption(label: string, option: string) {
   const field = libraryFields().getByRole('combobox', { name: label });
@@ -271,44 +276,156 @@ describe('v4 디자인 문서 보기·편집', () => {
     fireEvent.click(buttonLayer());
     expect(current()).toBe('stt0000001');
   });
-  it('한 화면의 두 시스템에서 고른 부품과 한글 선택값을 각각 저장하고 기존 주석은 보존한다', async () => {
-    const first = open('/doc', true);
-    expect(screen.queryByLabelText('디자인 시스템')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '편집' }));
-    const system = palette().getByLabelText<HTMLSelectElement>('디자인 시스템');
-    expect([...system.options].map((item) => item.value)).toEqual(
-      expect.arrayContaining(['homelab@0.2.0', 'minimal@0.1.0']),
+  it('모든 화면과 상태에 테마 하나를 적용하고 한 번에 취소·재실행하거나 부품별 원본을 복원한다', async () => {
+    const button = {
+      kind: 'box',
+      id: 'label',
+      layout: { mode: 'column' },
+      children: [],
+      library: { systemId: 'homelab', version: '0.2.0', component: 'wa-button', text: '저장' },
+    };
+    const server = new Server(
+      referencedScreens().map((block): FlowDesignBlock =>
+        block.design.id === 'form'
+          ? {
+              ...block,
+              design: { ...block.design, root: { ...object(block.design.root), children: [button] } },
+            }
+          : block,
+      ),
     );
-    expect(system.selectedOptions[0]?.textContent).toBe('기본 요소');
-    fireEvent.change(system, { target: { value: 'homelab@0.2.0' } });
-    expect(system.selectedOptions[0]?.textContent).toBe('Homelab 0.2.0');
-    expect(palette().queryByRole('button', { name: '자동 줄바꿈 배치' })).toBeNull();
+    const original = server.doc;
+    const { session } = open(
+      '/doc?flowScreen=scr0000001&flowState=stt0000001&flowElement=label',
+      true,
+      server,
+    );
+    expect(screen.queryByLabelText('문서 전체 테마')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '편집' }));
+    expect(themePicker().selectedOptions[0]?.textContent).toBe('원본 스타일');
+    expect(libraryFields().getByText('Homelab 0.2.0 · 버튼')).toBeDefined();
+    expect(server.doc.version).toBe(original.version);
+    selectTheme('minimal@0.2.0');
+    await act(async () => session.idle());
+    expect(libraryFields().getByText('Minimal 0.2.0 · 버튼')).toBeDefined();
+    expect(libraryFields().getByText('원본 스타일 · Homelab 0.2.0')).toBeDefined();
+    const themed = server.doc;
+    expect(themed.version).toBe(original.version + 1);
+    expect(themed.blocks[0]).toMatchObject({ design: { theme: { systemId: 'minimal', version: '0.2.0' } } });
+    expect(themed.blocks.slice(1)).toEqual(original.blocks.slice(1));
+    fireEvent.click(screen.getByRole('button', { name: /실행 취소/ }));
+    await act(async () => session.idle());
+    expect(server.doc.blocks).toEqual(original.blocks);
+    expect(themePicker().value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: /다시 실행/ }));
+    await act(async () => session.idle());
+    expect(server.doc.blocks).toEqual(themed.blocks);
+    fireEvent.click(screen.getByRole('button', { name: /A-02.*알림 정책/ }));
+    expect(themePicker().value).toBe('minimal@0.2.0');
+    selectTheme('');
+    await act(async () => session.idle());
+    expect(server.doc.blocks).toEqual(original.blocks);
+    fireEvent.click(screen.getByRole('button', { name: /A-01.*입력 폼/ }));
+    fireEvent.click(screen.getByRole('button', { name: '보기' }));
+    fireEvent.click(panel().getByRole('button', { name: '라벨 설명' }));
+    fireEvent.click(screen.getByRole('button', { name: '편집' }));
+    expect(libraryFields().getByText('Homelab 0.2.0 · 버튼')).toBeDefined();
+  });
+
+  it('테마와 무관하게 기본 16종과 공통 11종을 구분하며 원본 스타일에서 기본 요소를 넣어도 테마를 바꾸지 않는다', async () => {
+    const { session, server } = open('/doc', true);
+    fireEvent.click(screen.getByRole('button', { name: '편집' }));
+    expect(palette().queryByRole('combobox')).toBeNull();
+    const choices = (name: string) =>
+      within(palette().getByRole('group', { name })).getAllByRole<HTMLButtonElement>('button');
+    const labels = () => [...choices('기본 요소'), ...choices('공통 부품')].map((item) => item.textContent);
+    const original = labels();
+    expect(choices('기본 요소')).toHaveLength(16);
+    expect(choices('공통 부품')).toHaveLength(11);
+    expect(choices('공통 부품').every((item) => item.disabled)).toBe(true);
+    expect(palette().getByText(/문서 전체 테마를 선택하면/)).toBeDefined();
     fireEvent.click(palette().getByRole('button', { name: '버튼' }));
+    await act(async () => session.idle());
+    const saved = server.doc.blocks.filter((b) => b.type === 'flowDesign');
+    expect(saved[0]?.design).toEqual(models[0]?.design);
+    expect(records(object(saved[1]?.design.root)?.children).at(-1)).toMatchObject({
+      kind: 'instance',
+      component: 'wire:button',
+    });
+    for (const key of ['homelab@0.3.0', 'minimal@0.2.0']) {
+      selectTheme(key);
+      await act(async () => session.idle());
+      expect(labels()).toEqual(original);
+      expect(choices('공통 부품').every((item) => !item.disabled)).toBe(true);
+      expect(server.doc.blocks.slice(1)).toEqual(saved.slice(1));
+    }
+  });
+
+  it('테마까지 실행 취소하면 복사한 공통 부품을 붙여넣을 때 테마 선택을 안내하고 다시 실행 이력을 유지한다', async () => {
+    const { session, server } = open('/doc', true);
+    fireEvent.click(screen.getByRole('button', { name: '편집' }));
+    const press = (key: string) =>
+      fireEvent.keyDown(screen.getByLabelText('요소 편집 캔버스'), { key, ctrlKey: true });
+    selectTheme('homelab@0.3.0');
+    fireEvent.click(palette().getByRole('button', { name: '배지' }));
+    press('c');
+    press('z');
+    press('z');
+    await act(async () => session.idle());
+    const original = server.doc;
+    expect(themePicker().value).toBe('');
+    press('v');
+    await act(async () => session.idle());
+    expect(screen.getByText(/공통 부품을 사용하려면 문서 전체 테마를 선택하세요/)).toBeDefined();
+    expect(server.doc).toEqual(original);
+    press('y');
+    press('v');
+    await act(async () => session.idle());
+    expect(themePicker().value).toBe('homelab@0.3.0');
+    const saved = server.doc.blocks.filter((b) => b.type === 'flowDesign');
+    expect(records(object(saved[1]?.design.root)?.children).at(-1)?.library).toEqual({
+      component: 'wa-badge',
+      text: '배지',
+    });
+  });
+
+  it('테마를 바꿔도 부품과 한글 선택값을 저장하고 기존 주석은 보존한다', async () => {
+    const first = open('/doc', true);
+    fireEvent.click(screen.getByRole('button', { name: '편집' }));
+    expect([...themePicker().options].map((item) => item.value)).toEqual([
+      '',
+      'homelab@0.3.0',
+      'minimal@0.2.0',
+    ]);
+    selectTheme('homelab@0.3.0');
+    expect(themePicker().selectedOptions[0]?.textContent).toBe('Homelab 0.3.0');
+    fireEvent.click(palette().getByRole('button', { name: '버튼 부품' }));
     applyLibraryText('표시 문구', '편집 마치기');
     selectLibraryOption('의미', '브랜드');
     selectLibraryOption('모양', '배경 없음');
     selectLibraryOption('크기', '작게');
     fireEvent.click(libraryFields().getByRole('checkbox', { name: '비활성화' }));
-    fireEvent.change(system, { target: { value: 'minimal@0.1.0' } });
-    expect(system.selectedOptions[0]?.textContent).toBe('Minimal 0.1.0');
+    selectTheme('minimal@0.2.0');
+    expect(themePicker().selectedOptions[0]?.textContent).toBe('Minimal 0.2.0');
+    expect(
+      within(themePicker()).getByRole<HTMLOptionElement>('option', { name: /공통 부품 사용 중/ }).disabled,
+    ).toBe(true);
+    expect(libraryFields().getByText('Minimal 0.2.0 · 버튼')).toBeDefined();
     expect(palette().getByRole('button', { name: '자동 줄바꿈 배치' })).toBeDefined();
-    expect(palette().queryByRole('button', { name: '카드' })).toBeNull();
+    expect(palette().getByRole('button', { name: '카드' })).toBeDefined();
     fireEvent.click(palette().getByRole('button', { name: '한 줄 입력' }));
     expect(libraryFields().queryByLabelText('표시 문구')).toBeNull();
     applyLibraryText('입력 예시', '이름');
     await act(async () => first.session.idle());
     const saved = first.server.doc.blocks.filter((b) => b.type === 'flowDesign');
     const children = records(object(saved[1]?.design.root)?.children);
+    expect(saved[0]?.design.theme).toEqual({ systemId: 'minimal', version: '0.2.0' });
     expect(children[1]?.library).toEqual({
-      systemId: 'homelab',
-      version: '0.2.0',
       component: 'wa-button',
       text: '편집 마치기',
       props: { variant: 'brand', appearance: 'plain', size: 's', disabled: true },
     });
     expect(children[2]?.library).toEqual({
-      systemId: 'minimal',
-      version: '0.1.0',
       component: 'wa-input',
       props: { placeholder: '이름' },
     });
@@ -321,33 +438,32 @@ describe('v4 디자인 문서 보기·편집', () => {
     first.unmount();
     open('/doc?flowScreen=scr0000001&flowElement=' + stringValue(children[1]?.id), true, first.server);
     fireEvent.click(screen.getByRole('button', { name: '편집' }));
+    expect(themePicker().value).toBe('minimal@0.2.0');
     expect(libraryFields().getByLabelText<HTMLInputElement>('표시 문구').value).toBe('편집 마치기');
     expect(libraryFields().getByRole<HTMLOptionElement>('option', { name: '브랜드' }).selected).toBe(true);
   });
 
-  it('자식을 받는 부품에만 다른 시스템의 부품을 넣고 화면의 주석 대상으로 유지한다', async () => {
+  it('테마를 바꾼 뒤에도 자식을 받는 부품에만 다른 부품을 넣고 화면의 주석 대상으로 유지한다', async () => {
     const { session, server } = open('/doc', true);
     fireEvent.click(screen.getByRole('button', { name: '편집' }));
-    const system = palette().getByLabelText('디자인 시스템');
-    fireEvent.change(system, { target: { value: 'minimal@0.1.0' } });
+    selectTheme('minimal@0.2.0');
     fireEvent.click(palette().getByRole('button', { name: '자동 줄바꿈 배치' }));
     expect(panel().queryByLabelText('자식 간격 (px)')).toBeNull();
     selectLibraryOption('가로 정렬', '사이 간격 균등');
-    fireEvent.change(system, { target: { value: 'homelab@0.2.0' } });
+    selectTheme('homelab@0.3.0');
     fireEvent.click(palette().getByRole('checkbox', { name: '선택한 부품 안에 추가' }));
-    fireEvent.click(palette().getByRole('button', { name: '버튼' }));
+    fireEvent.click(palette().getByRole('button', { name: '버튼 부품' }));
     expect(palette().queryByRole('checkbox', { name: '선택한 부품 안에 추가' })).toBeNull();
     await act(async () => session.idle());
     const saved = server.doc.blocks.filter((b) => b.type === 'flowDesign');
     const children = records(object(saved[1]?.design.root)?.children);
     expect(children).toHaveLength(2);
-    expect(children[1]?.library).toMatchObject({
-      systemId: 'minimal',
+    expect(children[1]?.library).toEqual({
       component: 'hl-cluster',
       props: { justify: 'between' },
     });
     const button = records(children[1]?.children)[0];
-    expect(button?.library).toMatchObject({ systemId: 'homelab', component: 'wa-button' });
+    expect(button?.library).toEqual({ component: 'wa-button', text: '버튼' });
     expect(button?.position).toBeUndefined();
     expect(button?.children).toEqual([]);
     expect(saved.at(-1)?.design.target).toEqual({ owner: 'form', node: button?.id });
@@ -356,8 +472,8 @@ describe('v4 디자인 문서 보기·편집', () => {
   it('선택한 상태에서 시스템 기본값으로 돌려도 원래 화면의 부품과 설명을 바꾸지 않는다', async () => {
     const first = open('/doc', true);
     fireEvent.click(screen.getByRole('button', { name: '편집' }));
-    fireEvent.change(palette().getByLabelText('디자인 시스템'), { target: { value: 'homelab@0.2.0' } });
-    fireEvent.click(palette().getByRole('button', { name: '버튼' }));
+    selectTheme('homelab@0.3.0');
+    fireEvent.click(palette().getByRole('button', { name: '버튼 부품' }));
     selectLibraryOption('의미', '브랜드');
     await act(async () => first.session.idle());
     const before = first.server.doc.blocks.filter((b) => b.type === 'flowDesign');
@@ -410,7 +526,7 @@ describe('v4 디자인 문서 보기·편집', () => {
       expect(screen.getByRole('heading', { name: '라벨 설명' })).toBeDefined();
       expect(screen.getByLabelText<HTMLSelectElement>('상태').value).toBe('stt0000001');
       expect(screen.queryByRole('button', { name: '편집' })).toBeNull();
-      expect(screen.queryByLabelText('디자인 시스템')).toBeNull();
+      expect(screen.queryByLabelText('문서 전체 테마')).toBeNull();
       expect(screen.queryByRole('button', { name: '마크업 가져오기' })).toBeNull();
     } finally {
       if (existing) Object.defineProperty(navigator, 'clipboard', existing);

@@ -10,6 +10,27 @@ class DiffTest {
     private val second = "<!-- b:bbbb h:hashb -->\nSecond"
 
     @Test
+    fun `switching a v4 theme replaces only the settings block with its original hash`() {
+        val settings =
+            """
+            <!-- b:config01 h:b1a81dca -->
+            ```flow-design
+            {"kind":"settings","id":"prefs","modelVersion":4,"frame":"phone","idPrefix":"M","nextScreen":2,"theme":{"systemId":"homelab","version":"0.3.0"}}
+            ```
+            """.trimIndent()
+        val screen =
+            """
+            <!-- b:screen01 h:b09bebfa -->
+            ```flow-design
+            {"kind":"screen","id":"main","code":"M-01","name":"메인","root":{"kind":"box","id":"content","layout":{"mode":"row"},"children":[],"library":{"component":"wa-button","text":"저장"}}}
+            ```
+            """.trimIndent()
+        val changed = settings.replace("homelab", "minimal").replace("0.3.0", "0.2.0")
+        val edit = Diff.operations("$settings\n\n$screen", "$changed\n\n$screen").single()
+        assertEquals(mapOf("op" to "replace", "blockId" to "config01", "ifHash" to "b1a81dca", "markdown" to changed), edit)
+    }
+
+    @Test
     fun `nested list text replacement preserves its indentation`() {
         val original = "<!-- b:aaaa h:hasha -->\n  - Child"
         val result = Diff.operations(original, original.replace("Child", "Changed")).single()

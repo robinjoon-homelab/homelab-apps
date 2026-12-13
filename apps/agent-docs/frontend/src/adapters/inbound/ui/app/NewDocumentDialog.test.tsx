@@ -101,6 +101,30 @@ function renderDialog(services: Services, created: AgentDocument) {
 }
 
 describe('NewDocumentDialog', () => {
+  it('saves the document theme once when creating a blank v4 flow', async () => {
+    const store = seededStore();
+    const created = document({
+      title: '모바일 화면',
+      space: { id: 'space-agent', slug: 'agent-docs', name: 'Agent Docs' },
+    });
+    renderDialog(fakeServicesOf(store, 'Asia/Seoul'), created);
+    fireEvent.change(screen.getByLabelText('문서 유형'), { target: { value: 'flow' } });
+    fireEvent.change(screen.getByLabelText('제목'), { target: { value: created.title } });
+    fireEvent.change(screen.getByLabelText('경로'), { target: { value: 'notes/mobile' } });
+    fireEvent.click(screen.getByRole('button', { name: '문서 만들기' }));
+    await screen.findByRole('heading', { name: created.title });
+
+    const flow = [...store.documents.values()].find((doc) => doc.path === 'notes/mobile');
+    expect(flow?.blocks).toMatchObject([
+      {
+        type: 'flowDesign',
+        design: { kind: 'settings', modelVersion: 4, theme: { systemId: 'homelab', version: '0.3.0' } },
+      },
+      { type: 'flowDesign', design: { kind: 'screen', root: { children: [] } } },
+    ]);
+    expect(flow?.blocks[1]).not.toHaveProperty('design.theme');
+  });
+
   it('keeps the lifecycle through preview and template changes, then opens the created document', async () => {
     const fake = fakeServicesOf(seededStore(), 'Asia/Seoul');
     const created = document({ id: 'created', title: '제목 없는 문서' });

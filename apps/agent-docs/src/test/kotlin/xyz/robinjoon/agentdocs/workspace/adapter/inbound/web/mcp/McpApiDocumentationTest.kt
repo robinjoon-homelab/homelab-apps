@@ -145,6 +145,7 @@ class McpApiDocumentationTest : RestDocsWebTest() {
             .andExpect(jsonPath("$.result.tools[3].inputSchema.required[0]").value("document"))
             .andExpect(jsonPath("$.result.tools[3].annotations.readOnlyHint").value(false))
             .andExpect(jsonPath("$.result.tools[4].name").value("design_systems"))
+            .andExpect(jsonPath("$.result.tools[4].description", containsString("settings")))
             .andExpect(jsonPath("$.result.tools[4].annotations.readOnlyHint").value(true))
             .andDo(
                 documented(
@@ -166,7 +167,14 @@ class McpApiDocumentationTest : RestDocsWebTest() {
 
         read("{}")
             .andExpect(jsonPath("$.result.isError").value(false))
+            .andExpect(jsonPath("$.result.content[0].text", containsString("\"documentTheme\"")))
+            .andExpect(jsonPath("$.result.content[0].text", containsString("\"themes\"")))
             .andExpect(jsonPath("$.result.content[0].text", containsString("minimal")))
+        read("""{"systemId":"minimal","version":"0.2.0"}""")
+            .andExpect(jsonPath("$.result.isError").value(false))
+            .andExpect(jsonPath("$.result.content[0].text", containsString("\"themeContract\":1")))
+            .andExpect(jsonPath("$.result.content[0].text", containsString("\"elements\"")))
+            .andExpect(jsonPath("$.result.content[0].text", containsString("wa-button")))
         read("""{"systemId":"homelab","version":"0.2.0","component":"wa-button"}""")
             .andExpect(jsonPath("$.result.isError").value(false))
             .andExpect(jsonPath("$.result.content[0].text", containsString("버튼")))

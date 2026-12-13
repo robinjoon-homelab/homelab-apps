@@ -11,7 +11,7 @@ val designSystems = isolated.rootProject.projectDirectory.dir("platform/design-s
 tasks.named("frontendCheck") {
     inputs.files(
         designSystems.asFileTree.matching {
-            include("registry.json", "*/*/*.js", "*/*/*.css", "*/*/catalog.json")
+            include("registry.json", "*/*/*.js", "*/*/*.css", "*/*/catalog.json", "*/*/tokens.json")
         },
     )
 }

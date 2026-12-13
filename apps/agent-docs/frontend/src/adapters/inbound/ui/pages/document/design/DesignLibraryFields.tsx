@@ -1,29 +1,31 @@
-import type { DesignObject } from '../../../../../../domain/document/designBlock';
+import type { DesignJson, DesignObject } from '../../../../../../domain/document/designBlock';
 import { stringValue } from '../../../../../../domain/flow/editDesign';
 import { DesignProperty } from './DesignProperty';
-import { resolveDesignPreview } from './designSystemCatalog';
+import { findDesignSystem, resolveDesignPreview } from './designSystemCatalog';
 
 export function DesignLibraryFields({
   library,
+  theme,
   write,
 }: {
   library: DesignObject;
+  theme?: DesignJson;
   write: (path: string, value: string | boolean | undefined) => string | null;
 }) {
-  const part = resolveDesignPreview(library);
-  if (!part)
-    return (
-      <p role="status">
-        {stringValue(library.systemId)} {stringValue(library.version)}의 {stringValue(library.component)} 부품
-        정보를 확인하세요.
-      </p>
-    );
+  const part = resolveDesignPreview(library, theme);
+  if (!part) return <p role="status">{stringValue(library.component)} 부품의 테마와 속성을 확인하세요.</p>;
   const { system, definition, props } = part;
+  const original = theme === undefined ? undefined : findDesignSystem(library);
   return (
     <section aria-label="디자인 시스템 속성" className="design-inspector-group">
       <strong>
         {system.label} {system.version} · {definition.label}
       </strong>
+      {original && (
+        <p className="muted small">
+          원본 스타일 · {original.label} {original.version}
+        </p>
+      )}
       {definition.content === 'text' && (
         <DesignProperty
           label="표시 문구"

@@ -9,7 +9,13 @@ afterEach(cleanup);
 
 const homelab = { systemId: 'homelab', version: '0.2.0' };
 const minimal = { systemId: 'minimal', version: '0.1.0' };
+const homelabTheme = { systemId: 'homelab', version: '0.3.0' };
+const minimalTheme = { systemId: 'minimal', version: '0.2.0' };
 const button = { ...homelab, component: 'wa-button', text: '편집 마치기' };
+
+function settings(theme: DesignObject): FlowDesignBlock {
+  return { type: 'flowDesign', id: 'config', design: { id: 'config', kind: 'settings', theme } };
+}
 
 function box(id: string, library: DesignObject, children: DesignObject[] = []) {
   return { kind: 'box', id, library, children, layout: { mode: 'column' } };
@@ -43,6 +49,80 @@ function blocks(...children: DesignObject[]): FlowDesignBlock[] {
 function frameDocument(frame: HTMLIFrameElement) {
   return new DOMParser().parseFromString(frame.srcdoc, 'text/html');
 }
+
+it('switches pinned and unpinned components together without changing their options or annotation', async () => {
+  const nested = box('button', {
+    component: 'wa-button',
+    text: '완료',
+    props: { size: 'xl', appearance: 'plain', variant: 'brand', loading: true },
+  });
+  const design = blocks({
+    ...box('card', { ...homelab, component: 'wa-card', props: { orientation: 'horizontal' } }, [nested]),
+    themeMode: 'hl-dark',
+  });
+  function Preview({ theme }: { theme: DesignObject }) {
+    const [selected, select] = useState('');
+    return (
+      <>
+        <DesignCanvasView
+          blocks={[settings(theme), ...design]}
+          screen="page"
+          selection={{ owner: 'page', node: 'button' }}
+          onActivate={() => select('이동')}
+          onInfo={(address) => select(address.node)}
+          assetUrl={() => ''}
+        />
+        <output>{selected}</output>
+      </>
+    );
+  }
+
+  const { container, rerender } = render(<Preview theme={homelabTheme} />);
+  const before = frameDocument(await screen.findByTitle<HTMLIFrameElement>('Homelab 0.3.0 · 완료'));
+  await screen.findByTitle('Homelab 0.3.0 · 카드');
+  rerender(<Preview theme={minimalTheme} />);
+  const after = frameDocument(await screen.findByTitle<HTMLIFrameElement>('Minimal 0.2.0 · 완료'));
+  const card = frameDocument(await screen.findByTitle<HTMLIFrameElement>('Minimal 0.2.0 · 카드'));
+  expect(screen.queryByTitle(/Homelab/)).toBeNull();
+  expect(card.querySelector('wa-card[orientation="horizontal"]')).toBeTruthy();
+  expect(after.querySelector('style')?.textContent).not.toBe(before.querySelector('style')?.textContent);
+  for (const doc of [before, after]) {
+    expect(doc.body.dataset.theme).toBe('dark');
+    expect(
+      doc.querySelector('wa-button[size="xl"][appearance="plain"][variant="brand"][loading]')?.textContent,
+    ).toBe('완료');
+  }
+  const host = screen.getByRole('button', { name: '완료' });
+  expect(host.classList.contains('is-selected')).toBe(true);
+  fireEvent.click(host);
+  expect(container.querySelector('output')?.textContent).toBe('button');
+});
+
+it('requires an explicit common theme for new components and never falls back from a bad theme to a pin', () => {
+  const plain = { component: 'wa-button', text: '확인' };
+  const view = (design: FlowDesignBlock[]) => (
+    <DesignCanvasView blocks={design} screen="page" assetUrl={() => ''} />
+  );
+  const { rerender } = render(view(blocks(box('button', plain))));
+  expect(screen.getByText(/컴포넌트 또는 속성을 찾을 수 없습니다/)).toBeTruthy();
+  for (const theme of [
+    homelab,
+    minimal,
+    { ...minimalTheme, version: '9.9.9' },
+    { ...homelabTheme, url: '/' },
+  ]) {
+    rerender(view([settings(theme), ...blocks(box('button', button), box('new', plain))]));
+    expect(screen.getAllByText(/컴포넌트 또는 속성을 찾을 수 없습니다/)).toHaveLength(2);
+  }
+  const invalid = [
+    { ...plain, systemId: 'homelab' },
+    { ...plain, version: '0.2.0' },
+    { ...button, version: '9.9.9' },
+    { ...plain, props: { onclick: 'payload()' } },
+  ];
+  rerender(view([settings(homelabTheme), ...blocks(...invalid.map((item, i) => box(String(i), item)))]));
+  expect(screen.getAllByText(/컴포넌트 또는 속성을 찾을 수 없습니다/)).toHaveLength(invalid.length);
+});
 
 it('keeps each package in a passive sandbox and the selected annotation on the editable host', async () => {
   const design = blocks(

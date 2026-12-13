@@ -2,7 +2,7 @@ import type { DesignAddress, DesignOccurrence } from '../../../../../../domain/f
 import { designAddressKey } from '../../../../../../domain/flow/designAddress';
 import { readAddress, stringValue } from '../../../../../../domain/flow/editDesign';
 import { designAnnotationIndex } from '../../../../../../domain/flow/designAnnotations';
-import { resolveDesignScene } from '../../../../../../domain/flow/designScene';
+import { resolveThemedScene } from './resolveThemedScene';
 import type { DesignLocation } from '../../../../../../domain/flow/flowAnchorLocation';
 import type { FlowDesignBlock } from '../../../../../../domain/document/designBlock';
 
@@ -53,7 +53,7 @@ export function resolveDesignReference(
     const st = state ? stringValue(state.design.id) : undefined;
     const annotation = designAnnotationIndex(blocks, sc, st).get(designAddressKey(address));
     if (!annotation || annotation.design.enabled === false) return null;
-    const scene = resolveDesignScene(blocks, sc, st);
+    const scene = resolveThemedScene(blocks, sc, st);
     if (!lookupRow(designRows(scene.root, blocks), address)?.visible) return null;
   }
   return { screen: screen.id, state: state?.id, address };

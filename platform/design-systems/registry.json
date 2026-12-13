@@ -18,6 +18,24 @@
       "name": "@robinjoon-homelab/design-system-minimal",
       "version": "0.1.0",
       "sha256": "6027960eaf0fd044f0c0e713db4edde06f349519e430c09b7587b30fbaa80d13"
+    },
+    {
+      "id": "homelab",
+      "label": "Homelab",
+      "name": "@robinjoon-homelab/design-system",
+      "version": "0.3.0",
+      "sha256": "98fc902f8977a00745fc0fb46bf366f6feedf43db31f5ae04258e37ef188c8f4"
+    },
+    {
+      "id": "minimal",
+      "label": "Minimal",
+      "name": "@robinjoon-homelab/design-system-minimal",
+      "version": "0.2.0",
+      "sha256": "e9bfe34a0858e03fb99514bb5cf4c2df1b8fcf1188d0cf13c98ee7a09c3fef7c"
     }
-  ]
+  ],
+  "documentTheme": {
+    "id": "homelab",
+    "version": "0.3.0"
+  }
 }

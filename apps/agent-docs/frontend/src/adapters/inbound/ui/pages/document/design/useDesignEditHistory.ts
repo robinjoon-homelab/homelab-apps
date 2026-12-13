@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { DocumentEditorSession } from '../../../../../../application/document/editorSession';
 import { equalDesignValues, type FlowDesignBlock } from '../../../../../../domain/document/designBlock';
 import { restoreDesignEdit } from '../../../../../../domain/flow/editDesignUndo';
+import { assertDesignTheme } from '../../../../../../domain/flow/editDesignTheme';
 export type DesignMutation = (
   change: (blocks: readonly FlowDesignBlock[]) => FlowDesignBlock[],
 ) => string | null;
@@ -35,6 +36,7 @@ export function useDesignEditHistory(
       if (model.length !== current.length) throw Error('문서 형식이 바뀌었습니다. 다시 열어 주세요.');
       const next = change(model);
       if (sameBlocks(model, next)) return null;
+      assertDesignTheme(next);
       journal.current.undo = [...journal.current.undo.slice(-59), { before: model, after: next }];
       journal.current.redo = [];
       write(next);
@@ -58,6 +60,7 @@ export function useDesignEditHistory(
         back ? entry.before : entry.after,
         current,
       );
+      assertDesignTheme(next);
       from.pop();
       to.push(entry);
       write(next);
