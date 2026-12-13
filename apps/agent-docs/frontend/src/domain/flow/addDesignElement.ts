@@ -1,6 +1,7 @@
 import type { FlowElementBlock, FlowKind } from '../document/block';
 import type { DesignObject, FlowDesignBlock } from '../document/designBlock';
-import { newElement, type Rect } from './flow';
+import type { DesignAddress } from './designAddress';
+import { newElement, placeElement, type Rect } from './flow';
 import { object, sourceBlock, stringValue } from './editDesign';
 import { addDesignChild } from './editDesignStructure';
 import templates from './wireComponentTemplates.json';
@@ -30,10 +31,39 @@ export function wireInputs(e: FlowElementBlock): DesignObject {
   };
 }
 
+export type LibraryElement = {
+  label: string;
+  height: number;
+  library: { systemId: string; version: string; component: string; text?: string };
+};
+
+function elementDefinition(
+  kind: FlowKind | LibraryElement,
+  id: string,
+  frame: { width: number; height: number },
+  after?: Rect,
+): { rect: Rect; label: string; annotated: boolean; node: DesignObject } {
+  if (typeof kind === 'string') {
+    const e = newElement(id, kind, frame.width, frame.height, after);
+    return {
+      rect: e,
+      label: e.label,
+      annotated: e.annotated,
+      node: { kind: 'instance', component: 'wire:' + kind, inputs: wireInputs(e) },
+    };
+  }
+  return {
+    rect: placeElement(frame.width, frame.height, { w: 354, h: kind.height }, after),
+    label: kind.label,
+    annotated: true,
+    node: { kind: 'box', layout: { mode: 'column' }, children: [], library: kind.library },
+  };
+}
+
 export function addDesignElement(
   blocks: readonly FlowDesignBlock[],
-  scope: { screen: string; state?: string },
-  kind: FlowKind,
+  scope: { screen: string; state?: string; container?: DesignAddress },
+  kind: FlowKind | LibraryElement,
   frame: { width: number; height: number },
   after: Rect | undefined,
   allocate: () => string,
@@ -41,38 +71,42 @@ export function addDesignElement(
   const screen = sourceBlock(blocks, scope.screen, 'screen');
   const root = object(screen?.design.root);
   if (!root || root.kind !== 'box') throw Error('요소를 넣을 수 있는 디자인 화면을 선택하세요.');
-  const bs = ensureWireComponent(blocks, kind, allocate);
-  const e = newElement(allocate(), kind, frame.width, frame.height, after);
+  const bs = typeof kind === 'string' ? ensureWireComponent(blocks, kind, allocate) : blocks;
+  const id = allocate();
+  const { rect, label, annotated, node } = elementDefinition(kind, id, frame, after);
   const owner = scope.state ?? scope.screen;
-  const target = { owner, node: e.id };
-  const instance = {
-    id: e.id,
-    kind: 'instance',
-    component: 'wire:' + kind,
-    name: e.label,
-    accessibleName: e.label,
-    inputs: wireInputs(e),
-    size: { x: { mode: 'fixed', px: e.w }, y: { mode: 'fixed', px: e.h } },
-    position: { mode: 'absolute', x: { start: e.x }, y: { start: e.y } },
+  const target = { owner, node: id };
+  const element: DesignObject = {
+    id,
+    ...node,
+    name: label,
+    accessibleName: label,
+    size: {
+      x: scope.container ? { mode: 'fill' } : { mode: 'fixed', px: rect.w },
+      y: { mode: 'fixed', px: rect.h },
+    },
+    ...(scope.container
+      ? {}
+      : { position: { mode: 'absolute', x: { start: rect.x }, y: { start: rect.y } } }),
   };
   const next = addDesignChild(
     bs,
     scope.screen,
     scope.state,
-    { owner: scope.screen, node: stringValue(root.id) },
-    instance,
+    scope.container ?? { owner: scope.screen, node: stringValue(root.id) },
+    element,
   );
   const annotation: FlowDesignBlock = {
     type: 'flowDesign',
-    id: e.id,
+    id,
     design: {
-      id: e.id,
+      id,
       kind: 'annotation',
       screen: scope.screen,
       ...(scope.state ? { state: scope.state } : {}),
-      name: e.label,
+      name: label,
       description: '',
-      enabled: e.annotated,
+      enabled: annotated,
       target,
     },
   };

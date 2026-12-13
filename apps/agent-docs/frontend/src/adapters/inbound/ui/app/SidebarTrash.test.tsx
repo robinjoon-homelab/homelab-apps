@@ -331,14 +331,46 @@ it('좁은 화면에서 댓글 초안을 유지하고 Esc로 문서의 원래 �
 it('같은 본문을 유지하며 저장 후 읽기로 전환하고 기존 위치에서 다시 편집할 수 있다', async () => {
   const store = setup({ url: '/s/team/d/leaf' });
   const editor = await pasteDraft();
-  fireEvent.click(screen.getByRole('button', { name: '편집 마치기' }));
+  const finish = screen.getByRole('button', { name: '편집 마치기' });
+  finish.focus();
+  fireEvent.click(finish);
   const resume = await screen.findByRole('button', { name: '본문 편집' });
   expect(store.document('leaf').blocks.map(blockPlainText).join('')).toContain('대기 중인 입력');
   expect(editor.getAttribute('contenteditable')).toBe('false');
+  expect(editor.getAttribute('aria-readonly')).toBe('true');
   expect(screen.getByRole('textbox', { name: '문서 본문' })).toBe(editor);
   fireEvent.click(resume);
   expect(editor.getAttribute('contenteditable')).toBe('true');
+  expect(editor.getAttribute('aria-readonly')).toBe('false');
   expect(editor.textContent).toContain('대기 중인 입력');
+  await waitFor(() => expect(document.activeElement).toBe(editor));
+  expect(window.getSelection()?.anchorOffset).toBe('대기 중인 입력'.length);
+});
+
+it('읽기 권한만 있으면 본문 모드를 전환할 수 없다', async () => {
+  setup({ url: '/s/team/d/leaf', permission: 'read' });
+  const editor = await screen.findByRole('textbox', { name: '문서 본문' });
+  expect(editor.getAttribute('contenteditable')).toBe('false');
+  expect(editor.getAttribute('aria-readonly')).toBe('true');
+  expect(screen.queryByRole('button', { name: /편집 마치기|본문 편집/ })).toBeNull();
+});
+
+it('같은 블록이 충돌하면 내 입력을 유지하고 편집 마치기를 막는다', async () => {
+  const store = setup({ url: '/s/team/d/leaf' });
+  const editor = await pasteDraft();
+  const remote = store.document('leaf');
+  store.documents.set('leaf', {
+    ...remote,
+    version: remote.version + 1,
+    blocks: [stored(paragraph('p1', '다른 사람의 입력'), '00000001')],
+  });
+  fireEvent.click(screen.getByRole('button', { name: '편집 마치기' }));
+  await screen.findByRole('alert', { name: '저장 충돌' });
+  const finish = screen.getByRole<HTMLButtonElement>('button', { name: '편집 마치기' });
+  expect(finish.disabled).toBe(true);
+  expect(editor.getAttribute('contenteditable')).toBe('true');
+  expect(editor.textContent).toContain('대기 중인 입력');
+  expect(store.document('leaf').blocks.map(blockPlainText)).toEqual(['다른 사람의 입력']);
 });
 
 it.each(['upload', 'importUrl', 'rejected', 'saveFailed'] as const)(
@@ -384,6 +416,7 @@ it.each(['upload', 'importUrl', 'rejected', 'saveFailed'] as const)(
     });
     expect(editor.getAttribute('contenteditable')).toBe('true');
     expect(screen.queryByRole('button', { name: '본문 편집' })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '저장 확인 중…' }).disabled).toBe(true);
     if (mode === 'rejected') {
       act(() => reject(new Error('파일 전송 실패')));
       expect((await screen.findByRole('alert')).textContent).toContain('파일 전송 실패');

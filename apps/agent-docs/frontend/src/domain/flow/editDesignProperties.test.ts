@@ -66,6 +66,33 @@ function fixture(kind: FlowKind) {
 function images(root: DesignOccurrence | null): DesignOccurrence[] {
   return root ? [...(root.node.kind === 'image' ? [root] : []), ...root.children.flatMap(images)] : [];
 }
+it('상태에서 추가한 부품을 선택 요소 아래에 놓고 그 상태의 주석만 연결한다', () => {
+  const { blocks, allocate } = fixture('button');
+  const library = { systemId: 'homelab', version: '0.2.0', component: 'wa-button', text: '저장' };
+  const added = addDesignElement(
+    blocks,
+    { screen: 'home', state: 'busy' },
+    { library, label: '버튼', height: 44 },
+    frame,
+    { x: 18, y: 90, w: 354, h: 40 },
+    allocate,
+  );
+  expect(added.target.owner).toBe('busy');
+  expect(findDesignNode(added.blocks, added.target)).toMatchObject({
+    kind: 'box',
+    children: [],
+    library,
+    position: { mode: 'absolute', x: { start: 18 }, y: { start: 142 } },
+    size: { x: { mode: 'fixed', px: 354 }, y: { mode: 'fixed', px: 44 } },
+  });
+  expect(scopedAnnotation(added.blocks, 'home', 'busy', added.target)).toMatchObject({
+    id: added.target.node,
+    design: { name: '버튼', enabled: true, target: added.target, state: 'busy' },
+  });
+  expect(scopedAnnotation(added.blocks, 'home', undefined, added.target)).toBeUndefined();
+  expect(resolveDesignScene(added.blocks, 'home').root).toEqual(resolveDesignScene(blocks, 'home').root);
+});
+
 it('editing the label and look of one state leaves the shared button, its base annotation and other occurrences unchanged', () => {
   const { blocks, target, value, allocate } = fixture('button');
   const scope = { screen: 'home', state: 'busy' };

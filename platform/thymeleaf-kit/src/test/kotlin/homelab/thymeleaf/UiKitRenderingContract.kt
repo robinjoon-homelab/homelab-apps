@@ -35,7 +35,7 @@ abstract class UiKitRenderingContract(
         assertThat(form.select("#password[name=password][type=password][autocomplete=current-password][required]")).hasSize(1)
         assertThat(form.select("input[type=password][value]")).isEmpty()
         assertThat(page.select("[role=status], [role=alert], form[aria-describedby]")).isEmpty()
-        assertThat(html).doesNotContain(FAILED_NOTICE, LOCKED_NOTICE, LOGGED_OUT_NOTICE)
+        assertThat(html).doesNotContain(FAILED_NOTICE, LOCKED_NOTICE, LOGGED_OUT_NOTICE, "/design-systems/")
     }
 
     @ParameterizedTest
@@ -90,6 +90,7 @@ abstract class UiKitRenderingContract(
         assertThat(page.select("main [role=status]").eachText()).containsExactly("저장했습니다.", "저장하지 못했습니다.")
         assertThat(page.select("main .ui-empty").text()).contains("항목이 없습니다", "새 항목을 추가하면 여기에 표시됩니다.")
         assertThat(page.select("main .ui-notice-error").eachText()).containsExactly("저장하지 못했습니다.")
+        assertThat(page.select("wa-badge, [src^=/design-systems/], [href^=/design-systems/]")).isEmpty()
         assertThat(page.select("main .ui-badge-success").eachText()).containsOnly("완료")
         assertThat(page.select("main .ui-badge-warning").eachText()).containsExactly("대기")
         assertThat(page.select("main .ui-badge-danger").eachText()).containsExactly("실패")

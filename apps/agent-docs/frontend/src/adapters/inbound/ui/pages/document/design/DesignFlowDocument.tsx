@@ -48,6 +48,7 @@ import {
   addNamedDesignScreen,
 } from './DesignScreenProperties';
 import { DesignElementPalette } from './DesignElementPalette';
+import { resolveDesignPreview } from './designSystemCatalog';
 import {
   DesignEditCanvas,
   useDesignCanvasSelection,
@@ -444,12 +445,17 @@ export function DesignFlowDocument({
     setPanelCollapsed: setCollapsed,
   }));
   const rootAddr = scene.root?.address;
-  const insertParent =
+  const selectedContainer =
     row &&
     (row.occurrence.node.kind === 'box' || row.occurrence.node.kind === 'group') &&
     sameAddress(row.address, row.occurrence.address)
-      ? row.address
-      : rootAddr;
+      ? row
+      : undefined;
+  const library = selectedContainer?.occurrence.node.library;
+  const insertParent =
+    !library || resolveDesignPreview(library)?.definition.content === 'children'
+      ? (selectedContainer?.address ?? rootAddr)
+      : undefined;
   const controls = (
     <div className="flow-segmented" aria-label="디자인 문서 모드">
       <button
@@ -545,6 +551,7 @@ export function DesignFlowDocument({
         selection={multi ? undefined : row?.address}
         mode={viewport ? 'full' : 'viewport'}
         onActivate={edit ? undefined : activate}
+        onInfo={edit ? undefined : focusInfo}
       />
     ));
   if (viewport)
@@ -692,6 +699,7 @@ export function DesignFlowDocument({
                     screen={screen}
                     state={state}
                     selected={row?.address}
+                    container={library ? insertParent : undefined}
                     frame={scene.frame}
                     mutate={mutate}
                     go={go}

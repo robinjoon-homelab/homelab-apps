@@ -57,6 +57,7 @@ private fun help(): String =
     adocs COMMAND [ID] [FILE] --host https://HOST [--json]
     login | logout | pull DOCUMENT FILE | push FILE | upload FILE [--space SLUG] [--opId KEY]
     ${CommandRegistry.routes.keys.joinToString(" | ")}
+    design-systems [--system-id ID --version VERSION [--component NAME]]
     import-folder DIRECTORY --tool TOOL [--space SLUG]
     REST actions: --body JSON_FILE, --query 'key=value&key=value', --space SLUG.
     api METHOD /api/PATH [--body JSON_FILE] exposes additional server actions.

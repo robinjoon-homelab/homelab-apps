@@ -106,6 +106,10 @@ internal class DependencyPolicy(
     ) {
         val owner = owner(file)
         if (owner == source) return
+        if (scope == "processResources" && owner == null) {
+            val relative = file.canonicalFile.relativeTo(root.resolve("platform/design-systems")).invariantSeparatorsPath
+            if (DesignResources.forModule(module)?.includes(relative) == true) return
+        }
         if (scope == "processResources" && owner == ":platform:thymeleaf-kit") {
             project("kitAssets", owner)
             val kit = directories.getValue(owner).resolve("src/main/resources")

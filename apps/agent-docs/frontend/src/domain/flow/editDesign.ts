@@ -111,6 +111,7 @@ export function editDesignCollection(
 }
 type NodeEdit =
   | { kind: 'leaf'; path: string; value: DesignJson }
+  | { kind: 'mask'; path: string }
   | { kind: 'input'; prop: string; value: DesignJson }
   | { kind: 'slot'; prop: string; children: readonly DesignObject[] | null };
 export type DesignEditScope = { screen: string; state?: string; original?: boolean };
@@ -163,6 +164,10 @@ export function editDesignNode(
   a: DesignAddress,
   e: NodeEdit,
 ) {
+  if (e.kind === 'mask')
+    return dispatchDesignChange(blocks, scope, a, { op: 'mask', path: e.path }, (n) =>
+      editDesignValue(n, e.path.split('.'), () => undefined),
+    );
   if (e.kind === 'slot') {
     const assignment: DesignObject = e.children === null ? { fallback: true } : { children: e.children };
     return dispatchDesignChange(blocks, scope, a, { op: 'slot', prop: e.prop, assignment }, (n) =>
@@ -212,9 +217,7 @@ export function clearCanvasGroup(
   scope: DesignEditScope,
   address: DesignAddress,
 ) {
-  return dispatchDesignChange(blocks, scope, address, { op: 'mask', path: 'group' }, (n) =>
-    editDesignValue(n, ['group'], () => undefined),
-  );
+  return editDesignNode(blocks, scope, address, { kind: 'mask', path: 'group' });
 }
 export function editDesignPrecision(
   blocks: readonly FlowDesignBlock[],

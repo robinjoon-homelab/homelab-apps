@@ -6,6 +6,7 @@ import homelab.thymeleaf.saveRenderedPage
 import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
+import org.jsoup.Jsoup
 import org.junit.jupiter.api.Test
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
@@ -64,6 +65,14 @@ class AdminKitPagesTest {
 
         val html = posts.renderedPage("/admin/posts", "admin-posts")
 
+        val page = Jsoup.parse(html)
+        val system = "/design-systems/homelab/0.2.0"
+        assertThat(page.select("head script[type=module]").eachAttr("src")).containsExactly("$system/index.js")
+        assertThat(page.select("head link[rel=stylesheet]").eachAttr("href")).containsOnlyOnce("$system/homelab.css")
+        val badges = page.select(".hl-theme wa-badge[appearance=filled]")
+        assertThat(badges.select("[variant=success] .ui-badge").eachText()).containsExactly("공개", "공개")
+        assertThat(badges.select("[variant=warning] .ui-badge").eachText()).contains("가져온 변경 있음")
+        assertThat(badges.select("[variant=neutral] .ui-badge").eachText()).contains("보관")
         assertThat(html).contains("class=\"ui-shell\"", "class=\"ui-sidebar\"", "class=\"ui-page-head\"", "class=\"ui-table-wrap\"")
         assertThat(html).contains("class=\"ui-badge ui-badge-success\"", "class=\"ui-badge ui-badge-warning\"", "class=\"ui-badge\"")
         assertThat(html).contains("href=\"/admin/posts\" aria-current=\"page\"", "파일 2개")
@@ -87,7 +96,7 @@ class AdminKitPagesTest {
 
         val html = posts.renderedPage("/admin/posts", "admin-posts-empty")
 
-        assertThat(html).contains("class=\"ui-empty\"", "아직 글이 없습니다").doesNotContain("<table")
+        assertThat(html).contains("class=\"ui-empty\"", "아직 글이 없습니다").doesNotContain("<table", "/design-systems/")
     }
 
     @Test

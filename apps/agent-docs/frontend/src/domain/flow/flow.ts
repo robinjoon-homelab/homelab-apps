@@ -128,6 +128,21 @@ export function newFlow(
     },
   ];
 }
+export function placeElement(
+  width: number,
+  height: number,
+  size: { w: number; h: number },
+  after?: Pick<Rect, 'x' | 'y' | 'h'>,
+): Rect {
+  const w = Math.min(width, size.w, Math.max(1, width - 32));
+  return {
+    x: after ? Math.min(after.x, Math.max(0, width - w)) : Math.round((width - w) / 2),
+    y: after ? after.y + after.h + 12 : Math.max(16, Math.round(height / 3 - size.h / 2)),
+    w,
+    h: size.h,
+  };
+}
+
 export function newElement(
   id: string,
   kind: FlowKind,
@@ -153,8 +168,7 @@ export function newElement(
     box: { w: 200, h: 120, label: '사각형', value: '' },
     image: { w: 354, h: 180, label: '이미지', value: '이미지' },
   };
-  const d = defaults[kind],
-    w = kind === 'bar' ? width : Math.min(width, d.w, Math.max(1, width - 32));
+  const d = defaults[kind];
   return {
     id,
     type: 'flowElement',
@@ -175,10 +189,7 @@ export function newElement(
               : kind === 'notice'
                 ? 'info'
                 : null,
-    x: kind === 'bar' ? 0 : after ? Math.min(after.x, Math.max(0, width - w)) : Math.round((width - w) / 2),
-    y: kind === 'bar' ? 0 : after ? after.y + after.h + 12 : Math.max(16, Math.round(height / 3 - d.h / 2)),
-    w,
-    h: d.h,
+    ...(kind === 'bar' ? { x: 0, y: 0, w: width, h: d.h } : placeElement(width, height, d, after)),
     pinned: false,
     group: null,
     annotated: kind !== 'title' && kind !== 'box',

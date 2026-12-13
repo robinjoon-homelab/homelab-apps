@@ -11,6 +11,7 @@ import {
   withoutCdnFontSource,
 } from './src/config/excalidrawAssets.ts';
 
+const designSystems = fileURLToPath(new URL('../../../platform/design-systems', import.meta.url));
 const backend = 'http://localhost:8080';
 const proxiedPaths = ['/api', '/oauth2', '/login/oauth2', '/logout', '/oauth/token', '/mcp', '/.well-known'];
 
@@ -193,7 +194,9 @@ export default defineConfig({
     excalidrawWorkerOwnChunks(),
     devPagePolicy(),
   ],
+  resolve: { alias: { '@design-systems': designSystems } },
   server: {
+    fs: { allow: ['.', designSystems] },
     proxy: Object.fromEntries(proxiedPaths.map((path) => [path, { target: backend, changeOrigin: false }])),
   },
   optimizeDeps: {
@@ -211,6 +214,8 @@ export default defineConfig({
     },
   },
   test: {
+    // A preview reads its stylesheet as text. Vitest's default CSS stub would erase it.
+    css: { include: [/platform[/\\]design-systems[/\\]/] },
     include: ['src/**/*.test.{ts,tsx}'],
     environment: 'node',
   },

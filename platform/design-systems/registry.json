@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "default": {
+    "id": "homelab",
+    "version": "0.2.0"
+  },
+  "systems": [
+    {
+      "id": "homelab",
+      "label": "Homelab",
+      "name": "@robinjoon-homelab/design-system",
+      "version": "0.2.0",
+      "sha256": "5e9cdcf632e0cd84fc027863ee5217268b967a9aad2c1d3d43203bb3e31f87b5"
+    },
+    {
+      "id": "minimal",
+      "label": "Minimal",
+      "name": "@robinjoon-homelab/design-system-minimal",
+      "version": "0.1.0",
+      "sha256": "6027960eaf0fd044f0c0e713db4edde06f349519e430c09b7587b30fbaa80d13"
+    }
+  ]
+}

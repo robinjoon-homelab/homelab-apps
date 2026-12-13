@@ -31,7 +31,7 @@ PR 소스 검증은 병합 기준점과 소스 커밋 사이의 변경 경로를
 | 등록 앱의 서버·화면·테스트·REST Docs | 해당 앱의 전체 빌드와 이미지 검사. Agent Docs는 React 자산을 포함한다. |
 | `kotlin-cli` 앱의 `apps/<id>/cli/**` | CLI `check`로 테스트·설치본 `help` 실행. 같은 앱의 전체 빌드가 선택되면 그 안에서 실행한다. |
 | `samples/architecture/**` | 예제의 빌드·테스트·REST Docs·UI 검사. 운영 이미지 행렬에 넣지 않는다. |
-| `platform/**` | 선택 모듈은 해당 SHA의 `capabilities`에 등록된 앱을 검사한다. `thymeleaf-kit`·`h2-test-support`·`admin-login` 변경은 예제도 검사한다. `server-versions`·`quality-rules`·`architecture-tests`·`design-tokens`는 모든 앱과 예제를 검사한다. |
+| `platform/**` | 선택 모듈은 해당 SHA의 `capabilities`에 등록된 앱을 검사한다. `thymeleaf-kit`·`h2-test-support`·`admin-login` 변경은 예제도 검사한다. `server-versions`·`quality-rules`·`architecture-tests`·`design-tokens`·`design-systems`는 모든 앱과 예제를 검사한다. |
 
 공통 빌드·루트·미분류 경로, 비교 기준을 읽을 수 없는 push와 수동 `operation=verify`는 전체 앱과 예제, `build-logic`의 TestKit 및 워크플로 조건을 검사한다. 루트·등록 앱의 `README.md`·`AGENTS.md`·`CLAUDE.md`와 `docs/**/*.md`만 바뀐 PR은 안내 문서 링크와 Python 도구 검사로 끝난다. 예제의 같은 안내 문서와 CLI의 `README.md`는 링크 검사와 해당 모듈 검사를 함께 받는다.
 

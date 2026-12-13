@@ -97,12 +97,16 @@ function date(version) {
     return element;
 }
 
+function stateTemplate(active) {
+    return root.querySelector(active ? "#active-badge" : "#inactive-badge").content.firstElementChild;
+}
+
 function stateLabel(active) {
-    return active ? "활성" : "비활성";
+    return stateTemplate(active).textContent.trim();
 }
 
 function badge(active) {
-    return node("span", active ? "ui-badge ui-badge-success" : "ui-badge", stateLabel(active));
+    return stateTemplate(active).cloneNode(true);
 }
 
 function listRow(adapter) {

@@ -43,7 +43,7 @@ internal class DesignReuseWarnings {
             val signature = shapes.getOrPut(shape) { shapes.size }
             nodeShapes[node] = signature
             if (shape.kind == "instance") indexInstance(node, site)
-            if (!component && shape.kind != "instance") layers.record(signature, site)
+            if (!component && shape.kind != "instance" && shape.library == null) layers.record(signature, site)
         }
         if (component && root != null) {
             val site = Site(owner, root.designString("id"))
@@ -64,6 +64,7 @@ internal class DesignReuseWarnings {
     private fun JsonNode.shape(childShapes: Map<JsonNode, Int>): LayerShape =
         LayerShape(
             designString("kind"),
+            get("library")?.let { listOf(it.designString("systemId"), it.designString("version"), it.designString("component")) },
             path("style").declaredKeys() + styleFields.filter(::has),
             propertyGroups(),
             designChildren().map(childShapes::getValue).toList(),
@@ -128,6 +129,7 @@ internal class DesignReuseWarnings {
 
     private data class LayerShape(
         val kind: String,
+        val library: List<String>?,
         val styles: Set<String>,
         val groups: List<Set<String>>,
         val children: List<Int>,

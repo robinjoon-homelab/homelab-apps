@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<html lang="ko" xmlns:th="http://www.thymeleaf.org" th:with="homelabComponents=${!#lists.isEmpty(page.rows)}">
 <head th:replace="~{ui/layout :: head('글 관리')}"></head>
 <body th:replace="~{ui/layout :: shell('posts', ~{::section})}">
 <section>

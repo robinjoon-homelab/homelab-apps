@@ -146,6 +146,13 @@
 .body-mode {
   margin-left: auto;
   min-width: 96px;
+}
+
+.body-mode > wa-button {
+  width: 100%;
+}
+
+button.body-mode {
   color: var(--link);
   font-weight: 600;
 }

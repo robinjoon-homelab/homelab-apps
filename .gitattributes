@@ -1,3 +1,7 @@
 * text=auto eol=lf
 *.bat text eol=crlf
 *.jar binary
+# Preserve release bytes across checkouts, including literal whitespace in bundled scripts.
+platform/design-systems/*/*/* -text linguist-generated=true
+platform/design-systems/*/*/*.js binary
+platform/design-systems/*/*/*.css binary
