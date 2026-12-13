@@ -33,6 +33,7 @@ internal object FlowToolHelp {
             "document metadata. replaceText uses original text, searching screen names/descriptions and element labels/descriptions " +
             "and element visible text. warnings contain blockId/code: missingDescription, missingScreen, outsideFrame. " +
             "For a v4 state entry, replace its fenced flow-design JSON block with an optional entry string. " +
-            "For a v4 box, use design_systems to choose a library component and its props before editing the fenced block. " +
-            "An omitted or blank state entry inherits the screen entry. "
+            "An omitted or blank state entry inherits the screen entry. " +
+            "Use design_systems to choose a v4 theme. Replace the fenced flow-design settings block to set theme " +
+            "to {systemId, version} once for all screens. Set each new box's library to {component, props?, text?}. "
 }

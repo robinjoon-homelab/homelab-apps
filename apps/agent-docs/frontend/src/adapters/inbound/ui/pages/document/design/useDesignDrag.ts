@@ -14,7 +14,7 @@ import {
   reorderDesignChild,
   type DesignEditScope,
 } from '../../../../../../domain/flow/editDesign';
-import { resolveDesignScene } from '../../../../../../domain/flow/designScene';
+import { resolveThemedScene } from './resolveThemedScene';
 import { snapMove, type Rect } from '../../../../../../domain/flow/flow';
 import {
   positionMovable,
@@ -134,7 +134,7 @@ function savePositions(
   scope: DesignEditScope,
   changes: Map<LayerBox, Rect>,
 ) {
-  const rows = designRows(resolveDesignScene(blocks, scope.screen, scope.state).root, blocks);
+  const rows = designRows(resolveThemedScene(blocks, scope.screen, scope.state).root, blocks);
   let next = [...blocks];
   for (const [layer, position] of changes) {
     const current = lookupRow(rows, layer.address);

@@ -14,6 +14,7 @@ import { Dialog } from '../common/Dialog';
 import { ErrorBox, errorMessage, Loading } from '../common/States';
 import { randomBlockId } from '../editor/ids';
 import { useLoad } from '../hooks/useLoad';
+import { defaultDesignTheme } from '../pages/document/design/designSystemCatalog';
 import { startState } from '../pages/lifecycle/LifecycleControls';
 import { ReviewTemplate, TemplateChoices } from '../pages/templates/TemplateChoices';
 import { TemplatePreview, TemplatePreviewDialog } from '../pages/templates/TemplatePreview';
@@ -298,7 +299,7 @@ export function NewDocumentDialog({
         opId: crypto.randomUUID(),
         blocks:
           type === 'flow'
-            ? newDesignFlow(randomBlockId(), randomBlockId(), flow.frame, flow.idPrefix)
+            ? newDesignFlow(randomBlockId(), randomBlockId(), flow.frame, flow.idPrefix, defaultDesignTheme)
             : undefined,
       };
     }

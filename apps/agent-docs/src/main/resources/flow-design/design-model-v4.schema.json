@@ -9490,6 +9490,9 @@
         "modelVersion": {
           "const": 4
         },
+        "theme": {
+          "$ref": "#/$defs/DocumentTheme"
+        },
         "frame": {
           "enum": [
             "phone",
@@ -10141,9 +10144,26 @@
       "type": "string",
       "pattern": "^library\\.props\\.[A-Za-z][A-Za-z0-9_-]*$"
     },
+    "DocumentTheme": {
+      "type": "object",
+      "description": "An installed design system supporting themeContract 1. Applies to every library component in this document.",
+      "properties": {
+        "systemId": {
+          "$ref": "#/$defs/Id"
+        },
+        "version": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "systemId",
+        "version"
+      ],
+      "additionalProperties": false
+    },
     "LibraryComponent": {
       "type": "object",
-      "description": "A component and its allowed properties from an installed, versioned design system. Only text components accept text. Only containers accept nonempty box children.",
+      "description": "The document theme controls presentation. A pinned component and all edits must remain valid in its original catalog too. Without a theme, both systemId and version are required. Only text components accept text. Only containers accept nonempty box children.",
       "properties": {
         "systemId": {
           "$ref": "#/$defs/Id"
@@ -10165,10 +10185,16 @@
         }
       },
       "required": [
-        "systemId",
-        "version",
         "component"
       ],
+      "dependentRequired": {
+        "systemId": [
+          "version"
+        ],
+        "version": [
+          "systemId"
+        ]
+      },
       "additionalProperties": false
     },
     "Box": {

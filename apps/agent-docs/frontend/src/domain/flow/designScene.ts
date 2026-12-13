@@ -2,6 +2,8 @@ import type { DesignJson, DesignObject, FlowDesignBlock } from '../document/desi
 import { FRAMES, NOTE_FRAME } from './flow';
 import { atOccurrence, designAddress, designAddressKey } from './designAddress';
 import type { DesignAddress, DesignHop, DesignOccurrence } from './designAddress';
+import { designTheme } from './editDesignTheme';
+import { SceneTheme, type DesignTheme } from './designTheme';
 import { applyNodeChange } from './designChanges';
 import { asNumber, asObject, asObjects, asText, isDesignObject, mergeDesignFields } from './designValue';
 
@@ -108,26 +110,37 @@ class SceneBuilder {
   private readonly emptySlots: string[] = [];
   private readonly inputs = new Map<string, DesignObject>();
   private readonly applied = new Set<Change>();
+  private readonly theme?: SceneTheme;
+  private readonly pendingStyles = new Map<Occurrence, Scope>();
 
-  constructor(blocks: readonly FlowDesignBlock[]) {
+  constructor(blocks: readonly FlowDesignBlock[], theme?: DesignTheme) {
     const data = blocks.map((b) => b.design);
-    this.blocks = idMap(data);
+    const active = theme && designTheme(blocks) ? new SceneTheme(theme) : undefined;
+    this.theme = active;
+    this.blocks = idMap(active ? data.map((b) => active.component(b)) : data);
     const tokenBlock = data.find((b) => b.kind === 'tokens');
-    this.tokens = idMap(asObjects(tokenBlock?.entries));
+    const entries = asObjects(tokenBlock?.entries);
+    this.tokens = idMap(active ? entries.map((t) => active.token(t)) : entries);
     this.styles = idMap(asObjects(tokenBlock?.styles));
   }
-  private reference(value: DesignJson | undefined, scope: Scope, chain: readonly string[] = []): DesignJson {
+  private reference(
+    value: DesignJson | undefined,
+    scope: Scope,
+    chain: readonly string[] = [],
+    deferTokens = false,
+  ): DesignJson {
     if (value === undefined) return null;
     if (Array.isArray(value))
-      return (value as readonly DesignJson[]).map((v) => this.reference(v, scope, chain));
+      return (value as readonly DesignJson[]).map((v) => this.reference(v, scope, chain, deferTokens));
     if (!isDesignObject(value)) return value;
     if (typeof value.prop === 'string' && Object.keys(value).length === 1)
       return Object.hasOwn(scope.props, value.prop) ? (scope.props[value.prop] ?? null) : null;
     if (typeof value.repeat === 'string' && typeof value.field === 'string')
       return asObject(scope.rows[value.repeat])[value.field] ?? null;
+    if (deferTokens && value.token !== undefined) return value;
     if (value.token !== undefined && !value.kind && Object.keys(value).length === 1) {
       const id = asText(value.token),
-        token = id ? this.tokens.get(id) : undefined;
+        token = this.theme?.wireToken(value) ?? (id ? this.tokens.get(id) : undefined);
       if (!token || !id || chain.includes(id)) {
         this.warnings.add(
           '토큰을 해석할 수 없습니다: ' + (id ?? asText(asObject(value.token).unresolvedName) ?? ''),
@@ -146,9 +159,13 @@ class SceneBuilder {
       );
     }
     const result = Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, this.reference(v, scope, chain)]),
+      Object.entries(value).map(([k, v]) => [k, this.reference(v, scope, chain, deferTokens)]),
     );
-    if ((value.text !== undefined || value.runs !== undefined) && isDesignObject(result.typography))
+    if (
+      !deferTokens &&
+      (value.text !== undefined || value.runs !== undefined) &&
+      isDesignObject(result.typography)
+    )
       result.style = mergeDesignFields(result.typography, asObject(result.style));
     return result;
   }
@@ -213,22 +230,34 @@ class SceneBuilder {
     const fields = Object.fromEntries(
       Object.entries(node).filter(([k]) => !['children', 'operands', 'source'].includes(k)),
     );
-    const data = asObject(this.reference(fields, local));
-    const merged = asObject(this.reference(this.styles.get(asText(node.sharedStyle) ?? '')?.value, local));
-    let style = mergeDesignFields(merged, asObject(data.style));
-    if (isDesignObject(style.typography))
-      style = { ...style, text: mergeDesignFields(style.typography, asObject(style.text)) };
     const layer: Occurrence = {
-      node: { ...data, style },
+      node: this.theme ? fields : this.resolveFields(fields, local),
       address,
       mounts: [],
       children: this.children(node.kind === 'boolean' ? node.operands : node.children, local, changes),
     };
+    if (this.theme) this.pendingStyles.set(layer, local);
     if (node.kind === 'mask' && isDesignObject(node.source))
       layer.maskSource = this.expand(node.source, local, changes)[0];
     for (const child of layer.children) this.parents.set(child, layer);
     this.index.set(key, layer);
     return [layer];
+  }
+  private resolveFields(fields: DesignObject, local: Scope): DesignObject {
+    const data = asObject(this.reference(fields, local));
+    const merged = asObject(this.reference(this.styles.get(asText(fields.sharedStyle) ?? '')?.value, local));
+    let style = mergeDesignFields(merged, asObject(data.style));
+    if (isDesignObject(style.typography))
+      style = { ...style, text: mergeDesignFields(style.typography, asObject(style.text)) };
+    return { ...data, style };
+  }
+  // State moves can change inherited modes after both the instance and its children have expanded.
+  private resolveTheme(layer: Occurrence, inherited?: string) {
+    const theme = asText(layer.node.themeMode) ?? inherited;
+    const scope = this.pendingStyles.get(layer);
+    if (scope) layer.node = this.resolveFields(layer.node, { ...scope, theme });
+    if (layer.maskSource) this.resolveTheme(layer.maskSource, theme);
+    for (const child of layer.children) this.resolveTheme(child, theme);
   }
   private instance(
     n: DesignObject,
@@ -277,7 +306,9 @@ class SceneBuilder {
       .map((v) => scopedChange({ op: 'variant', target: v.target ?? null, fields: v.set ?? {} }, child));
     const overrides = asObjects(n.overrides).map((v) => scopedChange(v, scope, child.via));
     const constraints = Object.fromEntries(
-      placement.filter((k) => n[k] !== undefined).map((k) => [k, this.reference(n[k], scope)]),
+      placement
+        .filter((k) => n[k] !== undefined)
+        .map((k) => [k, this.reference(n[k], scope, [], !!this.theme)]),
     );
     const layers = this.expand(
       asObject(component.root),
@@ -345,6 +376,7 @@ class SceneBuilder {
     const changes = asObjects(state.changes).map((c) => scopedChange(c, stateScope, []));
     const root = this.expand(asObject(screen.root), scope, changes)[0] ?? null;
     for (const c of changes) if (c.value.op === 'insert' || c.value.op === 'move') this.arrange(c, changes);
+    if (this.theme && root) this.resolveTheme(root, scope.theme);
     for (const c of changes)
       if (!this.applied.has(c))
         this.warnings.add(
@@ -364,6 +396,7 @@ export function resolveDesignScene(
   blocks: readonly FlowDesignBlock[],
   screen: string,
   state?: string | null,
+  theme?: DesignTheme,
 ): DesignScene {
-  return new SceneBuilder(blocks).scene(screen, state);
+  return new SceneBuilder(blocks, theme).scene(screen, state);
 }

@@ -21,13 +21,13 @@ export type DesignHotspot = {
   comments: number;
 };
 
-export function designKind(row: DesignRow, source?: string) {
+export function designKind(row: DesignRow, source?: string, theme?: DesignJson) {
   if (source?.startsWith('wire:') && Object.hasOwn(KINDS, source.slice(5)))
     return KINDS[source.slice(5) as FlowKind];
   if (row.occurrence.mounts.some((m) => designAddressKey(m) === designAddressKey(row.address)))
     return '컴포넌트';
   const library = row.occurrence.node.library;
-  if (library) return resolveDesignPreview(library)?.definition.label ?? '부품';
+  if (library) return resolveDesignPreview(library, theme)?.definition.label ?? '부품';
   const labels: Record<string, string> = {
     box: '상자',
     text: '텍스트',

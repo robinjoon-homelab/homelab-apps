@@ -10,14 +10,16 @@ class DesignSystemsTool(
     override val definition =
         ToolDefinition(
             name = "design_systems",
-            title = "Browse design systems and component options",
+            title = "Browse document themes and component options",
             description =
-                "Call with no arguments to list bundled systems and versions. Pass systemId and version together to read " +
-                    "components, Korean labels and allowed props. For docs_edit, set library on a v4 box with systemId, " +
-                    "version, component and optional props. Use option values in props. Only content=text allows library.text.",
+                "Call with no arguments for themes, the new documentTheme (id and version) and all systems including legacy pins. " +
+                    "Pass systemId and version together for components, Korean labels, allowed props and supported elements. " +
+                    "Use only a themes entry's systemId and version in the v4 settings block's theme. This overrides existing " +
+                    "component pins across the document. Without a theme, preserve existing pins. For a themed box, set " +
+                    "library to {component, props?, text?}. Use option values in props. Only content=text allows library.text.",
             properties =
                 mapOf(
-                    "systemId" to Schemas.string("A systems[].id from the list"),
+                    "systemId" to Schemas.string("A themes[].systemId, or systems[].id to look up an older pin"),
                     "version" to Schemas.string("Exact version paired with that id"),
                     "component" to Schemas.string("Optional components key, for example wa-button"),
                 ),

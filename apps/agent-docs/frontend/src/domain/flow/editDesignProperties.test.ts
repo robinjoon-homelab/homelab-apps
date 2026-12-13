@@ -4,6 +4,7 @@ import type { FlowKind } from '../document/block';
 import { designAddressKey, type DesignOccurrence } from './designAddress';
 import { resolveDesignScene } from './designScene';
 import { addDesignElement } from './addDesignElement';
+import { editDesignTheme } from './editDesignTheme';
 import { findDesignNode, object, records, setDesignAction, stringValue } from './editDesign';
 import {
   editScopedAnnotation,
@@ -67,12 +68,17 @@ function images(root: DesignOccurrence | null): DesignOccurrence[] {
   return root ? [...(root.node.kind === 'image' ? [root] : []), ...root.children.flatMap(images)] : [];
 }
 it('상태에서 추가한 부품을 선택 요소 아래에 놓고 그 상태의 주석만 연결한다', () => {
-  const { blocks, allocate } = fixture('button');
-  const library = { systemId: 'homelab', version: '0.2.0', component: 'wa-button', text: '저장' };
+  const { blocks: original, allocate } = fixture('button');
+  const blocks = editDesignTheme(original, { systemId: 'homelab', version: '0.3.0' });
+  const library = { component: 'wa-button', text: '저장' };
+  const button = { library, label: '버튼', height: 44 };
+  expect(() => addDesignElement(original, { screen: 'home' }, button, frame, undefined, allocate)).toThrow(
+    '문서 전체 테마',
+  );
   const added = addDesignElement(
     blocks,
     { screen: 'home', state: 'busy' },
-    { library, label: '버튼', height: 44 },
+    button,
     frame,
     { x: 18, y: 90, w: 354, h: 40 },
     allocate,
@@ -91,6 +97,7 @@ it('상태에서 추가한 부품을 선택 요소 아래에 놓고 그 상태�
   });
   expect(scopedAnnotation(added.blocks, 'home', undefined, added.target)).toBeUndefined();
   expect(resolveDesignScene(added.blocks, 'home').root).toEqual(resolveDesignScene(blocks, 'home').root);
+  expect(() => editDesignTheme(added.blocks)).toThrow('공통 부품');
 });
 
 it('editing the label and look of one state leaves the shared button, its base annotation and other occurrences unchanged', () => {

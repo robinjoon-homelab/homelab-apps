@@ -13,23 +13,45 @@ class DesignSystems(
         version: String?,
         component: String?,
     ): Map<String, Any> {
-        if (systemId == null && version == null && component == null) {
-            return mapOf("default" to registry.path("default").deepCopy(), "systems" to registry.path("systems").deepCopy())
-        }
+        if (systemId == null && version == null && component == null) return listing()
         if (systemId == null || version == null) {
             throw InvalidRequestException("Provide systemId and version together")
         }
         val catalog =
             catalogs[systemId to version]
                 ?: throw InvalidRequestException("Unknown design system or version", "Select an exact systemId and version from the list")
-        val components = catalog.path("components")
-        return mapOf(
-            "systemId" to catalog.path("systemId"),
-            "version" to catalog.path("version"),
-            "label" to catalog.path("label"),
-            "name" to catalog.path("name"),
-            "components" to if (component == null) components.deepCopy() else select(components, component),
+        return details(catalog, component)
+    }
+
+    private fun details(
+        catalog: JsonNode,
+        component: String?,
+    ): Map<String, Any> =
+        buildMap {
+            val components = catalog.path("components")
+            putAll(identity(catalog))
+            put("name", catalog.path("name"))
+            put("components", if (component == null) components.deepCopy() else select(components, component))
+            if (isTheme(catalog)) {
+                put("themeContract", catalog.path("themeContract"))
+                if (component == null) put("elements", catalog.path("elements").deepCopy())
+            }
+        }
+
+    private fun listing(): Map<String, Any> =
+        mapOf(
+            "default" to registry.path("default").deepCopy(),
+            "documentTheme" to registry.path("documentTheme").deepCopy(),
+            "themes" to catalogs.values.filter(::isTheme).map(::identity),
+            "systems" to registry.path("systems").deepCopy(),
         )
+
+    private fun identity(catalog: JsonNode): Map<String, JsonNode> =
+        mapOf("systemId" to catalog.path("systemId"), "version" to catalog.path("version"), "label" to catalog.path("label"))
+
+    private fun isTheme(catalog: JsonNode): Boolean {
+        val contract = catalog.path("themeContract")
+        return contract.isInt && contract.intValue() == 1
     }
 
     private fun select(

@@ -10,22 +10,24 @@ internal object DesignOccurrenceRules {
     fun validate(
         root: JsonNode,
         previous: JsonNode?,
+        library: DesignLibraryRules = DesignLibraryRules(root),
     ): List<DesignValidationWarning> {
-        val prior = previous?.let { collect(it, DesignInputFacts(null)) }.orEmpty()
+        val prior = previous?.let { collect(it, DesignInputFacts(null), DesignLibraryRules(it)) }.orEmpty()
         val facts = DesignInputFacts(DesignReferenceHistory(prior))
-        collect(root, facts)
+        collect(root, facts, library)
         return facts.warnings()
     }
 
     private fun collect(
         root: JsonNode,
         facts: DesignInputFacts,
+        library: DesignLibraryRules,
     ): Set<DesignInputFact> {
         val blocks = root.path("blocks").associateBy { it.designString("id") }
         val inputs = DesignInputRules(facts)
         val declarations = DesignInputDeclarations(blocks, inputs)
         blocks.values.forEach { declarations.check(it) }
-        val projections = DesignProjections(blocks, inputs)
+        val projections = DesignProjections(blocks, inputs, library)
         blocks.values.forEach { projections.check(it) }
         return facts.collected()
     }

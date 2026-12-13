@@ -3,7 +3,9 @@ package xyz.robinjoon.agentdocs.workspace.adapter.outbound.design
 import tools.jackson.databind.JsonNode
 import xyz.robinjoon.agentdocs.workspace.application.model.DesignValidationWarning
 
-internal object DesignGraphRules {
+internal class DesignGraphRules(
+    private val library: DesignLibraryRules,
+) {
     fun validate(root: JsonNode): List<DesignValidationWarning> {
         val blocks = root.path("blocks").values()
         uniqueDesignFields(blocks, "id", "design document")
@@ -69,7 +71,7 @@ internal object DesignGraphRules {
         node: JsonNode,
         tokens: DesignTokenRules,
     ) {
-        DesignLibraryRules.validate(node)
+        library.validate(node)
         DesignGeometryRules.validate(node)
         tokens.validateFields(node)
         node.path("overrides").forEach { validatePatchValues(it, tokens) }

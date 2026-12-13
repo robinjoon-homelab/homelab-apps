@@ -20,14 +20,16 @@ import type {
 import { designAddressKey } from '../../../../../../domain/flow/designAddress';
 import { designAnnotationIndex } from '../../../../../../domain/flow/designAnnotations';
 import type { DesignAddress, DesignOccurrence, DesignScene } from '../../../../../../domain/flow/designScene';
-import { resolveDesignScene } from '../../../../../../domain/flow/designScene';
+import { designThemeColor, isDarkDesignMode } from '../../../../../../domain/flow/designTheme';
 import { asNumber, asObject, asText } from '../../../../../../domain/flow/designValue';
+import { designTheme } from '../../../../../../domain/flow/editDesignTheme';
 import { FlowIcon } from '../FlowIcon';
 import { FlowRichText } from '../FlowRichText';
 import { DesignGeometry, geometryViewport } from './DesignGeometry';
 import { DesignCanvasMask, geometryNode, simpleOutline } from './DesignCanvasMask';
 import { DesignLibraryPreview, libraryColumns, libraryLayout } from './DesignLibraryPreview';
-import { resolveDesignPreview } from './designSystemCatalog';
+import { resolveDesignPreview, resolveDesignThemeTokens } from './designSystemCatalog';
+import { resolveThemedScene } from './resolveThemedScene';
 import { DesignBoxSurface } from './DesignBoxSurface';
 import { designColor, designNodeStyle } from './designStyle';
 import { validAssetId } from './designStyleValues';
@@ -48,6 +50,7 @@ export type DesignCanvasProps = {
   onInfo?: (address: DesignAddress) => void;
 };
 type CanvasContext = {
+  documentTheme?: DesignJson;
   layoutWarnings: ScrollDiagnostics;
   selected?: string;
   annotations: ReadonlyMap<string, string>;
@@ -156,7 +159,7 @@ function Layer({ layer, parentMode, parentTheme, annotation, decorative = false 
     uid = 'design' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const [previewHeight, setPreviewHeight] = useState(0);
   const n = layer.node;
-  const theme = asText(n.themeMode) ?? parentTheme;
+  const themeMode = asText(n.themeMode) ?? parentTheme;
   useInitialScroll(ref, asObject(n.scroll), designAddressKey(layer.address), ctx?.layoutWarnings);
   if (!ctx || n.visible === false) return null;
   const target = layer.mounts.at(-1) ?? layer.address;
@@ -165,7 +168,7 @@ function Layer({ layer, parentMode, parentTheme, annotation, decorative = false 
   const anchorKey = ownAnchor && designAddressKey(ownAnchor);
   const anchor = ownAnchor ?? annotation;
   const hasLibrary = n.kind === 'box' && n.library !== undefined;
-  const preview = hasLibrary ? resolveDesignPreview(n.library) : undefined;
+  const preview = hasLibrary ? resolveDesignPreview(n.library, ctx.documentTheme) : undefined;
   const blocked = preview?.props.disabled === true || preview?.props.loading === true;
   const activate = blocked ? ctx.onInfo : ctx.onActivate;
   const enabled = !decorative && Boolean(ctx.onSelect || (anchor && (activate || ctx.onActivate)));
@@ -207,7 +210,7 @@ function Layer({ layer, parentMode, parentTheme, annotation, decorative = false 
       key={designAddressKey(c.address)}
       layer={c}
       parentMode={asText((layout ?? asObject(n.layout)).mode) ?? 'free'}
-      parentTheme={theme}
+      parentTheme={themeMode}
       annotation={anchor}
       decorative={decorative}
     />
@@ -227,7 +230,7 @@ function Layer({ layer, parentMode, parentTheme, annotation, decorative = false 
           <DesignLibraryPreview
             key={JSON.stringify([preview.system.systemId, preview.system.version])}
             preview={preview}
-            dark={theme === 'dark'}
+            dark={ctx.documentTheme === undefined ? themeMode === 'dark' : isDarkDesignMode(themeMode)}
             onHeight={setPreviewHeight}
           />
         ) : hasLibrary ? (
@@ -299,10 +302,11 @@ export function DesignCanvasView({
   const canvas = useRef<HTMLDivElement>(null);
   const stage = useContext(DesignStageContext);
   const scene = useMemo(
-    () => providedScene ?? resolveDesignScene(blocks, screen, state),
+    () => providedScene ?? resolveThemedScene(blocks, screen, state),
     [providedScene, blocks, screen, state],
   );
   const block = blocks.find((b) => b.design.kind === 'screen' && b.design.id === screen)?.design;
+  const documentTheme = designTheme(blocks);
   const annotations = useMemo(
     () =>
       new Map(
@@ -320,6 +324,7 @@ export function DesignCanvasView({
     ...useSyncExternalStore(layoutWarnings.subscribe, layoutWarnings.read, layoutWarnings.read),
   ];
   const ctx = {
+    documentTheme,
     layoutWarnings,
     annotations,
     selected: selection ? designAddressKey(selection) : undefined,
@@ -329,7 +334,11 @@ export function DesignCanvasView({
     assetUrl,
   };
   useDesignFonts(canvas, scene.root, assetUrl, layoutWarnings);
+  const tokens = resolveDesignThemeTokens(documentTheme);
+  const themeMode = asText(scene.root?.node.themeMode) ?? asText(block?.themeMode);
   const style: CSSProperties = {
+    backgroundColor: designThemeColor(tokens, 'paper', themeMode),
+    color: designThemeColor(tokens, 'ink', themeMode),
     width: scene.frame.width,
     ...(mode === 'viewport' ? { height: scene.frame.height } : { minHeight: scene.frame.height }),
     zoom: Number.isFinite(scale) && scale > 0 ? scale : 1,

@@ -13,7 +13,10 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.InvalidDocumentExceptio
 class DesignLibraryValidationTest {
     private val validator = JsonFlowDesignValidator(JsonMapper.builder().build())
     private val system = """"systemId":"homelab","version":"0.2.0""""
+    private val homelab = """{"systemId":"homelab","version":"0.3.0"}"""
+    private val minimal = """{"systemId":"minimal","version":"0.2.0"}"""
     private val button = """{$system,"component":"wa-button"}"""
+    private val themedButton = """{"component":"wa-button","props":{"size":"s"},"text":"저장"}"""
     private val target = """{"owner":"screen","node":"item"}"""
     private val child = """{"kind":"text","id":"caption","text":"제목"}"""
 
@@ -45,15 +48,111 @@ class DesignLibraryValidationTest {
 
     @Test
     fun `each component is resolved in its own versioned catalog`() {
-        val minimal = """"systemId":"minimal","version":"0.1.0""""
-        val cluster = """{$minimal,"component":"hl-cluster","props":{"justify":"between"}}"""
+        val legacy = """"systemId":"minimal","version":"0.1.0""""
+        val cluster = """{$legacy,"component":"hl-cluster","props":{"justify":"between"}}"""
         val grid = """{$system,"component":"hl-grid","props":{"columns":"2"}}"""
         val children = box(cluster, "group", box(button, "action"))
 
         assertThatCode { validator.validate(document(box(grid, children = children))) }.doesNotThrowAnyException()
-        reject(document(box(cluster.replace(minimal, system))))
-        reject(document(box(grid.replace(system, minimal))))
-        reject(document(box(button.replace("homelab", "minimal"))))
+        assertThat(validator.validate(document(box(button.replace("homelab", "minimal"))))).isEmpty()
+        reject(document(box(cluster.replace(legacy, system))))
+        reject(document(box(grid.replace(system, legacy))))
+        reject(document(box(button.replace("0.2.0", "0.0.0"))))
+    }
+
+    @Test
+    fun `theme changes and restores keep the same components without affecting subsequent unthemed documents`() {
+        val original = document(box(button))
+        val first = document(box(themedButton), theme = homelab)
+        val next = document(box(themedButton), theme = minimal)
+
+        assertThat(validator.validate(first, original)).isEmpty()
+        assertThat(validator.validate(next, first)).isEmpty()
+        assertThat(validator.validate(first, next)).isEmpty()
+        assertThat(validator.validate(original, first)).isEmpty()
+        reject(document(box(themedButton)))
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            """{"systemId":"homelab","version":"0.2.0"}""",
+            """{"systemId":"minimal","version":"0.1.0"}""",
+            """{"systemId":"unknown","version":"0.3.0"}""",
+            """{"systemId":"homelab","version":"latest"}""",
+            """{"systemId":"homelab"}""",
+            """{"version":"0.3.0"}""",
+            """{"systemId":"homelab","version":"0.3.0","url":"https://example.test"}""",
+            "null",
+        ],
+    )
+    fun `a theme must select an installed common catalog even in an empty screen`(theme: String) {
+        reject(document("", theme = theme))
+    }
+
+    @Test
+    fun `a theme cannot make an unsupported component valid in the original catalog`() {
+        val grid = """{"component":"hl-grid","props":{"columns":"2"}}"""
+        val pinned = """{"systemId":"minimal","version":"0.1.0","component":"hl-grid","props":{"columns":"2"}}"""
+        val insert = """{"op":"insert","at":{"parent":$target,"edge":"last"},"node":${box(pinned, "grid")}}"""
+
+        assertThat(validator.validate(document(box(grid), theme = homelab))).isEmpty()
+        reject(document(box(pinned)))
+        reject(document(box(pinned), theme = homelab))
+        reject(document(box("""{"component":"hl-stack"}"""), insert, homelab))
+        reject(document(box(grid.replace("hl-grid", "unknown")), theme = homelab))
+        reject(document(box(grid.replace("columns", "onclick")), theme = homelab))
+    }
+
+    @Test
+    fun `pinned components and state edits remain valid after removing the theme`() {
+        val pinned = """{"systemId":"minimal","version":"0.1.0","component":"wa-button","props":{"size":"s"}}"""
+        val leaf = """{"op":"leaf","target":$target,"path":"library.props.size","value":"m"}"""
+        val mask = """{"op":"mask","target":$target,"path":"library.props.size"}"""
+        val changes = "$leaf,$mask"
+        val themed = document(box(pinned), changes, homelab)
+
+        assertThat(validator.validate(themed)).isEmpty()
+        assertThat(validator.validate(document(box(pinned), changes), themed)).isEmpty()
+        reject(document(box(pinned.replace("0.1.0", "unknown")), theme = homelab))
+        reject(document(box(pinned.replace(""""systemId":"minimal",""", "")), theme = homelab))
+        reject(document(box(pinned.replace(""""version":"0.1.0",""", "")), theme = homelab))
+        reject(document(box(pinned.replace("size", "onclick")), theme = homelab))
+        reject(document(box(pinned), changes.replace("\"m\"", "\"bad\""), homelab))
+        reject(document(box(pinned), mask.replace("size", "onclick"), homelab))
+    }
+
+    @Test
+    fun `matching parent structures use the effective theme regardless of the old pin`() {
+        val pinned = box(button, "pinned")
+        val unpinned = box(themedButton, "unpinned")
+        val first = """{"id":"first","kind":"box","layout":{"mode":"column"},"children":[$pinned]}"""
+        val second = """{"id":"second","kind":"box","layout":{"mode":"column"},"children":[$unpinned]}"""
+
+        val warning = validator.validate(document("$first,$second", theme = minimal)).single()
+
+        assertThat(warning.code).isEqualTo("repeatedStructure")
+        assertThat(warning.detail).contains("screen/first", "screen/second")
+    }
+
+    @Test
+    fun `state insertions moves and edits resolve against the theme even for newly inserted nodes`() {
+        val stack = box("""{"component":"hl-stack"}""")
+        val action = box(themedButton, "action")
+        val insert = """{"op":"insert","at":{"parent":$target,"edge":"last"},"node":$action}"""
+        val move = """{"op":"move","at":{"parent":$target,"edge":"first"},"target":{"owner":"screen","node":"caption"}}"""
+        val inserted = """{"owner":"state","node":"action"}"""
+        val leaf = """{"op":"leaf","target":$inserted,"path":"library.props.size","value":"m"}"""
+        val mask = """{"op":"mask","target":$inserted,"path":"library.props.size"}"""
+        val text = """{"op":"leaf","target":$inserted,"path":"library.text","value":"완료"}"""
+        val changes = "$insert,$leaf,$mask,$text,$move"
+
+        assertThat(validator.validate(document("$stack,$child", changes, minimal))).isEmpty()
+        reject(document("$stack,$child", changes.replace("\"m\"", "\"bad\""), minimal))
+        reject(document(stack, "$insert,${mask.replace("size", "onclick")}", minimal))
+        reject(document(stack, insert.replace("wa-button", "unknown"), minimal))
+        reject(document(box(themedButton), insert, minimal))
+        reject(document("${box(themedButton)},$child", move, minimal))
     }
 
     @Test
@@ -153,9 +252,11 @@ class DesignLibraryValidationTest {
     private fun document(
         children: String,
         changes: String = "",
+        theme: String? = null,
     ) = """
         {"id":"doc","blocks":[
-          {"kind":"settings","id":"cfg","modelVersion":4,"frame":"phone","idPrefix":"F","nextScreen":2},
+          {"kind":"settings","id":"cfg","modelVersion":4,"frame":"phone","idPrefix":"F",
+           "nextScreen":2${theme?.let { ",\"theme\":$it" }.orEmpty()}},
           {"kind":"screen","id":"screen","code":"F-01","name":"화면",
            "root":{"kind":"box","id":"root","layout":{"mode":"free"},"children":[$children]}},
           {"kind":"state","id":"state","screen":"screen","name":"상태","changes":[$changes]}

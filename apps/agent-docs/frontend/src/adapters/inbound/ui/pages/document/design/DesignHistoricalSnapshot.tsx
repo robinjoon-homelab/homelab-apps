@@ -2,9 +2,10 @@ import { flowAnchorTarget, flowAnchorDifferences } from '../../../../../../domai
 import { designBlocks, flowAnchorLocation } from '../../../../../../domain/flow/flowAnchorLocation';
 import { useRef, useState, useMemo, type ReactNode } from 'react';
 import type { FlowFrame } from '../../../../../../domain/document/block';
+import { equalDesignValues, type DesignJson } from '../../../../../../domain/document/designBlock';
 import { FRAMES } from '../../../../../../domain/flow/flow';
-import { resolveDesignScene } from '../../../../../../domain/flow/designScene';
-import { asText } from '../../../../../../domain/flow/designValue';
+import { asObject, asText } from '../../../../../../domain/flow/designValue';
+import { designTheme } from '../../../../../../domain/flow/editDesignTheme';
 import { FlowScreenStrip } from '../FlowScreenStrip';
 import { FlowDeviceFrame } from '../FlowDeviceFrame';
 import { FlowCommentBadge, FlowIcon } from '../FlowIcon';
@@ -14,6 +15,15 @@ import type { Thread } from '../../../../../../domain/thread/thread';
 import type { Block } from '../../../../../../domain/document/block';
 import { FlowRichText } from '../FlowRichText';
 import { DesignCanvas } from './DesignCanvas';
+import { findDesignTheme } from './designSystemCatalog';
+import { resolveThemedScene } from './resolveThemedScene';
+
+function themeLabel(theme: DesignJson | undefined) {
+  if (theme === undefined) return '원본 스타일';
+  const ref = asObject(theme);
+  const label = findDesignTheme(theme)?.label ?? asText(ref.systemId) ?? '지원하지 않는 테마';
+  return [label, asText(ref.version)].filter(Boolean).join(' ');
+}
 
 export type HistoricalSnapshotProps = {
   thread?: Thread;
@@ -64,11 +74,23 @@ export function DesignHistoricalSnapshot({
     );
   const target = flowAnchorTarget(blocks, current, blockId, thread, currentVersion);
   const differences = flowAnchorDifferences(blocks, current, blockId, target, viewedStateId);
+  const before = designTheme(library);
+  const after = designTheme(designBlocks(current));
+  const themeChanged = !equalDesignValues(before ?? null, after ?? null);
+  const changedDesign = target === 'changed' && differences.length === 0;
+  if (themeChanged)
+    differences.push({ field: '문서 전체 테마', before: themeLabel(before), after: themeLabel(after) });
+  const summary = {
+    screenDeleted: '이 화면은 삭제됐습니다. 가운데는 댓글이 달린 때의 화면입니다.',
+    elementDeleted: '이 요소는 지금 화면에 없습니다. 가운데는 댓글이 달린 때의 화면입니다.',
+    changed: '댓글을 단 뒤 바뀌었습니다. 아래에서 그때와 지금을 비교하세요.',
+    ok: themeChanged ? '댓글을 단 뒤 문서 전체 테마가 바뀌었습니다.' : '댓글을 단 뒤 바뀐 것이 없습니다.',
+  };
   const currentLocation = flowAnchorLocation(current, blockId, viewedStateId);
   const destination = currentLocation && target !== 'elementDeleted' && target !== 'screenDeleted';
   const label = where.kind === 'screen' ? '화면' : where.kind === 'state' ? '상태' : '요소';
   const visited = library.find((b) => b.id === where.screenBlockId);
-  const scene = resolveDesignScene(library, where.screenId, where.stateId);
+  const scene = resolveThemedScene(library, where.screenId, where.stateId);
   const frame = visited?.design.frame ?? library.find((b) => b.design.kind === 'settings')?.design.frame;
   const preset: FlowFrame | 'custom' =
     typeof frame === 'string' && Object.hasOwn(FRAMES, frame) ? (frame as FlowFrame) : 'custom';
@@ -183,34 +205,24 @@ export function DesignHistoricalSnapshot({
                 {where.code} · {where.name}
               </h2>
               {where.stateName && <p>{where.stateName}</p>}
-              <p className="flow-description">
-                {target === 'screenDeleted'
-                  ? '이 화면은 삭제됐습니다. 가운데는 댓글이 달린 때의 화면입니다.'
-                  : target === 'elementDeleted'
-                    ? '이 요소는 지금 화면에 없습니다. 가운데는 댓글이 달린 때의 화면입니다.'
-                    : target === 'changed'
-                      ? '댓글을 단 뒤 바뀌었습니다. 아래에서 그때와 지금을 비교하세요.'
-                      : '댓글을 단 뒤 바뀐 것이 없습니다.'}
-              </p>
+              <p className="flow-description">{summary[target]}</p>
               {where.description && <FlowRichText text={where.description} />}
               <h3>그때와 지금</h3>
-              {differences.length ? (
-                differences.map((d) => (
-                  <div className="flow-comparison" key={d.field}>
-                    <strong>{d.field}</strong>
-                    <div>
-                      <span>그때</span>
-                      <p>{d.before}</p>
-                    </div>
-                    <div>
-                      <span>지금</span>
-                      <p>{d.after}</p>
-                    </div>
+              {changedDesign && <p>디자인이 바뀌었습니다.</p>}
+              {!differences.length && !changedDesign && <p>차이가 없습니다.</p>}
+              {differences.map((d) => (
+                <div className="flow-comparison" key={d.field}>
+                  <strong>{d.field}</strong>
+                  <div>
+                    <span>그때</span>
+                    <p>{d.before}</p>
                   </div>
-                ))
-              ) : (
-                <p>{target === 'changed' ? '디자인이 바뀌었습니다.' : '차이가 없습니다.'}</p>
-              )}
+                  <div>
+                    <span>지금</span>
+                    <p>{d.after}</p>
+                  </div>
+                </div>
+              ))}
               <section className="flow-context-comments">
                 <h3>이 댓글</h3>
                 {threadCard}

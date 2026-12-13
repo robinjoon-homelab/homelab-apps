@@ -60,15 +60,32 @@ import-folder는 폴더 파일들을 상대 경로와 함께 서버 가져오기
 
 ## v4 화면에 디자인 시스템 부품 넣기
 
-인증 후 문서 ID 없이 설치된 버전과 부품 명세를 조회한다. MCP에서는 읽기 전용 `design_systems`에 `{}`를 보낸 뒤 목록의 한 항목을 골라 `{"systemId":"homelab","version":"0.2.0","component":"wa-button"}`처럼 요청한다.
+인증 후 문서 ID 없이 `themes`를 조회한다. 웹에서 새 v4 문서를 만들면 `documentTheme`의 기본값인 `homelab@0.3.0`을 쓴다. 앱 자체의 기본값은 `default`다. 이전 버전을 포함한 설치 목록은 `systems`에서 찾는다.
 
 ```sh
 adocs design-systems --json
-adocs design-systems --system-id homelab --version 0.2.0 --json
-adocs design-systems --system-id homelab --version 0.2.0 --component wa-button --json
+adocs design-systems --system-id homelab --version 0.3.0 --json
+adocs design-systems --system-id minimal --version 0.2.0 --json
+adocs design-systems --system-id minimal --version 0.2.0 --component wa-button --json
 ```
 
-`adocs pull DOCUMENT_UUID document.md` 또는 `docs_read`로 읽은 본문에서 바꿀 화면의 `flow-design` 코드 블록 하나를 여닫는 줄까지 `screen.md`에 복사한다. 앞의 `b:ID h:HASH` 주석은 따로 기록한다. 기존 `box`의 ID와 배치를 유지하고 아래 예시처럼 `library`를 지정한다.
+MCP에서는 읽기 전용 `design_systems`에 `{}`를 보낸 뒤 `{"systemId":"minimal","version":"0.2.0"}`처럼 조회한다. 두 테마는 같은 `components` 11종과 `elements` 16종을 지원한다. `component`를 지정하면 그 부품 명세만 받는다.
+
+`adocs pull DOCUMENT_UUID document.md`로 받은 첫 `flow-design` 코드 블록에서 `kind`가 `settings`인 객체의 `theme`만 바꾼다. `themes`에서 고른 항목의 `systemId`와 `version`만 한 번 지정한다. 화면마다 부품을 고치지 않아도 문서 전체에 적용된다.
+
+```json
+{
+  "kind": "settings",
+  "id": "config",
+  "modelVersion": 4,
+  "frame": "phone",
+  "idPrefix": "M",
+  "nextScreen": 2,
+  "theme": { "systemId": "minimal", "version": "0.2.0" }
+}
+```
+
+새 부품은 화면의 `box.library`에 `components`의 키와 선택한 속성·문구를 기록한다. 기존 상자를 편집할 때는 ID와 배치를 유지한다. `elements`는 제목·입력칸 등 화면 요소의 명세다. 해당 키를 `library.component`로 쓰지 않는다.
 
 ```json
 {
@@ -77,8 +94,6 @@ adocs design-systems --system-id homelab --version 0.2.0 --component wa-button -
   "layout": { "mode": "row" },
   "children": [],
   "library": {
-    "systemId": "homelab",
-    "version": "0.2.0",
     "component": "wa-button",
     "props": { "variant": "brand", "appearance": "plain", "size": "s" },
     "text": "편집 마치기"
@@ -88,13 +103,22 @@ adocs design-systems --system-id homelab --version 0.2.0 --component wa-button -
 
 `props`와 `text`는 생략할 수 있다. 선택형 속성은 명세의 `value`를 사용한다. `content`가 `text`인 부품에만 `library.text`를 넣고, `children`인 부품에만 자식 레이어를 넣는다.
 
-다음 예시는 `jq`로 화면 블록 하나를 교체하는 요청을 만든다. `BLOCK_ID`와 `HASH`를 읽은 주석 값으로 바꾼다. MCP로 편집할 때는 `edits.json` 최상위에 문서 UUID를 `document`로 추가해 `docs_edit`에 보낸다. 충돌하면 최신 블록을 다시 읽고 변경을 합친다.
+`b:ID h:HASH` 주석을 보존하고 `adocs push document.md --json`을 실행한다. MCP는 `docs_read`에서 읽은 각 블록의 `blockId`와 `ifHash`를 사용해 `docs_edit` 한 번으로 함께 교체한다. 각 `replace`의 `markdown`에 여닫는 줄까지 포함한 `flow-design` 코드 블록 전체를 담는다. 충돌하면 최신 블록을 다시 읽고 변경을 합친다.
+
+테마만 바꿀 때는 `jq`로 현재 설정과 해시를 읽어 교체 요청 한 건을 만들 수 있다.
 
 ```sh
-jq -n --rawfile md screen.md --arg id BLOCK_ID --arg hash HASH \
-  '{operations:[{op:"replace",blockId:$id,ifHash:$hash,markdown:$md}]}' > edits.json
-adocs edit DOCUMENT_UUID --body edits.json --json
+adocs open DOCUMENT_UUID --json | jq -e '
+  .blocks[0] | select(.design.kind == "settings" and .design.modelVersion == 4)
+  | .design.theme = {systemId:"homelab",version:"0.3.0"}
+  | {operations:[{op:"replace",blockId:.id,ifHash:.hash,
+      markdown:("```flow-design\n" + (.design | tojson) + "\n```")}]}
+' > edits.json && adocs edit DOCUMENT_UUID --body edits.json --json
 ```
+
+테마가 없는 기존 v4 문서는 원래 모양과 부품별 버전을 유지한다. 테마를 지정하면 기존 부품에 저장된 버전보다 문서 테마가 우선한다. 개별 버전이 없는 부품이 남아 있으면 테마를 해제할 수 없다.
+
+`adocs create`나 `docs_create`에서 `type: flow`만 지정하고 본문을 생략하면 기존 16종 형식으로 만든다. v4로 만들려면 `markdown`에 설정과 화면의 `flow-design` 코드 블록을 순서대로 적는다. 기존 16종 문서를 `flow-upgrade`로 전환해도 테마는 자동 지정되지 않는다.
 
 ## 검증
 

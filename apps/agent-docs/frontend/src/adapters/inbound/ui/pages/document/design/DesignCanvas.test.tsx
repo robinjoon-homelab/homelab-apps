@@ -11,6 +11,7 @@ import { DocumentAssetScope } from '../DocumentAssetScope';
 import { MemoryRouter } from 'react-router';
 import { inspectDesignCanvas } from './DesignCanvasDiagnostics';
 import { DesignCanvas, DesignCanvasView } from './DesignCanvas';
+import { DesignHistoricalSnapshot } from './DesignHistoricalSnapshot';
 
 afterEach(cleanup);
 const block = (design: DesignObject): FlowDesignBlock => ({
@@ -67,6 +68,65 @@ const services: Partial<Services> = {
     sceneSource: () => Promise.reject(new Error('read only')),
   },
 };
+it('shows the comment revision with its own theme, mode, authored colors and selected layer', async () => {
+  const snapshot = (theme: DesignObject) => [
+    block({ kind: 'settings', id: 'config', frame: 'phone', theme }),
+    block({
+      kind: 'screen',
+      id: 'screen',
+      themeMode: 'hl-dark',
+      root: root([
+        { ...root([]), id: 'button', library: { component: 'wa-button', text: '확인' } },
+        { kind: 'text', id: 'label', text: '설명 문구', style: { text: { color: '#ee7722' } } },
+      ]),
+    }),
+    block({
+      kind: 'annotation',
+      id: 'note',
+      screen: 'screen',
+      target: { owner: 'screen', node: 'button' },
+      name: '버튼',
+    }),
+  ];
+  const history = (current: FlowDesignBlock[]) => (
+    <ServicesProvider services={services as Services}>
+      <DesignHistoricalSnapshot
+        blocks={snapshot({ systemId: 'minimal', version: '0.2.0' })}
+        current={current}
+        blockId="note"
+        revision={4}
+        onClose={() => undefined}
+        onSelectScreen={() => undefined}
+        onComments={() => undefined}
+        onInfo={() => undefined}
+        onPanelCollapse={() => undefined}
+        threadCard={null}
+        threads={[]}
+      />
+    </ServicesProvider>
+  );
+  const { container, rerender } = render(history(snapshot({ systemId: 'homelab', version: '0.3.0' })));
+  const frame = await screen.findByTitle<HTMLIFrameElement>('Minimal 0.2.0 · 확인');
+  expect(frame.parentElement?.classList.contains('is-selected')).toBe(true);
+  const canvas = container.querySelector<HTMLElement>('.design-canvas');
+  expect(canvas?.style.backgroundColor).toBe('rgb(13, 18, 32)');
+  expect(canvas?.style.color).toBe('rgb(241, 245, 255)');
+  expect(screen.getByText('설명 문구').style.color).toBe('rgb(238, 119, 34)');
+  expect(screen.getByText('댓글을 단 뒤 문서 전체 테마가 바뀌었습니다.')).toBeTruthy();
+  expect(screen.getByText('문서 전체 테마')).toBeTruthy();
+  expect(screen.getByText('그때').nextElementSibling?.textContent).toBe('Minimal 0.2.0');
+  expect(screen.getByText('지금').nextElementSibling?.textContent).toBe('Homelab 0.3.0');
+  expect(screen.queryByText('차이가 없습니다.')).toBeNull();
+  expect(screen.queryByText('댓글을 단 뒤 바뀐 것이 없습니다.')).toBeNull();
+  rerender(history(snapshot({ version: '0.2.0', systemId: 'minimal' })));
+  expect(screen.queryByText('문서 전체 테마')).toBeNull();
+  expect(screen.getByText('댓글을 단 뒤 바뀐 것이 없습니다.')).toBeTruthy();
+  expect(screen.getByText('차이가 없습니다.')).toBeTruthy();
+  rerender(history(blocks));
+  expect(screen.getByText('디자인이 바뀌었습니다.')).toBeTruthy();
+  expect(screen.getByText('지금').nextElementSibling?.textContent).toBe('원본 스타일');
+});
+
 it('renders the current state, resolves document-owned assets, and activates the closest annotated frame', () => {
   function InteractiveCanvas() {
     const [selection, select] = useState<DesignAddress | null>(null),

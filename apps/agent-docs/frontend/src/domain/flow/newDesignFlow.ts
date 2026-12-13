@@ -6,12 +6,21 @@ export function newDesignFlow(
   screenId: string,
   frame: FlowFrame = 'phone',
   idPrefix = 'M',
+  theme?: { systemId: string; version: string },
 ): FlowDesignBlock[] {
   return [
     {
       type: 'flowDesign',
       id: settingsId,
-      design: { kind: 'settings', id: settingsId, modelVersion: 4, frame, idPrefix, nextScreen: 2 },
+      design: {
+        kind: 'settings',
+        id: settingsId,
+        modelVersion: 4,
+        frame,
+        idPrefix,
+        nextScreen: 2,
+        ...(theme && { theme: { systemId: theme.systemId, version: theme.version } }),
+      },
     },
     {
       type: 'flowDesign',

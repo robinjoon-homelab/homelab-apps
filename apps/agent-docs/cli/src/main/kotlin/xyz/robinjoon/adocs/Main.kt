@@ -58,6 +58,8 @@ private fun help(): String =
     login | logout | pull DOCUMENT FILE | push FILE | upload FILE [--space SLUG] [--opId KEY]
     ${CommandRegistry.routes.keys.joinToString(" | ")}
     design-systems [--system-id ID --version VERSION [--component NAME]]
+    Choose a v4 document theme from themes. Set settings.theme = {systemId, version} once.
+    This overrides older component pins. Use box.library = {component, props?, text?}.
     import-folder DIRECTORY --tool TOOL [--space SLUG]
     REST actions: --body JSON_FILE, --query 'key=value&key=value', --space SLUG.
     api METHOD /api/PATH [--body JSON_FILE] exposes additional server actions.

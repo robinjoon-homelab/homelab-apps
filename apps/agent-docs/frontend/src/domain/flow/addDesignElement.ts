@@ -4,6 +4,7 @@ import type { DesignAddress } from './designAddress';
 import { newElement, placeElement, type Rect } from './flow';
 import { object, sourceBlock, stringValue } from './editDesign';
 import { addDesignChild } from './editDesignStructure';
+import { designTheme } from './editDesignTheme';
 import templates from './wireComponentTemplates.json';
 
 // These portable definitions are the same as LegacyWireComponents.definition used for migration.
@@ -34,7 +35,7 @@ export function wireInputs(e: FlowElementBlock): DesignObject {
 export type LibraryElement = {
   label: string;
   height: number;
-  library: { systemId: string; version: string; component: string; text?: string };
+  library: { component: string; props?: DesignObject; text?: string };
 };
 
 function elementDefinition(
@@ -52,11 +53,17 @@ function elementDefinition(
       node: { kind: 'instance', component: 'wire:' + kind, inputs: wireInputs(e) },
     };
   }
+  const { component, props, text } = kind.library;
   return {
     rect: placeElement(frame.width, frame.height, { w: 354, h: kind.height }, after),
     label: kind.label,
     annotated: true,
-    node: { kind: 'box', layout: { mode: 'column' }, children: [], library: kind.library },
+    node: {
+      kind: 'box',
+      layout: { mode: 'column' },
+      children: [],
+      library: { component, ...(props && { props }), ...(text !== undefined && { text }) },
+    },
   };
 }
 
@@ -71,6 +78,8 @@ export function addDesignElement(
   const screen = sourceBlock(blocks, scope.screen, 'screen');
   const root = object(screen?.design.root);
   if (!root || root.kind !== 'box') throw Error('요소를 넣을 수 있는 디자인 화면을 선택하세요.');
+  if (typeof kind !== 'string' && !designTheme(blocks))
+    throw Error('공통 부품을 추가하려면 문서 전체 테마를 선택하세요.');
   const bs = typeof kind === 'string' ? ensureWireComponent(blocks, kind, allocate) : blocks;
   const id = allocate();
   const { rect, label, annotated, node } = elementDefinition(kind, id, frame, after);

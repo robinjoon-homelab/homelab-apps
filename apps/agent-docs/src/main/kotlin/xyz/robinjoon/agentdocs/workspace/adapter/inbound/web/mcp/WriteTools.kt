@@ -34,6 +34,9 @@ class DocsCreateTool(
             title = "Create a document",
             description =
                 "Use type flow with frame (default phone), idPrefix (default M), and optional markdown for a screen flow. " +
+                    "Omitting the body creates a legacy flow. For v4, send flow-design fenced JSON blocks in markdown, " +
+                    "starting with settings (modelVersion 4) and a screen. Pick theme={systemId, version} once in settings " +
+                    "from design_systems. " +
                     FlowToolHelp.SYNTAX +
                     "Use templates_read to preview a saved template. For a lifecycle, use lifecycles_read list with attachable=true. " +
                     "Pass template and/or lifecycle with the versions you read. With no path, a regular document takes a " +

@@ -8,13 +8,14 @@ import java.util.IdentityHashMap
 internal class DesignProjectionTree(
     private val blocks: Map<String, JsonNode>,
     val rules: DesignInputRules,
+    val libraryRules: DesignLibraryRules,
 ) {
     private val index = HashMap<DesignOccurrenceAddress, MutableSet<DesignOccurrence>>()
     private val active = Collections.newSetFromMap(IdentityHashMap<JsonNode, Boolean>())
     private val edits = DesignProjectionEdits(this, rules)
-    private val library = blocks.values.firstOrNull { it.designString("kind") == "tokens" }
-    private val tokenRules = DesignTokenRules(library)
-    private val tokens = library?.path("entries")?.associateBy { it.designString("id") }.orEmpty()
+    private val tokenBlock = blocks.values.firstOrNull { it.designString("kind") == "tokens" }
+    private val tokenRules = DesignTokenRules(tokenBlock)
+    private val tokens = tokenBlock?.path("entries")?.associateBy { it.designString("id") }.orEmpty()
     private val earlierInputs = HashMap<DesignOccurrenceAddress, MutableList<DesignProjectionEdit>>()
 
     fun emit(
@@ -166,6 +167,7 @@ internal class DesignProjectionTree(
         DesignOccurrenceScroll.validate(changed ?: rec.source, rules.facts)
         if (changed == null || !rules.facts.checking) return
         DesignSchema.validateNode(changed)
+        libraryRules.validate(changed)
         DesignGeometryRules.validate(changed)
         tokenRules.validateFields(changed)
     }

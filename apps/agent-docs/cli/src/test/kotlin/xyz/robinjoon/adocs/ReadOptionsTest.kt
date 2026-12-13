@@ -22,10 +22,15 @@ class ReadOptionsTest {
     fun `design systems lists versions without a document and narrows by system version and component`() {
         val command = "design-systems"
         val route = CommandRegistry.routes.getValue(command)
+        val theme = listOf(command, "--system-id", "minimal", "--version", "0.2.0", "--json")
         val options = listOf(command, "--system-id", "homelab", "--version", "0.2.0", "--component", "wa-button", "--json")
 
         assertEquals("GET", route.method)
         assertEquals("/api/design-systems", CommandRegistry.path(route, Arguments(listOf(command))) { error("no space needed") })
+        assertEquals(
+            "/api/design-systems?systemId=minimal&version=0.2.0",
+            CommandRegistry.path(route, Arguments(theme)) { error("no space needed") },
+        )
         assertEquals(
             "/api/design-systems?systemId=homelab&version=0.2.0&component=wa-button",
             CommandRegistry.path(route, Arguments(options)) { error("no space needed") },

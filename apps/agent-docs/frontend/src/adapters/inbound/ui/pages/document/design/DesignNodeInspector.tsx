@@ -39,7 +39,8 @@ import { describeDestination, designKind } from './DesignOverview';
 import type { DesignMutation } from './useDesignEditHistory';
 
 import { sameGeometry, writeLayerRect } from '../../../../../../domain/flow/editCanvasGeometry';
-import { resolveDesignScene } from '../../../../../../domain/flow/designScene';
+import { designTheme } from '../../../../../../domain/flow/editDesignTheme';
+import { resolveThemedScene } from './resolveThemedScene';
 import type { Rect } from '../../../../../../domain/flow/flow';
 
 export function DesignNodeInspector({
@@ -93,6 +94,7 @@ export function DesignNodeInspector({
   const mounted = source.kind === 'instance',
     view = original || mounted ? source : row.occurrence.node;
   const library = object(view.library);
+  const theme = designTheme(blocks);
   const sourceScope = original && owner?.design.kind === 'component',
     scope = { screen, state, original: sourceScope };
   const prop = (name: string) =>
@@ -149,7 +151,7 @@ export function DesignNodeInspector({
         throw Error('이 배치에서는 측정값을 수정할 수 없습니다.');
       const current = sourceScope
         ? findDesignNode(bs, a)
-        : lookupRow(designRows(resolveDesignScene(bs, screen, state).root, bs), a)?.occurrence.node;
+        : lookupRow(designRows(resolveThemedScene(bs, screen, state).root, bs), a)?.occurrence.node;
       if (!current || current.locked === true || !sameGeometry(current, geometry))
         throw Error('요소 배치가 바뀌었습니다. 다시 확인하세요.');
       return writeLayerRect(
@@ -184,7 +186,7 @@ export function DesignNodeInspector({
         {enabled && number != null && number > 0 && <span className="flow-number">{number}</span>}
         <h2>요소 속성</h2>
         <span className="flow-kind-chip">
-          {kind ? KINDS[kind] : designKind(row, stringValue(source.component))}
+          {kind ? KINDS[kind] : designKind(row, stringValue(source.component), theme)}
         </span>
         {warning && (
           <span className="flow-kind-chip flow-warn" role="status">
@@ -231,7 +233,7 @@ export function DesignNodeInspector({
         </label>
       )}
       <div key={scopeKey}>
-        {library && <DesignLibraryFields library={library} write={write} />}
+        {library && <DesignLibraryFields library={library} theme={theme} write={write} />}
         {mounted &&
           !appearance &&
           records(sourceBlock(blocks, stringValue(source.component), 'component')?.design.props)

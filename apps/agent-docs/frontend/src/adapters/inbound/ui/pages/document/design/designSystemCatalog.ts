@@ -12,13 +12,18 @@ export type DesignSystemComponent = {
 export type DesignSystem = {
   systemId: string;
   version: string;
+  themeContract?: number;
   name: string;
   label: string;
   components: Record<string, DesignSystemComponent>;
 };
 
-// Only the catalog is eager. Never import a preview's custom elements into the editor's registry.
+// Read only data eagerly. Never import a preview's custom elements into the editor's registry.
 const catalogs = import.meta.glob<DesignSystem>('@design-systems/*/*/catalog.json', {
+  eager: true,
+  import: 'default',
+});
+const tokens = import.meta.glob<DesignObject>('@design-systems/*/*/tokens.json', {
   eager: true,
   import: 'default',
 });
@@ -30,13 +35,15 @@ const assets = import.meta.glob<string>(
   },
 );
 type Registration = { id: string; version: string };
+type Registry = { systems: readonly Registration[]; documentTheme: Registration };
 const [registry] = Object.values(
-  import.meta.glob<{ systems: readonly Registration[] }>('@design-systems/registry.json', {
+  import.meta.glob<Registry>('@design-systems/registry.json', {
     eager: true,
     import: 'default',
   }),
 );
-export const designSystems: readonly DesignSystem[] = (registry?.systems ?? []).map(({ id, version }) => {
+if (!registry) throw Error('디자인 시스템 등록부를 찾을 수 없습니다.');
+export const designSystems: readonly DesignSystem[] = registry.systems.map(({ id, version }) => {
   const entry = Object.entries(catalogs).find(([path]) =>
     path.endsWith(`/${id}/${version}/catalog.json`),
   )?.[1];
@@ -49,10 +56,43 @@ export function findDesignSystem({ systemId, version }: { systemId?: unknown; ve
   return designSystems.find((system) => system.systemId === systemId && system.version === version);
 }
 
-export async function loadDesignSystem(system: DesignSystem) {
+function systemDirectory(system: DesignSystem) {
   const path = Object.keys(catalogs).find((key) => catalogs[key] === system);
   if (!path) throw Error('등록되지 않은 디자인 시스템입니다.');
-  const directory = path.slice(0, path.lastIndexOf('/'));
+  return path.slice(0, path.lastIndexOf('/'));
+}
+
+function systemTokens(system: DesignSystem) {
+  const values = tokens[`${systemDirectory(system)}/tokens.json`];
+  if (!values) throw Error('디자인 시스템 토큰이 없습니다.');
+  return values;
+}
+
+export const designThemes: readonly DesignSystem[] = designSystems.filter((s) => s.themeContract === 1);
+export const originalDesignThemeTokens: readonly DesignObject[] = designSystems
+  .filter((s) => s.themeContract === undefined)
+  .map(systemTokens);
+
+export function findDesignTheme(theme: DesignJson | undefined) {
+  if (!isDesignObject(theme) || Object.keys(theme).length !== 2) return;
+  return designThemes.find((s) => s.systemId === theme.systemId && s.version === theme.version);
+}
+
+export const defaultDesignTheme = {
+  systemId: registry.documentTheme.id,
+  version: registry.documentTheme.version,
+};
+const defaultCatalog = findDesignTheme(defaultDesignTheme);
+if (!defaultCatalog) throw Error('등록된 기본 문서 테마를 찾을 수 없습니다.');
+export const designThemeComponents = defaultCatalog.components;
+
+export function resolveDesignThemeTokens(theme?: DesignJson) {
+  const system = findDesignTheme(theme);
+  return system && systemTokens(system);
+}
+
+export async function loadDesignSystem(system: DesignSystem) {
+  const directory = systemDirectory(system);
   const script = assets[`${directory}/index.js`];
   const style = assets[`${directory}/${system.systemId}.css`];
   if (!script || !style) throw Error('디자인 시스템 파일이 없습니다.');
@@ -74,22 +114,40 @@ function accepts(rule: DesignSystemProp | undefined, value: DesignJson) {
   return rule?.type === typeof value;
 }
 
-export function resolveDesignPreview(value: DesignJson | undefined): DesignPreview | undefined {
+function validComponent(
+  system: DesignSystem,
+  component: string,
+  props: DesignObject,
+  text: DesignJson | undefined,
+) {
+  if (!Object.hasOwn(system.components, component)) return;
+  const spec = system.components[component];
+  if (!spec || (text !== undefined && (spec.content !== 'text' || typeof text !== 'string'))) return;
+  for (const [key, prop] of Object.entries(props)) {
+    if (!Object.hasOwn(spec.props, key) || !accepts(spec.props[key], prop)) return;
+  }
+  return spec;
+}
+
+export function resolveDesignPreview(
+  value: DesignJson | undefined,
+  theme?: DesignJson,
+): DesignPreview | undefined {
   const library = asObject(value);
   if (
     Object.keys(library).some((key) => !['systemId', 'version', 'component', 'props', 'text'].includes(key))
   )
     return;
-  const system = findDesignSystem(library);
+  const pinned = findDesignSystem(library);
+  if (!pinned && (library.systemId !== undefined || library.version !== undefined)) return;
+  const system = theme === undefined ? pinned : findDesignTheme(theme);
   const component = asText(library.component);
-  if (!system || !component || !Object.hasOwn(system.components, component)) return;
-  const spec = system.components[component];
-  if (!spec || (library.props !== undefined && !isDesignObject(library.props))) return;
+  if (!system || !component || (library.props !== undefined && !isDesignObject(library.props))) return;
   const props = asObject(library.props);
-  for (const [key, prop] of Object.entries(props)) {
-    if (!Object.hasOwn(spec.props, key) || !accepts(spec.props[key], prop)) return;
-  }
-  if (library.text !== undefined && (spec.content !== 'text' || typeof library.text !== 'string')) return;
+  // Removing a document theme must restore every pinned component without rewriting the layer.
+  if (pinned && pinned !== system && !validComponent(pinned, component, props, library.text)) return;
+  const spec = validComponent(system, component, props, library.text);
+  if (!spec) return;
   const text = asText(library.text) ?? '';
   const caption = text || asText(props.label) || spec.label;
   return { system, component, definition: spec, caption, props, text };
