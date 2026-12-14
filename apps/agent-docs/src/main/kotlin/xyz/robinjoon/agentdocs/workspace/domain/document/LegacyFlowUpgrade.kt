@@ -5,17 +5,16 @@ import java.util.UUID
 
 /** The old element's outer ID becomes its annotation's ID; the drawing lives inside the screen. */
 object LegacyFlowUpgrade {
-    fun convert(blocks: List<Block>): List<FlowDesignBlock> {
+    fun convert(
+        blocks: List<Block>,
+        newDocument: Boolean = false,
+    ): List<FlowDesignBlock> {
         FlowRules.validate("flow", blocks)
         if (blocks.first() is FlowDesignBlock) return blocks.filterIsInstance<FlowDesignBlock>()
         val settings = blocks.first() as FlowSettings
         val screens = blocks.filterIsInstance<FlowScreen>().associate { it.screenId to it.id.value }
         val result = mutableListOf(design(settings.id, settings(settings)))
-        val occupied = blocks.map { it.id }.toMutableSet()
-        FlowAppearance.kindNames().forEach { kind ->
-            val id = generateSequence(0) { it + 1 }.map { componentBlockId(kind, it) }.first { occupied.add(it) }
-            result.add(design(id, LegacyWireComponents.definition(kind)))
-        }
+        if (!newDocument || !isBlankDraft(blocks, settings)) addDefinitions(blocks, result)
         val boundaries = blocks.indices.filter { blocks[it] is FlowScreen } + blocks.size
         for ((start, end) in boundaries.zipWithNext()) {
             val screen = blocks[start] as FlowScreen
@@ -24,6 +23,26 @@ object LegacyFlowUpgrade {
             elements.mapTo(result) { design(it.id, annotation(screen, it, screens)) }
         }
         return result
+    }
+
+    private fun isBlankDraft(
+        blocks: List<Block>,
+        settings: FlowSettings,
+    ): Boolean {
+        val screen = blocks.last() as? FlowScreen ?: return false
+        val code = "${settings.idPrefix.ifEmpty { "S" }}-01"
+        return blocks.size == 2 && screen == FlowScreen(screen.id, code)
+    }
+
+    private fun addDefinitions(
+        blocks: List<Block>,
+        result: MutableList<FlowDesignBlock>,
+    ) {
+        val occupied = blocks.map { it.id }.toMutableSet()
+        FlowAppearance.kindNames().forEach { kind ->
+            val id = generateSequence(0) { it + 1 }.map { componentBlockId(kind, it) }.first { occupied.add(it) }
+            result.add(design(id, LegacyWireComponents.definition(kind)))
+        }
     }
 
     private fun componentBlockId(

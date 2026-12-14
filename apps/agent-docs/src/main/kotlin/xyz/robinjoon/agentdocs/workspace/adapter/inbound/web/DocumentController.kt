@@ -124,21 +124,8 @@ class DocumentController(
             DocumentCreationJson.type(body),
         )
 
-    private fun creationBlocks(body: JsonNode): List<Block> {
-        if ((Wire.optional(body, "type") ?: "doc") != "flow") return blocksOf(body)
-        val frame = Wire.optional(body, "frame") ?: "phone"
-        val prefix = Wire.optional(body, "idPrefix") ?: "M"
-        val markdown = Wire.optional(body, "markdown")
-        if (markdown != null) {
-            return xyz.robinjoon.agentdocs.workspace.application.model.FlowDraftContent.markdown(
-                MarkdownReader.readBlocks(markdown, "flow"),
-                frame,
-                prefix,
-            )
-        }
-        return body.get("blocks")?.let(::readBlocks) ?: xyz.robinjoon.agentdocs.workspace.domain.document.FlowRules
-            .initial(frame, prefix)
-    }
+    private fun creationBlocks(body: JsonNode): List<Block> =
+        if (DocumentCreationJson.type(body) == "flow") DocumentCreationJson.flowBlocks(body) else blocksOf(body)
 
     @GetMapping("/api/documents/{id}")
     fun open(

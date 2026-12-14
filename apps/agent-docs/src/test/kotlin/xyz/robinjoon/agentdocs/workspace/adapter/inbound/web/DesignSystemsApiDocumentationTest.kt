@@ -21,8 +21,8 @@ class DesignSystemsApiDocumentationTest : RestDocsWebTest() {
     private val systems = FlowDesignToolsConfig().designSystems()
     private val mvc = restDocsMockMvc(DesignSystemsController(systems), WorkspaceExceptionHandler())
     private val path = "/api/design-systems"
-    private val homelab = "$path?systemId=homelab&version=0.3.0"
-    private val minimal = "$path?systemId=minimal&version=0.2.0"
+    private val homelab = "$path?systemId=homelab&version=0.4.0"
+    private val minimal = "$path?systemId=minimal&version=0.3.0"
 
     @Test
     fun `authenticated callers can discover installed systems and versions without opening a document`() {
@@ -33,9 +33,10 @@ class DesignSystemsApiDocumentationTest : RestDocsWebTest() {
             .andExpect(jsonPath("$.systems[*].id", hasItems("homelab", "minimal")))
             .andExpect(jsonPath("$.default.version").value("0.2.0"))
             .andExpect(jsonPath("$.documentTheme.id").value("homelab"))
-            .andExpect(jsonPath("$.documentTheme.version").value("0.3.0"))
-            .andExpect(jsonPath("$.themes[?(@.systemId == 'homelab')].version", hasItems("0.3.0")))
-            .andExpect(jsonPath("$.themes[?(@.systemId == 'minimal')].version", hasItems("0.2.0")))
+            .andExpect(jsonPath("$.documentTheme.version").value("0.4.0"))
+            .andExpect(jsonPath("$.themes[?(@.systemId == 'homelab')].version", hasItems("0.4.0")))
+            .andExpect(jsonPath("$.themes[?(@.systemId == 'minimal')].version", hasItems("0.3.0")))
+            .andExpect(jsonPath("$.themes.length()").value(2))
             .andExpect(jsonPath("$.themes[?(@.systemId == 'homelab' && @.version == '0.2.0')]").isEmpty)
             .andExpect(jsonPath("$.themes[?(@.systemId == 'minimal' && @.version == '0.1.0')]").isEmpty)
             .andDo(
@@ -43,7 +44,7 @@ class DesignSystemsApiDocumentationTest : RestDocsWebTest() {
                     "design-systems",
                     responseFields(
                         subsectionWithPath("default").description("앱 화면에서 쓰는 기본 디자인 시스템의 id와 version"),
-                        subsectionWithPath("documentTheme").description("웹에서 새 v4 문서를 만들 때 적용하는 테마의 id와 version"),
+                        subsectionWithPath("documentTheme").description("본문 없이 화면 흐름을 만들 때 적용하는 테마의 id와 version"),
                         subsectionWithPath("themes").description("문서 테마로 지정할 수 있는 systemId, version, 표시명(label)"),
                         subsectionWithPath("systems").description("이전 버전을 포함한 전체 설치 목록. id, version, label, name, 배포 명세 해시(sha256)"),
                     ),
@@ -76,6 +77,17 @@ class DesignSystemsApiDocumentationTest : RestDocsWebTest() {
 
         val first = catalog(homelab)
         val second = catalog(minimal)
+        assertThat(first.path("primitives")).isEqualTo(second.path("primitives"))
+        assertThat(first.path("primitives").size()).isEqualTo(10)
+        assertThat(
+            first
+                .path("primitives")
+                .path("shape")
+                .path("shapes")
+                .size(),
+        ).isEqualTo(6)
+        assertThat(first.path("sizing")).isEqualTo(second.path("sizing"))
+        assertThat(first.path("sizing").toString()).isEqualTo("""["hug","fill","fixed","percent"]""")
         assertThat(first.path("components").size()).isEqualTo(11)
         assertThat(first.path("elements").size()).isEqualTo(16)
         assertThat(first.path("components")).isEqualTo(second.path("components"))
@@ -88,7 +100,7 @@ class DesignSystemsApiDocumentationTest : RestDocsWebTest() {
             .perform(get("$homelab&component=wa-button").principal(WebFixtures.agent))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.systemId").value("homelab"))
-            .andExpect(jsonPath("$.version").value("0.3.0"))
+            .andExpect(jsonPath("$.version").value("0.4.0"))
             .andExpect(jsonPath("$.themeContract").value(1))
             .andExpect(jsonPath("$.elements").doesNotExist())
             .andExpect(jsonPath("$.components.wa-input").doesNotExist())
@@ -111,6 +123,8 @@ class DesignSystemsApiDocumentationTest : RestDocsWebTest() {
                         fieldWithPath("name").description("디자인 시스템 이름"),
                         fieldWithPath("themeContract").optional().description("문서 테마를 지원하는 버전에는 공통 명세 번호 1을 반환한다"),
                         subsectionWithPath("elements").type(JsonFieldType.OBJECT).optional().description("문서 테마 전체를 조회할 때 지원하는 화면 요소 명세"),
+                        subsectionWithPath("primitives").type(JsonFieldType.OBJECT).optional().description("노드 종류별 이름과 shape의 허용 도형"),
+                        subsectionWithPath("sizing").type(JsonFieldType.ARRAY).optional().description("축별 크기 모드"),
                         subsectionWithPath("components").description("부품 키별 한글 표시명, 허용한 내용(content), 속성 형식과 선택지(props)"),
                     ),
                 ),

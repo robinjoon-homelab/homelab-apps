@@ -28,6 +28,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDescription
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowElement
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowPlacement
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowRules
+import xyz.robinjoon.agentdocs.workspace.domain.document.LegacyFlowUpgrade
 import xyz.robinjoon.agentdocs.workspace.domain.document.edit.EditOperation
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
 import xyz.robinjoon.agentdocs.workspace.domain.thread.Anchor
@@ -46,11 +47,14 @@ class FlowToolsTest {
         val recorder = mockk<EditStatisticsRecorder>(relaxed = true)
         every { documents.create(any(), WebFixtures.space.slug, any()) } answers {
             val draft = thirdArg<DocumentDraft>()
+            val converted = LegacyFlowUpgrade.convert(draft.blocks, newDocument = true)
+            val theme = mapOf("systemId" to "homelab", "version" to "0.4.0")
+            val settings = converted.first().withFields(converted.first().fields + ("theme" to theme))
             val document =
                 Document.create(
                     WebFixtures.documentId,
                     DocumentHeader(WebFixtures.spaceId, draft.path, draft.title, draft.properties, draft.type),
-                    draft.blocks,
+                    listOf(settings) + converted.drop(1),
                     WebFixtures.at,
                 )
             DocumentWrite(document, 1, document.blocks.map { it.id }, false, false)
@@ -68,6 +72,14 @@ class FlowToolsTest {
         assertThat(result.data?.get("type")).isEqualTo("flow")
         assertThat(result.data?.get("warnings")).isEqualTo(emptyList<Any>())
         assertThat(requireNotNull(result.data?.get("blocks")) as List<*>).hasSize(2)
+    }
+
+    @Test
+    fun `flow creation refuses simultaneous native blocks and markdown`() {
+        val tool = DocsCreateTool(mockk(), mockk(relaxed = true), mockk())
+        val input = """{"space":"agent-docs","path":"flow","title":"Flow","type":"flow","blocks":[],"markdown":"ignored"}"""
+        val args = Arguments(JsonMapper.builder().build().readTree(input))
+        assertThatThrownBy { tool.call(args, WebFixtures.webContext) }.hasMessage("provide either blocks or markdown")
     }
 
     @Test

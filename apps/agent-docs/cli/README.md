@@ -60,16 +60,16 @@ import-folder는 폴더 파일들을 상대 경로와 함께 서버 가져오기
 
 ## v4 화면에 디자인 시스템 부품 넣기
 
-인증 후 문서 ID 없이 `themes`를 조회한다. 웹에서 새 v4 문서를 만들면 `documentTheme`의 기본값인 `homelab@0.3.0`을 쓴다. 앱 자체의 기본값은 `default`다. 이전 버전을 포함한 설치 목록은 `systems`에서 찾는다.
+인증 후 문서 ID 없이 `themes`를 조회한다. 웹·CLI·MCP에서 화면 흐름을 본문 없이 만들면 `documentTheme`의 기본값인 `homelab@0.4.0`을 쓴다. 앱 자체의 기본값은 `default`다. 이전 버전을 포함한 설치 목록은 `systems`에서 찾는다.
 
 ```sh
 adocs design-systems --json
-adocs design-systems --system-id homelab --version 0.3.0 --json
-adocs design-systems --system-id minimal --version 0.2.0 --json
-adocs design-systems --system-id minimal --version 0.2.0 --component wa-button --json
+adocs design-systems --system-id homelab --version 0.4.0 --json
+adocs design-systems --system-id minimal --version 0.3.0 --json
+adocs design-systems --system-id minimal --version 0.3.0 --component wa-button --json
 ```
 
-MCP에서는 읽기 전용 `design_systems`에 `{}`를 보낸 뒤 `{"systemId":"minimal","version":"0.2.0"}`처럼 조회한다. 두 테마는 같은 `components` 11종과 `elements` 16종을 지원한다. `component`를 지정하면 그 부품 명세만 받는다.
+MCP에서는 읽기 전용 `design_systems`에 `{}`를 보낸 뒤 `{"systemId":"minimal","version":"0.3.0"}`처럼 조회한다. 두 테마는 같은 `components` 11종, `elements` 16종, `primitives` 10종과 `sizing` 4종을 지원한다. `component`를 지정하면 그 부품 명세만 받는다.
 
 `adocs pull DOCUMENT_UUID document.md`로 받은 첫 `flow-design` 코드 블록에서 `kind`가 `settings`인 객체의 `theme`만 바꾼다. `themes`에서 고른 항목의 `systemId`와 `version`만 한 번 지정한다. 화면마다 부품을 고치지 않아도 문서 전체에 적용된다.
 
@@ -81,11 +81,11 @@ MCP에서는 읽기 전용 `design_systems`에 `{}`를 보낸 뒤 `{"systemId":"
   "frame": "phone",
   "idPrefix": "M",
   "nextScreen": 2,
-  "theme": { "systemId": "minimal", "version": "0.2.0" }
+  "theme": { "systemId": "minimal", "version": "0.3.0" }
 }
 ```
 
-새 부품은 화면의 `box.library`에 `components`의 키와 선택한 속성·문구를 기록한다. 기존 상자를 편집할 때는 ID와 배치를 유지한다. `elements`는 제목·입력칸 등 화면 요소의 명세다. 해당 키를 `library.component`로 쓰지 않는다.
+버튼·입력칸은 등록된 부품이나 화면 요소로 넣고 도형이나 상자로 흉내 내지 않는다. 새 부품은 화면의 `box.library`에 `components`의 키와 선택한 속성·문구를 기록한다. 기존 상자를 편집할 때는 ID와 배치를 유지한다. `elements`는 제목·입력칸 등 화면 요소의 명세다. 해당 키를 `library.component`로 쓰지 않는다.
 
 ```json
 {
@@ -110,15 +110,17 @@ MCP에서는 읽기 전용 `design_systems`에 `{}`를 보낸 뒤 `{"systemId":"
 ```sh
 adocs open DOCUMENT_UUID --json | jq -e '
   .blocks[0] | select(.design.kind == "settings" and .design.modelVersion == 4)
-  | .design.theme = {systemId:"homelab",version:"0.3.0"}
+  | .design.theme = {systemId:"homelab",version:"0.4.0"}
   | {operations:[{op:"replace",blockId:.id,ifHash:.hash,
       markdown:("```flow-design\n" + (.design | tojson) + "\n```")}]}
 ' > edits.json && adocs edit DOCUMENT_UUID --body edits.json --json
 ```
 
-테마가 없는 기존 v4 문서는 원래 모양과 부품별 버전을 유지한다. 테마를 지정하면 기존 부품에 저장된 버전보다 문서 테마가 우선한다. 개별 버전이 없는 부품이 남아 있으면 테마를 해제할 수 없다.
+기존 문서·리비전은 저장된 형식과 테마로 읽는다. 본문을 처음 고치면 구형 입력은 v4로 바뀌고 무테마 문서는 기본 테마, 이전 테마는 같은 계열의 지원 버전으로 저장된다. 기존 개별 버전이 있는 부품은 두 카탈로그를 모두 만족해야 한다. 저장 후 다음 수정에는 새 해시를 쓴다.
 
-`adocs create`나 `docs_create`에서 `type: flow`만 지정하고 본문을 생략하면 기존 16종 형식으로 만든다. v4로 만들려면 `markdown`에 설정과 화면의 `flow-design` 코드 블록을 순서대로 적는다. 기존 16종 문서를 `flow-upgrade`로 전환해도 테마는 자동 지정되지 않는다.
+`adocs create --space SLUG --body flow.json --json`의 `flow.json`에 `{"path":"example","title":"새 화면","type":"flow"}`를 넣으면 테마가 있는 설정과 빈 화면 한 개만 생긴다. 직접 작성할 때는 `blocks` 또는 `markdown` 중 하나를 쓰고 첫 설정에 `theme`을 넣는다.
+
+노드 `kind`는 `primitives`에서 고른다. `shape`의 `geometry.kind`는 `rect`, `ellipse`, `arc`, `line`, `polygon`, `star` 중 하나다. `size.x`와 `size.y`에는 각각 `{"mode":"hug"}`, `{"mode":"fill"}`, `{"mode":"fixed","px":128}`, `{"mode":"percent","percent":50}`처럼 쓴다.
 
 ## 검증
 

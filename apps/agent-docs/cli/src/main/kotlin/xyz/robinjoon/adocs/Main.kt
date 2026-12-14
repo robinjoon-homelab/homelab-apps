@@ -58,8 +58,10 @@ private fun help(): String =
     login | logout | pull DOCUMENT FILE | push FILE | upload FILE [--space SLUG] [--opId KEY]
     ${CommandRegistry.routes.keys.joinToString(" | ")}
     design-systems [--system-id ID --version VERSION [--component NAME]]
-    Choose a v4 document theme from themes. Set settings.theme = {systemId, version} once.
-    This overrides older component pins. Use box.library = {component, props?, text?}.
+    create --space SLUG --body FILE with type flow and no blocks or markdown creates v4 with documentTheme.
+    Choose settings.theme = {systemId, version} from themes for all screens. Check components, elements,
+    primitives and sizing before writing. Use box.library for controls such as wa-button. Do not draw substitutes.
+    The first body edit upgrades old flows and validates the whole candidate. Read the returned hashes before editing again.
     import-folder DIRECTORY --tool TOOL [--space SLUG]
     REST actions: --body JSON_FILE, --query 'key=value&key=value', --space SLUG.
     api METHOD /api/PATH [--body JSON_FILE] exposes additional server actions.

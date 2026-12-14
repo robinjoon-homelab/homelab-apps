@@ -38,7 +38,11 @@ class FlowUpgradeServiceTest {
 
     @Test
     fun `upgrade publishes a confirmed revision and retry preserves subsequent writes`() {
-        val expected = LegacyFlowUpgrade.convert(old.blocks)
+        val converted = LegacyFlowUpgrade.convert(old.blocks)
+        val theme = mapOf("systemId" to "homelab", "version" to "0.4.0")
+        val settings = converted.first().withFields(converted.first().fields + ("theme" to theme))
+        val expected = listOf(settings) + converted.drop(1)
+        every { validator.writingTheme(null) } returns theme
         every { documents.findByIdForUpdate(documentId) } returns old
         every { documents.pending(documentId) } returns null
         every { validator.validate(FlowDesignBlock.documentJson(documentId, expected), null) } returns emptyList()

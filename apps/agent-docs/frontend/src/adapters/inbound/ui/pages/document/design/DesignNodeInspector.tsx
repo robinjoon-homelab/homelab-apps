@@ -41,6 +41,8 @@ import type { DesignMutation } from './useDesignEditHistory';
 import { sameGeometry, writeLayerRect } from '../../../../../../domain/flow/editCanvasGeometry';
 import { designTheme } from '../../../../../../domain/flow/editDesignTheme';
 import { resolveThemedScene } from './resolveThemedScene';
+import { designEditingCatalog, resolveDesignPreview } from './designSystemCatalog';
+import { libraryLayout } from './DesignLibraryPreview';
 import type { Rect } from '../../../../../../domain/flow/flow';
 
 export function DesignNodeInspector({
@@ -118,6 +120,12 @@ export function DesignNodeInspector({
     style = object(view.style),
     overflow = style?.overflow;
   const parent = lookupRow(rows, row.parent);
+  const parentNode = parent?.occurrence.node;
+  const parentLayout = object(parentNode?.layout);
+  const parentPart = resolveDesignPreview(parentNode?.library, theme);
+  const parentMode = stringValue(
+    (parentPart && libraryLayout(parentPart, parentLayout ?? {}))?.mode ?? parentLayout?.mode,
+  );
   const siblings = parent ? rows.filter((r) => r.parent && sameAddress(r.parent, parent.address)) : [];
   const index = siblings.indexOf(row);
   const reorder = (offset: number) => {
@@ -163,7 +171,7 @@ export function DesignNodeInspector({
           rect: measuredRect,
           parent: measuredRect.parent ?? { width: 0, height: 0 },
           contentInset: measuredRect.contentInset,
-          parentMode: stringValue(object(parent?.occurrence.node.layout)?.mode),
+          parentMode,
         },
         { ...measuredRect, [key]: value },
       );
@@ -337,6 +345,8 @@ export function DesignNodeInspector({
         )}
         <DesignInspectorGeometry
           geometry={geometry}
+          sizing={designEditingCatalog(theme).sizing}
+          parentMode={parentMode}
           measuredRect={measuredRect}
           canResizeMeasured={canResizeMeasured}
           sourceMismatch={sourceMismatch}

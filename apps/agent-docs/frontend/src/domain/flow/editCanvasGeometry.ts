@@ -17,6 +17,45 @@ export type PlacedLayer = {
   contentInset?: { x: number; y: number };
   parentMode?: string;
 };
+export type SizingAxis = 'x' | 'y';
+export type SizingMode = 'hug' | 'fill' | 'fixed' | 'percent';
+
+export function sizeAxisChanges(
+  node: DesignObject,
+  axis: SizingAxis,
+  mode: SizingMode,
+  options: { value?: number; parentMode?: string },
+): [string, DesignJson][] {
+  const old = object(object(node.size)?.[axis]);
+  const size: DesignObject = {
+    mode,
+    ...(mode === 'fixed' ? { px: options.value ?? 100 } : {}),
+    ...(mode === 'percent' ? { percent: options.value ?? 100 } : {}),
+    ...(old?.min !== undefined ? { min: old.min } : {}),
+    ...(old?.max !== undefined ? { max: old.max } : {}),
+  };
+  const fields: [string, DesignJson][] = [['size.' + axis, size]];
+  const position = object(node.position);
+  const anchor = object(position?.[axis]);
+  // Opposing edges and proportional anchors determine the extent before size does.
+  if (position?.mode === 'absolute' && anchor) {
+    const scale = object(anchor.scale);
+    if (typeof scale?.start === 'number' && typeof scale.parentExtent === 'number' && scale.parentExtent > 0)
+      fields.push(['position.' + axis, { start: { percent: (100 * scale.start) / scale.parentExtent } }]);
+    if (anchor.start !== undefined && anchor.end !== undefined && mode !== 'fill')
+      fields.push(['position.' + axis, { start: anchor.start }]);
+  }
+  const flex = object(node.flexItem);
+  if (position?.mode !== 'absolute' && options.parentMode === (axis === 'x' ? 'row' : 'column') && flex) {
+    const grow = mode === 'fill' ? 1 : 0;
+    const basis = mode === 'fill' ? 0 : 'auto';
+    if (flex.grow !== grow) fields.push(['flexItem.grow', grow]);
+    if (flex.basis !== basis) fields.push(['flexItem.basis', basis]);
+    if (flex.shrink !== 0) fields.push(['flexItem.shrink', 0]);
+  }
+  return fields;
+}
+
 export function positionMovable(node: DesignObject): boolean {
   const p = object(node.position);
   return (

@@ -22,6 +22,7 @@ import xyz.robinjoon.agentdocs.workspace.application.port.input.SpaceUseCase
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentHeader
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowRules
+import xyz.robinjoon.agentdocs.workspace.domain.document.LegacyFlowUpgrade
 
 class FlowApiDocumentationTest : RestDocsWebTest() {
     private val documents = mockk<DocumentUseCase>()
@@ -42,7 +43,7 @@ class FlowApiDocumentationTest : RestDocsWebTest() {
         val input =
             """
             {"path":"version-four","title":"메모 화면","type":"flow","blocks":[
-              {"id":"outerconfig","type":"flowDesign","design":{"kind":"settings","id":"config","modelVersion":4,"frame":"phone","idPrefix":"M","nextScreen":2,"theme":{"systemId":"minimal","version":"0.2.0"}}},
+              {"id":"outerconfig","type":"flowDesign","design":{"kind":"settings","id":"config","modelVersion":4,"frame":"phone","idPrefix":"M","nextScreen":2,"theme":{"systemId":"minimal","version":"0.3.0"}}},
               {"id":"outerscreen","type":"flowDesign","design":{"kind":"screen","id":"memo","code":"M-01","name":"메모","root":{"id":"root","kind":"box","layout":{"mode":"column"},"children":[]}}}]}
             """.trimIndent()
         mvc
@@ -53,7 +54,7 @@ class FlowApiDocumentationTest : RestDocsWebTest() {
                     .content(input),
             ).andExpect(status().isCreated)
             .andExpect(jsonPath("$.blocks[0].design.theme.systemId").value("minimal"))
-            .andExpect(jsonPath("$.blocks[0].design.theme.version").value("0.2.0"))
+            .andExpect(jsonPath("$.blocks[0].design.theme.version").value("0.3.0"))
             .andExpect(jsonPath("$.blocks[1].id").value("outerscreen"))
             .andExpect(jsonPath("$.blocks[1].design.id").value("memo"))
             .andExpect(jsonPath("$.blocks[1].hash").isString)
@@ -77,11 +78,14 @@ class FlowApiDocumentationTest : RestDocsWebTest() {
     fun `create a flow with the default screen and an empty prefix`() {
         every { documents.create(any(), WebFixtures.space.slug, any()) } answers {
             val draft = thirdArg<DocumentDraft>()
+            val blocks = LegacyFlowUpgrade.convert(draft.blocks, newDocument = true)
+            val theme = mapOf("systemId" to "homelab", "version" to "0.4.0")
+            val settings = blocks.first().withFields(blocks.first().fields + ("theme" to theme))
             val doc =
                 Document.create(
                     WebFixtures.documentId,
                     DocumentHeader(WebFixtures.spaceId, draft.path, draft.title, draft.properties, draft.type),
-                    draft.blocks,
+                    listOf(settings) + blocks.drop(1),
                     WebFixtures.at,
                 )
             DocumentWrite(doc, 1, doc.blocks.map { it.id }, false, false)
@@ -97,9 +101,12 @@ class FlowApiDocumentationTest : RestDocsWebTest() {
                     .content("""{"path":"flow","title":"화면 흐름","type":"flow","frame":"phone","idPrefix":""}"""),
             ).andExpect(status().isCreated)
             .andExpect(jsonPath("$.type").value("flow"))
-            .andExpect(jsonPath("$.blocks[0].type").value("flowSettings"))
-            .andExpect(jsonPath("$.blocks[0].idPrefix").value(""))
-            .andExpect(jsonPath("$.blocks[1].screenId").value("S-01"))
+            .andExpect(jsonPath("$.blocks.length()").value(2))
+            .andExpect(jsonPath("$.blocks[0].type").value("flowDesign"))
+            .andExpect(jsonPath("$.blocks[0].design.modelVersion").value(4))
+            .andExpect(jsonPath("$.blocks[0].design.theme.version").value("0.4.0"))
+            .andExpect(jsonPath("$.blocks[0].design.idPrefix").value(""))
+            .andExpect(jsonPath("$.blocks[1].design.code").value("S-01"))
             .andDo(
                 documented(
                     "flow-documents-create",
@@ -112,7 +119,7 @@ class FlowApiDocumentationTest : RestDocsWebTest() {
                     ),
                     relaxedResponseFields(
                         fieldWithPath("type").description("flow"),
-                        subsectionWithPath("blocks").description("flowSettings 하나, flowScreen과 그 화면의 flowElement 순서"),
+                        subsectionWithPath("blocks").description("문서 테마를 지정한 v4 settings와 빈 screen"),
                     ),
                 ),
             )

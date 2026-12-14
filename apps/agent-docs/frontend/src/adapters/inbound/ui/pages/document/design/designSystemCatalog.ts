@@ -1,4 +1,9 @@
-import type { DesignJson, DesignObject } from '../../../../../../domain/document/designBlock';
+import type {
+  DesignJson,
+  DesignObject,
+  FlowDesignBlock,
+} from '../../../../../../domain/document/designBlock';
+import { designTheme, editDesignTheme } from '../../../../../../domain/flow/editDesignTheme';
 import { asObject, asText, isDesignObject } from '../../../../../../domain/flow/designValue';
 
 export type DesignSystemProp =
@@ -16,9 +21,17 @@ export type DesignSystem = {
   name: string;
   label: string;
   components: Record<string, DesignSystemComponent>;
+  elements: Record<string, { label: string }>;
+  primitives?: Record<string, { label: string; shapes?: readonly string[] }>;
+  sizing?: readonly string[];
 };
+export type DesignEditingCatalog = DesignSystem & Required<Pick<DesignSystem, 'primitives' | 'sizing'>>;
 
-// Read only data eagerly. Never import a preview's custom elements into the editor's registry.
+// flow.js has no custom element registrations. The UI bundle stays inside the isolated preview.
+type PrimitiveRuntime = {
+  createPrimitiveLayer(kind: string, inputs: DesignObject): HTMLElement;
+};
+const runtimes = import.meta.glob<PrimitiveRuntime>('@design-systems/*/*/flow.js', { eager: true });
 const catalogs = import.meta.glob<DesignSystem>('@design-systems/*/*/catalog.json', {
   eager: true,
   import: 'default',
@@ -68,23 +81,50 @@ function systemTokens(system: DesignSystem) {
   return values;
 }
 
-export const designThemes: readonly DesignSystem[] = designSystems.filter((s) => s.themeContract === 1);
+// Historical revisions must still render their exact version, including pre-catalog themes.
+export const designThemes = designSystems.filter(
+  (s): s is DesignEditingCatalog => s.themeContract === 1 && !!s.primitives && !!s.sizing,
+);
 export const originalDesignThemeTokens: readonly DesignObject[] = designSystems
   .filter((s) => s.themeContract === undefined)
   .map(systemTokens);
 
 export function findDesignTheme(theme: DesignJson | undefined) {
   if (!isDesignObject(theme) || Object.keys(theme).length !== 2) return;
-  return designThemes.find((s) => s.systemId === theme.systemId && s.version === theme.version);
+  const system = findDesignSystem(theme);
+  return system?.themeContract === 1 ? system : undefined;
 }
 
 export const defaultDesignTheme = {
   systemId: registry.documentTheme.id,
   version: registry.documentTheme.version,
 };
-const defaultCatalog = findDesignTheme(defaultDesignTheme);
+const defaultCatalog = designThemes.find(
+  (s) => s.systemId === defaultDesignTheme.systemId && s.version === defaultDesignTheme.version,
+);
 if (!defaultCatalog) throw Error('등록된 기본 문서 테마를 찾을 수 없습니다.');
 export const designThemeComponents = defaultCatalog.components;
+
+export function designEditingCatalog(theme?: DesignJson): DesignEditingCatalog {
+  const previous = findDesignTheme(theme === undefined ? defaultDesignTheme : theme);
+  const compatible = designThemes.filter((s) => s.systemId === previous?.systemId);
+  const catalog =
+    compatible.find((s) => s === previous) ??
+    compatible.sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true }))[0];
+  if (!catalog) throw Error('편집할 수 있는 문서 테마를 찾을 수 없습니다.');
+  return catalog;
+}
+
+export function withEditingTheme(blocks: readonly FlowDesignBlock[]) {
+  const theme = designTheme(blocks);
+  const catalog = designEditingCatalog(theme);
+  return findDesignTheme(theme) === catalog ? blocks : editDesignTheme(blocks, catalog);
+}
+
+export function primitiveRuntime(theme?: DesignJson) {
+  const system = findDesignTheme(theme);
+  if (system?.primitives) return runtimes[`${systemDirectory(system)}/flow.js`];
+}
 
 export function resolveDesignThemeTokens(theme?: DesignJson) {
   const system = findDesignTheme(theme);
@@ -144,7 +184,7 @@ export function resolveDesignPreview(
   const component = asText(library.component);
   if (!system || !component || (library.props !== undefined && !isDesignObject(library.props))) return;
   const props = asObject(library.props);
-  // Removing a document theme must restore every pinned component without rewriting the layer.
+  // Legacy pins must remain valid when reading the same layer in earlier revisions.
   if (pinned && pinned !== system && !validComponent(pinned, component, props, library.text)) return;
   const spec = validComponent(system, component, props, library.text);
   if (!spec) return;

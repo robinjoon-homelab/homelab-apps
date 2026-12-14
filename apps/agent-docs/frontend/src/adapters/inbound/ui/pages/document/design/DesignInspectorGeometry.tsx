@@ -1,7 +1,12 @@
 import { useId, useState } from 'react';
 import type { DesignJson, DesignObject } from '../../../../../../domain/document/designBlock';
 import type { Rect } from '../../../../../../domain/flow/flow';
-import type { PlacedLayer } from '../../../../../../domain/flow/editCanvasGeometry';
+import {
+  sizeAxisChanges,
+  type PlacedLayer,
+  type SizingAxis,
+  type SizingMode,
+} from '../../../../../../domain/flow/editCanvasGeometry';
 import { object } from '../../../../../../domain/flow/editDesign';
 
 type Patch = (fields: readonly (readonly [string, DesignJson])[]) => string | null;
@@ -69,8 +74,92 @@ function mutableAnchor(value: DesignJson, parentSpan: number | undefined) {
     (typeof object(value)?.percent === 'number' && parentSpan !== undefined && parentSpan > 0)
   );
 }
+const modeNames: Record<SizingMode, string> = {
+  hug: '내용에 맞춤',
+  fill: '영역 채우기',
+  fixed: '고정 (px)',
+  percent: '부모 비율 (%)',
+};
+function SizeControl({
+  axis,
+  geometry,
+  sizing,
+  measured,
+  parentMode,
+  write,
+}: {
+  axis: SizingAxis;
+  geometry: DesignObject;
+  sizing: readonly string[];
+  measured?: MeasuredDesignRect;
+  parentMode?: string;
+  write: Patch;
+}) {
+  const label = axis === 'x' ? '가로' : '세로';
+  const size = object(object(geometry.size)?.[axis]);
+  const position = object(geometry.position);
+  const anchors = position?.mode === 'absolute' ? object(position[axis]) : undefined;
+  const scale = object(anchors?.scale);
+  const stretched = anchors?.start !== undefined && anchors.end !== undefined;
+  const mode = stretched ? 'fill' : scale ? 'percent' : typeof size?.mode === 'string' ? size.mode : '';
+  const span = axis === 'x' ? measured?.parent?.width : measured?.parent?.height;
+  const extent = axis === 'x' ? measured?.w : measured?.h;
+  const px =
+    extent === undefined ? numeric(size?.px) : Math.max(0, extent - (measured?.contentInset?.[axis] ?? 0));
+  const percent =
+    scale && typeof scale.extent === 'number' && typeof scale.parentExtent === 'number'
+      ? (100 * scale.extent) / scale.parentExtent
+      : numeric(size?.percent);
+  const locked = geometry.locked === true;
+  function setMode(next: SizingMode, value?: number) {
+    const ratio = px !== undefined && span ? (100 * px) / span : undefined;
+    const initial = next === 'percent' ? ratio : px;
+    return write(
+      sizeAxisChanges(geometry, axis, next, {
+        parentMode,
+        value: value ?? (initial === undefined ? undefined : Math.round(initial * 10000) / 10000),
+      }),
+    );
+  }
+  return (
+    <div className="design-axis-size">
+      <label>
+        {label} 크기 방식
+        <select
+          disabled={locked}
+          value={mode}
+          onChange={(event) => setMode(event.target.value as SizingMode)}
+        >
+          {!mode && (
+            <option value="" disabled>
+              자동
+            </option>
+          )}
+          {sizing
+            .filter((item): item is SizingMode => Object.hasOwn(modeNames, item))
+            .map((item) => (
+              <option key={item} value={item}>
+                {modeNames[item]}
+              </option>
+            ))}
+        </select>
+      </label>
+      {mode === 'percent' && (
+        <NumericField
+          label={label + ' 비율 (%)'}
+          value={percent}
+          reason="위치 잠금"
+          onCommit={locked ? undefined : (n) => setMode('percent', Math.max(0, n))}
+        />
+      )}
+    </div>
+  );
+}
+
 export function DesignInspectorGeometry({
   geometry,
+  sizing,
+  parentMode,
   frame,
   write,
   onLayer,
@@ -81,6 +170,8 @@ export function DesignInspectorGeometry({
   sourceMismatch,
 }: {
   geometry: DesignObject;
+  sizing: readonly string[];
+  parentMode?: string;
   frame?: { width: number; height: number };
   write: Patch;
   onLayer?: (front: boolean) => void;
@@ -116,11 +207,11 @@ export function DesignInspectorGeometry({
     let onCommit: ((n: number) => string | null) | undefined;
     if (!locked && !sourceMismatch) {
       if (measuredRect && canResizeMeasured && canWriteMeasured)
-        onCommit = (n) => onRectChange(key, dimension ? Math.max(16, n) : n);
+        onCommit = (n) => onRectChange(key, dimension ? Math.max(0, n) : n);
       else if (!measuredRect && (dimension ? fixed : direct) !== undefined)
         onCommit = (n) =>
           dimension
-            ? write([['size.' + axis + '.px', Math.max(rectActions ? 16 : 0, n)]])
+            ? write([['size.' + axis + '.px', Math.max(0, n)]])
             : write([['position.' + axis + '.start', n]]);
     }
     const reason = locked
@@ -174,6 +265,19 @@ export function DesignInspectorGeometry({
       <div className="flow-geometry">
         {axisFields.map((f) => (
           <NumericField key={f.key} label={f.label} value={f.value} onCommit={f.onCommit} reason={f.reason} />
+        ))}
+      </div>
+      <div className="design-size-controls">
+        {(['x', 'y'] as const).map((axis) => (
+          <SizeControl
+            key={axis}
+            axis={axis}
+            geometry={geometry}
+            sizing={sizing}
+            measured={sourceMismatch ? undefined : measuredRect}
+            parentMode={parentMode}
+            write={write}
+          />
         ))}
       </div>
       {!absolute && <small id={hint}>X와 Y는 자동 배치가 정한 읽기 전용 좌표입니다.</small>}

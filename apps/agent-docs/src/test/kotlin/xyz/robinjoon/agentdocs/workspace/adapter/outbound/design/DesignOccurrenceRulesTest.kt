@@ -24,6 +24,7 @@ class DesignOccurrenceRulesTest {
         mapper.readTree(
             """
             {"id":"doc","blocks":[
+              {"id":"settings","kind":"settings","theme":{"systemId":"homelab","version":"0.4.0"}},
               {"id":"Card","kind":"component","props":[
                 {"id":"title","type":"text"},{"id":"gap","type":"number","initial":8},{"id":"picture","type":"asset"},
                 {"id":"show","type":"boolean"},{"id":"footer","type":"slot"},

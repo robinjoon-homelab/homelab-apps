@@ -15,6 +15,22 @@ function gatewayReturning(status: number, body: unknown): HttpDocumentGateway {
 }
 
 describe('HttpDocumentGateway', () => {
+  it('reads a versioned flow projection without a write or fabricated block hashes', async () => {
+    const settings = {
+      id: 'config01',
+      type: 'flowDesign',
+      design: { kind: 'settings', modelVersion: 4, id: 'settings' },
+    };
+    const fetch = (path: string, init?: RequestInit) =>
+      Promise.resolve(
+        path === '/api/documents/flow/flow-design/preview' && (init?.method ?? 'GET') === 'GET'
+          ? Response.json({ version: 7, blocks: [{ ...settings, hash: 'a1b2c3d4' }] })
+          : new Response(null, { status: 400 }),
+      );
+    const gateway = new HttpDocumentGateway(new HttpClient({ fetch, cookies: () => '' }));
+    expect(await gateway.previewFlow('flow')).toEqual({ version: 7, blocks: [settings] });
+  });
+
   it('creates a normal document with an automatic path, pinned template and lifecycle', async () => {
     const input = {
       type: 'doc' as const,
@@ -195,7 +211,7 @@ describe('HttpDocumentGateway', () => {
 
   it('returns the stored blocks and distinct version and revision', async () => {
     const warnings = [
-      { blockId: 'a000000000', code: 'useComponent', detail: 'Use the existing card.' },
+      { blockId: 'a000000000', code: 'missingToken', detail: 'accent' },
       { blockId: 'b000000000', code: 'missingDescription' },
     ];
     const result = await gatewayReturning(200, {

@@ -4,6 +4,7 @@ import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.Test
 import org.springframework.http.MediaType
+import org.springframework.restdocs.mockmvc.RestDocumentationRequestBuilders.get
 import org.springframework.restdocs.mockmvc.RestDocumentationRequestBuilders.post
 import org.springframework.restdocs.payload.PayloadDocumentation.fieldWithPath
 import org.springframework.restdocs.payload.PayloadDocumentation.relaxedResponseFields
@@ -12,7 +13,9 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPat
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import xyz.robinjoon.agentdocs.support.web.RestDocsWebTest
 import xyz.robinjoon.agentdocs.support.web.documented
+import xyz.robinjoon.agentdocs.workspace.application.model.DocumentView
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentWrite
+import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentQueryUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentUseCase
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowRules
@@ -20,7 +23,39 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.LegacyFlowUpgrade
 
 class FlowUpgradeApiDocumentationTest : RestDocsWebTest() {
     private val documents = mockk<DocumentUseCase>()
-    private val mvc = restDocsMockMvc(FlowUpgradeController(documents, mockk(relaxed = true)), WorkspaceExceptionHandler())
+    private val queries = mockk<DocumentQueryUseCase>()
+    private val mvc = restDocsMockMvc(FlowUpgradeController(documents, mockk(relaxed = true), queries), WorkspaceExceptionHandler())
+
+    @Test
+    fun `preview projects legacy blocks without writing a version or selecting a theme`() {
+        val source = WebFixtures.document()
+        val blocks = FlowRules.initial("phone", "M")
+        val doc = Document.create(source.id, source.header.copy(type = "flow"), blocks, WebFixtures.at)
+        every { queries.open(any(), doc.id) } returns DocumentView(doc, WebFixtures.space, emptyList())
+        val path = "/api/documents/{id}/flow-design/preview"
+        mvc.perform(get(path, doc.id)).andExpect(status().isUnauthorized)
+        mvc
+            .perform(get(path, doc.id).principal(WebFixtures.owner))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.version").value(doc.version))
+            .andExpect(jsonPath("$.blocks[0].id").value(blocks.first().id.value))
+            .andExpect(jsonPath("$.blocks[0].design.modelVersion").value(4))
+            .andExpect(jsonPath("$.blocks[0].design.theme").doesNotExist())
+            .andExpect(jsonPath("$.blocks[17].id").value(blocks.last().id.value))
+            .andDo(
+                documented(
+                    "flow-design-preview",
+                    relaxedResponseFields(
+                        fieldWithPath("version").description("미리보기를 만든 원본 문서 버전"),
+                        org.springframework.restdocs.payload.PayloadDocumentation
+                            .subsectionWithPath("blocks")
+                            .description("저장하지 않은 v4 블록"),
+                    ),
+                ),
+            )
+        every { queries.open(any(), doc.id) } returns DocumentView(source, WebFixtures.space, emptyList())
+        mvc.perform(get(path, doc.id).principal(WebFixtures.owner)).andExpect(status().isBadRequest)
+    }
 
     @Test
     fun `legacy document upgrade returns fresh version and preserved block ids`() {

@@ -54,6 +54,8 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentProperties
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentStatus
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDesignBlock
+import xyz.robinjoon.agentdocs.workspace.domain.document.FlowRules
+import xyz.robinjoon.agentdocs.workspace.domain.document.FlowScreen
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowWarning
 import xyz.robinjoon.agentdocs.workspace.domain.document.InvalidDocumentException
 import xyz.robinjoon.agentdocs.workspace.domain.document.PathTakenException
@@ -72,6 +74,7 @@ class DocumentServiceTest {
     private val threads = mockk<ThreadRepository>()
     private val activity = mockk<ActivityReporter>()
     private val operations = mockk<OperationStore>()
+    private val active = mapOf("systemId" to "homelab", "version" to "0.4.0")
     private val designs = mockk<FlowDesignValidator>()
     private val service =
         DocumentService(documents, revisions, spaces, threads, WriteJournal(activity, operations, WorkspaceFixtures.clock), designs)
@@ -95,6 +98,47 @@ class DocumentServiceTest {
         every { documents.lockIfFree(documentId) } returns null
 
         assertThat(service.finalizeExpiredEdit(documentId)).isFalse()
+    }
+
+    @Test
+    fun `bodyless flow creation validates just settings and a blank screen in the active theme`() {
+        val path = DocumentPath("flow")
+        val initial = FlowRules.initial("tabletP", "")
+        every { spaces.findBySlug(space.slug) } returns space
+        every { documents.findByPath(spaceId, path) } returns null
+        every { documents.add(any(), any()) } answers { firstArg() }
+        every { designs.writingTheme(null) } returns active
+        every { designs.validate(any(), null) } returns emptyList()
+        val draft = DocumentDraft(path, "화면", DocumentProperties.initial, initial, "flow")
+        val created = service.create(context(ownerAccess), space.slug, draft).document
+        val blocks = created.blocks.filterIsInstance<FlowDesignBlock>()
+        assertThat(created.blocks.map { it.id }).isEqualTo(initial.map { it.id })
+        assertThat(blocks.map { it.kind }).containsExactly("settings", "screen")
+        assertThat(blocks.first().fields["theme"]).isEqualTo(active)
+        assertThat(blocks.first().fields["frame"]).isEqualTo("tabletP")
+        assertThat(blocks.last().fields["code"]).isEqualTo("S-01")
+    }
+
+    @Test
+    fun `a legacy save changes model only on actual input and retains the original block identifiers`() {
+        val initial = FlowRules.initial("phone", "M")
+        val flow = Document.restore(documentId, current.header.copy(type = "flow"), initial, current.lifecycle)
+        every { documents.findByIdForUpdate(documentId) } returns flow
+        every { revisions.find(documentId, 3) } returns null
+        val untouched = service.save(context(ownerAccess), documentId, flow.version, initial)
+        assertThat(untouched.document.blocks).isEqualTo(initial)
+        assertThat(untouched.unchanged).isTrue()
+        every { designs.writingTheme(null) } returns active
+        every { designs.validate(any(), null) } returns emptyList()
+        every { documents.update(any(), any(), false) } answers { firstArg() }
+        val edited = (initial.last() as FlowScreen).copy(name = "변경")
+        val next = service.save(context(ownerAccess), documentId, flow.version, listOf(initial.first(), edited))
+        val blocks = next.document.blocks.filterIsInstance<FlowDesignBlock>()
+        assertThat(blocks.first().id).isEqualTo(initial.first().id)
+        assertThat(blocks.first().fields["theme"]).isEqualTo(active)
+        assertThat(blocks.last().id).isEqualTo(edited.id)
+        assertThat(blocks.last().fields["name"]).isEqualTo("변경")
+        assertThat(flow.blocks).isEqualTo(initial)
     }
 
     @Test
@@ -122,7 +166,7 @@ class DocumentServiceTest {
 
     @ParameterizedTest
     @ValueSource(strings = ["save", "edit", "restore"])
-    fun `design writes preserve existing content with a reuse warning`(operation: String) {
+    fun `first design write upgrades inherited settings and maps reference warnings`(operation: String) {
         val settings = FlowDesignBlock.parse(BlockId("config"), """{"kind":"settings","id":"config","modelVersion":4,"nextScreen":2}""")
         val screen =
             FlowDesignBlock.parse(
@@ -141,7 +185,8 @@ class DocumentServiceTest {
         every { documents.update(any(), any(), false) } answers { firstArg() }
         every { revisions.find(documentId, 1) } returns historical
         every { revisions.find(documentId, 3) } returns null
-        every { designs.validate(any(), any()) } returns listOf(DesignValidationWarning("memo", "repeatedStructure", "memo/a, memo/b"))
+        every { designs.writingTheme(null) } returns active
+        every { designs.validate(any(), any()) } returns listOf(DesignValidationWarning("memo", "missingToken", "accent"))
 
         val written =
             when (operation) {
@@ -160,8 +205,10 @@ class DocumentServiceTest {
             }
 
         assertThat(written.document.version).isEqualTo(4)
-        assertThat(written.document.blocks).isEqualTo(next)
-        assertThat(written.designWarnings).containsExactly(FlowWarning(screen.id, "repeatedStructure", "memo/a, memo/b"))
+        val themed = settings.withFields(settings.fields + ("theme" to active))
+        assertThat(written.document.blocks).containsExactly(themed, nextScreen)
+        assertThat(flow.blocks).isEqualTo(old)
+        assertThat(written.designWarnings).containsExactly(FlowWarning(screen.id, "missingToken", "accent"))
     }
 
     @Test
@@ -175,9 +222,11 @@ class DocumentServiceTest {
         val flow = Document.create(documentId, current.header.copy(type = "flow"), listOf(settings, screen), now)
         val next = listOf(settings, screen.withFields(screen.fields + ("invalid" to true)))
         every { documents.findByIdForUpdate(documentId) } returns flow
+        every { designs.writingTheme(null) } returns active
+        val themed = settings.withFields(settings.fields + ("theme" to active))
         every {
             designs.validate(
-                FlowDesignBlock.documentJson(documentId, next),
+                FlowDesignBlock.documentJson(documentId, listOf(themed, next.last())),
                 FlowDesignBlock.documentJson(documentId, listOf(settings, screen)),
             )
         } throws InvalidDocumentException("invalid design field")

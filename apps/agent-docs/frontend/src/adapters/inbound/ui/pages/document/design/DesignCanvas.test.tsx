@@ -322,3 +322,59 @@ it('retains reading position for selection links but starts a different state at
   ui.rerender(show('changed'));
   expect(viewer()?.scrollTop).toBe(0);
 });
+
+it('projects supplier sizing and paint only on catalog themes while preserving explicit styles', () => {
+  const shape = {
+    kind: 'shape',
+    geometry: { kind: 'ellipse', center: { x: 50, y: 50 }, radii: { x: 50, y: 50 } },
+    size: { x: { mode: 'percent', percent: 55.5 }, y: { mode: 'fixed', px: 42 } },
+  };
+  const renderTheme = (systemId: string, version: string) => (
+    <DesignCanvasView
+      screen="s"
+      assetUrl={() => ''}
+      blocks={[
+        block({ id: 'cfg', kind: 'settings', theme: { systemId, version } }),
+        block({
+          kind: 'screen',
+          id: 's',
+          root: root([
+            { id: 'shape', ...shape },
+            {
+              id: 'line',
+              kind: 'shape',
+              geometry: { kind: 'line', from: { x: 0, y: 1 }, to: { x: 50, y: 1 } },
+              style: { fill: '#123456' },
+            },
+            { id: 'authored', ...shape, style: { fill: '#123456' } },
+            { id: 'box', kind: 'box', layout: { mode: 'column' }, children: [] },
+          ]),
+        }),
+      ]}
+    />
+  );
+  const { container, rerender } = render(renderTheme('homelab', '0.3.0'));
+  const node = (id: string) => container.querySelector<HTMLElement>('[data-design-node="' + id + '"]');
+  const fill = (id: string) => node(id)?.querySelector('path')?.getAttribute('fill');
+  expect(node('shape')?.dataset.shape).toBeUndefined();
+  expect(node('box')?.style.backgroundColor).toBe('');
+  rerender(renderTheme('homelab', '0.4.0'));
+  expect(node('shape')?.dataset).toMatchObject({
+    kind: 'shape',
+    shape: 'ellipse',
+    width: 'percent',
+    height: 'fixed',
+  });
+  expect(node('shape')?.style.getPropertyValue('--hl-primitive-width')).toBe('55.5%');
+  expect(node('shape')?.style.getPropertyValue('--hl-primitive-height')).toBe('42px');
+  expect(fill('shape')).toBe('#006358');
+  expect(node('shape')?.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 100 100');
+  expect(node('shape')?.querySelector('svg')?.getAttribute('preserveAspectRatio')).toBe('none');
+  expect(node('line')?.querySelector('path[stroke="#123456"]')).toBeTruthy();
+  expect(fill('authored')).toBe('#123456');
+  expect(node('box')?.style.borderRadius).toBe('10px');
+  rerender(renderTheme('minimal', '0.3.0'));
+  expect(fill('shape')).toBe('#2445df');
+  expect(fill('authored')).toBe('#123456');
+  expect(node('box')?.style.borderRadius).toBe('4px');
+});

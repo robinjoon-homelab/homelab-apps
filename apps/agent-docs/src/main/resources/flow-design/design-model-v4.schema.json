@@ -9517,6 +9517,7 @@
         "kind",
         "id",
         "modelVersion",
+        "theme",
         "frame",
         "idPrefix",
         "nextScreen"
@@ -10146,7 +10147,7 @@
     },
     "DocumentTheme": {
       "type": "object",
-      "description": "An installed design system supporting themeContract 1. Applies to every library component in this document.",
+      "description": "Select an installed themeContract 1 release with a primitive catalog and sizing modes for every screen and state.",
       "properties": {
         "systemId": {
           "$ref": "#/$defs/Id"
@@ -10163,7 +10164,7 @@
     },
     "LibraryComponent": {
       "type": "object",
-      "description": "The document theme controls presentation. A pinned component and all edits must remain valid in its original catalog too. Without a theme, both systemId and version are required. Only text components accept text. Only containers accept nonempty box children.",
+      "description": "The document theme controls presentation. A pinned component and all edits must also be valid in its original catalog. Only text components accept text. Only containers accept nonempty box children.",
       "properties": {
         "systemId": {
           "$ref": "#/$defs/Id"

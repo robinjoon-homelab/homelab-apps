@@ -11,7 +11,7 @@ import type {
 } from '../../../../application/document/ports/DocumentGateway';
 import { StaleDocumentError } from '../../../../application/document/ports/DocumentGateway';
 import { PathTakenError } from '../../../../application/shared/ports/errors';
-import type { Block } from '../../../../domain/document/block';
+import { withoutHash, type Block } from '../../../../domain/document/block';
 import type {
   AgentDocument,
   BlockChange,
@@ -237,6 +237,14 @@ export class HttpDocumentGateway implements DocumentGateway {
 
   async get(documentId: string): Promise<AgentDocument> {
     return toDocument(await this.http.get(`/api/documents/${segment(documentId)}`));
+  }
+
+  async previewFlow(documentId: string) {
+    const result = obj(
+      await this.http.get(`/api/documents/${segment(documentId)}/flow-design/preview`),
+      'flow preview',
+    );
+    return { version: num(result, 'version'), blocks: list(result.blocks, toStoredBlock).map(withoutHash) };
   }
 
   async upgradeFlow(documentId: string, baseVersion: number, opId: string): Promise<void> {

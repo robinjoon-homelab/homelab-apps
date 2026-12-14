@@ -158,3 +158,64 @@ it('edits the measured position without replacing a trailing percentage anchor w
     end: { percent: 10 },
   });
 });
+
+it('keeps min and max while switching the selected state through all sizing modes', () => {
+  render(<GeometryEditor />);
+  const select = screen.getByRole<HTMLSelectElement>('combobox', { name: '가로 크기 방식' });
+  const mode = (value: string) => fireEvent.change(select, { target: { value } });
+  expect([...select.options].map((item) => item.value)).toEqual(['hug', 'fill', 'fixed', 'percent']);
+  expect(select.value).toBe('fill');
+  mode('percent');
+  expect(number('가로 비율 (%)').value).toBe('85.5');
+  change('가로 비율 (%)', '125.25');
+  expect(JSON.parse(screen.getByLabelText('가로 규칙').textContent)).toEqual({
+    mode: 'percent',
+    percent: 125.25,
+    min: 40,
+    max: 500,
+  });
+  mode('hug');
+  expect(JSON.parse(screen.getByLabelText('가로 규칙').textContent)).toEqual({
+    mode: 'hug',
+    min: 40,
+    max: 500,
+  });
+  mode('fixed');
+  expect(JSON.parse(screen.getByLabelText('가로 규칙').textContent)).toEqual({
+    mode: 'fixed',
+    px: 342,
+    min: 40,
+    max: 500,
+  });
+  mode('fill');
+  expect(JSON.parse(screen.getByLabelText('부모 배치 규칙').textContent)).toEqual({
+    grow: 1,
+    shrink: 0,
+    basis: 0,
+  });
+  fireEvent.click(screen.getByRole('button', { name: '상태 전환' }));
+  expect(JSON.parse(screen.getByLabelText('부모 배치 규칙').textContent)).toEqual({
+    grow: 1,
+    shrink: 1,
+    basis: { percent: 0 },
+  });
+});
+it('releases opposing edges and scaled extents when choosing an explicit size', () => {
+  render(
+    <GeometryEditor
+      position={{
+        mode: 'absolute',
+        x: { start: 20, end: 30 },
+        y: { scale: { start: 0, extent: 50, parentExtent: 100 } },
+      }}
+    />,
+  );
+  const mode = (axis: string) =>
+    screen.getByRole<HTMLSelectElement>('combobox', { name: axis + ' 크기 방식' });
+  expect(mode('가로').value).toBe('fill');
+  expect(mode('세로').value).toBe('percent');
+  fireEvent.change(mode('가로'), { target: { value: 'fixed' } });
+  expect(JSON.parse(screen.getByLabelText('가로 앵커').textContent)).toEqual({ start: 20 });
+  fireEvent.change(mode('세로'), { target: { value: 'hug' } });
+  expect(mode('세로').value).toBe('hug');
+});

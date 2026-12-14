@@ -3,7 +3,8 @@ import { flowAnchorLocation, flowAnchorSearch } from '../../../../../domain/flow
 import { isDesignFlow } from '../../../../../domain/flow/newDesignFlow';
 import { DesignFlowDocument } from './design/DesignFlowDocument';
 import { flowPreview } from './flowPreview';
-import type { Block } from '../../../../../domain/document/block';
+import type { Block, FlowDesignBlock } from '../../../../../domain/document/block';
+import type { DesignSystem } from './design/designSystemCatalog';
 import { FlowThreadHistory, FlowSnapshot } from './FlowThreadHistory';
 import { FlowDocument, type FlowHandle } from './FlowDocument';
 import { Drawer } from '../../common/Drawer';
@@ -211,7 +212,13 @@ function DocumentWorkspace({
   const [lifecycleRefresh, setLifecycleRefresh] = useState(0);
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const visibleBlocks = useSyncExternalStore(session.subscribe, () => session.currentBlocks());
-  const design = document.type === 'flow' && isDesignFlow(visibleBlocks);
+  const [projection, setProjection] = useState<{
+    source: readonly Block[];
+    blocks: readonly FlowDesignBlock[];
+    theme?: DesignSystem;
+  }>();
+  const legacy = projection?.source === visibleBlocks ? projection : undefined;
+  const design = document.type === 'flow' && (!!legacy || isDesignFlow(visibleBlocks));
   const editorRef = useRef<DocumentEditorHandle>(null);
   const [reading, setReading] = useState(false);
   const [finishing, setFinishing] = useState(false);
@@ -626,6 +633,27 @@ function DocumentWorkspace({
     }
   };
 
+  const previewFlow = async (theme?: DesignSystem) => {
+    if (!services.documents.previewFlow) return;
+    const source = session.currentBlocks();
+    try {
+      const preview = await services.documents.previewFlow(document.id);
+      if (
+        session.currentBlocks() !== source ||
+        session.getState().version !== preview.version ||
+        !isDesignFlow(preview.blocks) ||
+        (!theme && !session.isWritable())
+      ) {
+        toast('문서가 바뀌었습니다. 최신 내용을 확인한 뒤 다시 시도하세요.');
+        return;
+      }
+      setFlowSnapshot(null);
+      setProjection({ source, blocks: preview.blocks, theme });
+    } catch (error) {
+      if (!access.error(error)) toast(errorMessage(error));
+    }
+  };
+
   const upgradeFlow = async (): Promise<void> => {
     if (!upgradeRequest || !editable || !services.documents.upgradeFlow) return;
     setUpgrading(true);
@@ -921,6 +949,8 @@ function DocumentWorkspace({
                   <div hidden={flowSnapshot !== null}>
                     {design ? (
                       <DesignFlowDocument
+                        legacy={legacy}
+                        onOriginal={() => setProjection(undefined)}
                         ref={flowRef}
                         statsTarget={flowStatsTarget}
                         threads={threads}
@@ -948,6 +978,9 @@ function DocumentWorkspace({
                       />
                     ) : (
                       <FlowDocument
+                        onPreview={
+                          services.documents.previewFlow ? (theme) => void previewFlow(theme) : undefined
+                        }
                         spaceSlug={document.space.slug}
                         modeTarget={flowModeTarget}
                         statsTarget={flowStatsTarget}

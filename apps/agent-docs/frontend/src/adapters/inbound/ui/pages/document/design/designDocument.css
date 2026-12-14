@@ -7,6 +7,18 @@
 .design-document .flow-properties {
   max-width: 100%;
 }
+.design-size-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: 8px;
+}
+.design-axis-size {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 6px;
+}
 @container design-document (width < 860px) {
   .design-document .flow-layout > .flow-properties {
     flex-basis: 100%;

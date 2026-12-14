@@ -33,8 +33,9 @@ class LegacyWireSchemaTest {
                 )
             }
         val blocks = LegacyFlowUpgrade.convert(FlowRules.initial("desktop", "") + elements)
-        val document = FlowDesignBlock.documentJson(DocumentId(UUID.randomUUID()), blocks)
         val validator = JsonFlowDesignValidator(JsonMapper.builder().build())
+        val settings = blocks.first().withFields(blocks.first().fields + ("theme" to validator.writingTheme(null)))
+        val document = FlowDesignBlock.documentJson(DocumentId(UUID.randomUUID()), listOf(settings) + blocks.drop(1))
 
         assertThatCode { validator.validate(document) }.doesNotThrowAnyException()
     }

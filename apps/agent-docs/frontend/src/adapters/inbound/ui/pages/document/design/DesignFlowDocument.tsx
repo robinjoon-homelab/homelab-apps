@@ -1,3 +1,4 @@
+import type { Block } from '../../../../../../domain/document/block';
 import {
   useState,
   useSyncExternalStore,
@@ -50,7 +51,12 @@ import {
 } from './DesignScreenProperties';
 import { DesignElementPalette } from './DesignElementPalette';
 import { DesignThemePicker } from './DesignThemePicker';
-import { findDesignTheme, resolveDesignPreview, type DesignSystem } from './designSystemCatalog';
+import {
+  designEditingCatalog,
+  resolveDesignPreview,
+  withEditingTheme,
+  type DesignSystem,
+} from './designSystemCatalog';
 import {
   DesignEditCanvas,
   useDesignCanvasSelection,
@@ -77,6 +83,8 @@ import type { FlowHandle } from '../FlowDocument';
 import './designDocument.css';
 
 interface Props {
+  legacy?: { source: readonly Block[]; blocks: readonly FlowDesignBlock[]; theme?: DesignSystem };
+  onOriginal?: () => void;
   session: DocumentEditorSession;
   editable: boolean;
   onInput: () => void;
@@ -115,6 +123,8 @@ function historyOf(value: unknown): { previous: string[]; following: string[] } 
 
 const emptyThreads: readonly Thread[] = [];
 export function DesignFlowDocument({
+  legacy,
+  onOriginal,
   session,
   editable,
   onInput,
@@ -138,14 +148,6 @@ export function DesignFlowDocument({
     navigate = useNavigate();
   const rawBlocks = useSyncExternalStore(session.subscribe, () => session.currentBlocks());
   const writable = useSyncExternalStore(session.subscribe, () => session.isWritable());
-  const blocks = useMemo(
-    () => rawBlocks.filter((b): b is FlowDesignBlock => b.type === 'flowDesign'),
-    [rawBlocks],
-  );
-  const { screen, state, states, screens, address, invalidState, invalidNode } = resolveDesignLocation(
-    blocks,
-    location.search,
-  );
   const initialEdit = (location.state as { flowEdit?: boolean } | null)?.flowEdit === true;
   useEffect(() => {
     if (initialEdit)
@@ -154,22 +156,31 @@ export function DesignFlowDocument({
         { replace: true, state: null },
       );
   }, [initialEdit, navigate, location.pathname, location.search, location.hash]);
-  const [editing, setEditing] = useState(initialEdit && editable),
+  const [editing, setEditing] = useState((initialEdit || (!!legacy && !legacy.theme)) && editable),
     [dialog, setDialog] = useState<CreateKind | null>(null),
     [message, setMessage] = useState('');
   const edit = editable && editing,
     canWrite = edit && writable && s.status !== 'conflict';
   const navHistory = historyOf(location.state);
   const viewport = new URLSearchParams(location.search).get('flowView') === 'full';
+  const blocks = useMemo(() => {
+    const model = legacy?.blocks ?? rawBlocks.filter((b): b is FlowDesignBlock => b.type === 'flowDesign');
+    return edit && !viewport ? withEditingTheme(model) : model;
+  }, [rawBlocks, legacy, edit, viewport]);
+  const { screen, state, states, screens, address, invalidState, invalidNode } = resolveDesignLocation(
+    blocks,
+    location.search,
+  );
   const sc = stringValue(screen?.design.id),
     st = typeof state?.design.id === 'string' ? state.design.id : undefined;
-  const [previewTheme, setPreviewTheme] = useState<DesignSystem>();
+  const [previewTheme, setPreviewTheme] = useState<DesignSystem | undefined>(legacy?.theme);
   const canvasBlocks = useMemo(
     () => (!edit && !viewport && previewTheme ? editDesignTheme(blocks, previewTheme) : blocks),
     [blocks, edit, viewport, previewTheme],
   );
   const { scene, allRows, scopedAnnotations } = useDesignScreenScene(canvasBlocks, sc, st);
   const theme = designTheme(blocks);
+  const primitives = canWrite ? designEditingCatalog(theme).primitives : undefined;
   const rows = edit ? allRows : allRows.filter((r) => r.visible),
     row = lookupRow(rows, address);
   const [requestedTab, setTab] = useState<'details' | 'comments'>('details');
@@ -225,7 +236,13 @@ export function DesignFlowDocument({
     mutate,
     undo: travelEdits,
     historySizes,
-  } = useDesignEditHistory(session, canWrite, onInput, setMessage);
+  } = useDesignEditHistory(
+    session,
+    canWrite,
+    onInput,
+    setMessage,
+    legacy ? { source: legacy.source, model: legacy.blocks } : undefined,
+  );
   function undo(back: boolean) {
     const next = travelEdits(back);
     if (!next) return;
@@ -470,6 +487,7 @@ export function DesignFlowDocument({
         type="button"
         aria-pressed={!edit}
         onClick={() => {
+          if (legacy) onOriginal?.();
           setEditing(false);
           setDialog(null);
           setConfirmation(null);
@@ -701,18 +719,24 @@ export function DesignFlowDocument({
                     </button>
                     {canWrite && <DesignThemePicker blocks={blocks} mutate={mutate} />}
                   </>
-                ) : !showNote ? (
-                  <DesignThemePicker preview={previewTheme} onPreview={setPreviewTheme} />
-                ) : undefined
+                ) : (
+                  <DesignThemePicker
+                    preview={previewTheme}
+                    onPreview={(choice) => {
+                      if (!choice && legacy) onOriginal?.();
+                      else setPreviewTheme(choice);
+                    }}
+                  />
+                )
               }
               palette={
                 canWrite && !showNote ? (
                   <DesignElementPalette
-                    themed={!!findDesignTheme(theme)}
+                    theme={theme}
                     screen={screen}
                     state={state}
                     selected={row?.address}
-                    container={library ? insertParent : undefined}
+                    container={selectedContainer?.parent ? insertParent : undefined}
                     frame={scene.frame}
                     mutate={mutate}
                     go={go}
@@ -730,14 +754,19 @@ export function DesignFlowDocument({
                             select={focusInfo}
                           />
                           <div className="design-buttons">
-                            <button onClick={() => create('component')}>컴포넌트 만들기</button>
+                            {primitives?.box && (
+                              <button onClick={() => create('component')}>컴포넌트 만들기</button>
+                            )}
                             {insertParent && (
                               <>
-                                <button onClick={() => create('box')}>상자 추가</button>
-                                <button onClick={() => create('text')}>텍스트 추가</button>
-                                {blocks.some((b) => b.design.kind === 'component') && (
-                                  <button onClick={() => create('instance')}>컴포넌트 배치</button>
+                                {primitives?.box && <button onClick={() => create('box')}>상자 추가</button>}
+                                {primitives?.text && (
+                                  <button onClick={() => create('text')}>텍스트 추가</button>
                                 )}
+                                {primitives?.instance &&
+                                  blocks.some((b) => b.design.kind === 'component') && (
+                                    <button onClick={() => create('instance')}>컴포넌트 배치</button>
+                                  )}
                               </>
                             )}
                             <button onClick={() => create('import')}>마크업 가져오기</button>

@@ -20,6 +20,8 @@ it('requires a pinned component to work again after the document theme is remove
 });
 
 it.each([
+  { systemId: 'homelab', version: '0.4.0' },
+  { systemId: 'minimal', version: '0.3.0' },
   { systemId: 'homelab', version: '0.3.0' },
   { systemId: 'minimal', version: '0.2.0' },
 ])('supports every shared component and option in $systemId $version', (theme) => {

@@ -28,7 +28,8 @@ import { FlowRichText } from '../FlowRichText';
 import { DesignGeometry, geometryViewport } from './DesignGeometry';
 import { DesignCanvasMask, geometryNode, simpleOutline } from './DesignCanvasMask';
 import { DesignLibraryPreview, libraryColumns, libraryLayout } from './DesignLibraryPreview';
-import { resolveDesignPreview, resolveDesignThemeTokens } from './designSystemCatalog';
+import { paintedShape, primitiveAttributes, primitiveStyle } from './designPrimitive';
+import { primitiveRuntime, resolveDesignPreview, resolveDesignThemeTokens } from './designSystemCatalog';
 import { resolveThemedScene } from './resolveThemedScene';
 import { DesignBoxSurface } from './DesignBoxSurface';
 import { designColor, designNodeStyle } from './designStyle';
@@ -51,6 +52,8 @@ export type DesignCanvasProps = {
 };
 type CanvasContext = {
   documentTheme?: DesignJson;
+  primitiveTokens?: DesignObject;
+  runtime?: ReturnType<typeof primitiveRuntime>;
   layoutWarnings: ScrollDiagnostics;
   selected?: string;
   annotations: ReadonlyMap<string, string>;
@@ -179,12 +182,24 @@ function Layer({ layer, parentMode, parentTheme, annotation, decorative = false 
     ctx.onSelect?.(target);
     if (anchor) activate?.(anchor);
   }
-  const node = geometric(n.kind) ? geometryNode(layer) : n;
+  const node = geometric(n.kind) ? paintedShape(geometryNode(layer), ctx.primitiveTokens, themeMode) : n;
   const layout = preview && libraryLayout(preview, asObject(n.layout));
-  const style = designNodeStyle(layout ? { ...n, layout } : n, parentMode, ctx.assetUrl);
+  const rendered = layout ? { ...n, layout } : n;
+  const style = {
+    ...(ctx.primitiveTokens && parentMode && layer.mounts.length === 0
+      ? primitiveStyle(rendered, ctx.primitiveTokens, themeMode)
+      : {}),
+    ...designNodeStyle(rendered, parentMode, ctx.assetUrl),
+  };
+  const primitive = primitiveAttributes(ctx.runtime, rendered, style);
   if (layout?.mode === 'grid' && preview) style.gridTemplateColumns = libraryColumns(layout, preview);
   if (preview && !asObject(n.size).y && style.height === undefined) style.minHeight ??= '44px';
-  if (preview && preview.definition.content !== 'children' && previewHeight > 0) {
+  if (
+    preview &&
+    preview.definition.content !== 'children' &&
+    previewHeight > 0 &&
+    (!ctx.primitiveTokens || !asObject(n.size).y || asObject(asObject(n.size).y).mode === 'hug')
+  ) {
     style.minHeight = style.minHeight ? `max(${style.minHeight}, ${previewHeight}px)` : `${previewHeight}px`;
   }
   if (n.kind === 'icon' && n.ink !== undefined) style.color = designColor(n.ink);
@@ -209,7 +224,9 @@ function Layer({ layer, parentMode, parentTheme, annotation, decorative = false 
     <Layer
       key={designAddressKey(c.address)}
       layer={c}
-      parentMode={asText((layout ?? asObject(n.layout)).mode) ?? 'free'}
+      parentMode={
+        asText((layout ?? asObject(n.layout)).mode) ?? (ctx.runtime && n.kind === 'group' ? 'column' : 'free')
+      }
       parentTheme={themeMode}
       annotation={anchor}
       decorative={decorative}
@@ -246,7 +263,10 @@ function Layer({ layer, parentMode, parentTheme, annotation, decorative = false 
       )}
       <div
         ref={ref}
-        className={'design-canvas-layer' + (selected ? ' is-selected' : '')}
+        className={
+          'design-canvas-layer' + (primitive ? ' hl-primitive' : '') + (selected ? ' is-selected' : '')
+        }
+        {...primitive}
         data-design-node={layer.address.node}
         data-design-owner={layer.address.owner}
         data-design-address={designAddressKey(target)}
@@ -323,8 +343,12 @@ export function DesignCanvasView({
     ...scene.warnings,
     ...useSyncExternalStore(layoutWarnings.subscribe, layoutWarnings.read, layoutWarnings.read),
   ];
+  const tokens = resolveDesignThemeTokens(documentTheme);
+  const runtime = primitiveRuntime(documentTheme);
   const ctx = {
     documentTheme,
+    runtime,
+    primitiveTokens: runtime ? tokens : undefined,
     layoutWarnings,
     annotations,
     selected: selection ? designAddressKey(selection) : undefined,
@@ -334,7 +358,6 @@ export function DesignCanvasView({
     assetUrl,
   };
   useDesignFonts(canvas, scene.root, assetUrl, layoutWarnings);
-  const tokens = resolveDesignThemeTokens(documentTheme);
   const themeMode = asText(scene.root?.node.themeMode) ?? asText(block?.themeMode);
   const style: CSSProperties = {
     backgroundColor: designThemeColor(tokens, 'paper', themeMode),
@@ -365,7 +388,8 @@ export function DesignCanvasView({
         data-design-frame-width={scene.frame.width}
         data-design-frame-height={scene.frame.height}
         data-design-mode={mode}
-        className={'design-canvas design-canvas-' + mode}
+        className={'design-canvas design-canvas-' + mode + (runtime ? ' hl-theme' : '')}
+        data-theme={runtime ? (isDarkDesignMode(themeMode) ? 'dark' : 'light') : undefined}
         data-design-screen={screen}
         data-design-state={state ?? undefined}
         style={style}

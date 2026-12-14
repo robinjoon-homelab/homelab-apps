@@ -12,7 +12,8 @@ internal object DesignOccurrenceRules {
         previous: JsonNode?,
         library: DesignLibraryRules = DesignLibraryRules(root),
     ): List<DesignValidationWarning> {
-        val prior = previous?.let { collect(it, DesignInputFacts(null), DesignLibraryRules(it)) }.orEmpty()
+        // Previous revisions only supply reference history. They may predate document themes.
+        val prior = previous?.let { collect(it, DesignInputFacts(null), library) }.orEmpty()
         val facts = DesignInputFacts(DesignReferenceHistory(prior))
         collect(root, facts, library)
         return facts.warnings()
