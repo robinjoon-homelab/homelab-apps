@@ -118,6 +118,7 @@ const preview = () => within(screen.getByRole('region', { name: '화면 미리�
 const palette = () => within(screen.getByRole('complementary', { name: '요소 추가' }));
 const libraryFields = () => within(panel().getByRole('region', { name: '디자인 시스템 속성' }));
 const themePicker = () => preview().getByRole<HTMLSelectElement>('combobox', { name: '문서 전체 테마' });
+const themePreview = () => preview().getByRole<HTMLSelectElement>('combobox', { name: '테마 미리보기' });
 
 function selectTheme(value: string) {
   fireEvent.change(themePicker(), { target: { value } });
@@ -276,6 +277,51 @@ describe('v4 디자인 문서 보기·편집', () => {
     fireEvent.click(buttonLayer());
     expect(current()).toBe('stt0000001');
   });
+  it('읽기 권한으로 화면과 상태를 옮기며 저장 없이 두 테마와 원본을 비교한다', async () => {
+    const { session, server, container } = open('/doc', false, new Server(referencedScreens()));
+    const original = server.doc;
+    const paper = () => container.querySelector<HTMLElement>('.design-canvas')?.style.backgroundColor;
+    expect(screen.queryByRole('button', { name: '편집' })).toBeNull();
+    expect(paper()).toBe('');
+    fireEvent.change(themePreview(), { target: { value: 'homelab@0.3.0' } });
+    expect(paper()).toBe('rgb(255, 254, 250)');
+    fireEvent.click(screen.getByRole('button', { name: /A-02.*알림 정책/ }));
+    fireEvent.change(screen.getByLabelText('상태'), { target: { value: 'stt0000002' } });
+    expect(themePreview().value).toBe('homelab@0.3.0');
+    expect(paper()).toBe('rgb(255, 254, 250)');
+    fireEvent.change(themePreview(), { target: { value: 'minimal@0.2.0' } });
+    expect(paper()).toBe('rgb(255, 255, 255)');
+    fireEvent.change(themePreview(), { target: { value: '' } });
+    expect(paper()).toBe('');
+    expect(screen.getByLabelText<HTMLSelectElement>('상태').value).toBe('stt0000002');
+    await act(async () => session.idle());
+    expect(session.getState().status).toBe('saved');
+    expect(server.doc).toEqual(original);
+  });
+
+  it('테마가 필수인 부품도 원본으로 돌아가며 편집을 시작하면 미리보기를 지운다', async () => {
+    const { session, server } = open('/doc', true);
+    fireEvent.click(screen.getByRole('button', { name: '편집' }));
+    selectTheme('homelab@0.3.0');
+    fireEvent.click(palette().getByRole('button', { name: '버튼 부품' }));
+    applyLibraryText('표시 문구', '저장하기');
+    await act(async () => session.idle());
+    const original = server.doc;
+    fireEvent.click(screen.getByRole('button', { name: '보기' }));
+    fireEvent.change(themePreview(), { target: { value: 'minimal@0.2.0' } });
+    expect(await screen.findByTitle('Minimal 0.2.0 · 저장하기')).toBeDefined();
+    fireEvent.change(themePreview(), { target: { value: '' } });
+    expect(await screen.findByTitle('Homelab 0.3.0 · 저장하기')).toBeDefined();
+    fireEvent.change(themePreview(), { target: { value: 'minimal@0.2.0' } });
+    fireEvent.click(screen.getByRole('button', { name: '편집' }));
+    expect(themePicker().value).toBe('homelab@0.3.0');
+    fireEvent.click(screen.getByRole('button', { name: '보기' }));
+    expect(themePreview().value).toBe('');
+    expect(await screen.findByTitle('Homelab 0.3.0 · 저장하기')).toBeDefined();
+    await act(async () => session.idle());
+    expect(server.doc).toEqual(original);
+  });
+
   it('모든 화면과 상태에 테마 하나를 적용하고 한 번에 취소·재실행하거나 부품별 원본을 복원한다', async () => {
     const button = {
       kind: 'box',

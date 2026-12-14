@@ -116,9 +116,19 @@
 .design-preview .flow-toolbar > .flow-markers-toggle {
   padding-inline: 10px;
 }
+.design-preview .flow-toolbar.is-view .flow-frame-select select {
+  min-height: 32px;
+  border-color: var(--focus);
+  color: var(--flow-blue-text);
+  background: var(--flow-blue-bg);
+}
 @media (max-width: 759px) {
-  .design-preview .flow-toolbar {
+  .design-preview .flow-toolbar,
+  .design-preview .flow-toolbar.is-view {
     flex-wrap: wrap;
+  }
+  .design-preview .flow-toolbar.is-view .flow-frame-select select {
+    min-height: 44px;
   }
   .design-preview .flow-stage-content {
     padding-inline: 10px;

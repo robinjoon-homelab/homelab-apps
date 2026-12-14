@@ -122,7 +122,7 @@ export function DesignViewStage({
         )}
         <span className="flow-trail">{trail ?? code}</span>
         {editing && <span className="flow-editing-chip">편집 중</span>}
-        {editing && tools}
+        {tools}
         <span className="flow-stage-hint">
           {editing ? 'Shift+클릭·빈 곳 끌기로 여러 개 선택' : '요소를 누르면 이동 · (i)로 설명'}
         </span>
