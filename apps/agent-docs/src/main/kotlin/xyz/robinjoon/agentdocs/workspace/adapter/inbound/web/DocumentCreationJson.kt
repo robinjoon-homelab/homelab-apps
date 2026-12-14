@@ -4,6 +4,7 @@ import tools.jackson.databind.JsonNode
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentCreationDraft
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentPlacement
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentStartingChoices
+import xyz.robinjoon.agentdocs.workspace.application.model.FlowDraftContent
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleSelection
 import xyz.robinjoon.agentdocs.workspace.application.model.VersionedTemplate
@@ -48,10 +49,29 @@ internal object DocumentCreationJson {
 
     fun ordinaryBlocks(body: JsonNode): List<Block> {
         val markdown = Wire.optional(body, "markdown")
-        val rawBlocks = body.get("blocks")?.takeUnless(JsonNode::isNull)
-        if (rawBlocks != null && markdown != null) throw InvalidRequestException("provide either blocks or markdown")
+        val native = nativeBlocks(body, markdown)
         if (markdown != null) return MarkdownReader.readBlocks(markdown).map { it.block }
-        return rawBlocks?.let(::blocks).orEmpty()
+        return native
+    }
+
+    fun flowBlocks(body: JsonNode): List<Block> {
+        val markdown = Wire.optional(body, "markdown")
+        val native = nativeBlocks(body, markdown)
+        if (native.isNotEmpty()) return native
+        return FlowDraftContent.markdown(
+            MarkdownReader.readBlocks(markdown.orEmpty(), "flow"),
+            Wire.optional(body, "frame") ?: "phone",
+            Wire.optional(body, "idPrefix") ?: "M",
+        )
+    }
+
+    private fun nativeBlocks(
+        body: JsonNode,
+        markdown: String?,
+    ): List<Block> {
+        val raw = body.get("blocks")?.takeUnless(JsonNode::isNull) ?: return emptyList()
+        if (markdown != null) throw InvalidRequestException("provide either blocks or markdown")
+        return blocks(raw)
     }
 
     fun blocks(node: JsonNode): List<Block> {

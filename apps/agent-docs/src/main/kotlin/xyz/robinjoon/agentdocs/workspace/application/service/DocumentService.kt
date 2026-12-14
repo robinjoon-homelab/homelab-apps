@@ -100,7 +100,8 @@ class DocumentService(
         requirePathFree(target.id, draft.path, null)
         val now = journal.now()
         val header = DocumentHeader(target.id, draft.path, draft.title.trim(), draft.properties, draft.type)
-        val document = Document.create(DocumentId(UUID.randomUUID()), header, draft.blocks, now)
+        val blocks = if (draft.type == "flow") designs.forWriting(FlowRules.normalize(draft.blocks)) else draft.blocks
+        val document = Document.create(DocumentId(UUID.randomUUID()), header, blocks, now)
         val warnings = designs.validateContent(document.id, document.blocks)
         val parents = tree.fillParents(context, target.id, draft.path)
         val change = RevisionChange.of(originOf(context, target.id), context.summary ?: "문서 생성", document.blocks.map { it.id }, now)
@@ -371,7 +372,7 @@ class DocumentService(
         proposed: Content,
         mode: WriteMode,
     ): DocumentWrite {
-        val next = proposed.normalizedDesign(document.blocks)
+        val next = proposed.normalizedDesign(document.blocks, designs, mode)
         val warnings = designs.validateContent(document.id, next.blocks, document.blocks)
         val now = journal.now()
         val latest = documents.pending(document.id)
@@ -538,14 +539,15 @@ class DocumentService(
         val blocks: List<Block>,
     ) {
         // 지금까지 쓴 가장 큰 화면 번호가 바뀌면 그 블록 해시도 바뀌므로 리비전 차이에 넣어야 한다.
-        fun normalizedDesign(previous: List<Block>): Content =
-            if (blocks === previous ||
-                blocks.firstOrNull() !is FlowDesignBlock
-            ) {
-                this
-            } else {
-                copy(blocks = FlowRules.normalize(blocks, previous))
-            }
+        fun normalizedDesign(
+            previous: List<Block>,
+            designs: FlowDesignValidator,
+            mode: WriteMode,
+        ): Content {
+            if (header.type != "flow" || blocks == previous) return this
+            val normalized = FlowRules.normalize(blocks, previous)
+            return copy(blocks = designs.forWriting(normalized, previous, mode == WriteMode.RESTORE))
+        }
     }
 
     private companion object {

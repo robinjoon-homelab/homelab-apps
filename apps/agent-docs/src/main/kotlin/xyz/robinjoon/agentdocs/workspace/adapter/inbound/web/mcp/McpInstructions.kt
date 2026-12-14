@@ -25,8 +25,10 @@ internal object McpInstructions {
             "so the " +
             "revision is linked, then comments_write action reply with markAnswered true. You cannot resolve a thread a person " +
             "opened.\n\n" +
-            "Screen flows use type flow and settings, screen, element blocks with the same b:ID/h:HASH comments. " +
-            "Use block IDs for edits; deleting or moving a screen carries its elements. Replace settings to change frame/idPrefix. " +
+            "Use type flow with no body for a v4 screen flow with the default document theme. " +
+            FlowToolHelp.CATALOG +
+            "Edit fenced flow-design blocks with docs_edit using the same b:ID/h:HASH comments. " +
+            "Legacy flows have settings, screen and element blocks. Deleting or moving a legacy screen carries its elements. " +
             "Flow comment suggestions replace desc; comments_query reports target ok/changed/elementDeleted/screenDeleted. " +
             "Images: upload with docs_upload first and always give alt text. For a local file, call it with no content and run the curl " +
             "command it returns; write out contentBase64 only without a shell and only up to about 5KB, because long base64 gets " +

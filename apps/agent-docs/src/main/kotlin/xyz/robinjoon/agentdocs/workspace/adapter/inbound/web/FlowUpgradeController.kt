@@ -1,13 +1,16 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.inbound.web
 
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 import tools.jackson.databind.JsonNode
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
+import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentQueryUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentUseCase
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
+import xyz.robinjoon.agentdocs.workspace.domain.document.LegacyFlowUpgrade
 import java.security.Principal
 import java.util.UUID
 
@@ -15,7 +18,19 @@ import java.util.UUID
 class FlowUpgradeController(
     private val documents: DocumentUseCase,
     private val recorder: EditStatisticsRecorder,
+    private val queries: DocumentQueryUseCase,
 ) {
+    // Read-only projection shares the exact IDs and content used by explicit upgrades and revision restores.
+    @GetMapping("/api/documents/{id}/flow-design/preview")
+    fun preview(
+        @PathVariable id: UUID,
+        principal: Principal?,
+    ): Map<String, Any> {
+        val document = queries.open(CallerAccess.of(principal), DocumentId(id)).document
+        if (document.header.type != "flow") throw InvalidRequestException("expected a flow document")
+        return mapOf("version" to document.version, "blocks" to LegacyFlowUpgrade.convert(document.blocks).map(BlockJson::write))
+    }
+
     @PostMapping("/api/documents/{id}/flow-design/upgrade")
     fun upgrade(
         @PathVariable id: UUID,

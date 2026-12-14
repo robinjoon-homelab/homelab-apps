@@ -18,6 +18,8 @@ class JsonFlowDesignValidator(
             .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
 
+    override fun writingTheme(previous: Map<String, Any?>?): Map<String, String> = DesignSystemResources.writingTheme(previous)
+
     override fun validate(
         source: String,
         previousSource: String?,
@@ -27,8 +29,7 @@ class JsonFlowDesignValidator(
         if (previous != null) DesignReferenceHistory.requireSameDocument(candidate.path("id"), previous.path("id"))
         DesignSchema.validate(candidate)
         val library = DesignLibraryRules(candidate)
-        return DesignGraphRules(library).validate(candidate) + DesignOccurrenceRules.validate(candidate, previous, library) +
-            DesignReuseWarnings(library).collect(candidate)
+        return DesignGraphRules(library).validate(candidate) + DesignOccurrenceRules.validate(candidate, previous, library)
     }
 
     private fun parse(source: String): JsonNode =

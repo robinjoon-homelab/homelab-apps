@@ -1,3 +1,5 @@
+import { DesignThemePicker } from './design/DesignThemePicker';
+import type { DesignSystem } from './design/designSystemCatalog';
 import { FlowMultiInspector } from './FlowMultiInspector';
 import { FlowElementInspector } from './FlowElementInspector';
 import { FlowScreenInspector } from './FlowScreenInspector';
@@ -60,6 +62,7 @@ export type FlowHandle = {
   setPanelCollapsed: (collapsed: boolean) => void;
 };
 export function FlowDocument({
+  onPreview,
   ref,
   modeTarget,
   statsTarget,
@@ -75,6 +78,7 @@ export function FlowDocument({
   mentionLogins,
   spaceSlug,
 }: {
+  onPreview?: (theme?: DesignSystem) => void;
   modeTarget: HTMLElement | null;
   statsTarget: HTMLElement | null;
   ref?: Ref<FlowHandle>;
@@ -407,6 +411,10 @@ export function FlowDocument({
             <button
               aria-pressed={edit}
               onClick={() => {
+                if (onPreview) {
+                  onPreview();
+                  return;
+                }
                 onEditMode();
                 setEditing(true);
                 setConfirmation(null);
@@ -469,6 +477,7 @@ export function FlowDocument({
               <FlowIcon name="left" size={14} />
               뒤로
             </button>
+            {!edit && onPreview && <DesignThemePicker preview={undefined} onPreview={onPreview} />}
             <span className="flow-trail">{[...trail, screen.screenId].join(' › ')}</span>
             {edit && (
               <>

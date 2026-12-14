@@ -1,15 +1,21 @@
 import { useState, type ReactNode } from 'react';
 import type { FlowKind } from '../../../../../../domain/document/block';
-import type { FlowDesignBlock } from '../../../../../../domain/document/designBlock';
+import type { DesignJson, FlowDesignBlock } from '../../../../../../domain/document/designBlock';
 import { designAddressKey, type DesignAddress } from '../../../../../../domain/flow/designAddress';
-import { KINDS, type Rect } from '../../../../../../domain/flow/flow';
+import type { Rect } from '../../../../../../domain/flow/flow';
 import { stringValue } from '../../../../../../domain/flow/editDesign';
-import { addDesignElement, type LibraryElement } from '../../../../../../domain/flow/addDesignElement';
+import {
+  addDesignElement,
+  shapeNames,
+  type ShapeKind,
+  type PaletteElement,
+  type LibraryElement,
+} from '../../../../../../domain/flow/addDesignElement';
 import { randomBlockId } from '../../../editor/ids';
 import { FlowIcon } from '../FlowIcon';
 import type { DesignMutation } from './useDesignEditHistory';
 import type { DesignLocation } from './designLocation';
-import { designThemeComponents, type DesignSystemComponent } from './designSystemCatalog';
+import { designEditingCatalog, type DesignSystemComponent } from './designSystemCatalog';
 
 function libraryElement(component: string, { label, content }: DesignSystemComponent): LibraryElement {
   const heights: Record<string, number> = { 'wa-input': 100, 'wa-textarea': 160, 'wa-callout': 84 };
@@ -19,11 +25,6 @@ function libraryElement(component: string, { label, content }: DesignSystemCompo
     library: { component, ...(content === 'text' ? { text: label } : {}) },
   };
 }
-
-const basics = Object.entries(KINDS) as [FlowKind, string][];
-const parts = Object.entries(designThemeComponents).map(([component, spec]) =>
-  libraryElement(component, spec),
-);
 
 function selectedRect(
   anchor: Element,
@@ -54,7 +55,7 @@ function selectedRect(
 }
 
 export function DesignElementPalette({
-  themed,
+  theme,
   screen,
   state,
   selected,
@@ -64,7 +65,7 @@ export function DesignElementPalette({
   go,
   children,
 }: {
-  themed: boolean;
+  theme?: DesignJson;
   screen: FlowDesignBlock;
   state?: FlowDesignBlock;
   selected?: DesignAddress;
@@ -74,10 +75,18 @@ export function DesignElementPalette({
   go: (location: DesignLocation) => void;
   children?: ReactNode;
 }) {
+  const catalog = designEditingCatalog(theme);
+  const basics = Object.entries(catalog.elements) as [FlowKind, { label: string }][];
+  const parts = Object.entries(catalog.components).map(([component, spec]) =>
+    libraryElement(component, spec),
+  );
+  const shapes = catalog.primitives.shape?.shapes?.filter((kind): kind is ShapeKind =>
+    Object.hasOwn(shapeNames, kind),
+  );
   const [inside, setInside] = useState<string>();
   const containerKey = container && designAddressKey(container);
   const parent = inside === containerKey ? container : undefined;
-  function add(kind: FlowKind | LibraryElement, button: HTMLElement) {
+  function add(kind: PaletteElement, button: HTMLElement) {
     const placement = parent ? undefined : selectedRect(button, selected, frame.width);
     let address: DesignAddress | undefined;
     const error = mutate((bs) => {
@@ -113,7 +122,7 @@ export function DesignElementPalette({
       )}
       <div role="group" aria-label="기본 요소">
         <strong>기본 요소</strong>
-        {basics.map(([kind, label]) => (
+        {basics.map(([kind, { label }]) => (
           <button type="button" key={kind} onClick={(e) => add(kind, e.currentTarget)}>
             <FlowIcon name="plus" size={13} />
             {label}
@@ -122,20 +131,25 @@ export function DesignElementPalette({
       </div>
       <div role="group" aria-label="공통 부품">
         <strong>공통 부품</strong>
-        {!themed && <p>문서 전체 테마를 선택하면 공통 부품을 추가할 수 있습니다.</p>}
         {parts.map((part) => (
-          <button
-            type="button"
-            key={part.library.component}
-            disabled={!themed}
-            onClick={(e) => add(part, e.currentTarget)}
-          >
+          <button type="button" key={part.library.component} onClick={(e) => add(part, e.currentTarget)}>
             <FlowIcon name="plus" size={13} />
             {part.label}
-            {basics.some(([, label]) => label === part.label) ? ' 부품' : ''}
+            {basics.some(([, { label }]) => label === part.label) ? ' 부품' : ''}
           </button>
         ))}
       </div>
+      {shapes && (
+        <div role="group" aria-label="기본 도형">
+          <strong>기본 도형</strong>
+          {shapes.map((shape) => (
+            <button type="button" key={shape} onClick={(e) => add({ shape }, e.currentTarget)}>
+              <FlowIcon name="plus" size={13} />
+              {shapeNames[shape]}
+            </button>
+          ))}
+        </div>
+      )}
       {parent ? (
         <p>선택한 부품의 마지막 자식으로 넣습니다.</p>
       ) : (

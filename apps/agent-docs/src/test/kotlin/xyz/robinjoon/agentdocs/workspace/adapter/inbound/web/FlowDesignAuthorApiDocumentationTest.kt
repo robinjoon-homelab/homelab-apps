@@ -52,12 +52,12 @@ class FlowDesignAuthorApiDocumentationTest : RestDocsWebTest() {
     private val request =
         mapOf(
             "kind" to "component",
-            "name" to "Button",
-            "designId" to "button",
+            "name" to "Caption",
+            "designId" to "caption",
             "props" to listOf("label"),
             "baseVersion" to original.version,
-            "markup" to """<button type="button"><span data-bind="label"></span></button>""",
-            "opId" to "once-add-button",
+            "markup" to """<section><span data-bind="label"></span></section>""",
+            "opId" to "once-add-caption",
         )
 
     @Test
@@ -66,12 +66,12 @@ class FlowDesignAuthorApiDocumentationTest : RestDocsWebTest() {
         every { documents.save(any(), id, original.version, any()) } answers {
             val blocks = arg<List<Block>>(3)
             val added = blocks.last().id
-            val warning = FlowWarning(added, "unusedComponent", "사용하는 인스턴스가 없는 부품 원본 button/root")
+            val warning = FlowWarning(added, "missingToken", "accent")
             DocumentWrite(document(blocks), 2, listOf(added), false, false, designWarnings = listOf(warning))
         }
         val args = Arguments(json.valueToTree(request + ("document" to "https://docs.example/s/sample/d/$id")))
         val result = FlowDesignAuthorTool(actions).call(args, WebFixtures.webContext)
-        assertThat(result.data.toString()).contains("designId=button", "hash=", "code=unusedComponent").doesNotContain("data-bind")
+        assertThat(result.data.toString()).contains("designId=caption", "hash=", "code=missingToken").doesNotContain("data-bind")
         mvc
             .perform(
                 post(
@@ -79,8 +79,8 @@ class FlowDesignAuthorApiDocumentationTest : RestDocsWebTest() {
                     id,
                 ).principal(WebFixtures.owner).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(request)),
             ).andExpect(status().isOk)
-            .andExpect(jsonPath("$.changes[0].designId").value("button"))
-            .andExpect(jsonPath("$.warnings[0].code").value("unusedComponent"))
+            .andExpect(jsonPath("$.changes[0].designId").value("caption"))
+            .andExpect(jsonPath("$.warnings[0].code").value("missingToken"))
             .andDo(
                 documented(
                     "flow-design-author",
@@ -101,7 +101,7 @@ class FlowDesignAuthorApiDocumentationTest : RestDocsWebTest() {
                         subsectionWithPath("changes").description("바뀐 블록의 서버 ID·모델 ID·종류·해시"),
                         fieldWithPath("warnings[].blockId").description("경고가 가리키는 저장 블록 ID"),
                         fieldWithPath("warnings[].code").description("저장을 막지 않는 디자인 경고 코드"),
-                        fieldWithPath("warnings[].detail").description("후보의 위치나 조치 안내").optional(),
+                        fieldWithPath("warnings[].detail").description("누락된 참조 등 경고의 상세 정보").optional(),
                     ),
                 ),
             )

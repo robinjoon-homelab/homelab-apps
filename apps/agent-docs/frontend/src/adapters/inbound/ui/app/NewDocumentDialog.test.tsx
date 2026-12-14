@@ -118,7 +118,7 @@ describe('NewDocumentDialog', () => {
     expect(flow?.blocks).toMatchObject([
       {
         type: 'flowDesign',
-        design: { kind: 'settings', modelVersion: 4, theme: { systemId: 'homelab', version: '0.3.0' } },
+        design: { kind: 'settings', modelVersion: 4, theme: { systemId: 'homelab', version: '0.4.0' } },
       },
       { type: 'flowDesign', design: { kind: 'screen', root: { children: [] } } },
     ]);

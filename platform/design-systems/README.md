@@ -15,7 +15,7 @@ python3 -m unittest discover -s delivery/tests -p 'test_design_systems.py'
 
 ## 문서 테마 선택
 
-웹에서 처음 만드는 v4 문서는 등록부의 `documentTheme`을 사용한다. 지원하는 테마끼리 기본 요소 16종, 공통 부품 11종과 속성 명세가 일치해야 한다. 이전 개별 버전은 기존 문서를 다시 그리는 데 사용한다. 문서용 기본값은 다음 명령으로만 바꾼다.
+웹·CLI·MCP에서 본문 없이 만드는 v4 문서는 등록부의 `documentTheme`을 사용한다. `themeContract` 1의 기본 요소 16종, 공통 부품 11종과 속성 명세가 일치해야 한다. 편집 가능한 배포본끼리는 `primitives` 10종의 이름과 `shape.shapes` 6종, `sizing`의 `hug`, `fill`, `fixed`, `percent` 순서까지 같아야 한다. 이전 개별 버전은 기존 문서를 다시 그리는 데 사용한다. 이전 테마에서 편집용 테마로 넘어갈 때는 화면 요소의 `props`에 `optional: true`인 속성만 추가할 수 있다. 편집용 테마끼리는 선택 속성의 명세와 선택지까지 같아야 한다. 문서용 기본값은 다음 명령으로만 바꾼다.
 
 ```sh
 python3 platform/design-systems/sync.py --package "$PACKAGE" --sha256 "$SHA256" --document-theme

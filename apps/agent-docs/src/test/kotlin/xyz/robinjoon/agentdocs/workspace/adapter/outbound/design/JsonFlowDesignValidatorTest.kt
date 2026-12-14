@@ -15,6 +15,7 @@ import java.time.Duration
 import java.util.zip.GZIPInputStream
 
 class JsonFlowDesignValidatorTest {
+    private val theme = """{"systemId":"homelab","version":"0.4.0"}"""
     private val mapper = JsonMapper.builder().build()
     private val validator = JsonFlowDesignValidator(mapper)
 
@@ -28,7 +29,7 @@ class JsonFlowDesignValidatorTest {
     }
 
     @Test
-    fun `warns for repeated inline structures and component sources while accepting unchanged or restored content`() {
+    fun `repeated structures and unused components retain only actual missing token warnings`() {
         val first = """{"kind":"text","id":"label","text":"Save","style":{"text":{"color":"#345"}}}"""
         val second = """{"kind":"text","id":"title","text":"Cancel","style":{"text":{"color":{"token":"accent"}}}}"""
         val unique = """{"kind":"text","id":"heading","text":"Intro","style":{"text":{"size":20}}}"""
@@ -39,21 +40,15 @@ class JsonFlowDesignValidatorTest {
         val instance = """{"kind":"instance","id":"placed","component":"badge"}"""
         val source = document("$box,$instance", badge, badgeCopy, card)
         val revised = source.replace("Cancel", "Continue")
-        val expectedCodes = setOf("repeatedStructure", "useComponent", "duplicateComponent", "unusedComponent")
-
-        val warnings = validator.validate(source).filterNot { it.code == "missingToken" }
-        assertThat(warnings.map { it.code }.toSet()).isEqualTo(expectedCodes)
-        assertThat(warnings.single { it.code == "repeatedStructure" }.detail).contains("screen/label", "screen/title")
-        assertThat(warnings.single { it.code == "useComponent" }.detail).contains("screen/raw", "card/root")
-        assertThat(warnings.single { it.code == "duplicateComponent" }.detail).contains("badge/root", "badge-copy/root")
-        assertThat(warnings.filter { it.code == "unusedComponent" }.map { it.designId }).containsExactly("badge-copy", "card")
-        assertThat(validator.validate(source, source).filterNot { it.code == "missingToken" }).isEqualTo(warnings)
-        assertThat(validator.validate(revised, source).filterNot { it.code == "missingToken" }).isEqualTo(warnings)
-        assertThat(validator.validate(source, revised).filterNot { it.code == "missingToken" }).isEqualTo(warnings)
+        for ((candidate, previous) in listOf(source to null, source to source, revised to source, source to revised)) {
+            val warnings = validator.validate(candidate, previous)
+            assertThat(warnings.map { it.code }).containsOnly("missingToken")
+            assertThat(warnings.map { it.detail }).containsOnly("accent")
+        }
     }
 
     @Test
-    fun `recommends a variant for an identical override on separate instances of the same component`() {
+    fun `identical overrides on separate instances need no reuse warning`() {
         val label = """{"kind":"text","id":"label","text":"Default"}"""
         val override = """{"op":"set","target":{"owner":"badge","node":"label"},"fields":{"text":"Featured"}}"""
         val first = """{"kind":"instance","id":"first","component":"badge","overrides":[$override]}"""
@@ -61,24 +56,14 @@ class JsonFlowDesignValidatorTest {
         val third = first.replace("first", "third").replace("Featured", "Other")
         val badge = component("badge", label)
 
-        val warning = validator.validate(document("$first,$second,$third", badge)).single()
-
-        assertThat(warning.code).isEqualTo("repeatedOverride")
-        assertThat(warning.designId).isEqualTo("screen")
-        assertThat(warning.detail).contains("badge/label", "부품 변형", "screen/first", "screen/second").doesNotContain("third", "Featured")
+        assertThat(validator.validate(document("$first,$second,$third", badge))).isEmpty()
         assertThat(validator.validate(document("$first,$third", badge))).isEmpty()
     }
 
     @Test
-    fun `groups unused sources and limits examples for a document with 26383 blocks`() {
+    fun `a document with 26383 blocks needs no component recommendations`() {
         val sources = (1..26_381).map { component("badge-$it", "") }.toTypedArray()
-        val source = mapper.readTree(document("", *sources))
-
-        val warnings = DesignReuseWarnings(DesignLibraryRules(source)).collect(source)
-
-        assertThat(warnings.filter { it.code == "unusedComponent" }).hasSize(6)
-        assertThat(warnings.last().detail).contains("26376")
-        assertThat(warnings.single { it.code == "duplicateComponent" }.detail).contains("26381", "badge-1/root", "badge-2/root")
+        assertThat(validator.validate(document("", *sources))).isEmpty()
     }
 
     @ParameterizedTest
@@ -87,7 +72,12 @@ class JsonFlowDesignValidatorTest {
         val stream = requireNotNull(javaClass.getResourceAsStream("/flow-design/$fixture.v4.json.gz"))
         val document = GZIPInputStream(stream).bufferedReader().use { it.readText() }
 
-        assertThatCode { validator.validate(document) }.doesNotThrowAnyException()
+        val candidate = mapper.readTree(document)
+        val settings = candidate.path("blocks").path(0)
+        check(settings is tools.jackson.databind.node.ObjectNode)
+        settings.set("theme", mapper.readTree(theme))
+
+        assertThatCode { validator.validate(candidate.toString(), document) }.doesNotThrowAnyException()
     }
 
     @ParameterizedTest
@@ -166,7 +156,7 @@ class JsonFlowDesignValidatorTest {
 
         // Validation used to grow about threefold per nesting level, so a regression cannot finish in this budget.
         assertTimeoutPreemptively(Duration.ofSeconds(10)) {
-            assertThat(validator.validate(source).map { it.code }).containsExactly("repeatedStructure")
+            assertThat(validator.validate(source)).isEmpty()
             assertThatThrownBy { validator.validate(invalid) }
                 .isInstanceOf(InvalidDocumentException::class.java)
                 .hasMessage("invalid flow-design v4 schema at /blocks/1/root/children/0${"/children/0".repeat(depth)} (text leaf)")
@@ -207,7 +197,8 @@ class JsonFlowDesignValidatorTest {
         node: String,
         vararg blocks: String,
     ): String =
-        """{"id":"doc","blocks":[{"kind":"settings","id":"cfg","modelVersion":4,"frame":"phone","idPrefix":"F","nextScreen":2},""" +
+        """{"id":"doc","blocks":[{"kind":"settings","id":"cfg","modelVersion":4,"theme":$theme,""" +
+            """"frame":"phone","idPrefix":"F","nextScreen":2},""" +
             """{"id":"screen","kind":"screen","code":"F-01","name":"screen",""" +
             """"root":{"kind":"box","id":"root","layout":{"mode":"free"},"children":[$node]}}""" +
             blocks.joinToString("") { ",$it" } + "]}"

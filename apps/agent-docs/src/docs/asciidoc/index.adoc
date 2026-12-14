@@ -1289,16 +1289,21 @@ include::{snippets}/flow-design-create/http-request.adoc[]
 
 에이전트는 `flow_design_read`에서 화면·상태를 찾고 해당 화면에서 후보와 해시를 읽습니다. `view: library`로 공통 컴포넌트와 토큰을 찾고, 컴포넌트의 모델 ID를 `owner`로 전달해 속성·변형만 읽을 수 있습니다. `flow_design_patch`는 선택한 상태의 속성을 바꾸며, 해시가 어긋나면 409로 변경 전체를 중단합니다. `flow_design_author`는 문서의 편집 가능한 레이어로 HTML/CSS/SVG를 변환합니다. REST와 CLI는 같은 JSON을 사용합니다.
 
-``flow_design_author``를 호출하기 전에 ``flow_design_read``의 ``view=library``로 기존 부품과 토큰을 확인합니다. 공유 스타일은 ``view=blocks, kind=tokens``로 저장 블록 ID를 찾고 ``docs_read``의 ``blocks``에 그 ID를 넘겨 확인합니다. 맞는 항목은 ``flow-use[component]``, ``var(--token)``, 공유 스타일 ``class``로 재사용합니다. 선언된 부품 입력은 ``data-input-<name>``으로 전달하고, 인스턴스 속성 덮어쓰기는 ``docs_edit``에서 v4 블록을 편집합니다. 사전 조회는 작성 권고입니다.
+버튼·입력칸 등 의미 있는 조작은 `design_systems`에서 확인한 부품이나 화면 요소로 작성합니다. 일반 상자나 도형으로 흉내 내지 않습니다. 레이아웃은 `flow_design_author`로 추가할 수 있습니다. 선언한 부품 입력은 `data-input-<name>`으로 전달하고 인스턴스 속성은 `docs_edit`에서 v4 블록을 수정합니다.
 
-v4 디자인의 전체 본문 저장, ``docs_edit``, ``flow_design_author``는 기존 ``warnings`` 배열에서 ``blockId``, ``code``, ``detail``로 재사용 후보를 반환합니다. ``repeatedStructure``는 부품 밖 반복 레이어, ``useComponent``는 기존 부품을 인스턴스로 재사용할 수 있는 레이어, ``duplicateComponent``는 구조가 같은 부품 원본, ``unusedComponent``는 사용되지 않는 부품 원본, ``repeatedOverride``는 부품 변형을 검토할 반복 덮어쓰기입니다. 유형마다 후보를 최대 5건 보여 주고 나머지 건수를 함께 반환합니다. 경고가 있어도 저장할 수 있습니다.
+생성·본문 수정·복원은 변환한 본문 전체를 검증합니다. 선택한 테마에 없는 기본 노드·도형·크기 모드·부품, 유효하지 않은 속성·중첩·슬롯·상태 조합은 400입니다. 참조가 사라졌거나 설명이 비어 있으면 `warnings`의 `blockId`, `code`, 선택적인 `detail`을 확인합니다.
 
 조회와 부분 수정 요청 예시는 <<flow-design-edit,v4 화면 디자인 탐색과 국소 수정>>에서 확인합니다.
 include::{snippets}/flow-design-author/http-request.adoc[]
 include::{snippets}/flow-design-author/http-response.adoc[]
 include::{snippets}/flow-design-author/response-fields.adoc[]
 
-기존 문서는 `baseVersion`으로 전환합니다. 재시도할 때 같은 `opId`를 사용합니다. 변환 후에도 기존 화면·요소 댓글은 같은 저장 블록 ID를 사용합니다. `flowTargets=true`는 저장된 리비전과 비교한 대상 상태를 함께 반환합니다.
+기존 16종 형식의 문서는 아래 조회로 원본 버전과 저장하지 않은 v4 블록을 받습니다. 편집 시에는 현재 버전과 대조합니다.
+
+include::{snippets}/flow-design-preview/http-request.adoc[]
+include::{snippets}/flow-design-preview/response-fields.adoc[]
+
+첫 본문 변경 전에도 명시적으로 전환하려면 `baseVersion`을 지정합니다. 재시도할 때 같은 `opId`를 사용합니다. 변환 후에도 기존 화면·요소 댓글은 같은 저장 블록 ID를 사용합니다. `flowTargets=true`는 저장된 리비전과 비교한 대상 상태를 함께 반환합니다.
 
 include::{snippets}/flow-design-upgrade/http-request.adoc[]
 include::{snippets}/flow-design-upgrade/http-response.adoc[]
@@ -1308,7 +1313,7 @@ include::{snippets}/threads-open-design-state/http-request.adoc[]
 ===== 디자인 시스템과 부품 명세
 
 인증한 사용자는 문서를 열지 않고 `GET /api/design-systems` 또는 읽기 전용 MCP `design_systems`로 설치된 버전을 조회할 수 있습니다.
-문서에 적용할 수 있는 테마는 `themes`에서 고릅니다. 웹에서 새 v4 문서를 만들 때는 `documentTheme`을 사용합니다. `default`는 앱 화면의 기본값입니다.
+문서에 적용할 수 있는 테마는 `themes`에서 고릅니다. 웹·CLI·MCP에서 본문 없이 만들 때는 `documentTheme`을 사용합니다. `default`는 앱 화면의 기본값입니다.
 상세 조회에는 `themes`의 `systemId`와 `version`을 함께 지정합니다. 이전 부품 버전도 `systems`의 `id`와 `version`으로 조회할 수 있습니다. 한 값만 지정하거나 등록되지 않은 조합·부품을 지정하면 400 `invalid`입니다.
 
 include::{snippets}/design-systems/http-request.adoc[]
@@ -1319,14 +1324,21 @@ include::{snippets}/design-system-component/query-parameters.adoc[]
 include::{snippets}/design-system-component/http-response.adoc[]
 include::{snippets}/design-system-component/response-fields.adoc[]
 
-`themeContract`가 1인 Homelab 0.3.0과 Minimal 0.2.0은 동일한 부품 11종과 화면 요소 16종을 지원합니다.
-테마의 `systemId`와 `version`만 지정하면 `components`와 `elements` 두 명세를 함께 받습니다. `library.component`에는 `components`의 키만 씁니다.
+`themeContract`가 1인 Homelab 0.4.0과 Minimal 0.3.0은 동일한 부품 11종, 화면 요소 16종, 기본 노드 10종과 크기 모드 4종을 지원합니다.
+테마의 `systemId`와 `version`만 지정하면 `components`, `elements`, `primitives`, `sizing`을 함께 받습니다. `library.component`에는 `components`의 키만 씁니다.
 
 v4 첫 블록(`kind: settings`)의 `theme`에 `systemId`와 `version`을 한 번 지정합니다. 아래 예시는 문서 전체에 Minimal을 적용합니다.
 
 [source,json]
 ----
-{"kind":"settings","id":"config","modelVersion":4,"frame":"phone","idPrefix":"M","nextScreen":2,"theme":{"systemId":"minimal","version":"0.2.0"}}
+{"kind":"settings","id":"config","modelVersion":4,"frame":"phone","idPrefix":"M","nextScreen":2,"theme":{"systemId":"minimal","version":"0.3.0"}}
+----
+
+기본 노드의 `kind`는 `primitives` 키와 일치해야 합니다. `shape`의 `geometry.kind`는 `rect`, `ellipse`, `arc`, `line`, `polygon`, `star` 중에서 고릅니다. `size.x`와 `size.y`는 각각 `hug`, `fill`, `fixed`와 `px`, 또는 `percent`와 `percent` 값으로 지정합니다.
+
+[source,json]
+----
+{"kind":"shape","id":"circle","geometry":{"kind":"ellipse","center":{"x":50,"y":50},"radii":{"x":50,"y":50}},"viewBox":{"x":0,"y":0,"width":100,"height":100,"fit":"stretch"},"size":{"x":{"mode":"percent","percent":50},"y":{"mode":"fixed","px":96}}}
 ----
 
 새 `box`의 `library`에는 부품 키 `component`와 선택 항목 `props`, `text`만 씁니다. 선택형 속성은 명세의 `value`를 사용합니다.
@@ -1337,10 +1349,10 @@ v4 첫 블록(`kind: settings`)의 `theme`에 `systemId`와 `version`을 한 번
 {"kind":"box","id":"finish","layout":{"mode":"row"},"children":[],"library":{"component":"wa-button","props":{"variant":"brand"},"text":"편집 마치기"}}
 ----
 
-테마가 없는 v4 문서는 기존 부품별 버전과 원래 모양을 유지합니다. 테마를 지정하면 기존 부품에 저장된 버전보다 문서 테마가 우선합니다. 개별 버전이 없는 부품이 하나라도 있으면 테마를 해제할 수 없습니다.
+기존 문서와 과거 리비전은 저장된 버전으로 읽습니다. 미리보기, 제목 변경, 본문이 같은 저장은 전환하지 않습니다. 첫 본문 변경 시 구형 블록을 v4로 변환하고, 무테마는 기본 테마를, 이전 테마는 같은 계열의 지원 버전을 선택합니다. 기존 고정 부품은 원본과 선택한 테마 양쪽에서 유효해야 합니다. 테마 해제와 미등록 참조는 거절합니다.
 테마만 바꾸려면 `docs_edit`에서 설정의 `flow-design` 블록 전체를 현재 `blockId`, `ifHash`로 교체합니다. 부품도 함께 추가하면 설정과 화면을 같은 요청에서 교체합니다.
 
-REST나 `docs_create`에서 `type: flow`로 본문 없이 만들면 기존 16종 형식이 됩니다. v4로 만들려면 `markdown`에 설정과 화면을 각각 `flow-design` 코드 블록으로 넣습니다. 기존 16종 문서를 v4로 전환할 때는 테마를 자동으로 추가하지 않습니다.
+REST와 `docs_create`에서 `type: flow`로 본문을 생략하면 기본 문서 테마가 있는 v4 설정과 빈 화면만 생성합니다. 직접 작성할 때는 `blocks` 또는 `markdown` 한 가지를 사용합니다. v4 마크다운은 테마를 지정한 설정과 화면을 각각 `flow-design` 코드 블록에 넣습니다. 구형 입력은 변환한 뒤 검증합니다.
 
 ==== 마크다운과 편집
 
@@ -1407,7 +1419,7 @@ MCP `docs_create`에서 템플릿을 쓰거나 제목·경로 중 하나를 자�
 요소는 화면 뒤 또는 요소 앞·뒤에 삽입하고 이동은 같은 화면 안에서만 허용합니다. 화면 replace는 머리 필드만 바꾸고 설정 replace는 기본 틀·접두어를 바꿉니다.
 전체 본문 PUT은 목록을 그대로 검사하며 연동 삭제·이동을 하지 않습니다. 화면 경계를 서버가 지켜 요소가 다른 화면으로 잘못 옮겨지는 것을 막습니다.
 
-기존 16종 형식의 MCP ``docs_edit`` 응답에서 ``warnings`` 항목은 ``blockId``와 ``code``를 담습니다. code는 ``missingDescription``, ``missingScreen``, ``outsideFrame``입니다. 틀 밖은 가로 너비 기준이며 세로 스크롤은 경고하지 않습니다.
+수정한 기존 16종 문서는 v4로 변환되므로 다음 요청 전에 새 블록과 해시를 다시 읽습니다.
 댓글은 기존 block 앵커를 쓰고 수정 제안은 desc에 적용합니다. ``comments_query.target``은 ``ok``, ``changed``, ``elementDeleted``, ``screenDeleted``입니다. 요소의 위치 잠금·묶음은 비교에서 제외합니다. 화면은 저장된 기기 틀 값과 요소 ID별 내용을 비교하며 겹침 순서는 비교하지 않습니다. 기본 REST 스레드 목록은 이 비교를 생략합니다. `flowTargets=true`로 요청하면 저장 리비전을 기준으로 비교한 대상 상태를 함께 반환합니다.
 
 ==== 흐름 JSON 값 제한

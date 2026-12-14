@@ -9,7 +9,9 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.InvalidDocumentExceptio
 
 class DesignGraphRulesTest {
     private val mapper = JsonMapper.builder().build()
-    private val settings = """{"kind":"settings","id":"config","modelVersion":4,"frame":"phone","idPrefix":"S","nextScreen":2}"""
+    private val theme = """{"systemId":"homelab","version":"0.4.0"}"""
+    private val settings =
+        """{"kind":"settings","id":"config","modelVersion":4,"theme":$theme,"frame":"phone","idPrefix":"S","nextScreen":2}"""
 
     private fun box(
         id: String,

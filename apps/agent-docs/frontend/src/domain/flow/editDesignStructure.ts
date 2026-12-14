@@ -72,7 +72,6 @@ export function createDesignBlock(
   }
   const root = {
     ...box('root'),
-    style: { fill: '#ffffff' },
     children: [{ id: 'label', kind: 'text', text: { prop: 'caption' } }],
   };
   return [
@@ -136,7 +135,6 @@ export function makeDesignChild(
       ...box(id),
       name: value || '상자',
       size: { y: { mode: 'fixed', px: 64 } },
-      style: { fill: '#eeeeee' },
     };
   if (kind === 'text') return { id, kind, text: value || '텍스트' };
   if (!sourceBlock(blocks, value, 'component')) throw Error('컴포넌트를 선택하세요.');

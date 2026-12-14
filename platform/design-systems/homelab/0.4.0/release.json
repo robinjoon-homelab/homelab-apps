@@ -1,0 +1,16 @@
+{
+  "systemId": "homelab",
+  "name": "@robinjoon-homelab/design-system",
+  "label": "Homelab",
+  "version": "0.4.0",
+  "sha256": {
+    "index.js": "9cf63a9400dd09d7a1983a260970050cbf33e8201e951e4b043ef3e728f455b3",
+    "homelab.css": "b8b0db44e1ae5a72a8d0a2f7ac18f90bbf6b39422eeb674bba9386811333750e",
+    "flow.js": "90393e9e7bc13df4b4e882c70cd804d73c59b77095a9e6ec66710431511e10c8",
+    "tokens.json": "5a1fd5504a8efefd590c386dd8c0159a28651ff9a0adb64a500b8a82c9ac2432",
+    "tokens.css": "b5e18f3323341abe03cd30c000ce55dce1e175d8cdbcb4238cc5a03fe0087777",
+    "catalog.json": "d8e19b56fcf9b55c329f7376542303ec2a4711df4e0921b9d036c83ef33bf8a7",
+    "custom-elements.json": "1f737d14c8acd1937d60df09d8a1d1bf39c179f7b6110c823f837b7168a04609",
+    "THIRD_PARTY_NOTICES.md": "280565ce9576c324f484541498ef29b696b97152684e8e8dd4c7001c38d9d642"
+  }
+}

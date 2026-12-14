@@ -32,9 +32,20 @@ class DesignSystems(
             putAll(identity(catalog))
             put("name", catalog.path("name"))
             put("components", if (component == null) components.deepCopy() else select(components, component))
-            if (isTheme(catalog)) {
-                put("themeContract", catalog.path("themeContract"))
-                if (component == null) put("elements", catalog.path("elements").deepCopy())
+            if (isTheme(catalog)) putAll(themeDetails(catalog, component))
+        }
+
+    private fun themeDetails(
+        catalog: JsonNode,
+        component: String?,
+    ): Map<String, JsonNode> =
+        buildMap {
+            put("themeContract", catalog.path("themeContract"))
+            if (component != null) return@buildMap
+            put("elements", catalog.path("elements").deepCopy())
+            if (hasPrimitives(catalog)) {
+                put("primitives", catalog.path("primitives").deepCopy())
+                put("sizing", catalog.path("sizing").deepCopy())
             }
         }
 
@@ -42,7 +53,7 @@ class DesignSystems(
         mapOf(
             "default" to registry.path("default").deepCopy(),
             "documentTheme" to registry.path("documentTheme").deepCopy(),
-            "themes" to catalogs.values.filter(::isTheme).map(::identity),
+            "themes" to catalogs.values.filter { isTheme(it) && hasPrimitives(it) }.map(::identity),
             "systems" to registry.path("systems").deepCopy(),
         )
 
@@ -52,6 +63,12 @@ class DesignSystems(
     private fun isTheme(catalog: JsonNode): Boolean {
         val contract = catalog.path("themeContract")
         return contract.isInt && contract.intValue() == 1
+    }
+
+    private fun hasPrimitives(catalog: JsonNode): Boolean {
+        val primitives = catalog.path("primitives")
+        val sizing = catalog.path("sizing")
+        return primitives.isObject && !primitives.isEmpty && sizing.isArray && !sizing.isEmpty
     }
 
     private fun select(

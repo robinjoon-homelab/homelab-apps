@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react';
+import type { Block } from '../../../../../../domain/document/block';
 import type { DocumentEditorSession } from '../../../../../../application/document/editorSession';
 import { equalDesignValues, type FlowDesignBlock } from '../../../../../../domain/document/designBlock';
 import { restoreDesignEdit } from '../../../../../../domain/flow/editDesignUndo';
 import { assertDesignTheme } from '../../../../../../domain/flow/editDesignTheme';
+import { withEditingTheme } from './designSystemCatalog';
 export type DesignMutation = (
   change: (blocks: readonly FlowDesignBlock[]) => FlowDesignBlock[],
 ) => string | null;
@@ -14,6 +16,7 @@ export function useDesignEditHistory(
   canWrite: boolean,
   onInput: () => void,
   setMessage: (value: string) => void,
+  legacy?: { source: readonly Block[]; model: readonly FlowDesignBlock[] },
 ) {
   const [historySizes, setHistorySizes] = useState({ undo: 0, redo: 0 });
   const journal = useRef<{ undo: EditRecord[]; redo: EditRecord[] }>({ undo: [], redo: [] });
@@ -32,12 +35,15 @@ export function useDesignEditHistory(
     }
     try {
       const current = session.currentBlocks();
-      const model = current.filter((b): b is FlowDesignBlock => b.type === 'flowDesign');
-      if (model.length !== current.length) throw Error('문서 형식이 바뀌었습니다. 다시 열어 주세요.');
-      const next = change(model);
-      if (sameBlocks(model, next)) return null;
+      const source = legacy?.source === current ? legacy.model : current;
+      const model = source.filter((b): b is FlowDesignBlock => b.type === 'flowDesign');
+      if (model.length !== source.length) throw Error('문서 형식이 바뀌었습니다. 다시 열어 주세요.');
+      // Upgrade together with the first real edit, outside its undoable changes.
+      const before = withEditingTheme(model);
+      const next = change(before);
+      if (sameBlocks(before, next)) return null;
       assertDesignTheme(next);
-      journal.current.undo = [...journal.current.undo.slice(-59), { before: model, after: next }];
+      journal.current.undo = [...journal.current.undo.slice(-59), { before, after: next }];
       journal.current.redo = [];
       write(next);
       return null;
@@ -58,7 +64,7 @@ export function useDesignEditHistory(
       const next = restoreDesignEdit(
         back ? entry.after : entry.before,
         back ? entry.before : entry.after,
-        current,
+        withEditingTheme(current),
       );
       assertDesignTheme(next);
       from.pop();

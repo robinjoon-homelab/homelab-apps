@@ -42,13 +42,19 @@ internal class DesignGraphRules(
         val kind = block.path("kind").stringValue()
         val owner = block.path("id").stringValue()
         when (kind) {
-            "state", "annotation" -> validateOwner(block, blocks)
-            "component" -> validateProperties(block.path("props"), owner)
+            "state", "annotation" -> {
+                validateOwner(block, blocks)
+            }
+
+            "component" -> {
+                library.validateDefinition(block)
+                validateProperties(block.path("props"), owner)
+            }
         }
         val nodes = DesignGraphNodes.ownedBy(block).toList()
         uniqueDesignFields(nodes, "id", "block '$owner'")
         nodes.forEach { validateNode(it, tokens) }
-        block.path("variants").forEach { tokens.validateFields(it.path("set")) }
+        block.path("variants").forEach { validatePatchValues(it, tokens) }
         block.path("changes").forEach { validatePatchValues(it, tokens) }
         if (kind == "annotation") annotation(block, blocks, warn)
         return nodes.filter { it.path("kind").stringValue() == "instance" }.mapNotNull { component(it, blocks, warn) }.toSet()
@@ -81,8 +87,9 @@ internal class DesignGraphRules(
         operation: JsonNode,
         tokens: DesignTokenRules,
     ) {
+        library.validatePatch(operation)
         listOf("fields", "set").mapNotNull(operation::get).forEach(tokens::validateFields)
-        if (operation.path("op").stringValue() in setOf("leaf", "detailInsert", "detailSet")) {
+        if (operation.designString("op") in setOf("leaf", "detailInsert", "detailSet")) {
             listOf("value", "item").mapNotNull(operation::get).forEach(tokens::validateVisual)
         }
     }
@@ -130,6 +137,7 @@ internal class DesignGraphRules(
         val id = reference.stringValue(null)
         val target = blocks[id]
         if (target == null) {
+            if (reference.asReference().startsWith("wire:")) designGraphError("missing wire component definition")
             warn("missingComponent", "${instance.designString("id")}: ${reference.asReference()}")
             return null
         }

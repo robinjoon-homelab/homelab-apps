@@ -46,6 +46,27 @@ def key(system_id, version):
     return system_id, version
 
 
+PRIMITIVES = {"box", "text", "icon", "image", "group", "shape", "vector", "boolean", "mask", "instance"}
+SHAPES = ["rect", "ellipse", "arc", "line", "polygon", "star"]
+SIZING = ["hug", "fill", "fixed", "percent"]
+
+
+def editing_contract(catalog):
+    # Archived themes predate both fields. A partial contract must never be selectable.
+    if "primitives" not in catalog and "sizing" not in catalog:
+        return None
+    require("themeContract" in catalog, "missing document theme contract")
+    entries = catalog.get("primitives")
+    require(isinstance(entries, dict) and entries.keys() == PRIMITIVES, "invalid design primitives")
+    for name, entry in entries.items():
+        fields = {"label", "shapes"} if name == "shape" else {"label"}
+        require(isinstance(entry, dict) and entry.keys() == fields and
+                isinstance(entry["label"], str) and entry["label"].strip(), f"invalid primitive: {name}")
+    require(entries["shape"]["shapes"] == SHAPES, "invalid design shapes")
+    require(catalog.get("sizing") == SIZING, "invalid design sizing")
+    return entries, catalog["sizing"]
+
+
 def theme_contract(catalog):
     if "themeContract" not in catalog:
         return None
@@ -56,10 +77,40 @@ def theme_contract(catalog):
     return catalog["components"], elements
 
 
+def same_contract(left, right):
+    # Python treats True as 1, but JSON flags and numeric values have distinct meanings.
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
+
+
+def compatible_with_archive(archive, active):
+    old_components, old_elements = archive
+    components, elements = active
+    if not same_contract(old_components, components) or old_elements.keys() != elements.keys():
+        return False
+    for name, old in old_elements.items():
+        current = elements[name]
+        if same_contract(old, current):
+            continue
+        if not isinstance(old, dict) or not isinstance(current, dict):
+            return False
+        previous, props = old.get("props"), current.get("props")
+        if not isinstance(previous, dict) or not isinstance(props, dict):
+            return False
+        additions = {key: rule for key, rule in props.items() if key not in previous}
+        if any(not isinstance(rule, dict) or rule.get("optional") is not True for rule in additions.values()):
+            return False
+        if not same_contract(current, {**old, "props": {**previous, **additions}}):
+            return False
+    return True
+
+
 def verify_themes(registry, candidate=None):
     # A pinned legacy release remains readable, but is not a selectable document theme.
-    common = None
+    archived_api = None
+    active_api = None
+    editing = None
     choices = []
+    archived = []
     for system in registry["systems"]:
         identity = key(system["id"], system["version"])
         if candidate and identity == candidate[0]:
@@ -67,15 +118,26 @@ def verify_themes(registry, candidate=None):
         else:
             path = ROOT.joinpath(*identity, "catalog.json")
             catalog = document(path.read_bytes(), path)
+        contract = editing_contract(catalog)
         api = theme_contract(catalog)
         if api is None:
             continue
-        if common is not None:
-            require(common == api, f"incompatible document theme: {identity}")
-        common = api
-        choices.append({"id": identity[0], "version": identity[1]})
-    if choices or "documentTheme" in registry:
-        require(registry.get("documentTheme") in choices, "unknown default document theme")
+        selection = {"id": identity[0], "version": identity[1]}
+        if contract is None:
+            require(archived_api is None or same_contract(api, archived_api), f"incompatible document theme: {identity}")
+            archived_api = api
+            archived.append(selection)
+            continue
+        require(active_api is None or same_contract(api, active_api), f"incompatible document theme: {identity}")
+        active_api = api
+        if editing is not None:
+            require(same_contract(editing, contract), f"incompatible primitive catalog: {identity}")
+        editing = contract
+        choices.append(selection)
+    if archived_api is not None and active_api is not None:
+        require(compatible_with_archive(archived_api, active_api), "incompatible document theme with archived releases")
+    if choices or archived or "documentTheme" in registry:
+        require(registry.get("documentTheme") in (choices or archived), "unknown default document theme")
 
 
 def verify_release(files):

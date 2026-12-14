@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ServicesProvider, type Services } from '../../../../../../config/ServicesContext';
@@ -227,6 +227,114 @@ function referencedScreens(): FlowDesignBlock[] {
 }
 
 describe('v4 디자인 문서 보기·편집', () => {
+  it('구형 문서에서 편집 진입은 저장하지 않고 첫 저장 중 후속 입력을 유지한다', async () => {
+    const old: Block[] = [
+      { id: 'set0000001', type: 'flowSettings', idPrefix: 'A', frame: 'desktop', nextScreen: 2 },
+      {
+        id: 'scr0000001',
+        type: 'flowScreen',
+        screenId: 'A-01',
+        name: '입력 폼',
+        entry: '',
+        frame: null,
+        frameW: null,
+        frameH: null,
+        desc: '',
+      },
+    ];
+    const server = new Server();
+    const initial = fixture({ type: 'flow', blocks: old.map((b) => stored(b)) });
+    let release!: () => void;
+    let start!: () => void;
+    const saving = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    const gateway = {
+      async saveContent(id: string, version: number, blocks: readonly Block[]) {
+        start();
+        await saving;
+        return server.saveContent(id, version, blocks);
+      },
+    };
+    const session = new DocumentEditorSession(
+      gateway as unknown as DocumentGateway,
+      { now: () => new Date() },
+      initial,
+    );
+    const source = session.currentBlocks();
+    function Projected() {
+      const current = useSyncExternalStore(session.subscribe, () => session.currentBlocks());
+      return (
+        <DesignFlowDocument
+          session={session}
+          legacy={current === source ? { source, blocks: models } : undefined}
+          editable
+          onInput={() => undefined}
+        />
+      );
+    }
+    render(
+      <ServicesProvider services={services}>
+        <MemoryRouter>
+          <Projected />
+        </MemoryRouter>
+      </ServicesProvider>,
+    );
+    expect(themePicker().value).toBe('homelab@0.4.0');
+    expect(session.getState().status).toBe('saved');
+    expect(session.currentBlocks()).toEqual(old);
+    fireEvent.click(palette().getByRole('button', { name: '타원' }));
+    await act(async () => {
+      await started;
+    });
+    fireEvent.click(palette().getByRole('button', { name: '별' }));
+    selectTheme('minimal@0.3.0');
+    await act(async () => {
+      release();
+      await session.idle();
+    });
+    const saved = server.doc.blocks.filter((b) => b.type === 'flowDesign');
+    expect(saved[0]?.design.theme).toEqual({ systemId: 'minimal', version: '0.3.0' });
+    expect(
+      records(object(saved[1]?.design.root)?.children)
+        .slice(-2)
+        .map((n) => object(n.geometry)?.kind),
+    ).toEqual(['ellipse', 'star']);
+    expect(session.getState().status).toBe('saved');
+    expect(initial.blocks[0]?.type).toBe('flowSettings');
+  });
+
+  it('이전 Minimal을 읽을 때 유지하고 첫 본문 입력만 같은 계열로 전환한다', async () => {
+    const inherited = { systemId: 'minimal', version: '0.2.0' };
+    const server = new Server(
+      models.map((b) =>
+        b.design.kind === 'settings' ? { ...b, design: { ...b.design, theme: inherited } } : b,
+      ),
+    );
+    const { session } = open('/doc', true, server);
+    const before = server.doc;
+    fireEvent.click(screen.getByRole('button', { name: '편집' }));
+    expect(themePicker().value).toBe('minimal@0.3.0');
+    fireEvent.click(screen.getByRole('button', { name: '보기' }));
+    await act(async () => session.idle());
+    expect(server.doc).toEqual(before);
+    fireEvent.click(screen.getByRole('button', { name: '편집' }));
+    for (const button of within(palette().getByRole('group', { name: '기본 도형' })).getAllByRole('button'))
+      fireEvent.click(button);
+    await act(async () => session.idle());
+    const saved = server.doc.blocks.filter((b) => b.type === 'flowDesign');
+    expect(saved[0]?.design.theme).toEqual({ systemId: 'minimal', version: '0.3.0' });
+    expect(
+      records(object(saved[1]?.design.root)?.children)
+        .slice(-6)
+        .map((n) => object(n.geometry)?.kind),
+    ).toEqual(['rect', 'ellipse', 'arc', 'line', 'polygon', 'star']);
+    expect(before.blocks[0]).toMatchObject({ design: { theme: inherited } });
+  });
+
   it.each([
     ['disabled', '비활성화'],
     ['loading', '불러오는 중'],
@@ -283,13 +391,13 @@ describe('v4 디자인 문서 보기·편집', () => {
     const paper = () => container.querySelector<HTMLElement>('.design-canvas')?.style.backgroundColor;
     expect(screen.queryByRole('button', { name: '편집' })).toBeNull();
     expect(paper()).toBe('');
-    fireEvent.change(themePreview(), { target: { value: 'homelab@0.3.0' } });
+    fireEvent.change(themePreview(), { target: { value: 'homelab@0.4.0' } });
     expect(paper()).toBe('rgb(255, 254, 250)');
     fireEvent.click(screen.getByRole('button', { name: /A-02.*알림 정책/ }));
     fireEvent.change(screen.getByLabelText('상태'), { target: { value: 'stt0000002' } });
-    expect(themePreview().value).toBe('homelab@0.3.0');
+    expect(themePreview().value).toBe('homelab@0.4.0');
     expect(paper()).toBe('rgb(255, 254, 250)');
-    fireEvent.change(themePreview(), { target: { value: 'minimal@0.2.0' } });
+    fireEvent.change(themePreview(), { target: { value: 'minimal@0.3.0' } });
     expect(paper()).toBe('rgb(255, 255, 255)');
     fireEvent.change(themePreview(), { target: { value: '' } });
     expect(paper()).toBe('');
@@ -302,27 +410,27 @@ describe('v4 디자인 문서 보기·편집', () => {
   it('테마가 필수인 부품도 원본으로 돌아가며 편집을 시작하면 미리보기를 지운다', async () => {
     const { session, server } = open('/doc', true);
     fireEvent.click(screen.getByRole('button', { name: '편집' }));
-    selectTheme('homelab@0.3.0');
+    selectTheme('homelab@0.4.0');
     fireEvent.click(palette().getByRole('button', { name: '버튼 부품' }));
     applyLibraryText('표시 문구', '저장하기');
     await act(async () => session.idle());
     const original = server.doc;
     fireEvent.click(screen.getByRole('button', { name: '보기' }));
-    fireEvent.change(themePreview(), { target: { value: 'minimal@0.2.0' } });
-    expect(await screen.findByTitle('Minimal 0.2.0 · 저장하기')).toBeDefined();
+    fireEvent.change(themePreview(), { target: { value: 'minimal@0.3.0' } });
+    expect(await screen.findByTitle('Minimal 0.3.0 · 저장하기')).toBeDefined();
     fireEvent.change(themePreview(), { target: { value: '' } });
-    expect(await screen.findByTitle('Homelab 0.3.0 · 저장하기')).toBeDefined();
-    fireEvent.change(themePreview(), { target: { value: 'minimal@0.2.0' } });
+    expect(await screen.findByTitle('Homelab 0.4.0 · 저장하기')).toBeDefined();
+    fireEvent.change(themePreview(), { target: { value: 'minimal@0.3.0' } });
     fireEvent.click(screen.getByRole('button', { name: '편집' }));
-    expect(themePicker().value).toBe('homelab@0.3.0');
+    expect(themePicker().value).toBe('homelab@0.4.0');
     fireEvent.click(screen.getByRole('button', { name: '보기' }));
     expect(themePreview().value).toBe('');
-    expect(await screen.findByTitle('Homelab 0.3.0 · 저장하기')).toBeDefined();
+    expect(await screen.findByTitle('Homelab 0.4.0 · 저장하기')).toBeDefined();
     await act(async () => session.idle());
     expect(server.doc).toEqual(original);
   });
 
-  it('모든 화면과 상태에 테마 하나를 적용하고 한 번에 취소·재실행하거나 부품별 원본을 복원한다', async () => {
+  it('모든 화면과 상태에 테마 하나를 적용하고 한 번에 취소·재실행하며 부품별 고정 버전을 보존한다', async () => {
     const button = {
       kind: 'box',
       id: 'label',
@@ -348,37 +456,40 @@ describe('v4 디자인 문서 보기·편집', () => {
     );
     expect(screen.queryByLabelText('문서 전체 테마')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '편집' }));
-    expect(themePicker().selectedOptions[0]?.textContent).toBe('원본 스타일');
-    expect(libraryFields().getByText('Homelab 0.2.0 · 버튼')).toBeDefined();
+    expect(themePicker().value).toBe('homelab@0.4.0');
+    expect(libraryFields().getByText('Homelab 0.4.0 · 버튼')).toBeDefined();
     expect(server.doc.version).toBe(original.version);
-    selectTheme('minimal@0.2.0');
+    selectTheme('minimal@0.3.0');
     await act(async () => session.idle());
-    expect(libraryFields().getByText('Minimal 0.2.0 · 버튼')).toBeDefined();
+    expect(libraryFields().getByText('Minimal 0.3.0 · 버튼')).toBeDefined();
     expect(libraryFields().getByText('원본 스타일 · Homelab 0.2.0')).toBeDefined();
     const themed = server.doc;
     expect(themed.version).toBe(original.version + 1);
-    expect(themed.blocks[0]).toMatchObject({ design: { theme: { systemId: 'minimal', version: '0.2.0' } } });
+    expect(themed.blocks[0]).toMatchObject({ design: { theme: { systemId: 'minimal', version: '0.3.0' } } });
     expect(themed.blocks.slice(1)).toEqual(original.blocks.slice(1));
     fireEvent.click(screen.getByRole('button', { name: /실행 취소/ }));
     await act(async () => session.idle());
-    expect(server.doc.blocks).toEqual(original.blocks);
-    expect(themePicker().value).toBe('');
+    expect(server.doc.blocks.slice(1)).toEqual(original.blocks.slice(1));
+    expect(server.doc.blocks[0]).toMatchObject({
+      design: { theme: { systemId: 'homelab', version: '0.4.0' } },
+    });
+    expect(themePicker().value).toBe('homelab@0.4.0');
     fireEvent.click(screen.getByRole('button', { name: /다시 실행/ }));
     await act(async () => session.idle());
     expect(server.doc.blocks).toEqual(themed.blocks);
     fireEvent.click(screen.getByRole('button', { name: /A-02.*알림 정책/ }));
-    expect(themePicker().value).toBe('minimal@0.2.0');
+    expect(themePicker().value).toBe('minimal@0.3.0');
     selectTheme('');
     await act(async () => session.idle());
-    expect(server.doc.blocks).toEqual(original.blocks);
+    expect(server.doc.blocks).toEqual(themed.blocks);
     fireEvent.click(screen.getByRole('button', { name: /A-01.*입력 폼/ }));
     fireEvent.click(screen.getByRole('button', { name: '보기' }));
     fireEvent.click(panel().getByRole('button', { name: '라벨 설명' }));
     fireEvent.click(screen.getByRole('button', { name: '편집' }));
-    expect(libraryFields().getByText('Homelab 0.2.0 · 버튼')).toBeDefined();
+    expect(libraryFields().getByText('Minimal 0.3.0 · 버튼')).toBeDefined();
   });
 
-  it('테마와 무관하게 기본 16종과 공통 11종을 구분하며 원본 스타일에서 기본 요소를 넣어도 테마를 바꾸지 않는다', async () => {
+  it('테마와 무관하게 기본 16종과 공통 11종을 구분하며 첫 요소를 넣을 때 기본 테마를 함께 저장한다', async () => {
     const { session, server } = open('/doc', true);
     fireEvent.click(screen.getByRole('button', { name: '편집' }));
     expect(palette().queryByRole('combobox')).toBeNull();
@@ -388,17 +499,27 @@ describe('v4 디자인 문서 보기·편집', () => {
     const original = labels();
     expect(choices('기본 요소')).toHaveLength(16);
     expect(choices('공통 부품')).toHaveLength(11);
-    expect(choices('공통 부품').every((item) => item.disabled)).toBe(true);
-    expect(palette().getByText(/문서 전체 테마를 선택하면/)).toBeDefined();
+    expect(choices('공통 부품').every((item) => !item.disabled)).toBe(true);
+    expect(choices('기본 도형').map((item) => item.textContent)).toEqual([
+      '직사각형',
+      '타원',
+      '호',
+      '선',
+      '다각형',
+      '별',
+    ]);
     fireEvent.click(palette().getByRole('button', { name: '버튼' }));
     await act(async () => session.idle());
     const saved = server.doc.blocks.filter((b) => b.type === 'flowDesign');
-    expect(saved[0]?.design).toEqual(models[0]?.design);
+    expect(saved[0]?.design).toEqual({
+      ...models[0]?.design,
+      theme: { systemId: 'homelab', version: '0.4.0' },
+    });
     expect(records(object(saved[1]?.design.root)?.children).at(-1)).toMatchObject({
       kind: 'instance',
       component: 'wire:button',
     });
-    for (const key of ['homelab@0.3.0', 'minimal@0.2.0']) {
+    for (const key of ['homelab@0.4.0', 'minimal@0.3.0']) {
       selectTheme(key);
       await act(async () => session.idle());
       expect(labels()).toEqual(original);
@@ -407,27 +528,20 @@ describe('v4 디자인 문서 보기·편집', () => {
     }
   });
 
-  it('테마까지 실행 취소하면 복사한 공통 부품을 붙여넣을 때 테마 선택을 안내하고 다시 실행 이력을 유지한다', async () => {
+  it('첫 편집을 취소해도 기본 테마가 남아 공통 부품을 붙여넣을 수 있다', async () => {
     const { session, server } = open('/doc', true);
     fireEvent.click(screen.getByRole('button', { name: '편집' }));
     const press = (key: string) =>
       fireEvent.keyDown(screen.getByLabelText('요소 편집 캔버스'), { key, ctrlKey: true });
-    selectTheme('homelab@0.3.0');
+    selectTheme('homelab@0.4.0');
     fireEvent.click(palette().getByRole('button', { name: '배지' }));
     press('c');
     press('z');
-    press('z');
     await act(async () => session.idle());
-    const original = server.doc;
-    expect(themePicker().value).toBe('');
+    expect(themePicker().value).toBe('homelab@0.4.0');
     press('v');
     await act(async () => session.idle());
-    expect(screen.getByText(/공통 부품을 사용하려면 문서 전체 테마를 선택하세요/)).toBeDefined();
-    expect(server.doc).toEqual(original);
-    press('y');
-    press('v');
-    await act(async () => session.idle());
-    expect(themePicker().value).toBe('homelab@0.3.0');
+    expect(themePicker().value).toBe('homelab@0.4.0');
     const saved = server.doc.blocks.filter((b) => b.type === 'flowDesign');
     expect(records(object(saved[1]?.design.root)?.children).at(-1)?.library).toEqual({
       component: 'wa-badge',
@@ -438,25 +552,19 @@ describe('v4 디자인 문서 보기·편집', () => {
   it('테마를 바꿔도 부품과 한글 선택값을 저장하고 기존 주석은 보존한다', async () => {
     const first = open('/doc', true);
     fireEvent.click(screen.getByRole('button', { name: '편집' }));
-    expect([...themePicker().options].map((item) => item.value)).toEqual([
-      '',
-      'homelab@0.3.0',
-      'minimal@0.2.0',
-    ]);
-    selectTheme('homelab@0.3.0');
-    expect(themePicker().selectedOptions[0]?.textContent).toBe('Homelab 0.3.0');
+    expect([...themePicker().options].map((item) => item.value)).toEqual(['homelab@0.4.0', 'minimal@0.3.0']);
+    selectTheme('homelab@0.4.0');
+    expect(themePicker().selectedOptions[0]?.textContent).toBe('Homelab 0.4.0');
     fireEvent.click(palette().getByRole('button', { name: '버튼 부품' }));
     applyLibraryText('표시 문구', '편집 마치기');
     selectLibraryOption('의미', '브랜드');
     selectLibraryOption('모양', '배경 없음');
     selectLibraryOption('크기', '작게');
     fireEvent.click(libraryFields().getByRole('checkbox', { name: '비활성화' }));
-    selectTheme('minimal@0.2.0');
-    expect(themePicker().selectedOptions[0]?.textContent).toBe('Minimal 0.2.0');
-    expect(
-      within(themePicker()).getByRole<HTMLOptionElement>('option', { name: /공통 부품 사용 중/ }).disabled,
-    ).toBe(true);
-    expect(libraryFields().getByText('Minimal 0.2.0 · 버튼')).toBeDefined();
+    selectTheme('minimal@0.3.0');
+    expect(themePicker().selectedOptions[0]?.textContent).toBe('Minimal 0.3.0');
+    expect([...themePicker().options].every((item) => item.value)).toBe(true);
+    expect(libraryFields().getByText('Minimal 0.3.0 · 버튼')).toBeDefined();
     expect(palette().getByRole('button', { name: '자동 줄바꿈 배치' })).toBeDefined();
     expect(palette().getByRole('button', { name: '카드' })).toBeDefined();
     fireEvent.click(palette().getByRole('button', { name: '한 줄 입력' }));
@@ -465,7 +573,7 @@ describe('v4 디자인 문서 보기·편집', () => {
     await act(async () => first.session.idle());
     const saved = first.server.doc.blocks.filter((b) => b.type === 'flowDesign');
     const children = records(object(saved[1]?.design.root)?.children);
-    expect(saved[0]?.design.theme).toEqual({ systemId: 'minimal', version: '0.2.0' });
+    expect(saved[0]?.design.theme).toEqual({ systemId: 'minimal', version: '0.3.0' });
     expect(children[1]?.library).toEqual({
       component: 'wa-button',
       text: '편집 마치기',
@@ -484,7 +592,7 @@ describe('v4 디자인 문서 보기·편집', () => {
     first.unmount();
     open('/doc?flowScreen=scr0000001&flowElement=' + stringValue(children[1]?.id), true, first.server);
     fireEvent.click(screen.getByRole('button', { name: '편집' }));
-    expect(themePicker().value).toBe('minimal@0.2.0');
+    expect(themePicker().value).toBe('minimal@0.3.0');
     expect(libraryFields().getByLabelText<HTMLInputElement>('표시 문구').value).toBe('편집 마치기');
     expect(libraryFields().getByRole<HTMLOptionElement>('option', { name: '브랜드' }).selected).toBe(true);
   });
@@ -492,11 +600,11 @@ describe('v4 디자인 문서 보기·편집', () => {
   it('테마를 바꾼 뒤에도 자식을 받는 부품에만 다른 부품을 넣고 화면의 주석 대상으로 유지한다', async () => {
     const { session, server } = open('/doc', true);
     fireEvent.click(screen.getByRole('button', { name: '편집' }));
-    selectTheme('minimal@0.2.0');
+    selectTheme('minimal@0.3.0');
     fireEvent.click(palette().getByRole('button', { name: '자동 줄바꿈 배치' }));
     expect(panel().queryByLabelText('자식 간격 (px)')).toBeNull();
     selectLibraryOption('가로 정렬', '사이 간격 균등');
-    selectTheme('homelab@0.3.0');
+    selectTheme('homelab@0.4.0');
     fireEvent.click(palette().getByRole('checkbox', { name: '선택한 부품 안에 추가' }));
     fireEvent.click(palette().getByRole('button', { name: '버튼 부품' }));
     expect(palette().queryByRole('checkbox', { name: '선택한 부품 안에 추가' })).toBeNull();
@@ -518,7 +626,7 @@ describe('v4 디자인 문서 보기·편집', () => {
   it('선택한 상태에서 시스템 기본값으로 돌려도 원래 화면의 부품과 설명을 바꾸지 않는다', async () => {
     const first = open('/doc', true);
     fireEvent.click(screen.getByRole('button', { name: '편집' }));
-    selectTheme('homelab@0.3.0');
+    selectTheme('homelab@0.4.0');
     fireEvent.click(palette().getByRole('button', { name: '버튼 부품' }));
     selectLibraryOption('의미', '브랜드');
     await act(async () => first.session.idle());
@@ -623,17 +731,17 @@ describe('v4 디자인 문서 보기·편집', () => {
     expect(screen.getByText('원래 문구')).toBeDefined();
   });
 
-  it('재사용 경고를 받은 저장을 완료하고 다음 저장 결과로 경고를 갱신한다', async () => {
+  it('누락된 참조 경고를 받은 저장을 완료하고 다음 저장 결과로 경고를 갱신한다', async () => {
     const { session, server } = open('/s/test/d/doc', true);
     const updated = (name: string) =>
       models.map((b) => (b.design.kind === 'screen' ? { ...b, design: { ...b.design, name } } : b));
     server.warnings = [
-      { blockId: 'scr0000001', code: 'useComponent', detail: '부품 원본 card/root를 재사용하세요.' },
+      { blockId: 'scr0000001', code: 'missingComponent', detail: '연결된 부품 card를 찾을 수 없습니다.' },
     ];
 
     await act(async () => expect(await session.saveContent(updated('수정한 폼'))).toBe('saved'));
     fireEvent.click(screen.getByText('저장 경고 1건'));
-    expect(screen.getByText('부품 원본 card/root를 재사용하세요.')).toBeDefined();
+    expect(screen.getByText('연결된 부품 card를 찾을 수 없습니다.')).toBeDefined();
 
     server.warnings = [];
     await act(async () => expect(await session.saveContent(updated('다시 수정한 폼'))).toBe('saved'));

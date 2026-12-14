@@ -51,6 +51,7 @@ export interface DocumentUseCases {
   ): Promise<Result<AgentDocument, NewDocumentError[]>>;
   transfer(documentId: string, baseVersion: number, space: string, path: string): Promise<TransferResult>;
   get(documentId: string): Promise<AgentDocument>;
+  previewFlow?(documentId: string): Promise<{ version: number; blocks: readonly Block[] }>;
   upgradeFlow?(documentId: string, baseVersion: number, opId: string): Promise<void>;
   trash(documentId: string): Promise<void>;
   untrash(documentId: string): Promise<void>;
@@ -93,6 +94,7 @@ export function createDocumentUseCases(gateway: DocumentGateway): DocumentUseCas
     },
     transfer: (id, version, space, path) => gateway.transfer(id, version, space, path),
     get: (documentId) => gateway.get(documentId),
+    previewFlow: gateway.previewFlow?.bind(gateway),
     upgradeFlow: gateway.upgradeFlow?.bind(gateway),
     trash: (documentId) => gateway.trash(documentId),
     untrash: (documentId) => gateway.untrash(documentId),

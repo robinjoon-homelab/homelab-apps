@@ -1,0 +1,16 @@
+{
+  "systemId": "minimal",
+  "name": "@robinjoon-homelab/design-system-minimal",
+  "label": "Minimal",
+  "version": "0.3.0",
+  "sha256": {
+    "index.js": "9cf63a9400dd09d7a1983a260970050cbf33e8201e951e4b043ef3e728f455b3",
+    "minimal.css": "21e2c52ea7f4b40a32ea8660419ce9e6460dbadd513f6a94cb373f7e6c01425c",
+    "flow.js": "90393e9e7bc13df4b4e882c70cd804d73c59b77095a9e6ec66710431511e10c8",
+    "tokens.json": "a5c38c84b48e1b77d1ce582c705e5db4daa63949b14b5ad3f08e79685979b1ad",
+    "tokens.css": "1450407462afb74eb5a563e41632230eeff3c650b36178fb83d95fb484a8dd7d",
+    "catalog.json": "39f464fbcfd454b14f1a6f6529b8396fbaf6b275916501abf745f49819af8321",
+    "custom-elements.json": "1f737d14c8acd1937d60df09d8a1d1bf39c179f7b6110c823f837b7168a04609",
+    "THIRD_PARTY_NOTICES.md": "280565ce9576c324f484541498ef29b696b97152684e8e8dd4c7001c38d9d642"
+  }
+}

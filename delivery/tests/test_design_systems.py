@@ -59,12 +59,36 @@ class ShippedSystems(unittest.TestCase):
                         self.assertEqual(spec, theme["components"][tag])
             for kind, template in templates.items():
                 entry = theme["elements"][kind]
-                self.assertEqual({prop["id"] for prop in template["props"]},
-                                 set(entry["props"]) | set(entry.get("slots", {})))
+                declared = {prop["id"] for prop in template["props"]}
+                required = {key for key, rule in entry["props"].items() if rule.get("optional") is not True}
+                self.assertTrue(required | set(entry.get("slots", {})) <= declared)
+                self.assertTrue(declared <= set(entry["props"]) | set(entry.get("slots", {})))
                 for prop in template["props"]:
                     if prop["type"] == "choice":
                         self.assertEqual({item["id"] for item in prop["choices"]},
                                          {item["value"] for item in entry["props"][prop["id"]]["options"]})
+
+    def test_writable_releases_share_the_catalog_and_keep_pinned_versions(self):
+        registry = json.loads((SYNC.parent / "registry.json").read_text())
+        self.assertEqual(registry["default"], {"id": "homelab", "version": "0.2.0"})
+        self.assertEqual(registry["documentTheme"], {"id": "homelab", "version": "0.4.0"})
+        systems = {(s["id"], s["version"]) for s in registry["systems"]}
+        self.assertTrue({("homelab", "0.2.0"), ("minimal", "0.1.0"), ("homelab", "0.3.0"),
+                         ("minimal", "0.2.0"), ("homelab", "0.4.0"), ("minimal", "0.3.0")} <= systems)
+        home = json.loads((SYNC.parent / "homelab/0.4.0/catalog.json").read_text())
+        minimal = json.loads((SYNC.parent / "minimal/0.3.0/catalog.json").read_text())
+        for field in ("elements", "components", "primitives", "sizing"):
+            self.assertEqual(home[field], minimal[field])
+        role = home["elements"]["text"]["props"]["role"]
+        self.assertIs(role["optional"], True)
+        self.assertEqual((role["type"], role["initial"]), ("enum", "normal"))
+        self.assertEqual([choice["value"] for choice in role["options"]],
+                         "normal hl-brand hl-title hl-mid hl-body hl-sub hl-label hl-mono hl-id hl-pending "
+                         "hl-good hl-retry hl-fail".split())
+        self.assertEqual(len(home["components"]), 11)
+        self.assertEqual(len(home["elements"]), 16)
+        self.assertEqual(len(home["primitives"]), 10)
+        self.assertEqual(home["sizing"], ["hug", "fill", "fixed", "percent"])
 
 
 class PackageImport(unittest.TestCase):
@@ -143,6 +167,78 @@ class PackageImport(unittest.TestCase):
         self.install(package("bad", catalog_changes=incompatible), error="incompatible document theme")
         self.assertFalse((self.root / "bad").exists())
         self.assertEqual(json.loads(self.registry.read_text()), state)
+        self.run_cli("--check")
+
+    def test_only_matching_complete_catalogs_can_be_selected(self):
+        common = {"themeContract": 1, "elements": {"button": {"label": "버튼"}}}
+        legacy = package("old", catalog_changes=common)
+        self.install(legacy, "--document-theme")
+        primitives = {name: {"label": name} for name in
+                      "box text icon image group shape vector boolean mask instance".split()}
+        primitives["shape"]["shapes"] = ["rect", "ellipse", "arc", "line", "polygon", "star"]
+        current = {**common, "primitives": primitives, "sizing": ["hug", "fill", "fixed", "percent"]}
+        self.install(package(catalog_changes=current), "--document-theme")
+        before = self.registry.read_bytes()
+        for changes, message in [
+            ({"primitives": {}}, "invalid design primitives"),
+            ({"primitives": {**primitives, "extra": {}}}, "invalid design primitives"),
+            ({"primitives": {**primitives, "image": {"label": ""}}}, "invalid primitive"),
+            ({"primitives": {**primitives, "image": {"label": "other"}}}, "incompatible primitive catalog"),
+            ({"primitives": {**primitives, "shape": {"label": "x", "shapes": ["rect"]}}}, "invalid design shapes"),
+            ({"sizing": ["fixed"]}, "invalid design sizing"),
+        ]:
+            self.install(package("bad", catalog_changes={**current, **changes}), error=message)
+        self.install(package("bad", catalog_changes={**common, "primitives": primitives}), error="invalid design sizing")
+        self.install(legacy, "--document-theme", error="unknown default document theme")
+        self.assertEqual(self.registry.read_bytes(), before)
+        self.assertFalse((self.root / "bad").exists())
+        self.run_cli("--check")
+
+    def test_archived_themes_allow_only_optional_prop_additions_and_active_themes_must_match(self):
+        catalog = json.loads((SYNC.parent / "homelab/0.4.0/catalog.json").read_text())
+        active = {key: catalog[key] for key in ("components", "elements", "themeContract", "primitives", "sizing")}
+        old = json.loads((SYNC.parent / "homelab/0.3.0/catalog.json").read_text())
+        archived = {key: old[key] for key in ("components", "elements", "themeContract")}
+        self.install(package("old", catalog_changes=archived), "--document-theme")
+        before = self.registry.read_bytes()
+        for path, value in [
+            (("elements", "text", "props", "role", "optional"), False),
+            (("elements", "text", "props", "role", "optional"), 1),
+            (("elements", "text", "props", "value", "optional"), True),
+            (("elements", "text", "props", "label", "type"), "boolean"),
+            (("elements", "text", "label"), "other"),
+            (("elements", "text", "example"), {}),
+            (("elements", "image", "slots"), {}),
+            (("elements", "button", "props", "look", "options"), []),
+            (("components", "wa-button", "content"), "none"),
+        ]:
+            with self.subTest(path=path, value=value):
+                changed = json.loads(encoded(active))
+                target = changed
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = value
+                self.install(package("bad", catalog_changes=changed), "--document-theme", error="incompatible document theme")
+                self.assertEqual(self.registry.read_bytes(), before)
+                self.assertFalse((self.root / "bad").exists())
+        self.install(package("home", catalog_changes=active), "--document-theme")
+        self.install(package("cloud", catalog_changes=active))
+        # A later archived release must not bypass the same check by changing registration order.
+        self.install(package("archive", catalog_changes=archived))
+        before = self.registry.read_bytes()
+        for change in ("remove", "rename", "number", "extend"):
+            changed = json.loads(encoded(active))
+            props = changed["elements"]["text"]["props"]
+            if change == "remove":
+                del props["role"]
+            elif change == "rename":
+                props["role"]["label"] = "different"
+            elif change == "number":
+                props["role"]["optional"] = 1
+            else:
+                props["role"]["options"].append({"value": "new", "label": "new"})
+            self.install(package("bad", catalog_changes=changed), error="incompatible document theme")
+            self.assertEqual(self.registry.read_bytes(), before)
         self.run_cli("--check")
 
     def test_package_requires_a_pin_and_check_never_updates(self):

@@ -15,12 +15,18 @@ import xyz.robinjoon.agentdocs.workspace.application.model.SuggestionRequest
 import xyz.robinjoon.agentdocs.workspace.application.port.input.PermissionDeniedException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.ResultRemovedException
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
+import xyz.robinjoon.agentdocs.workspace.application.port.output.FlowDesignValidator
 import xyz.robinjoon.agentdocs.workspace.application.port.output.InboxRepository
 import xyz.robinjoon.agentdocs.workspace.application.port.output.OperationStore
 import xyz.robinjoon.agentdocs.workspace.application.port.output.ThreadRepository
 import xyz.robinjoon.agentdocs.workspace.application.service.SuggestionService
 import xyz.robinjoon.agentdocs.workspace.application.service.WriteJournal
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
+import xyz.robinjoon.agentdocs.workspace.domain.document.Document
+import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDesignBlock
+import xyz.robinjoon.agentdocs.workspace.domain.document.FlowRules
+import xyz.robinjoon.agentdocs.workspace.domain.document.FlowScreen
+import xyz.robinjoon.agentdocs.workspace.domain.document.InvalidDocumentException
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
 import xyz.robinjoon.agentdocs.workspace.domain.thread.Anchor
 import xyz.robinjoon.agentdocs.workspace.domain.thread.Comment
@@ -36,7 +42,8 @@ class SuggestionServiceTest {
     private val operations = mockk<OperationStore>()
     private val activity = mockk<ActivityReporter>()
     private val inbox = mockk<InboxRepository>()
-    private val service = SuggestionService(threads, documents, WriteJournal(activity, operations, WorkspaceFixtures.clock), inbox, mockk())
+    private val designs = mockk<FlowDesignValidator>()
+    private val service = SuggestionService(threads, documents, WriteJournal(activity, operations, WorkspaceFixtures.clock), inbox, designs)
     private val block = WorkspaceFixtures.paragraph("intro1", "hello world")
     private var document = WorkspaceFixtures.document(listOf(block), 3)
     private val now = WorkspaceFixtures.now
@@ -98,6 +105,33 @@ class SuggestionServiceTest {
                 .decision
                 ?.revision,
         ).isEqualTo(4)
+    }
+
+    @Test
+    fun `a legacy description suggestion can be accepted only after validating the entire themed candidate`() {
+        val legacy = FlowRules.initial("phone", "M")
+        val screen = (legacy.last() as FlowScreen).copy(desc = "before")
+        val source = listOf(legacy.first(), screen)
+        document = Document.restore(document.id, document.header.copy(type = "flow"), source, document.lifecycle)
+        val context = WorkspaceFixtures.context(WorkspaceFixtures.ownerAccess)
+        val proposal = SuggestionRequest(AnchorRequest.Whole(screen.id), BlockMarkdown.hash(screen), "before", "after")
+        val comment = requireNotNull(service.suggest(context, thread.id, proposal).written)
+        val active = mapOf("systemId" to "homelab", "version" to "0.4.0")
+        every { designs.writingTheme(null) } returns active
+        every { designs.validate(any(), null) } throws InvalidDocumentException("invalid catalog reference")
+        assertThatThrownBy { service.decide(context, comment, true) }.isInstanceOf(InvalidDocumentException::class.java)
+        assertThat(document.blocks).isEqualTo(source)
+        assertThat(
+            thread.collaboration.suggestions
+                .single()
+                .decision,
+        ).isNull()
+        every { designs.validate(any(), null) } returns emptyList()
+        service.decide(context, comment, true)
+        val converted = document.blocks.filterIsInstance<FlowDesignBlock>()
+        assertThat(converted.first().fields["theme"]).isEqualTo(active)
+        assertThat(converted.last().id).isEqualTo(screen.id)
+        assertThat(converted.last().string("description")).isEqualTo("after")
     }
 
     @Test

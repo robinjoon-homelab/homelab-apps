@@ -34,10 +34,10 @@ class DocsCreateTool(
             title = "Create a document",
             description =
                 "Use type flow with frame (default phone), idPrefix (default M), and optional markdown for a screen flow. " +
-                    "Omitting the body creates a legacy flow. For v4, send flow-design fenced JSON blocks in markdown, " +
-                    "starting with settings (modelVersion 4) and a screen. Pick theme={systemId, version} once in settings " +
-                    "from design_systems. " +
-                    FlowToolHelp.SYNTAX +
+                    "Omit the body for a v4 flow with the default documentTheme. Legacy input is converted to v4. " +
+                    "For explicit v4, send flow-design fenced JSON blocks in markdown or native flowDesign blocks. " +
+                    "Start with settings (modelVersion 4, theme={systemId, version}) and a screen. " +
+                    FlowToolHelp.CATALOG +
                     "Use templates_read to preview a saved template. For a lifecycle, use lifecycles_read list with attachable=true. " +
                     "Pass template and/or lifecycle with the versions you read. With no path, a regular document takes a " +
                     "free path below parentPath or at the top level. With no title it uses the template's name or an untitled label. " +
@@ -91,7 +91,7 @@ class DocsCreateTool(
             if (DocumentCreationJson.usesChoices(arguments.node) || arguments.node.hasNonNull("blocks")) {
                 val blocks =
                     if (DocumentCreationJson.type(arguments.node) == "flow") {
-                        flowBlocks(arguments)
+                        DocumentCreationJson.flowBlocks(arguments.node)
                     } else {
                         DocumentCreationJson.ordinaryBlocks(arguments.node)
                     }
@@ -112,18 +112,12 @@ class DocsCreateTool(
             )
         val type = arguments.optionalString("type") ?: "doc"
         val blocks =
-            if (type == "flow") flowBlocks(arguments) else MarkdownReader.readBlocks(arguments.string("markdown")).map { it.block }
+            if (type == "flow") {
+                DocumentCreationJson.flowBlocks(arguments.node)
+            } else {
+                MarkdownReader.readBlocks(arguments.string("markdown")).map { it.block }
+            }
         return DocumentDraft(DocumentPath(arguments.string("path")), arguments.string("title"), properties, blocks, type)
-    }
-
-    private fun flowBlocks(arguments: Arguments): List<xyz.robinjoon.agentdocs.workspace.domain.document.Block> {
-        val markdown = arguments.optionalString("markdown") ?: ""
-        return xyz.robinjoon.agentdocs.workspace.application.model.FlowDraftContent.markdown(
-            MarkdownReader.readBlocks(markdown, "flow"),
-            arguments.optionalString("frame") ?: "phone",
-            xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.Wire
-                .optional(arguments.node, "idPrefix") ?: "M",
-        )
     }
 }
 

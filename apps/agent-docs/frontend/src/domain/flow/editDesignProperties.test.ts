@@ -5,7 +5,7 @@ import { designAddressKey, type DesignOccurrence } from './designAddress';
 import { resolveDesignScene } from './designScene';
 import { addDesignElement } from './addDesignElement';
 import { editDesignTheme } from './editDesignTheme';
-import { findDesignNode, object, records, setDesignAction, stringValue } from './editDesign';
+import { editDesignNode, findDesignNode, object, records, setDesignAction, stringValue } from './editDesign';
 import {
   editScopedAnnotation,
   editWireAppearance,
@@ -98,6 +98,45 @@ it('상태에서 추가한 부품을 선택 요소 아래에 놓고 그 상태�
   expect(scopedAnnotation(added.blocks, 'home', undefined, added.target)).toBeUndefined();
   expect(resolveDesignScene(added.blocks, 'home').root).toEqual(resolveDesignScene(blocks, 'home').root);
   expect(() => editDesignTheme(added.blocks)).toThrow('공통 부품');
+});
+
+it('preserves an existing wire text role and its declaration across text and theme changes', () => {
+  const { blocks, target, value, allocate } = fixture('text');
+  const roles =
+    'normal hl-brand hl-title hl-mid hl-body hl-sub hl-label hl-mono hl-id hl-pending hl-good hl-retry hl-fail';
+  const role = {
+    id: 'role',
+    type: 'choice',
+    name: '글자 역할',
+    initial: 'normal',
+    choices: roles.split(' ').map((id) => ({ id, name: id })),
+  };
+  const extended = blocks.map((b): FlowDesignBlock =>
+    b.design.id === 'wire:text'
+      ? { ...b, design: { ...b.design, props: [...records(b.design.props), role] } }
+      : b,
+  );
+  const scope = { screen: 'home' };
+  const original = editDesignNode(extended, scope, target, {
+    kind: 'input',
+    prop: 'role',
+    value: 'hl-title',
+  });
+  const themed = editDesignTheme(original, { systemId: 'minimal', version: '0.3.0' });
+  const edited = editWireAppearance(
+    themed,
+    scope,
+    target,
+    value(themed),
+    { value: '새 제목' },
+    frame,
+    allocate,
+  );
+  expect(findDesignNode(edited, target)?.inputs).toMatchObject({ value: '새 제목', role: 'hl-title' });
+  expect(edited.find((b) => b.design.id === 'wire:text')).toEqual(
+    original.find((b) => b.design.id === 'wire:text'),
+  );
+  expect(value(original).value).not.toBe('새 제목');
 });
 
 it('editing the label and look of one state leaves the shared button, its base annotation and other occurrences unchanged', () => {

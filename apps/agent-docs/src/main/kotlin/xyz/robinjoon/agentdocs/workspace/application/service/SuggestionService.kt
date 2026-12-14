@@ -21,6 +21,7 @@ import xyz.robinjoon.agentdocs.workspace.application.port.output.FlowDesignValid
 import xyz.robinjoon.agentdocs.workspace.application.port.output.ThreadRepository
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
+import xyz.robinjoon.agentdocs.workspace.domain.document.history.BlockDiff
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.ChangeOrigin
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.Revision
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.RevisionChange
@@ -134,7 +135,8 @@ class SuggestionService(
         suggestion: Suggestion,
     ): Document {
         if (document.isTrashed) throw InvalidRequestException("cannot accept a suggestion in the trash")
-        val blocks = SuggestionPatch.apply(document.blocks, suggestion.basis)
+        val edited = SuggestionPatch.apply(document.blocks, suggestion.basis)
+        val blocks = designs.forWriting(edited, document.blocks)
         designs.validateContent(document.id, blocks, document.blocks)
         val current = PendingEdits(documents, journal).confirm(document)
         val at = journal.now()
@@ -143,7 +145,7 @@ class SuggestionService(
             RevisionChange.of(
                 ChangeOrigin(context.access.actor, context.source),
                 "수정 제안 수락",
-                listOf(SuggestionPatch.blockId(suggestion.basis.anchor)),
+                BlockDiff.between(document.blocks, blocks).map { it.blockId },
                 at,
             )
         val saved = documents.update(next, Revision.of(next, change), false)

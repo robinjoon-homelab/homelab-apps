@@ -75,6 +75,9 @@ internal class DesignProjectionEdits(
         if (rec.source.designString("kind") != "instance") return rules.facts.invalid("input and slot edits require an instance")
         if (rec.component == null) return
         val id = edit.change.designString("prop")
+        if (rules.facts.checking && rec.source.designString("component").startsWith("wire:") && id !in rec.props) {
+            designGraphError("unknown wire property")
+        }
         val prop = rec.props[id] ?: return rules.facts.missing(fact, "unknown component property: $id")
         when (edit.change.designString("op")) {
             "input" -> input(rec, id, edit.change.path("value"), edit to fact)
@@ -92,6 +95,7 @@ internal class DesignProjectionEdits(
     ) {
         val (edit, fact) = context
         if (rec.source.designString("kind") != "instance") return rules.facts.invalid("input edits require an instance")
+        if (rules.facts.checking) tree.libraryRules.validateWireInput(rec.source, key, value)
         val prop = rec.props[key] ?: return rules.facts.missing(fact, "undeclared input: $key")
         rules.input(prop, value, edit.scope.env, fact)
         edit.scope.env
@@ -107,6 +111,10 @@ internal class DesignProjectionEdits(
         if (prop.designString("type") != "slot") return rules.facts.invalid("expected a slot property")
         val id = prop.designString("id")
         val nodes = edit.change.path("assignment").get("children")
+        if (nodes != null && rules.facts.checking) {
+            val slots = JsonNodeFactory.instance.objectNode().set(id, nodes)
+            tree.libraryRules.validateSlot(rec.source, slots)
+        }
         if (nodes == null) rec.slots.remove(id) else rec.slots[id] = DesignSlotContent(nodes, edit.scope)
     }
 
