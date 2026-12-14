@@ -92,6 +92,7 @@ it('renders the historical revision’s component in the anchored state and retu
     </ServicesProvider>,
   );
   expect(screen.getByText('옛 문구')).toBeTruthy();
+  expect(screen.queryByLabelText('테마 미리보기')).toBeNull();
   expect(screen.queryByText('새 문구')).toBeNull();
   expect(container.querySelector('[data-design-screen="screen"][data-design-state="busy"]')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '현재 요소 보기' }));
@@ -99,5 +100,6 @@ it('renders the historical revision’s component in the anchored state and retu
   expect(screen.getByRole('button', { name: '결제' }).getAttribute('aria-pressed')).toBe('true');
   expect(screen.getByLabelText<HTMLSelectElement>('상태').value).toBe('state-block');
   expect(screen.getByText('새 문구')).toBeDefined();
+  expect(screen.getByLabelText<HTMLSelectElement>('테마 미리보기').value).toBe('');
   expect(screen.queryByText('옛 문구')).toBeNull();
 });

@@ -18,7 +18,7 @@ import { useServices } from '../../../../../../config/ServicesContext';
 import type { Anchor, Thread } from '../../../../../../domain/thread/thread';
 import type { DesignJson, FlowDesignBlock } from '../../../../../../domain/document/designBlock';
 import { useDesignEditHistory } from './useDesignEditHistory';
-import { designTheme } from '../../../../../../domain/flow/editDesignTheme';
+import { designTheme, editDesignTheme } from '../../../../../../domain/flow/editDesignTheme';
 import { type DesignAddress, designAddressKey } from '../../../../../../domain/flow/designAddress';
 import { useDesignScreenScene } from './useDesignScreenScene';
 import {
@@ -50,7 +50,7 @@ import {
 } from './DesignScreenProperties';
 import { DesignElementPalette } from './DesignElementPalette';
 import { DesignThemePicker } from './DesignThemePicker';
-import { findDesignTheme, resolveDesignPreview } from './designSystemCatalog';
+import { findDesignTheme, resolveDesignPreview, type DesignSystem } from './designSystemCatalog';
 import {
   DesignEditCanvas,
   useDesignCanvasSelection,
@@ -163,7 +163,12 @@ export function DesignFlowDocument({
   const viewport = new URLSearchParams(location.search).get('flowView') === 'full';
   const sc = stringValue(screen?.design.id),
     st = typeof state?.design.id === 'string' ? state.design.id : undefined;
-  const { scene, allRows, scopedAnnotations } = useDesignScreenScene(blocks, sc, st);
+  const [previewTheme, setPreviewTheme] = useState<DesignSystem>();
+  const canvasBlocks = useMemo(
+    () => (!edit && !viewport && previewTheme ? editDesignTheme(blocks, previewTheme) : blocks),
+    [blocks, edit, viewport, previewTheme],
+  );
+  const { scene, allRows, scopedAnnotations } = useDesignScreenScene(canvasBlocks, sc, st);
   const theme = designTheme(blocks);
   const rows = edit ? allRows : allRows.filter((r) => r.visible),
     row = lookupRow(rows, address);
@@ -477,6 +482,7 @@ export function DesignFlowDocument({
         type="button"
         aria-pressed={edit}
         onClick={() => {
+          setPreviewTheme(undefined);
           setEditing(true);
           onEditMode?.();
         }}
@@ -547,7 +553,7 @@ export function DesignFlowDocument({
       )
     ) : (
       <DesignCanvas
-        blocks={blocks}
+        blocks={canvasBlocks}
         scene={scene}
         screen={sc}
         state={st}
@@ -695,6 +701,8 @@ export function DesignFlowDocument({
                     </button>
                     {canWrite && <DesignThemePicker blocks={blocks} mutate={mutate} />}
                   </>
+                ) : !showNote ? (
+                  <DesignThemePicker preview={previewTheme} onPreview={setPreviewTheme} />
                 ) : undefined
               }
               palette={
