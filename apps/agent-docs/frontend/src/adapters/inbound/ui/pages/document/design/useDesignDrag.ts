@@ -290,6 +290,7 @@ export function useDesignDrag(
         others.map((b) => b.rect),
         anchor.parent.width,
         e.altKey,
+        anchor.parent.height,
       );
       guides = snap.guides;
       coordinates = { ...group, x: snap.x, y: snap.y };
@@ -349,8 +350,9 @@ export function useDesignDrag(
     }
     if (g.mode === 'range' && g.range) {
       const range = g.range;
-      const hits = g.candidates.filter((b) => !b.node.locked && intersects(b.overlay, range));
-      const addresses = [...(g.additive ? g.selected : []), ...hits.flatMap((b) => grouped(b, g.candidates))];
+      const unlocked = g.candidates.filter((b) => !b.node.locked);
+      const hits = unlocked.filter((b) => intersects(b.overlay, range));
+      const addresses = [...(g.additive ? g.selected : []), ...hits.flatMap((b) => grouped(b, unlocked))];
       onSelect([...new Map(addresses.map((a) => [designAddressKey(a), a])).values()]);
     } else if (g.positions.size) {
       const error = mutate((bs) => savePositions(bs, scope, g.positions));

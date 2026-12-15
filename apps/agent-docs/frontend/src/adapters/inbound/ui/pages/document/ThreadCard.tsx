@@ -108,6 +108,7 @@ function CommentItem({
 export function ThreadCard({
   anchorText,
   compact = false,
+  historical = false,
   thread,
   active,
   login,
@@ -117,6 +118,7 @@ export function ThreadCard({
   onActivate,
 }: {
   compact?: boolean;
+  historical?: boolean;
   anchorText?: string;
   thread: Thread;
   active: boolean;
@@ -201,7 +203,7 @@ export function ThreadCard({
           ))}
         </div>
       )}
-      {active ? (
+      {active && !historical ? (
         <CommentEditor
           readOnly={!commentable}
           target={{ documentId: thread.documentId, threadId: thread.id }}

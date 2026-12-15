@@ -144,7 +144,11 @@ export function DesignNodeInspector({
   const scopeKey = [designAddressKey(a), state, sourceScope ? 'source' : 'use'].join('/');
   const baseName = stringValue(view.name, stringValue(view.alias, row.label));
   const updateAnnotation = (fields: DesignObject) =>
-    annotation && mutate((bs) => patchAnnotation(bs, scope, a, annotation.id, fields, randomBlockId));
+    annotation &&
+    mutate(
+      (bs) => patchAnnotation(bs, scope, a, annotation.id, fields, randomBlockId),
+      JSON.stringify([scopeKey, Object.keys(fields)]),
+    );
   const patchFields = (fields: readonly (readonly [string, DesignJson])[]) =>
     mutate((bs) =>
       fields.reduce<FlowDesignBlock[]>(
@@ -206,7 +210,10 @@ export function DesignNodeInspector({
         <FlowAppearanceFields
           element={appearance}
           onPatch={(patch) => {
-            mutate((bs) => editWireAppearance(bs, scope, a, appearance, patch, frame, randomBlockId));
+            mutate(
+              (bs) => editWireAppearance(bs, scope, a, appearance, patch, frame, randomBlockId),
+              JSON.stringify([scopeKey, Object.keys(patch)]),
+            );
           }}
           onChangeKind={
             sourceScope || (!a.via?.length && a.owner === (state ?? screen))

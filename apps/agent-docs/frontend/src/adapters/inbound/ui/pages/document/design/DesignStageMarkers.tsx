@@ -13,6 +13,7 @@ export type DesignStageMarker = {
 };
 type MarkerBox = { left: number; top: number; width: number; height: number; outside: boolean };
 type StageGeometry = {
+  order: string[];
   boxes: ReadonlyMap<string, MarkerBox>;
   more: boolean;
   fold: number;
@@ -22,6 +23,7 @@ function geometry(canvas: HTMLElement): StageGeometry {
   const frame = canvas.getBoundingClientRect();
   const scale = frame.width / canvas.offsetWidth || 1;
   const boxes = new Map<string, MarkerBox>();
+  const positions = new Map<string, DOMRect>();
   const ancestors = new Map<
     HTMLElement,
     { rect: { x: number; y: number; width: number; height: number }; x: boolean; y: boolean }
@@ -30,6 +32,7 @@ function geometry(canvas: HTMLElement): StageGeometry {
     const key = el.dataset.designAnnotationKey;
     if (!key) continue;
     const actual = el.getBoundingClientRect();
+    positions.set(key, actual);
     const shown = visibleDesignBounds(el, actual, canvas, ancestors);
     if (shown)
       boxes.set(key, {
@@ -54,13 +57,14 @@ function geometry(canvas: HTMLElement): StageGeometry {
   }
   return {
     boxes,
+    order: [...positions].sort(([, a], [, b]) => a.top - b.top || a.left - b.left).map(([key]) => key),
     more: canvas.scrollHeight - canvas.clientHeight - Math.ceil(canvas.scrollTop) > 1,
     fold: canvas.clientHeight - canvas.scrollTop,
   };
 }
 
 function useStageGeometry(container: RefObject<HTMLDivElement | null>, scope: string, scale: number) {
-  const [layout, setLayout] = useState<StageGeometry>({ boxes: new Map(), more: false, fold: 0 });
+  const [layout, setLayout] = useState<StageGeometry>({ order: [], boxes: new Map(), more: false, fold: 0 });
   useEffect(() => {
     const canvas = container.current?.querySelector<HTMLElement>('.design-canvas');
     if (!canvas) return;
@@ -113,6 +117,8 @@ export function DesignStageMarkers({
   width,
   height,
   markers,
+  onOrder,
+  historyLabel,
   all,
   editing,
   selected,
@@ -125,6 +131,8 @@ export function DesignStageMarkers({
   scale: number;
   width: number;
   height: number;
+  onOrder?: (order: readonly string[]) => void;
+  historyLabel?: string;
   markers: readonly DesignStageMarker[];
   all: boolean;
   editing: boolean;
@@ -134,6 +142,9 @@ export function DesignStageMarkers({
   onComment?: (address: DesignAddress | null) => void;
 }) {
   const layout = useStageGeometry(container, scope, scale);
+  useEffect(() => {
+    onOrder?.(layout.order);
+  }, [layout.order, onOrder]);
   return (
     <div className={'design-marker-plane' + (editing ? ' is-editing' : '')} aria-label="요소 표시">
       {editing && layout.fold >= 0 && layout.fold <= height && (
@@ -165,6 +176,7 @@ export function DesignStageMarkers({
               height: box.height,
             }}
           >
+            {active && historyLabel && <span className="flow-warning">{historyLabel}</span>}
             {(active || all || editing) && (
               <b
                 className="design-annotation-number"

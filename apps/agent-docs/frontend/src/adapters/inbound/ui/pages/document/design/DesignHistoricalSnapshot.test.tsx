@@ -91,9 +91,11 @@ it('renders the historical revision’s component in the anchored state and retu
       </MemoryRouter>
     </ServicesProvider>,
   );
-  expect(screen.getByText('옛 문구')).toBeTruthy();
+  const canvas = container.querySelector('.design-canvas');
+  expect(canvas?.textContent).toContain('옛 문구');
   expect(screen.queryByLabelText('테마 미리보기')).toBeNull();
-  expect(screen.queryByText('새 문구')).toBeNull();
+  expect(canvas?.textContent).not.toContain('새 문구');
+  expect(screen.getByText('새 문구')).toBeTruthy();
   expect(container.querySelector('[data-design-screen="screen"][data-design-state="busy"]')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '현재 요소 보기' }));
   expect(await screen.findByRole('heading', { name: '결제 버튼' })).toBeDefined();

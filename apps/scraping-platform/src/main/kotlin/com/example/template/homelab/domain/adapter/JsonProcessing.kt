@@ -76,7 +76,7 @@ object JsonProcessing {
         val key = path.last()
         val value = source.lookup(processor.path)
         ensure(value !== MissingField, "$field.path", "이 처리기의 입력에 '${processor.path}' 필드가 없습니다.")
-        if (processor.kind == ProcessorKind.EXTRACT) return mapOf(key to value)
+        if (processor.kind == ProcessorKind.EXTRACT) return mapOf(processor.argument.ifBlank { key } to value)
         return source.editObject(path.dropLast(1)) { parent ->
             when (processor.kind) {
                 ProcessorKind.REMOVE -> parent - key

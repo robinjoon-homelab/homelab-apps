@@ -93,6 +93,16 @@ Thymeleaf 화면·공용 UI 키트·관리자 인증을 바꿀 때 읽는다. �
 - 포맷 위반은 `pnpm_format`으로 고치고 결과를 검토해 커밋한다. `uiCheck`는 파일을 고치지 않는다.
 - Gradle이 [버전 카탈로그](../../../gradle/libs.versions.toml)의 Node와 pnpm을 내려받는다. 전역 설치본을 쓰지 않는다. [키트 변경 절차](../../../docs/quality-maintenance.md#ui-검사기)를 따른다.
 
+### 어댑터 화면 오프라인 검사
+
+`uiCheck`와 별도로 저장소 루트에서 실행한다. 처음에는 `./gradlew :apps:scraping-platform:nodeSetup`으로 Node를 준비한다. 그 뒤에는 네트워크와 로그인 없이 실행할 수 있다.
+
+```sh
+apps/scraping-platform/.gradle/nodejs/node-v24.*/bin/node apps/scraping-platform/src/test/browser/serve.mjs
+```
+
+출력된 127.0.0.1 주소를 브라우저에서 열고 **3건 통과**를 확인한다. 화면 테스트 `src/test/browser/homelab.test.js`는 실제 앱 스크립트와 메모리 응답을 사용해 상태 변경 응답 유실과 재조회, 독립 행 미리보기, 출력 취소와 암호 폐기를 확인한다. 실패하면 화면에 실패 조건이 표시된다. 검사 후 탭을 닫고 Ctrl+C로 로컬 서버를 종료한다.
+
 ## 관리자 자격과 닫힘 동작
 
 | 경로 | 자격 설정됨 | 자격 미설정 |

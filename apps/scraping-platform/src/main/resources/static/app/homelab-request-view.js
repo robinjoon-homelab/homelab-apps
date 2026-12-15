@@ -108,7 +108,7 @@ function outputPanel(summary, output) {
         return payloadPanel(
             "재시도 중인 컬럼 값 JSON",
             snapshot(output, "보관된 출력값이 없습니다."),
-            "서버가 자동으로 다시 시도합니다. 이력을 새로고침해 저장 결과를 확인하세요.",
+            "DB가 이미 수신했을 수 있습니다. 중복 전달을 피하려면 직접 다시 보내지 마세요. 서버가 자동으로 다시 시도합니다. 이력을 새로고침해 저장 결과를 확인하세요.",
         );
     }
     if (summary.status === "FAILED") {

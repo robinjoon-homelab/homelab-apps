@@ -174,6 +174,9 @@ export function snapResize(
     next.x = rect.x;
     next.w = rect.w;
   }
+  if (handle.includes('s') && rect.y + rect.h <= parent.height && parent.height - rect.y >= 16) {
+    next.h = Math.min(next.h, parent.height - rect.y);
+  }
   if (!handle.includes('n') && !handle.includes('s')) {
     next.y = rect.y;
     next.h = rect.h;

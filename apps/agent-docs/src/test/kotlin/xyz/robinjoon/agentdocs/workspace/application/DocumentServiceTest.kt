@@ -94,6 +94,13 @@ class DocumentServiceTest {
     }
 
     @Test
+    fun `trash rejects DocumentService writes even for the owner`() {
+        every { documents.findByIdForUpdate(documentId) } returns document(emptyList(), 4, WorkspaceFixtures.now)
+        assertThatThrownBy { service.restore(context(ownerAccess), documentId, 1, 3) }
+            .hasMessageContaining("trash")
+    }
+
+    @Test
     fun `an expired edit on a document another write holds is left for a later round`() {
         every { documents.lockIfFree(documentId) } returns null
 

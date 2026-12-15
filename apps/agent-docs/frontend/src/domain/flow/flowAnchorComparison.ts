@@ -158,5 +158,72 @@ export function flowAnchorDifferences(
     differences.push({ field: label + ' 이름', before: old.name, after: latest.name });
   if (old.description !== latest.description)
     differences.push({ field: '설명', before: old.description, after: latest.description });
+  if (before[0]?.type === 'flowDesign' && now[0]?.type === 'flowDesign') {
+    compareFields(signature(before, old, id), signature(now, latest, id), label, differences);
+  }
   return differences;
+}
+
+const names: Record<string, string> = {
+  appearance: '화면 구성',
+  node: '요소',
+  children: '하위 요소',
+  text: '문구',
+  size: '크기',
+  position: '위치',
+  style: '모양',
+  entry: '진입',
+  frame: '기기 틀',
+  design: '속성',
+  annotations: '주석',
+  states: '상태',
+  actions: '이동',
+  visible: '표시',
+  name: '이름',
+  description: '설명',
+  value: '내용',
+  target: '대상',
+  changes: '상태 변경',
+  kind: '종류',
+};
+function compareFields(
+  a: DesignJson | undefined,
+  b: DesignJson | undefined,
+  field: string,
+  out: FlowDifference[],
+) {
+  if (a === b) return;
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const left = comparable(a),
+      right = comparable(b);
+    for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+      if ((key === 'name' || key === 'description') && field.endsWith(' · 속성')) continue;
+      compareFields(left[key], right[key], field + ' · ' + (names[key] ?? key), out);
+    }
+    return;
+  }
+  out.push({
+    field: field + (a === undefined ? ' 추가' : b === undefined ? ' 삭제' : ''),
+    before: displayField(a),
+    after: displayField(b),
+  });
+}
+
+function comparable(value: DesignObject | readonly DesignJson[]): DesignObject {
+  if (!Array.isArray(value)) return asObject(value);
+  const fields: Record<string, DesignJson> = {};
+  value.forEach((item: DesignJson, i: number) => {
+    const row = asObject(item);
+    const key = row.key ?? row.id;
+    fields[typeof key === 'string' ? key : String(i + 1)] = item;
+  });
+  return fields;
+}
+
+function displayField(value: DesignJson | undefined): string {
+  if (value === undefined) return '없음';
+  if (typeof value === 'string') return value;
+  const node = asObject(asObject(asObject(value).value).node);
+  if (typeof node.name === 'string') return node.name;
+  return JSON.stringify(value);
 }

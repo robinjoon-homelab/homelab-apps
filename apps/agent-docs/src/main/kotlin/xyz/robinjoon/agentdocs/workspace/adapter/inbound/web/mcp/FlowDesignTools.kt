@@ -17,7 +17,7 @@ class FlowDesignReadTool(
                     "a board may be a screen or state. Use the returned block IDs with view=nodes; query scrollable finds scroll owners. " +
                     "In view=blocks, entry previews the stored entry path. A missing or blank state entry inherits its screen entry. " +
                     "Search document components and tokens with view=library. Browse themes and bundled components with design_systems. " +
-                    "For a vector, pass its target and view=parts to read stable vertex IDs, guarded coordinates and the viewer link.",
+                    "Use view=parts with a target to list detail ID paths. Only vector vertices include coordinates for patch.",
             properties =
                 mapOf(
                     "document" to Schemas.string("Document UUID or viewer URL"),

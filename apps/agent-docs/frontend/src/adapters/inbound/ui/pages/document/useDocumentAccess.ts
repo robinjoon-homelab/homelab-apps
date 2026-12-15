@@ -15,6 +15,7 @@ type AccessState = {
   permission: Permission | null;
   revoked: RevocationReason | null;
   generation: number;
+  trashed: boolean;
   basisReady: boolean;
   needsRecovery: boolean;
   spaceId: string;
@@ -36,6 +37,7 @@ export function useDocumentAccess(
 ) {
   const initial = effectivePermission(document.permission, owner);
   const [grant, setGrant] = useState<Permission | null>(initial);
+  const [trashed, setTrashed] = useState(document.trashedAt !== null);
   const [verified, setVerified] = useState(true);
   const [writable, setWritable] = useState(canEdit(initial) && document.trashedAt === null);
   const [revoked, setRevoked] = useState<RevocationReason | null>(null);
@@ -45,6 +47,7 @@ export function useDocumentAccess(
     permission: initial,
     revoked: null,
     generation: 0,
+    trashed: document.trashedAt !== null,
     basisReady: canEdit(initial) && document.trashedAt === null,
     needsRecovery: false,
     spaceId: document.space.id,
@@ -115,6 +118,8 @@ export function useDocumentAccess(
     try {
       const latest = await get();
       if (generation !== current.current.generation) return;
+      current.current.trashed = latest.trashedAt !== null;
+      setTrashed(current.current.trashed);
       const actual = effectivePermission(latest.permission, owner);
       if (actual !== current.current.permission) {
         pause();
@@ -159,7 +164,11 @@ export function useDocumentAccess(
       const latest = await get();
       if (generation !== current.current.generation) return;
       const actual = effectivePermission(latest.permission, owner);
-      if (actual !== current.current.permission) {
+      if (actual !== current.current.permission || current.current.trashed !== (latest.trashedAt !== null)) {
+        if (latest.trashedAt !== null) {
+          current.current.trashed = true;
+          setTrashed(true);
+        }
         await receivePermission(actual);
         return;
       }
@@ -203,6 +212,7 @@ export function useDocumentAccess(
   return {
     permission,
     verified,
+    trashed,
     writable,
     revoked,
     resuming,

@@ -118,7 +118,7 @@ export function AppShell() {
           <Outlet />
         </main>
       </div>
-      <CommandPalette open={paletteOpen} spaceSlug={lastSlug} onClose={() => setPaletteOpen(false)} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       {newDocument === null ? null : (
         <NewDocumentDialog
           spaceSlug={newDocument.spaceSlug}

@@ -239,3 +239,9 @@ describe('화면 흐름 규칙', () => {
     expect(flowDifferences(before, after, 'a')).toEqual([{ field: '요소', before: '버튼', after: '삭제됨' }]);
   });
 });
+
+it('snaps to the vertical midpoint of the frame unless Alt is pressed', () => {
+  const rect = { x: 12, y: 0, w: 20, h: 20 };
+  expect(snapMove(rect, 0, 421, [], 390, false, 844).y).toBe(422);
+  expect(snapMove(rect, 0, 421, [], 390, true, 844).y).toBe(421);
+});

@@ -247,6 +247,7 @@ export function snapMove(
   others: readonly Rect[],
   width: number,
   alt = false,
+  height?: number,
 ): { x: number; y: number; guides: { axis: 'x' | 'y'; value: number }[] } {
   let x = alt ? Math.round(rect.x + dx) : Math.round((rect.x + dx) / 4) * 4,
     y = alt ? Math.round(rect.y + dy) : Math.round((rect.y + dy) / 4) * 4;
@@ -257,7 +258,7 @@ export function snapMove(
       const origin = axis === 'x' ? x : y;
       const own = [0, rect[size] / 2, rect[size]];
       const targets = [
-        ...(axis === 'x' ? [0, width / 2, width] : [0]),
+        ...(axis === 'x' ? [0, width / 2, width] : height ? [0, height / 2, height] : [0]),
         ...others.flatMap((e) => [e[axis], e[axis] + e[size] / 2, e[axis] + e[size]]),
       ];
       const matches = targets

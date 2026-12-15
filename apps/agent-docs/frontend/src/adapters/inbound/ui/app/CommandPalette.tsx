@@ -6,25 +6,15 @@ import { useServices } from '../../../../config/ServicesContext';
 import { errorMessage } from '../common/States';
 import { redirectIfUnauthenticated } from '../hooks/useLoad';
 
-function searchHref(query: string, spaceSlug: string | null): string {
+function searchHref(query: string): string {
   const params = new URLSearchParams({ q: query });
-  if (spaceSlug !== null) params.set('space', spaceSlug);
   return `/search?${params.toString()}`;
 }
 
 /**
- * Cmd+K title quick jump across every space. The full-text search it hands off to starts in the
- * current space.
+ * Cmd+K title quick jump across every space. Full-text search retains the same scope.
  */
-export function CommandPalette({
-  open,
-  spaceSlug,
-  onClose,
-}: {
-  open: boolean;
-  spaceSlug: string | null;
-  onClose: () => void;
-}) {
+export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const services = useServices();
   const navigate = useNavigate();
   const ref = useRef<HTMLDialogElement>(null);
@@ -79,7 +69,7 @@ export function CommandPalette({
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setSelected((value) => Math.min(value + 1, Math.max(hits.length - 1, 0)));
+      setSelected((value) => Math.min(value + 1, query.trim() ? hits.length : Math.max(hits.length - 1, 0)));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       setSelected((value) => Math.max(value - 1, 0));
@@ -87,7 +77,7 @@ export function CommandPalette({
       event.preventDefault();
       const hit = hits[selected];
       if (hit !== undefined) go(documentHref(hit.space.slug, hit.documentId));
-      else if (query.trim() !== '') go(searchHref(query.trim(), spaceSlug));
+      else if (query.trim() !== '') go(searchHref(query.trim()));
     }
   };
 
@@ -114,7 +104,7 @@ export function CommandPalette({
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onKeyDown}
             role="combobox"
-            aria-expanded={hits.length > 0}
+            aria-expanded={hits.length > 0 || !!query.trim()}
             aria-controls="palette-results"
           />
           <div className="palette-results" id="palette-results" role="listbox">
@@ -146,8 +136,11 @@ export function CommandPalette({
             {query.trim() === '' ? null : (
               <button
                 type="button"
+                role="option"
+                aria-selected={selected === hits.length}
+                onMouseEnter={() => setSelected(hits.length)}
                 className="menu-item"
-                onClick={() => go(searchHref(query.trim(), spaceSlug))}
+                onClick={() => go(searchHref(query.trim()))}
               >
                 <span className="muted">본문·댓글에서 “{query.trim()}” 검색</span>
                 <span className="hint">전체 검색</span>

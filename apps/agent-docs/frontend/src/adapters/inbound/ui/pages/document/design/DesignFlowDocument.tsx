@@ -302,6 +302,12 @@ export function DesignFlowDocument({
     if (owner) screenCounts.set(owner, (screenCounts.get(owner) ?? 0) + 1);
     threadCounts.set(id, (threadCounts.get(id) ?? 0) + 1);
   }
+  const [order, setOrder] = useState<readonly string[]>([]);
+  const updateOrder = useCallback(
+    (next: readonly string[]) =>
+      setOrder((old) => (old.length === next.length && old.every((k, i) => next[i] === k) ? old : next)),
+    [],
+  );
   const hotspots: DesignHotspot[] = [];
   for (const r of allRows) {
     if (!r.visible) continue;
@@ -317,6 +323,12 @@ export function DesignFlowDocument({
       comments: threadCounts.get(b.id) ?? 0,
     });
   }
+  const ranks = new Map(order.map((key, i) => [key, i]));
+  hotspots.sort(
+    (a, b) =>
+      (ranks.get(designAddressKey(a.target)) ?? Infinity) -
+      (ranks.get(designAddressKey(b.target)) ?? Infinity),
+  );
   const markers = hotspots.map((h) => ({
     target: h.target,
     name: h.name,
@@ -334,7 +346,8 @@ export function DesignFlowDocument({
   const item = address && hotspots.find((h) => sameAddress(h.target, address));
   const number = item ? hotspots.indexOf(item) + 1 : 0;
   const anchorBlock =
-    (!multi && annotation?.design.enabled !== false ? annotation : undefined) ?? state ?? screen;
+    (!multi && annotation?.design.enabled !== false ? annotation : undefined) ??
+    (multi ? screen : (state ?? screen));
   const scopeAnchor: Anchor = anchorBlock
     ? {
         kind: 'block',
@@ -406,7 +419,8 @@ export function DesignFlowDocument({
   }
   function focusComment(a: DesignAddress | null) {
     if (!allowComment || !screen) return;
-    const b = (a ? scopedAnnotations.get(designAddressKey(a)) : undefined) ?? state ?? screen;
+    const b =
+      (a ? scopedAnnotations.get(designAddressKey(a)) : undefined) ?? (multi ? screen : (state ?? screen));
     const target: Anchor = {
       kind: 'block',
       blockId: b.id,
@@ -690,6 +704,7 @@ export function DesignFlowDocument({
                 ) : undefined
               }
               markers={markers}
+              onOrder={updateOrder}
               highlighted={highlighted}
               selection={multi ? undefined : row?.address}
               onHighlight={setHighlighted}
@@ -841,7 +856,7 @@ export function DesignFlowDocument({
                       : stringValue(screen.design.code) +
                         ' ' +
                         nameOf(screen) +
-                        (state ? ' · ' + scopeName : '') +
+                        (state && !multi ? ' · ' + scopeName : '') +
                         ' 화면에 댓글'
                 }
               >
@@ -853,7 +868,7 @@ export function DesignFlowDocument({
                       <DesignDeleteConfirmation
                         label="요소 삭제 확인"
                         title={`${selectedTargets.length > 1 ? '요소 ' + String(selectedTargets.length) + '개' : '“' + (row?.label ?? '선택한 요소') + '” 요소'}를 삭제할까요?`}
-                        notice={`${state ? '이 상태에서만 요소가 숨겨집니다. ' : ''}${threadCount ? '댓글 ' + String(threadCount) + '개는 댓글 탭에 남습니다.' : '이 요소에 달린 댓글이 없습니다.'}`}
+                        notice={`${state ? '이 상태에서만 요소가 숨겨집니다. ' : ''}${threadCount ? '댓글 ' + String(threadCount) + '개는 댓글 탭에 남습니다. 삭제한 요소는 댓글의 ‘삭제된 요소 보기’에서 확인하세요.' : '이 요소에 달린 댓글이 없습니다.'}`}
                         onCancel={() => setConfirmation(null)}
                         onConfirm={() => {
                           if (canvasCommands.current?.remove(selectedTargets)) setConfirmation(null);

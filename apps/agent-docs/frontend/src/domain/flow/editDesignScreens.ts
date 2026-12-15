@@ -33,7 +33,7 @@ export function deleteDesignScreen(blocks: readonly FlowDesignBlock[], screen: s
   const index = screens.findIndex((b) => b.design.id === screen);
   if (screens.length < 2) throw Error('마지막 화면은 삭제할 수 없습니다.');
   const removed = new Set(screenFamily(blocks, screen));
-  const fallback = screens[index + 1] ?? screens[index - 1];
+  const fallback = screens[index - 1] ?? screens[index + 1];
   if (!fallback) throw Error('돌아갈 화면을 찾을 수 없습니다.');
   // Keep incoming actions so their authors can find and repair the missing destination.
   return { blocks: blocks.filter((b) => !removed.has(b)), screen: fallback.id };

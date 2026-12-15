@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState, useSyncExternalStore } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ServicesProvider, type Services } from '../../../../../../config/ServicesContext';
 import { DocumentEditorSession } from '../../../../../../application/document/editorSession';
@@ -227,6 +227,23 @@ function referencedScreens(): FlowDesignBlock[] {
 }
 
 describe('v4 디자인 문서 보기·편집', () => {
+  it('같은 칸의 연속 입력을 한 번에 취소해도 문서 접두어를 보존한다', async () => {
+    const { session } = open('/doc?flowScreen=scr0000001', true, new Server(referencedScreens()));
+    fireEvent.click(screen.getByRole('button', { name: '편집' }));
+    const name = panel().getByRole<HTMLInputElement>('textbox', { name: /화면 이름/ });
+    const initial = name.value;
+    fireEvent.change(name, { target: { value: '   ' } });
+    expect(name.value).toBe(initial);
+    fireEvent.change(name, { target: { value: '수' } });
+    fireEvent.change(name, { target: { value: '수정' } });
+    const prefix = panel().getByRole<HTMLInputElement>('textbox', { name: /화면 ID 접두어/ });
+    fireEvent.change(prefix, { target: { value: 'Q' } });
+    fireEvent.click(screen.getByRole('button', { name: /실행 취소/ }));
+    await act(async () => session.idle());
+    expect(name.value).toBe(initial);
+    expect(prefix.value).toBe('Q');
+  });
+
   it('구형 문서에서 편집 진입은 저장하지 않고 첫 저장 중 후속 입력을 유지한다', async () => {
     const old: Block[] = [
       { id: 'set0000001', type: 'flowSettings', idPrefix: 'A', frame: 'desktop', nextScreen: 2 },
@@ -884,4 +901,98 @@ describe('v4 디자인 문서 보기·편집', () => {
     expect(screen.getByRole('alert').textContent).toContain('찾을 수 없습니다');
     expect(screen.queryByText('원래 문구')).toBeNull();
   });
+});
+
+it('keeps distinct state destinations with equal labels and deduplicates repeated IDs', () => {
+  const destinations = ['working', 'working', 'second'];
+  const source = models.map((b) =>
+    b.design.kind === 'annotation'
+      ? {
+          ...b,
+          design: {
+            ...b.design,
+            actions: destinations.map((state) => ({
+              when: '누르면',
+              mode: 'same',
+              to: { screen: 'form', state },
+            })),
+          },
+        }
+      : b,
+  );
+  open(
+    '/doc?flowScreen=scr0000001',
+    false,
+    new Server([
+      ...source,
+      {
+        id: 'state00002',
+        type: 'flowDesign',
+        design: { kind: 'state', screen: 'form', id: 'second', name: '저장 중', changes: [] },
+      },
+    ]),
+  );
+  const actions = panel().getAllByRole('button', { name: /저장 중/ });
+  expect(actions).toHaveLength(2);
+  const second = actions[1];
+  if (!second) throw Error('missing destination');
+  fireEvent.click(second);
+  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: '상태' }).value).toBe('state00002');
+});
+
+it('ends the path when the only action points to this exact screen', () => {
+  const source = models.map((b) =>
+    b.design.kind === 'annotation'
+      ? { ...b, design: { ...b.design, actions: [{ when: '오류', mode: 'error', to: { screen: 'form' } }] } }
+      : b,
+  );
+  open('/doc?flowScreen=scr0000001', false, new Server(source));
+  expect(panel().getByText(/흐름의 끝/)).toBeTruthy();
+});
+
+it('numbers annotated layers by measured top and left across the panel and canvas', async () => {
+  const ids = ['bottom', 'right', 'left'];
+  const children = ids.map((id) => ({ kind: 'text', id, text: id }));
+  const annotations = ids.map((node, i): FlowDesignBlock => ({
+    id: 'annotation' + String(i),
+    type: 'flowDesign',
+    design: {
+      kind: 'annotation',
+      screen: 'form',
+      id: 'a' + String(i),
+      target: { owner: 'form', node },
+      name: node,
+    },
+  }));
+  const blocks = models
+    .filter((b) => b.design.kind !== 'annotation')
+    .map((b) =>
+      b.design.kind === 'screen'
+        ? { ...b, design: { ...b.design, root: { kind: 'box', id: 'root', children } } }
+        : b,
+    );
+  const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(390);
+  const measured = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const id = this.dataset.designNode;
+    return id && ids.includes(id)
+      ? new DOMRect(id === 'right' ? 80 : 10, id === 'bottom' ? 100 : 20, 50, 30)
+      : new DOMRect(0, 0, 390, 844);
+  });
+  try {
+    const { container } = open('/doc?flowScreen=scr0000001', false, new Server([...blocks, ...annotations]));
+    fireEvent.click(screen.getByRole('button', { name: '번호 모두 표시' }));
+    await waitFor(() =>
+      expect(
+        [...container.querySelectorAll('.flow-hot-items li button:first-of-type')].map(
+          (el) => el.textContent,
+        ),
+      ).toEqual(['left', 'right', 'bottom']),
+    );
+    expect(container.querySelector('.design-node-marker')?.getAttribute('style')).toContain('left: 10px');
+  } finally {
+    width.mockRestore();
+    measured.mockRestore();
+  }
 });

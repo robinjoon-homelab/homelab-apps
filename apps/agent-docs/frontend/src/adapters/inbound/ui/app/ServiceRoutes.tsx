@@ -38,6 +38,11 @@ export function MobileMemoRoute() {
   return (
     <MobileMemoPage
       navigation={services.navigation}
+      refreshSpaces={async () =>
+        (await services.spaces.list()).filter((space) =>
+          canEdit(effectivePermission(space.permission, me.owner)),
+        )
+      }
       userId={me.userId}
       spaces={spaces.data.filter((space) => canEdit(effectivePermission(space.permission, me.owner)))}
     />

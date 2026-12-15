@@ -266,3 +266,16 @@ it('cloned slot overrides inside nested instances receive their own persistent c
     { assignment: { children: [{ id: 'projected' }] } },
   ]);
 });
+
+it('keeps a bottom resize inside the original frame', () => {
+  const result = snapResize(
+    { x: 15, y: 820, w: 80, h: 20 },
+    's',
+    0,
+    40,
+    [],
+    { width: 390, height: 844 },
+    false,
+  );
+  expect(result.rect.h).toBe(24);
+});

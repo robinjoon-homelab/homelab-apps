@@ -125,6 +125,19 @@ class JdbcPostgresGateway(
         connection: Connection,
         settings: OutputSettings,
     ) {
+        val available = mutableSetOf<String>()
+        val sql =
+            "SELECT attname FROM pg_catalog.pg_attribute " +
+                "WHERE attrelid = pg_catalog.to_regclass(?) AND attnum > 0 AND NOT attisdropped"
+        connection.prepareStatement(sql).use { statement ->
+            statement.setString(1, "${identifier(settings.schema)}.${identifier(settings.table)}")
+            val rows = statement.executeQuery()
+            while (rows.next()) available.add(rows.getString(1))
+        }
+        if (available.isNotEmpty()) {
+            val index = settings.columns.indexOfFirst { it.column !in available }
+            if (index >= 0) throw AdapterRuleViolation("output.columns.$index.column", "대상 테이블에 없는 컬럼입니다.")
+        }
         connection.prepareStatement("EXPLAIN ${insertSql(settings)}").use {
             it.setString(1, "{}")
             it.executeQuery().close()

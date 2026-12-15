@@ -189,21 +189,55 @@ function processorCard(context, sequence, processor, rowIndex, index) {
         { type: "select", choices: processors },
     );
     const target = setting(context, "대상 필드", `${path}.path`, processor, "path");
+    const choices = node("datalist");
+    choices.id = `fields-${rowIndex}-${index}`;
+    target.querySelector("input").setAttribute("list", choices.id);
+    const handle = node("span", "ui-badge", "끌어서 순서 이동");
+    handle.draggable = true;
+    handle.addEventListener("dragstart", (event) =>
+        event.dataTransfer.setData("application/x-processor", `${rowIndex}:${index}`),
+    );
+    const output = node("div", "homelab-step-output");
+    context.steps[rowIndex].push({ choices, output });
     const card = node(
         "div",
         "homelab-processor",
+        handle,
+        choices,
+        button(
+            "앞에 삽입",
+            () => {
+                sequence.splice(index, 0, newProcessor());
+                context.redraw(undefined, focusRow(context, sequence, index));
+            },
+            { disabled: sequence.length >= 3 },
+        ),
         kind,
         target,
         processorArgument(context, processor, path),
-        order(context, sequence, index, `처리기 ${index + 1}`),
+        output,
+        order(context, sequence, index, `처리기 ${index + 1}`, 1),
     );
+    card.addEventListener("dragover", (event) => event.preventDefault());
+    card.addEventListener("drop", (event) => {
+        event.preventDefault();
+        const kind = event.dataTransfer.getData("application/x-kind");
+        if (sequence.length < 3 && processors.some(([value]) => value === kind)) {
+            sequence.splice(index, 0, { ...newProcessor(), kind });
+            context.redraw(undefined, focusRow(context, sequence, index));
+            return;
+        }
+        const [row, step] = event.dataTransfer.getData("application/x-processor").split(":").map(Number);
+        if (row === rowIndex && Number.isInteger(step) && step >= 0 && step < sequence.length && step !== index)
+            move(context, sequence, step, index - step);
+    });
     card.tabIndex = -1;
     card.dataset.field = path;
     return card;
 }
 
 function processorArgument(context, processor, path) {
-    if (processor.kind === "COPY" || processor.kind === "RENAME") {
+    if (processor.kind === "COPY" || processor.kind === "RENAME" || processor.kind === "EXTRACT") {
         return setting(context, "새 키", `${path}.argument`, processor, "argument");
     }
     if (processor.kind === "CONVERT") {
@@ -215,8 +249,22 @@ function processorArgument(context, processor, path) {
     return null;
 }
 
+function processorTools(context, sequence) {
+    return toolbar(
+        ...processors.map(([kind, label]) => {
+            const item = button(label, () => add(context, sequence, { ...newProcessor(), kind }), {
+                disabled: sequence.length >= 3,
+            });
+            item.draggable = !item.disabled;
+            item.addEventListener("dragstart", (event) => event.dataTransfer.setData("application/x-kind", kind));
+            return item;
+        }),
+    );
+}
+
 function sequenceRow(context, sequence, index) {
     const { sequences } = context.editor.settings;
+    context.steps[index] = [];
     const label = `시퀀스 ${index + 1}`;
     const row = node(
         "div",
@@ -227,10 +275,7 @@ function sequenceRow(context, sequence, index) {
             "homelab-cards",
             ...sequence.map((block, step) => processorCard(context, sequence, block, index, step)),
         ),
-        toolbar(
-            button("처리기 추가", () => add(context, sequence, newProcessor()), { disabled: sequence.length >= 3 }),
-            order(context, sequences, index, label, 1),
-        ),
+        toolbar(processorTools(context, sequence), order(context, sequences, index, label, 1)),
     );
     row.tabIndex = -1;
     row.dataset.field = `sequences.${index}`;
@@ -251,6 +296,7 @@ function previewPanel(label, context, target) {
 
 function transformStage(context) {
     const { editor } = context;
+    context.steps = [];
     const sequences = editor.settings.sequences;
     const sample = field(
         "원본 JSON 샘플",
@@ -432,6 +478,19 @@ function editStage(editor, index, redraw) {
             redraw({ message: "영문 소문자, 숫자, 하이픈으로 수신 경로 1~64자를 입력하세요.", field: "slug" });
             return;
         }
+    }
+    if (index > 0) {
+        const invalid = editor.settings.input.findIndex((item) => item.path.split(".").some((part) => !part.trim()));
+        if (invalid >= 0) {
+            editor.stage = 0;
+            redraw({ message: "입력 필드 경로를 확인하세요.", field: `input.${invalid}.path` });
+            return;
+        }
+    }
+    if (index === 2 && editor.stage === 0) {
+        editor.stage = 1;
+        redraw();
+        return;
     }
     editor.stage = index;
     redraw();

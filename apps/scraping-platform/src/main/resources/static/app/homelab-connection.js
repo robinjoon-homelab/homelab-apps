@@ -46,6 +46,7 @@ function openConnectionDialog(context, opener, applied, initialError) {
     const { editor } = context;
     const { output } = editor.settings;
     let connection = { ...output.connection };
+    const replacing = Boolean(editor.password || initialError?.replacePassword);
     const dialog = node("dialog", "homelab-dialog homelab-connection-dialog");
     const title = node("h2", "", "DB 연결 설정");
     title.id = "homelab-connection-title";
@@ -69,8 +70,7 @@ function openConnectionDialog(context, opener, applied, initialError) {
 
     function updatePasswordArea() {
         input.value = "";
-        const pending = sameTarget(connection, output.connection) && editor.password;
-        if (!pending && !hasStoredPassword(editor, connection)) {
+        if (replacing || initialError?.field === prefix + "password" || !hasStoredPassword(editor, connection)) {
             passwordArea.replaceChildren(passwordField);
             return;
         }
@@ -80,7 +80,7 @@ function openConnectionDialog(context, opener, applied, initialError) {
             input.focus();
         });
         replace.dataset.field = prefix + "password";
-        const state = pending ? "새 비밀번호 입력됨 · 저장 전" : "등록됨";
+        const state = "등록됨";
         passwordArea.replaceChildren(toolbar(node("span", "", `비밀번호 · ${state}`), replace));
     }
 
@@ -88,7 +88,7 @@ function openConnectionDialog(context, opener, applied, initialError) {
         return field(
             label,
             prefix + key,
-            key === "tls" ? (connection.tls ?? "prefer") : connection[key],
+            key === "tls" ? (connection.tls ?? "prefer") : (connection[key] ?? ""),
             (value) => {
                 const next = { ...connection, [key]: parse(value) };
                 const changedTarget = !sameTarget(connection, next);
@@ -106,12 +106,13 @@ function openConnectionDialog(context, opener, applied, initialError) {
         }
         status.replaceChildren(notice(error.message, true));
         focusError(dialog, error.field)?.focus();
+        if (error.field === prefix + "host" && error.message.includes("포트"))
+            dialog.querySelector('[data-field="output.connection.port"]').setAttribute("aria-invalid", "true");
     }
 
     function candidate() {
         const editingPassword = passwordArea.contains(input);
-        const pending = sameTarget(connection, output.connection) ? editor.password : undefined;
-        const password = editingPassword ? input.value : pending;
+        const password = editingPassword ? input.value : undefined;
         const error = connectionError(connection, password, !editingPassword && hasStoredPassword(editor, connection));
         if (error) {
             report(error);
@@ -174,7 +175,7 @@ function openConnectionDialog(context, opener, applied, initialError) {
                     ["true", "서버 인증서와 호스트명 확인"],
                     ["false", "사용 안 함"],
                 ],
-                hint: "TLS 우선은 가능하면 암호화하며 인증서와 호스트명은 검증하지 않습니다. TLS를 지원하지 않는 서버에는 평문으로 연결될 수 있습니다.",
+                hint: "인증서 확인 시 서버에 등록된 신뢰 CA로 인증서와 호스트명을 검증합니다. TLS 우선은 가능하면 암호화하며 인증서와 호스트명은 검증하지 않습니다. TLS를 지원하지 않는 서버에는 평문으로 연결될 수 있습니다.",
             },
             (value) => (value === "prefer" ? null : value === "true"),
         ),
@@ -196,6 +197,7 @@ function openConnectionDialog(context, opener, applied, initialError) {
         () => {
             checking?.abort();
             input.value = "";
+            applied();
             dialog.remove();
             opener.focus();
         },

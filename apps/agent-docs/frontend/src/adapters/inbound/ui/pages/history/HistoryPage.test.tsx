@@ -146,3 +146,18 @@ it('can open a reply linked to the first revision', async () => {
   await screen.findByText('rev 1 · 첫 리비전');
   await screen.findByText('첫 리비전에 본문이 없습니다.');
 });
+
+it('keeps trash history readable without offering revision naming or restoration to an editor', async () => {
+  const source = new HistorySource();
+  source.current = { ...source.current, revision: 6, permission: 'edit', trashedAt: '2026-11-15T09:00:00Z' };
+  show(source);
+  await screen.findByText('rev 5 → 현재 (rev 6)');
+  expect(screen.getByText(/읽기 전용입니다/)).toBeTruthy();
+  expect(screen.queryByLabelText('리비전 이름')).toBeNull();
+  for (const name of ['이름 저장', '이 버전으로 복원', '이 블록만 복원'])
+    expect(screen.queryByRole('button', { name })).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: '두 개 비교' }));
+  fireEvent.click(screen.getByRole('button', { name: /revision-3/ }));
+  await screen.findByText('rev 3 → rev 5');
+  expect(screen.queryByLabelText('리비전 이름')).toBeNull();
+});

@@ -20,6 +20,7 @@ type Props = {
   state?: FlowDesignBlock | null;
   scene: DesignScene;
   editing: boolean;
+  onOrder?: (order: readonly string[]) => void;
   markers: readonly DesignStageMarker[];
   highlighted?: DesignAddress | null;
   selection?: DesignAddress | null;
@@ -43,6 +44,7 @@ export function DesignViewStage({
   scene,
   editing,
   markers,
+  onOrder,
   highlighted,
   selection,
   onHighlight,
@@ -226,6 +228,7 @@ export function DesignViewStage({
                   width={width}
                   height={height}
                   markers={markers}
+                  onOrder={onOrder}
                   all={all}
                   editing={editing}
                   selected={selection ? designAddressKey(selection) : undefined}

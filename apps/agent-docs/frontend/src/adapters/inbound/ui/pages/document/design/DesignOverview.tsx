@@ -97,7 +97,10 @@ export function DesignOverview({
     for (const action of records(item.block.design.actions)) {
       if (!action.to) continue;
       const dest = describeDestination(blocks, action.to);
-      if (dest.valid && !next.has(dest.label)) next.set(dest.label, { to: action.to, label: dest.label });
+      const target = object(action.to);
+      if (target?.screen === screen.design.id && target?.state === state?.design.id) continue;
+      const key = JSON.stringify([target?.screen, target?.state]);
+      if (dest.valid && !next.has(key)) next.set(key, { to: action.to, label: dest.label });
     }
   return (
     <div className="flow-overview">
@@ -126,7 +129,7 @@ export function DesignOverview({
         <div className="flow-nexts">
           {next.size ? (
             [...next.values()].map((n) => (
-              <button key={n.label} onClick={() => onFollow(n.to)}>
+              <button key={JSON.stringify(n.to)} onClick={() => onFollow(n.to)}>
                 {n.label}
               </button>
             ))
