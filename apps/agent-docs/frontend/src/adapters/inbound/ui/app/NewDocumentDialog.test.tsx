@@ -12,6 +12,7 @@ import { fakeServicesOf } from '../../../../config/fakeServices';
 import { document, paragraph } from '../../../../test-support/fixtures';
 import type { AgentDocument } from '../../../../domain/document/document';
 import { seededStore } from '../../../outbound/memory/shared/seed';
+import { defaultDesignTheme, findDesignTheme } from '../pages/document/design/designSystemCatalog';
 import { NewDocumentDialog } from './NewDocumentDialog';
 import { ShellProvider } from './ShellContext';
 
@@ -108,9 +109,22 @@ describe('NewDocumentDialog', () => {
       space: { id: 'space-agent', slug: 'agent-docs', name: 'Agent Docs' },
     });
     renderDialog(fakeServicesOf(store, 'Asia/Seoul'), created);
+    expect(screen.queryByText(/기본 테마/)).toBeNull();
     fireEvent.change(screen.getByLabelText('문서 유형'), { target: { value: 'flow' } });
+    expect(screen.getByText(/기본 테마/).textContent).toContain('M-01');
+    fireEvent.change(screen.getByLabelText('화면 ID 접두어'), { target: { value: '' } });
+    expect(screen.getByText(/기본 테마/).textContent).toContain('S-01');
+    fireEvent.change(screen.getByLabelText('화면 ID 접두어'), { target: { value: 'ab' } });
     fireEvent.change(screen.getByLabelText('제목'), { target: { value: created.title } });
     fireEvent.change(screen.getByLabelText('경로'), { target: { value: 'notes/mobile' } });
+    fireEvent.change(screen.getByLabelText('문서 유형'), { target: { value: 'doc' } });
+    expect(screen.getByLabelText<HTMLInputElement>('제목').value).toBe(created.title);
+    expect(screen.getByLabelText<HTMLInputElement>('경로').value).toBe('notes/mobile');
+    expect(screen.queryByLabelText('화면 ID 접두어')).toBeNull();
+    expect(screen.queryByText(/기본 테마/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('문서 유형'), { target: { value: 'flow' } });
+    const hint = screen.getByText(/기본 테마/).textContent;
+    expect(hint).toContain('AB-01');
     fireEvent.click(screen.getByRole('button', { name: '문서 만들기' }));
     await screen.findByRole('heading', { name: created.title });
 
@@ -118,10 +132,15 @@ describe('NewDocumentDialog', () => {
     expect(flow?.blocks).toMatchObject([
       {
         type: 'flowDesign',
-        design: { kind: 'settings', modelVersion: 4, theme: { systemId: 'homelab', version: '0.4.0' } },
+        design: { kind: 'settings', modelVersion: 4, theme: defaultDesignTheme },
       },
-      { type: 'flowDesign', design: { kind: 'screen', root: { children: [] } } },
+      { type: 'flowDesign', design: { kind: 'screen', code: 'AB-01', root: { children: [] } } },
     ]);
+    const saved = flow?.blocks[0];
+    if (saved?.type !== 'flowDesign') throw Error('Missing settings');
+    const theme = findDesignTheme(saved.design.theme);
+    if (!theme) throw Error('Missing default theme');
+    expect(hint).toContain(`${theme.label} ${theme.version}`);
     expect(flow?.blocks[1]).not.toHaveProperty('design.theme');
   });
 

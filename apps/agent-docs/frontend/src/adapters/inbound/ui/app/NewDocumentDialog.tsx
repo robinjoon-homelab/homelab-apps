@@ -14,16 +14,28 @@ import { Dialog } from '../common/Dialog';
 import { ErrorBox, errorMessage, Loading } from '../common/States';
 import { randomBlockId } from '../editor/ids';
 import { useLoad } from '../hooks/useLoad';
-import { defaultDesignTheme } from '../pages/document/design/designSystemCatalog';
+import { defaultDesignTheme, designEditingCatalog } from '../pages/document/design/designSystemCatalog';
 import { startState } from '../pages/lifecycle/LifecycleControls';
 import { ReviewTemplate, TemplateChoices } from '../pages/templates/TemplateChoices';
 import { TemplatePreview, TemplatePreviewDialog } from '../pages/templates/TemplatePreview';
 import { useShell } from './ShellContext';
 import './newDocument.css';
 
+const initialTheme = designEditingCatalog(defaultDesignTheme);
+
 type FlowDraft = { path: string; title: string; frame: FlowFrame; idPrefix: string };
 
-function FlowFields({ draft, onChange }: { draft: FlowDraft; onChange: (next: FlowDraft) => void }) {
+function DocumentFields({
+  draft,
+  onChange,
+  flow,
+  initialPath,
+}: {
+  draft: FlowDraft;
+  onChange: (next: FlowDraft) => void;
+  flow: boolean;
+  initialPath: string;
+}) {
   return (
     <>
       <div className="field">
@@ -40,7 +52,7 @@ function FlowFields({ draft, onChange }: { draft: FlowDraft; onChange: (next: Fl
         <input
           id="new-document-path"
           className="input mono"
-          value={draft.path}
+          value={!flow && draft.path === initialPath ? '' : draft.path}
           placeholder="guides/setup"
           onChange={(event) => onChange({ ...draft, path: event.target.value })}
         />
@@ -49,32 +61,37 @@ function FlowFields({ draft, onChange }: { draft: FlowDraft; onChange: (next: Fl
           문서로 함께 만듭니다.
         </span>
       </div>
-      <div className="new-flow-settings">
-        <label>
-          문서 기본 틀
-          <select
-            value={draft.frame}
-            onChange={(event) => onChange({ ...draft, frame: event.target.value as FlowFrame })}
-          >
-            {Object.entries(FRAMES).map(([key, value]) => (
-              <option key={key} value={key}>
-                {value[0]} {value[1]}×{value[2]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          화면 ID 접두어
-          <input
-            value={draft.idPrefix}
-            maxLength={4}
-            onChange={(event) =>
-              onChange({ ...draft, idPrefix: event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })
-            }
-          />
-        </label>
-        <span>만들면 편집 모드에서 빈 화면 {draft.idPrefix || 'S'}-01을 엽니다.</span>
-      </div>
+      {flow && (
+        <div className="new-flow-settings">
+          <label>
+            문서 기본 틀
+            <select
+              value={draft.frame}
+              onChange={(event) => onChange({ ...draft, frame: event.target.value as FlowFrame })}
+            >
+              {Object.entries(FRAMES).map(([key, value]) => (
+                <option key={key} value={key}>
+                  {value[0]} {value[1]}×{value[2]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            화면 ID 접두어
+            <input
+              value={draft.idPrefix}
+              maxLength={4}
+              onChange={(event) =>
+                onChange({ ...draft, idPrefix: event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })
+              }
+            />
+          </label>
+          <span>
+            기본 테마 {initialTheme.label} {initialTheme.version}으로 편집을 시작합니다. 빈 화면{' '}
+            {draft.idPrefix || 'S'}-01 하나가 들어 있습니다.
+          </span>
+        </div>
+      )}
     </>
   );
 }
@@ -283,35 +300,42 @@ export function NewDocumentDialog({
 
   const submit = async (): Promise<void> => {
     if (!ready || busy) return;
+    const explicitPath =
+      type === 'flow' || (flow.path.trim() && flow.path !== initialPath) ? flow.path : undefined;
+    const title = type === 'flow' || flow.title.trim() ? flow.title : undefined;
     const options =
       type === 'flow'
         ? { type, frame: flow.frame, idPrefix: flow.idPrefix }
         : {
             type,
-            parentPath,
+            parentPath: explicitPath === undefined ? parentPath : undefined,
             template: template ? { id: template.id, version: template.version } : undefined,
             lifecycle: lifecycle ? { definitionId: lifecycle.id, version: lifecycle.version } : undefined,
           };
-    const payload = JSON.stringify({ options, flow: type === 'flow' ? flow : undefined });
+    const payload = JSON.stringify({
+      options,
+      title,
+      explicitPath,
+      flow: type === 'flow' ? flow : undefined,
+    });
     if (operation.current?.payload !== payload) {
       operation.current = {
         payload,
         opId: crypto.randomUUID(),
         blocks:
           type === 'flow'
-            ? newDesignFlow(randomBlockId(), randomBlockId(), flow.frame, flow.idPrefix, defaultDesignTheme)
+            ? newDesignFlow(randomBlockId(), randomBlockId(), flow.frame, flow.idPrefix, initialTheme)
             : undefined,
       };
     }
     setBusy(true);
     setErrors([]);
     try {
-      const result = await services.documents.create(
-        spaceSlug,
-        type === 'flow' ? flow.path : undefined,
-        type === 'flow' ? flow.title : undefined,
-        { ...options, opId: operation.current.opId, blocks: operation.current.blocks },
-      );
+      const result = await services.documents.create(spaceSlug, explicitPath, title, {
+        ...options,
+        opId: operation.current.opId,
+        blocks: operation.current.blocks,
+      });
       if (!result.ok) {
         setErrors(result.error.map((error) => NEW_DOCUMENT_ERROR_TEXT[error]));
         return;
@@ -398,9 +422,13 @@ export function NewDocumentDialog({
             </select>
           </div>
           <fieldset className="new-document-fields" disabled={busy}>
-            {type === 'flow' ? (
-              <FlowFields draft={flow} onChange={setFlow} />
-            ) : (
+            <DocumentFields
+              initialPath={initialPath}
+              draft={flow}
+              onChange={setFlow}
+              flow={type === 'flow'}
+            />
+            {type === 'doc' && (
               <>
                 <TemplateChoices
                   templates={templates}

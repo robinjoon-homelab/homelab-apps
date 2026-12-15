@@ -37,17 +37,20 @@ function randomByte(): number {
 export function MobileMemoPage({
   navigation,
   userId,
-  spaces,
+  spaces: initialSpaces,
+  refreshSpaces,
 }: {
   navigation: NavigationUseCases;
   userId: string;
   spaces: readonly Space[];
+  refreshSpaces: () => Promise<readonly Space[]>;
 }) {
+  const [spaces, setSpaces] = useState(initialSpaces);
   const [preferences, setPreferences] = useState(() => navigation.preferences(userId));
   const [mode, setMode] = useState('memo');
   const [text, setText] = useState('');
   const [memoName, setMemoName] = useState(() => crypto.randomUUID().slice(0, 8));
-  const [pending, setPending] = useState<MemoCommand | null>(null);
+  const [pending, setPending] = useState<{ command: MemoCommand; spaceId: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -92,12 +95,17 @@ export function MobileMemoPage({
     /* Invalid IANA input remains editable. */
   }
   const path = destination(preferences, mode, date, memoName);
+  const selected = spaces.find(
+    (space) => space.slug === preferences.space && (!pending || pending.spaceId === space.id),
+  );
+  const available = !!selected;
   const locked = busy || pending !== null;
   function update(next: MobilePreferences): void {
     setPreferences(next);
     navigation.savePreferences(userId, next);
   }
   async function save(): Promise<void> {
+    if (!available || busy) return;
     if (pending === null && destination(preferences, mode, today(preferences.timeZone), memoName) !== path) {
       setError(new Error('날짜가 바뀌었습니다. 표시된 저장 경로를 확인하고 다시 저장하세요.'));
       return;
@@ -110,11 +118,21 @@ export function MobileMemoPage({
       setError(new Error('오프라인에서는 저장할 수 없습니다. 입력은 이 화면에 유지됩니다.'));
       return;
     }
-    const command = pending ?? draft();
-    setPending(command);
     setBusy(true);
     setError(null);
+    let sending = false;
     try {
+      const latest = await refreshSpaces();
+      setSpaces(latest);
+
+      if (!latest.some((space) => space.id === selected.id && space.slug === preferences.space)) {
+        if (!pending) update({ ...preferences, space: '' });
+        setError(new Error('스페이스 편집 권한을 다시 확인하세요. 입력은 유지됩니다.'));
+        return;
+      }
+      const command = pending?.command ?? draft();
+      setPending({ command, spaceId: selected.id });
+      sending = true;
       const id = await navigation.writeMemo(command);
       for (const { tracker, trace } of frozen.current) tracker.accepted(trace);
       input.current = input.current.filter(
@@ -127,6 +145,13 @@ export function MobileMemoPage({
       setMemoName(crypto.randomUUID().slice(0, 8));
     } catch (failure) {
       setError(failure);
+      if (!sending) return;
+      if (isApiError(failure) && [403, 404].includes(failure.status)) {
+        setSpaces(spaces.filter((space) => space.slug !== preferences.space));
+        if (pending) return;
+        update({ ...preferences, space: '' });
+        setError(new Error('저장할 스페이스를 다시 선택하세요. 입력은 유지됩니다.'));
+      }
       if (isApiError(failure) && [400, 403, 404, 409, 422].includes(failure.status)) setPending(null);
     } finally {
       setBusy(false);
@@ -145,7 +170,7 @@ export function MobileMemoPage({
         스페이스
         <select
           disabled={locked}
-          value={preferences.space}
+          value={available || pending ? preferences.space : ''}
           onChange={(event) => update({ ...preferences, space: event.target.value })}
         >
           <option value="">스페이스를 선택하세요</option>
@@ -184,7 +209,7 @@ export function MobileMemoPage({
         <br />
         저장 경로:{' '}
         <strong>
-          {preferences.space}/{path}
+          {available || pending ? preferences.space : '스페이스를 다시 선택하세요'}/{path}
         </strong>
       </p>
       <label>
@@ -197,13 +222,32 @@ export function MobileMemoPage({
         />
       </label>
       {error !== null ? <ErrorBox error={error} /> : null}
-      {pending !== null && !busy ? (
+      {!available && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void refreshSpaces()
+              .then(setSpaces, setError)
+              .finally(() => setBusy(false));
+          }}
+        >
+          편집 권한 다시 확인
+        </button>
+      )}
+      {pending && !available ? (
+        <p role="status">
+          저장 결과를 확인할 수 없습니다. 중복 저장을 막기 위해 원래 공간의 권한을 확인할 때까지 입력을
+          보존합니다.
+        </p>
+      ) : pending !== null && !busy ? (
         <p role="status">입력을 보존했습니다. 다시 저장하면 같은 작업 ID와 본문으로 재시도합니다.</p>
       ) : null}
       <button
         type="button"
         className="btn btn-primary"
-        disabled={busy || !date || !path || !preferences.space || !text.trim()}
+        disabled={busy || !date || !path || !available || !text.trim()}
         onClick={() => {
           void save();
         }}

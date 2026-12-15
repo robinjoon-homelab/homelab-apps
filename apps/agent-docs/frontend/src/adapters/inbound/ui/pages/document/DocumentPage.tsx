@@ -440,7 +440,7 @@ function DocumentWorkspace({
   );
 
   const requestComment = (anchor: Anchor): void => {
-    if (!canComment(currentAccess().permission)) return;
+    if (currentAccess().trashed || !canComment(currentAccess().permission)) return;
     setPending(anchor);
     setActiveThreadId(null);
     showRail();
@@ -512,7 +512,7 @@ function DocumentWorkspace({
   }, [document.id, document.space.slug, openDocument, saveFirst, session, toast]);
 
   const prepareCommentAnchor = async (): Promise<boolean> => {
-    if (!canComment(currentAccess().permission)) return false;
+    if (currentAccess().trashed || !canComment(currentAccess().permission)) return false;
     const preparation = commentAnchorPreparation({
       writable: session.isWritable() && canEdit(currentAccess().permission),
       base: session.baseBlocks(),
@@ -530,7 +530,7 @@ function DocumentWorkspace({
   const startThread = async (body: string, anchor: Anchor | null = pending): Promise<boolean> => {
     if (anchor === null) return false;
     // Anchors are offsets into the content the server has, so pending edits go out first.
-    if (!canComment(currentAccess().permission)) return false;
+    if (currentAccess().trashed || !canComment(currentAccess().permission)) return false;
     if (!(await prepareCommentAnchor())) return false;
     if (document.type === 'flow' && session.hasPendingRevision() && canEdit(currentAccess().permission)) {
       await session.finalize();
@@ -707,6 +707,7 @@ function DocumentWorkspace({
       flowBlocks={document.type === 'flow' ? visibleBlocks : undefined}
       flowTargetVersion={state.status === 'saved' ? state.version : undefined}
       flowScope={flowScope}
+      historical={!!onlyThreadId}
       threadHeading={
         document.type === 'flow'
           ? (thread, past, target) => (
@@ -772,7 +773,7 @@ function DocumentWorkspace({
         unauthenticated: () => access.revoke('unauthenticated'),
       }}
     >
-      <DocumentPermissionContext value={access.permission}>
+      <DocumentPermissionContext value={!access.trashed ? access.permission : 'read'}>
         <div
           className={`doc-layout${document.type === 'flow' ? ' is-flow' : ''}${docked ? '' : ' is-undocked'}`}
           inert={sidebarTrashing}
@@ -886,7 +887,7 @@ function DocumentWorkspace({
                   기존 화면과 요소를 편집 가능한 레이어로 옮깁니다. 댓글과 이전 리비전은 보존됩니다.
                 </Dialog>
               )}
-              {document.trashedAt === null ? null : (
+              {!access.trashed ? null : (
                 <div className="warning-box doc-banner">
                   휴지통에 있는 문서입니다. 읽기만 할 수 있습니다.{' '}
                   <button
@@ -911,7 +912,10 @@ function DocumentWorkspace({
                   </button>
                 </div>
               )}
-              {state.status === 'conflict' && canEdit(access.permission) && !access.resuming ? (
+              {state.status === 'conflict' &&
+              !access.trashed &&
+              canEdit(access.permission) &&
+              !access.resuming ? (
                 <ConflictPanel
                   conflicts={state.conflicts}
                   orderConflict={state.orderConflict}
@@ -956,7 +960,7 @@ function DocumentWorkspace({
                         threads={threads}
                         spaceSlug={document.space.slug}
                         onStartComment={
-                          canComment(access.permission)
+                          !access.trashed && canComment(access.permission)
                             ? (anchor, body) => startThread(body, anchor)
                             : undefined
                         }
@@ -969,7 +973,7 @@ function DocumentWorkspace({
                         onEditMode={() => setFlowSnapshot(null)}
                         onInput={() => inputTime.mark('body')}
                         onRequestComment={
-                          canComment(access.permission)
+                          !access.trashed && canComment(access.permission)
                             ? (anchor) => (reanchorThread ? void reanchor(anchor) : requestComment(anchor))
                             : undefined
                         }
@@ -1014,7 +1018,11 @@ function DocumentWorkspace({
                           setFlowSnapshot(null);
                         }}
                         onPanelCollapse={(collapsed) => flowRef.current?.setPanelCollapsed(collapsed)}
-                        threadCard={rail(flowSnapshot.blockId, flowSnapshot.threadId)}
+                        threadCard={
+                          <DocumentPermissionContext value="read">
+                            {rail(flowSnapshot.blockId, flowSnapshot.threadId)}
+                          </DocumentPermissionContext>
+                        }
                         onSelectScreen={(blockId, viewedStateId) => {
                           focusFlowBlock(blockId, viewedStateId);
                           setFlowSnapshot(null);
@@ -1038,6 +1046,9 @@ function DocumentWorkspace({
                                 thread?.anchor.kind === 'block' ? thread.anchor.viewedStateId : undefined,
                               );
                             else flowRef.current?.selectBlock(flowSnapshot.blockId, false);
+                          } else if (design && target !== 'screenDeleted') {
+                            const old = flowAnchorLocation(flowSnapshot.blocks, flowSnapshot.blockId);
+                            if (old) focusFlowBlock(old.screenBlockId);
                           }
                           setFlowSnapshot(null);
                         }}

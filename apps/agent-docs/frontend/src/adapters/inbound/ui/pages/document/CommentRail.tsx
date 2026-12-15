@@ -36,6 +36,7 @@ function CommentRailContent({
   snapshots,
   flowBlocks,
   flowScope,
+  historical,
   threadHeading,
   threads,
   filter,
@@ -63,6 +64,7 @@ function CommentRailContent({
   flowTargetVersion?: number;
   flowBlocks?: readonly Block[];
   flowScope?: string;
+  historical?: boolean;
   threadHeading?: (thread: Thread, past?: readonly Block[], target?: FlowAnchorTarget) => ReactNode;
   threads: readonly Thread[];
   filter: ThreadFilter;
@@ -88,12 +90,15 @@ function CommentRailContent({
   const targets = flowTargets ?? new Map<string, FlowAnchorTarget>();
   const available = flowBlocks
     ? threads
-        .filter(
-          (t) =>
-            flowScope !== undefined ||
-            (filter === 'detached'
+        .filter((t) =>
+          flowScope !== undefined
+            ? historical ||
+              (t.status !== 'resolved' &&
+                targets.get(t.id) !== 'elementDeleted' &&
+                targets.get(t.id) !== 'screenDeleted')
+            : filter === 'detached'
               ? targets.get(t.id) === 'screenDeleted'
-              : targets.get(t.id) !== 'screenDeleted'),
+              : targets.get(t.id) !== 'screenDeleted',
         )
         .filter(
           (t) => flowScope === undefined || (t.anchor.kind !== 'document' && t.anchor.blockId === flowScope),
@@ -291,7 +296,8 @@ function CommentRailContent({
             <div className="rail-item" key={thread.id} data-rail-id={thread.id}>
               {threadHeading?.(thread, past, target)}
               <ThreadCard
-                compact={false}
+                compact={!!flowBlocks}
+                historical={historical}
                 anchorText={
                   flowBlocks
                     ? thread.anchor.kind === 'document'

@@ -8,6 +8,14 @@ class JsonProcessingTest {
     private val source = mapOf("device" to mapOf("code" to "lab-1"), "reading" to "21.5")
 
     @Test
+    fun `extract accepts a result key and defaults to the last path segment`() {
+        val extract = Processor(ProcessorKind.EXTRACT, "device.code", "deviceId")
+        assertThat(JsonProcessing.transform(source, emptyList(), listOf(listOf(extract)))).isEqualTo(mapOf("deviceId" to "lab-1"))
+        val original = extract.copy(argument = "")
+        assertThat(JsonProcessing.transform(source, emptyList(), listOf(listOf(original)))).isEqualTo(mapOf("code" to "lab-1"))
+    }
+
+    @Test
     fun `each row starts with the original and only its final output is merged`() {
         val result =
             JsonProcessing.transform(
@@ -60,5 +68,22 @@ class JsonProcessingTest {
                 JsonProcessing.transform(source, emptyList(), listOf(List(4) { extract }))
             }
         assertThat(limit.field).isEqualTo("sequences.0")
+    }
+
+    @Test
+    fun `the two planning samples map the original id and final value regardless of the second row`() {
+        val input = mapOf("device_id" to "d", "reading" to 42)
+        val first = listOf(Processor(ProcessorKind.RENAME, "reading", "value"), Processor(ProcessorKind.REMOVE, "device_id"))
+        val mapping =
+            listOf(
+                ColumnMapping("device_id", MappingSource.INPUT, "device_id"),
+                ColumnMapping("value", MappingSource.TRANSFORMED, "value"),
+            )
+        for (removed in listOf("reading", "device_id")) {
+            val second = listOf(Processor(ProcessorKind.REMOVE, removed))
+            val merged = JsonProcessing.transform(input, emptyList(), listOf(first, second))
+            assertThat(merged).isEqualTo(input - removed + ("value" to 42))
+            assertThat(JsonProcessing.map(input, merged, mapping)).isEqualTo(mapOf("device_id" to "d", "value" to 42))
+        }
     }
 }

@@ -4,6 +4,8 @@ import com.example.template.homelab.ReadingSample
 import com.example.template.homelab.application.port.input.AdapterUseCase
 import com.example.template.homelab.domain.adapter.AdapterSettings
 import com.example.template.homelab.domain.adapter.JsonObject
+import com.example.template.homelab.domain.adapter.Processor
+import com.example.template.homelab.domain.adapter.ProcessorKind
 import com.example.template.support.web.RestDocsWebTest
 import com.example.template.support.web.documented
 import io.mockk.mockk
@@ -60,6 +62,28 @@ class HomelabPreviewApiDocumentationTest : RestDocsWebTest() {
         preview(ReadingSample.settings, mapOf("device" to mapOf("id" to "invalid")))
             .andExpect(status().isUnprocessableContent)
             .andExpect(jsonPath("$.field").value("sequences.0.1.argument"))
+            .andExpect(jsonPath("$.json").doesNotExist())
+    }
+
+    @Test
+    fun `a failed row leaves independent previews available but prevents a merged result`() {
+        val remove = Processor(ProcessorKind.REMOVE, "device")
+        val extract = Processor(ProcessorKind.EXTRACT, "device")
+        val draft = ReadingSample.settings.copy(sequences = listOf(listOf(remove, extract), listOf(extract)))
+        val sample = mapper.writeValueAsString(ReadingSample.input)
+        mvc
+            .perform(
+                post("/admin/adapters/data/preview/steps")
+                    .contentType(APPLICATION_JSON)
+                    .content(mapper.writeValueAsString(AdapterPreview(draft, sample, false))),
+            ).andExpect(status().isOk)
+            .andExpect(jsonPath("$[0][0].json").isString)
+            .andExpect(jsonPath("$[0][1].error").isString)
+            .andExpect(jsonPath("$[1][0].json").isString)
+            .andDo(documented("homelab-preview-steps"))
+        preview(draft, includeOutput = false)
+            .andExpect(status().isUnprocessableContent)
+            .andExpect(jsonPath("$.field").value("sequences.0.1.path"))
             .andExpect(jsonPath("$.json").doesNotExist())
     }
 

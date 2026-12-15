@@ -110,3 +110,11 @@ describe('화면 흐름 댓글 위치', () => {
     expect(flowAnchorTarget(now, old, 'page', saved, 4)).toBe('changed');
   });
 });
+
+it('shows before and after for a changed instance caption', () => {
+  expect(
+    flowAnchorDifferences(revision(), revision('전송'), 'note-block', 'changed').some(
+      (row) => row.before === '저장' && row.after === '전송',
+    ),
+  ).toBe(true);
+});

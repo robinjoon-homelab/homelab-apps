@@ -124,7 +124,9 @@ it('shows the comment revision with its own theme, mode, authored colors and sel
   expect(screen.getByText('차이가 없습니다.')).toBeTruthy();
   rerender(history(blocks));
   expect(screen.getByText('디자인이 바뀌었습니다.')).toBeTruthy();
-  expect(screen.getByText('지금').nextElementSibling?.textContent).toBe('원본 스타일');
+  expect(
+    screen.getByText('문서 전체 테마').parentElement?.querySelector(':scope > div:last-child p')?.textContent,
+  ).toBe('원본 스타일');
 });
 
 it('renders the current state, resolves document-owned assets, and activates the closest annotated frame', () => {

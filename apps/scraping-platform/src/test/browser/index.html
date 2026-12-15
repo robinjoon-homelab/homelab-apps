@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="ko">
+    <meta charset="utf-8" />
+    <title>수집 화면 회귀 검사</title>
+    <h1>수집 화면 회귀 검사</h1>
+    <ol id="results"></ol>
+    <p id="status" role="status">검사 중</p>
+    <main id="homelab" data-api="/fixtures" data-requests="/requests">
+        <template id="active-badge"><span>활성</span></template>
+        <template id="inactive-badge"><span>비활성</span></template>
+        <div id="adapter-progress"></div>
+        <div id="homelab-view"></div>
+    </main>
+    <script type="module" src="./homelab.test.js"></script>
+</html>

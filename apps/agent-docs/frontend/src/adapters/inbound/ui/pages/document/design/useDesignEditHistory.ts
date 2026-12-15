@@ -7,6 +7,7 @@ import { assertDesignTheme } from '../../../../../../domain/flow/editDesignTheme
 import { withEditingTheme } from './designSystemCatalog';
 export type DesignMutation = (
   change: (blocks: readonly FlowDesignBlock[]) => FlowDesignBlock[],
+  field?: string | false,
 ) => string | null;
 type EditRecord = { before: readonly FlowDesignBlock[]; after: readonly FlowDesignBlock[] };
 const sameBlocks = (a: readonly FlowDesignBlock[], b: readonly FlowDesignBlock[]) =>
@@ -19,6 +20,7 @@ export function useDesignEditHistory(
   legacy?: { source: readonly Block[]; model: readonly FlowDesignBlock[] },
 ) {
   const [historySizes, setHistorySizes] = useState({ undo: 0, redo: 0 });
+  const typing = useRef<{ field: string; at: number } | null>(null);
   const journal = useRef<{ undo: EditRecord[]; redo: EditRecord[] }>({ undo: [], redo: [] });
   function write(next: readonly FlowDesignBlock[]) {
     onInput();
@@ -27,7 +29,7 @@ export function useDesignEditHistory(
     setHistorySizes({ undo: journal.current.undo.length, redo: journal.current.redo.length });
     setMessage('');
   }
-  const mutate: DesignMutation = (change) => {
+  const mutate: DesignMutation = (change, field) => {
     if (!canWrite || !session.isWritable() || session.getState().status === 'conflict') {
       const reason = '현재 편집할 수 없습니다.';
       setMessage(reason);
@@ -43,8 +45,21 @@ export function useDesignEditHistory(
       const next = change(before);
       if (sameBlocks(before, next)) return null;
       assertDesignTheme(next);
-      journal.current.undo = [...journal.current.undo.slice(-59), { before, after: next }];
-      journal.current.redo = [];
+      const last = journal.current.undo.at(-1);
+      const at = Date.now();
+      if (
+        field &&
+        typing.current?.field === field &&
+        at - typing.current.at <= 1200 &&
+        last &&
+        sameBlocks(last.after, before)
+      ) {
+        last.after = next;
+      } else if (field !== false) {
+        journal.current.undo = [...journal.current.undo.slice(-59), { before, after: next }];
+      }
+      typing.current = field ? { field, at } : null;
+      if (field !== false) journal.current.redo = [];
       write(next);
       return null;
     } catch (error) {
@@ -67,6 +82,7 @@ export function useDesignEditHistory(
         withEditingTheme(current),
       );
       assertDesignTheme(next);
+      typing.current = null;
       from.pop();
       to.push(entry);
       write(next);

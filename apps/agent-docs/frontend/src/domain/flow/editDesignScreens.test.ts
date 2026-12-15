@@ -249,3 +249,8 @@ describe('wire element palette', () => {
     expect(resolveDesignScene(result.blocks, 'first', 'saving').root?.children.length).toBe(1);
   });
 });
+
+it('opens the preceding screen after deleting a middle screen', () => {
+  const bs = createDesignBlock(data(), 'screen', '가운데', 'third', 'first');
+  expect(deleteDesignScreen(bs, 'third').screen).toBe('first');
+});

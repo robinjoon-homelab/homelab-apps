@@ -168,6 +168,7 @@ class SuggestionService(
                 ?.takeIf { context.access.sees(it.spaceId) } ?: throw ThreadNotFoundException(id)
         val action = if (needed == Permission.EDIT) "deciding suggestions" else "suggesting changes"
         Permissions.require(context.access, document.spaceId, needed, action)
+        document.requireOutsideTrash()
         val current = threads.findByIdForUpdate(id) ?: throw ThreadNotFoundException(id)
         return current to document
     }

@@ -14,6 +14,10 @@ import { useFlowCommentTargets } from '../useFlowCommentTargets';
 import type { Thread } from '../../../../../../domain/thread/thread';
 import type { Block } from '../../../../../../domain/document/block';
 import { FlowRichText } from '../FlowRichText';
+import { designAnnotationIndex } from '../../../../../../domain/flow/designAnnotations';
+import { designAddressKey } from '../../../../../../domain/flow/designAddress';
+import { designRows } from './designLocation';
+import { DesignStageMarkers } from './DesignStageMarkers';
 import { DesignCanvas } from './DesignCanvas';
 import { findDesignTheme } from './designSystemCatalog';
 import { resolveThemedScene } from './resolveThemedScene';
@@ -77,7 +81,7 @@ export function DesignHistoricalSnapshot({
   const before = designTheme(library);
   const after = designTheme(designBlocks(current));
   const themeChanged = !equalDesignValues(before ?? null, after ?? null);
-  const changedDesign = target === 'changed' && differences.length === 0;
+  const changedDesign = target === 'changed';
   if (themeChanged)
     differences.push({ field: '문서 전체 테마', before: themeLabel(before), after: themeLabel(after) });
   const summary = {
@@ -95,6 +99,13 @@ export function DesignHistoricalSnapshot({
   const preset: FlowFrame | 'custom' =
     typeof frame === 'string' && Object.hasOwn(FRAMES, frame) ? (frame as FlowFrame) : 'custom';
   const openThreads = threads.filter((t) => t.status !== 'resolved' && targets.get(t.id) !== 'screenDeleted');
+  const annotations = designAnnotationIndex(library, where.screenId, where.stateId);
+  const markers = designRows(scene.root, library).flatMap((row) => {
+    const note = annotations.get(designAddressKey(row.address));
+    return row.visible && note && note.design.enabled !== false
+      ? [{ target: row.address, name: asText(note.design.name) ?? '' }]
+      : [];
+  });
   const screens = current.flatMap((b) => {
     if (b.type !== 'flowScreen' && !(b.type === 'flowDesign' && b.design.kind === 'screen')) return [];
     const info = flowAnchorLocation(current, b.id);
@@ -158,13 +169,36 @@ export function DesignHistoricalSnapshot({
                   height={scene.frame.height}
                   title={where.code + ' ' + where.screenName}
                 >
-                  <DesignCanvas
-                    scene={scene}
-                    blocks={library}
-                    screen={where.screenId}
-                    state={where.stateId}
-                    selection={where.address}
-                  />
+                  <div
+                    className="design-stage-frame"
+                    style={{ width: scene.frame.width, height: scene.frame.height }}
+                  >
+                    <DesignCanvas
+                      scene={scene}
+                      blocks={library}
+                      screen={where.screenId}
+                      state={where.stateId}
+                      selection={where.address}
+                    />
+                    <DesignStageMarkers
+                      container={stage}
+                      width={scene.frame.width}
+                      height={scene.frame.height}
+                      editing={false}
+                      scale={1}
+                      all
+                      markers={markers}
+                      scope={blockId}
+                      selected={where.address && designAddressKey(where.address)}
+                      historyLabel={
+                        target === 'elementDeleted'
+                          ? '댓글 위치 · 지금은 삭제됨'
+                          : target === 'changed'
+                            ? '댓글 위치 · 이후 바뀜'
+                            : '댓글 위치'
+                      }
+                    />
+                  </div>
                 </FlowDeviceFrame>
                 <p className="flow-frame-caption">
                   {preset === 'custom' ? '직접 입력' : FRAMES[preset][0]} · {scene.frame.width}×

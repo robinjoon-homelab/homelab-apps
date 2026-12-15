@@ -71,7 +71,10 @@ function patchScreen(bs: readonly FlowDesignBlock[], id: string, patch: Partial<
     return setDesignFrame(bs, id, undefined, patch.frameW ?? size.width, patch.frameH ?? size.height);
   }
   const design = { ...screen.design };
-  if (patch.name !== undefined) design.name = patch.name;
+  if (patch.name !== undefined) {
+    if (!patch.name.trim()) throw Error('화면 이름을 입력하세요.');
+    design.name = patch.name;
+  }
   if (patch.entry !== undefined) design.entry = patch.entry;
   if (patch.desc !== undefined) design.description = patch.desc;
   return bs.map((b) => (b === screen ? { ...b, design } : b));
@@ -145,7 +148,10 @@ export function DesignNoteEditor({ screen, mutate }: Pick<ScreenProps, 'screen' 
         maxLength={20000}
         value={stringValue(screen.design.description)}
         onChange={(e) =>
-          mutate((bs) => patchScreen(bs, stringValue(screen.design.id), { desc: e.target.value }))
+          mutate(
+            (bs) => patchScreen(bs, stringValue(screen.design.id), { desc: e.target.value }),
+            JSON.stringify([screen.id, 'note']),
+          )
         }
       />
       <p className="flow-frame-caption">글 페이지 · {stringValue(screen.design.description).length}자</p>
@@ -180,19 +186,21 @@ export function DesignScreenProperties({
   const size = sizeOf(blocks, screen, state);
   const index = screens.findIndex((b) => b.id === screen.id);
   function setSettings(p: Partial<FlowSettingsBlock>) {
-    mutate((bs) =>
-      bs.map((b) =>
-        b.design.kind === 'settings'
-          ? {
-              ...b,
-              design: {
-                ...b.design,
-                ...(p.frame ? { frame: p.frame } : {}),
-                ...(p.idPrefix !== undefined ? { idPrefix: p.idPrefix } : {}),
-              },
-            }
-          : b,
-      ),
+    mutate(
+      (bs) =>
+        bs.map((b) =>
+          b.design.kind === 'settings'
+            ? {
+                ...b,
+                design: {
+                  ...b.design,
+                  ...(p.frame ? { frame: p.frame } : {}),
+                  ...(p.idPrefix !== undefined ? { idPrefix: p.idPrefix } : {}),
+                },
+              }
+            : b,
+        ),
+      false,
     );
   }
   function navigateAfter(
@@ -303,7 +311,10 @@ export function DesignScreenProperties({
         canMakeNote={canSetNote(blocks, screen)}
         counts={{ elements: elementCount, annotations: annotationCount, missing: missingCount }}
         onScreen={(p) => {
-          mutate((bs) => patchScreen(bs, id, p));
+          mutate(
+            (bs) => patchScreen(bs, id, p),
+            p.frame !== undefined ? undefined : JSON.stringify([id, Object.keys(p)]),
+          );
         }}
         onSettings={setSettings}
         onMove={(direction) => mutate((bs) => moveDesignScreen(bs, id, direction < 0 ? -1 : 1))}

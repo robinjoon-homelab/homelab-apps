@@ -70,6 +70,7 @@ class ThreadService(
         val locked =
             documents.findByIdForUpdate(document)?.takeIf { context.access.sees(it.spaceId) } ?: throw DocumentNotFoundException(document)
         Permissions.require(context.access, locked.spaceId, Permission.COMMENT, "commenting")
+        locked.requireOutsideTrash()
         val target = PendingEdits(documents, journal).confirm(locked)
         val now = journal.now()
         val location = ThreadLocation(target.spaceId, target.id, AnchorPlacement.place(anchor, target), target.revision)
@@ -281,17 +282,8 @@ class ThreadService(
         }
     }
 
-    // 호출자가 그곳에 댓글을 달 수 있는지 확인한 뒤 스레드와 그 스레드가 속한 문서를 차례로 잠가 돌려준다.
+    // Lock the document before the thread, just as moves and anchor changes do.
     private fun lockThread(
-        access: Access,
-        id: ThreadId,
-    ): Pair<CommentThread, Document> {
-        val thread = threads.findByIdForUpdate(id)?.takeIf { access.sees(it.location.spaceId) } ?: throw ThreadNotFoundException(id)
-        return thread to commentable(access, thread)
-    }
-
-    // 바뀌지 않는 문서 식별 정보를 먼저 읽고, 두 쓰기 잠금을 문서, 스레드 순서로 잡는다.
-    private fun lockForAnchor(
         access: Access,
         id: ThreadId,
     ): Pair<CommentThread, Document> {
@@ -299,7 +291,16 @@ class ThreadService(
         val document = documents.findByIdForUpdate(known.location.documentId) ?: throw ThreadNotFoundException(id)
         if (!access.sees(document.spaceId)) throw ThreadNotFoundException(id)
         Permissions.require(access, document.spaceId, Permission.COMMENT, "commenting")
-        val thread = threads.findByIdForUpdate(id)?.takeIf { access.sees(it.location.spaceId) } ?: throw ThreadNotFoundException(id)
+        document.requireOutsideTrash()
+        val thread = threads.findByIdForUpdate(id)?.takeIf { it.location.spaceId == document.spaceId } ?: throw ThreadNotFoundException(id)
+        return thread to document
+    }
+
+    private fun lockForAnchor(
+        access: Access,
+        id: ThreadId,
+    ): Pair<CommentThread, Document> {
+        val (thread, document) = lockThread(access, id)
         return thread to PendingEdits(documents, journal).confirm(document)
     }
 
@@ -307,16 +308,8 @@ class ThreadService(
         access: Access,
         id: CommentId,
     ): Pair<CommentThread, Document> {
-        val thread = threads.findByCommentForUpdate(id)?.takeIf { access.sees(it.location.spaceId) } ?: throw CommentNotFoundException(id)
-        return thread to commentable(access, thread)
-    }
-
-    private fun commentable(
-        access: Access,
-        thread: CommentThread,
-    ): Document {
-        Permissions.require(access, thread.location.spaceId, Permission.COMMENT, "commenting")
-        return documents.findById(thread.location.documentId) ?: throw ThreadNotFoundException(thread.id)
+        val known = threads.findByComment(id)?.takeIf { access.sees(it.location.spaceId) } ?: throw CommentNotFoundException(id)
+        return lockThread(access, known.id)
     }
 
     private fun createdComment(
@@ -359,7 +352,8 @@ class ThreadService(
         val found = if (byThread) threads.findById(ThreadId(record.target)) else threads.findByCommentForUpdate(CommentId(record.target))
         val thread = found ?: rejectMissingThreadReplay(access, record, Permission.COMMENT)
         if (!access.sees(thread.location.spaceId)) throw ThreadNotFoundException(record.target)
-        commentable(access, thread)
+        Permissions.require(access, thread.location.spaceId, Permission.COMMENT, "commenting")
+        documents.findById(thread.location.documentId) ?: throw ThreadNotFoundException(thread.id)
         if (record.kind == EDIT_COMMENT || record.kind == DELETE_COMMENT) requireAuthor(access, thread, CommentId(record.target))
         if (record.state == OperationResultState.REMOVED) throw ResultRemovedException(record)
         return record.threadView ?: throw LegacyOperationException(record)

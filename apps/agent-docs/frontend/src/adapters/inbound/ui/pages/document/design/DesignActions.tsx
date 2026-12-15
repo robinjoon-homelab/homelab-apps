@@ -37,11 +37,13 @@ export function DesignActions({
   const [stateName, setStateName] = useState('');
   const screens = blocks.filter((b) => b.design.kind === 'screen'),
     actions = records(annotation.design.actions);
-  const apply = (change: DesignActionEdit) =>
-    mutate((bs) =>
-      editScopedAnnotation(bs, scope, target, annotation.id, randomBlockId, (next, id) =>
-        setDesignAction(next, id, change),
-      ),
+  const apply = (change: DesignActionEdit, field?: string) =>
+    mutate(
+      (bs) =>
+        editScopedAnnotation(bs, scope, target, annotation.id, randomBlockId, (next, id) =>
+          setDesignAction(next, id, change),
+        ),
+      field,
     );
   const states = Array.isArray(annotation.design.legacyStateNames)
     ? annotation.design.legacyStateNames.filter((v): v is string => typeof v === 'string')
@@ -69,7 +71,12 @@ export function DesignActions({
           const targets = blocks.filter((b) => b.design.kind === 'state' && b.design.screen === dest);
           const display = describeDestination(blocks, action.to);
           function replace(patch: DesignObject) {
-            return apply({ replace: i, expected: action, action: { ...action, ...patch } });
+            return apply(
+              { replace: i, expected: action, action: { ...action, ...patch } },
+              patch.when === undefined
+                ? undefined
+                : JSON.stringify([scope.screen, scope.state, target, i, 'when']),
+            );
           }
           function destination(screen: string, state?: string) {
             const update = { ...action };

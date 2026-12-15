@@ -30,7 +30,7 @@ import { alignElements } from '../../../../../../domain/flow/flow';
 import { randomBlockId } from '../../../editor/ids';
 import type { DesignMutation } from './useDesignEditHistory';
 import { lookupRow, type DesignRow } from './designLocation';
-import { measureLayers, selectedBoxes, selectableSiblings } from './designEditLayout';
+import { measureLayers, selectedBoxes } from './designEditLayout';
 
 export type CanvasCommand =
   | Arrange
@@ -217,13 +217,19 @@ export function useEditCommands(host: RefObject<HTMLDivElement | null>, props: E
   }
   function all() {
     if (!host.current || !editable) return;
-    const boxes = measureLayers(host.current, rows),
-      parent = selectedBoxes(boxes, selection)[0]?.row.parent ?? rows[0]?.address;
-    onSelect(
-      selectableSiblings(boxes, parent)
-        .filter((b) => !b.node.locked)
-        .map((b) => b.address),
-    );
+    const boxes = measureLayers(host.current, rows);
+    const selected = new Set<HTMLElement>();
+    const targets: DesignAddress[] = [];
+    for (const b of boxes.values()) {
+      if (!b.row.parent || b.node.locked || selected.has(b.element) || b.address.via?.length) continue;
+      // Applying the same move or removal to a container and its children would transform them twice.
+      let ancestor: HTMLElement | null = b.parentElement;
+      while (ancestor && !selected.has(ancestor)) ancestor = ancestor.parentElement;
+      if (ancestor) continue;
+      selected.add(b.element);
+      targets.push(b.address);
+    }
+    onSelect(targets);
   }
   function nudge(dx: number, dy: number) {
     if (!host.current) return;

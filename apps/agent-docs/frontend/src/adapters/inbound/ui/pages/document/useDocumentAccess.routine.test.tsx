@@ -468,3 +468,18 @@ it('keeps the unsaved metadata and both blocks available for manual copying afte
     blocks: [paragraph('aaaaaaaaaa', 'local draft'), paragraph('bbbbbbbbbb', 'other')],
   });
 });
+
+it('closes an open editor on a remote trash transition and retains its pending input', async () => {
+  const server = new Server();
+  const { initial, session } = open(server);
+  const { result } = renderHook(() => useDocumentAccess(initial, true, session, () => server.get()));
+  server.doc = { ...initial, trashedAt: '2026-11-16T01:00:00Z', version: initial.version + 1 };
+  await act(async () => result.current.refresh());
+  expect(result.current.trashed).toBe(true);
+  expect(result.current.writable).toBe(false);
+  expect(session.currentBlocks()[0]).toMatchObject({ text: 'local draft' });
+  server.doc = { ...initial, version: initial.version + 2 };
+  await act(async () => result.current.refresh());
+  expect(result.current.trashed).toBe(false);
+  expect(result.current.writable).toBe(true);
+});

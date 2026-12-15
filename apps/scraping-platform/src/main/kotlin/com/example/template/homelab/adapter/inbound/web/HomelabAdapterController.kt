@@ -88,6 +88,27 @@ class HomelabAdapterController(
         @RequestBody restore: RestoreVersion,
     ): HomelabAdapter = adapters.restore(id, restore.version, restore.source)
 
+    @PostMapping("/preview/steps")
+    fun previewSteps(
+        @RequestBody preview: AdapterPreview,
+    ): List<List<StepPreview>> {
+        val settings = preview.settings
+        val input = json.read(preview.sample)
+        return settings.sequences.map { sequence ->
+            val steps = mutableListOf<StepPreview>()
+            for (count in 1..minOf(sequence.size, 3)) {
+                try {
+                    val output = JsonProcessing.transform(input, settings.input, listOf(sequence.take(count)))
+                    steps.add(StepPreview(json.format(output), null))
+                } catch (failure: AdapterRuleViolation) {
+                    steps.add(StepPreview(null, failure.message))
+                    break
+                }
+            }
+            steps
+        }
+    }
+
     @PostMapping("/preview")
     fun preview(
         @RequestBody preview: AdapterPreview,
@@ -156,4 +177,9 @@ data class AdapterPreview(
 
 data class PreviewResult(
     val json: String,
+)
+
+data class StepPreview(
+    val json: String?,
+    val error: String?,
 )

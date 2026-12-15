@@ -7,8 +7,8 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DesignJsonWriter
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDesignBlock
 import xyz.robinjoon.agentdocs.workspace.domain.document.design.DesignAddress
 import xyz.robinjoon.agentdocs.workspace.domain.document.design.DesignOccurrence
+import xyz.robinjoon.agentdocs.workspace.domain.document.design.DesignParts
 import xyz.robinjoon.agentdocs.workspace.domain.document.design.DesignScene
-import xyz.robinjoon.agentdocs.workspace.domain.document.design.DesignVertices
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -97,10 +97,10 @@ internal class DesignBrowse(
                 "guards" to occurrence.dependencies.associate { it.id.value to hash(it) },
                 "url" to link(screen, request.state, occurrence.target),
             )
-        return DesignVertices(occurrence, scene)
+        return DesignParts(occurrence, scene)
             .rows()
-            .filter { keyword.isEmpty() || matches(it.path.vertex) || matches(it.path.contour) }
-            .map { common + mapOf("parts" to it.path.parts(), "x" to it.x, "y" to it.y) }
+            .filter { keyword.isEmpty() || matches(it["parts"].toString()) }
+            .map { common + it }
     }
 
     private fun blockRow(block: FlowDesignBlock): Map<String, Any?> {

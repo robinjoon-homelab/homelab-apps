@@ -249,7 +249,7 @@ export function DesignEditCanvas({ ref, children, onUndo, onRedo, onMeasure, ...
               data-design-edit-ui=""
               role="group"
               aria-label="요소 도구"
-              style={{ top: box.y < 38 ? box.h + 6 : -35 }}
+              style={{ top: box.y < 44 ? box.h + 6 : -35 }}
             >
               {(
                 [

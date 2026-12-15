@@ -60,7 +60,7 @@ function show(content, focus = true) {
     view.replaceChildren(content);
     if (focus && !view.inert) focusHeading();
     const entry = content.querySelector("[data-requests-entry]");
-    if (requestsNav) requestsNav.href = entry?.href ?? root.dataset.requests;
+    if (requestsNav) requestsNav.href = root.dataset.requests;
     const adapterId = entry?.dataset.requestsEntry || null;
     if ((window.history.state?.adapterId ?? null) !== adapterId) {
         window.history.replaceState(adapterId ? { adapterId } : null, "");
@@ -76,7 +76,7 @@ async function run(action, failure, message = "어댑터를 불러오는 중입�
         await action();
     } catch (error) {
         view.inert = false;
-        failure(error);
+        await failure(error);
     } finally {
         view.inert = false;
         view.setAttribute("aria-busy", "false");
@@ -174,6 +174,34 @@ function facts(entries) {
     );
 }
 
+function complete(adapter, message) {
+    show(
+        screen(
+            "설정 완료",
+            button("목록", list),
+            notice(message),
+            muted(`${adapter.current.settings.name} · v${adapter.current.number} · ${stateLabel(adapter.active)}`),
+            toolbar(
+                button("상세 보기", () => detail(adapter), { primary: true }),
+                button("설정 이력", () => history(adapter)),
+            ),
+        ),
+    );
+}
+
+function connectionSummary(version) {
+    const { connection, credentialRef, source } = version.settings.output;
+    if (source === "APP_DB") return "앱 DB · 복원 시 테이블과 매핑 확인";
+    if (!connection) return "연결 설정 없음";
+    const tls = connection.tls === true ? "verify-full" : connection.tls === false ? "disable" : "prefer";
+    const reference = credentialRef
+        ? "등록 자격 참조 있음"
+        : connection.passwordEnv
+          ? "환경 자격 참조 있음"
+          : "자격 참조 없음";
+    return `${connection.user}@${connection.host}:${connection.port}/${connection.database} · TLS ${tls} · ${reference} · 복원 시 유효성 검사`;
+}
+
 function detail(adapter, message, error = false) {
     const { current, active } = adapter;
     const { name, slug, input, sequences, output } = current.settings;
@@ -192,9 +220,30 @@ function detail(adapter, message, error = false) {
                     ["최근 설정 변경", node("span", "", date(current), " (한국 시간)")],
                     [
                         "HTTP JSON 수신",
-                        node("span", "", node("code", "", `POST /ingest/${slug}`), ` · 입력 필드 ${input.length}개`),
+                        node(
+                            "span",
+                            "",
+                            node("code", "", `POST /ingest/${slug}`),
+                            ` · 입력 필드 ${input.length}개`,
+                            muted(
+                                input
+                                    .map((item) => `${item.path} (${item.type}, ${item.required ? "필수" : "선택"})`)
+                                    .join(", "),
+                            ),
+                        ),
                     ],
-                    ["변환", `시퀀스 ${sequences.length}개`],
+                    [
+                        "변환",
+                        node(
+                            "div",
+                            "",
+                            ...sequences.map((row, i) =>
+                                muted(
+                                    `${i + 1}. ${row.map((p) => [p.kind, p.path, p.argument].filter(Boolean).join(" ")).join(" → ")}`,
+                                ),
+                            ),
+                        ),
+                    ],
                     [
                         "PostgreSQL",
                         `${output.source === "APP_DB" ? "앱 DB" : output.connection.database} / ${output.schema}.${output.table}`,
@@ -219,7 +268,26 @@ function confirmState(adapter, direction) {
                 const updated = await send(`/${adapter.id}/state`, { active });
                 detail(updated, active ? "활성화했습니다." : "비활성화했습니다. 새 HTTP 요청은 404로 응답합니다.");
             },
-            (error) => detail(adapter, error.message, true),
+            async (error) => {
+                try {
+                    const current = await send(`/${adapter.id}`);
+                    detail(current, `${error.message} 현재 실행 상태를 다시 조회했습니다.`, true);
+                } catch {
+                    show(
+                        screen(
+                            "실행 상태 확인 실패",
+                            button("목록", list),
+                            notice(
+                                `${error.message} 현재 상태를 확인하지 못했습니다. 변경을 반복하기 전에 다시 조회하세요.`,
+                                true,
+                            ),
+                            button("다시 조회", () =>
+                                run(async () => detail(await send(`/${adapter.id}`)), renderError),
+                            ),
+                        ),
+                    );
+                }
+            },
             "실행 상태를 변경하는 중입니다.",
         );
     show(
@@ -277,7 +345,7 @@ function historyRow(adapter, version, index) {
         node("code", "", `v${version.number}`),
         index === 0 ? "현재 설정" : "복원 가능",
         date(version),
-        restored + summary,
+        node("div", "", restored + summary, muted(connectionSummary(version))),
         index > 0
             ? button("비교 및 복원", () => restoreView(adapter, version), { title: `v${version.number} 비교 및 복원` })
             : "",
@@ -313,7 +381,7 @@ function restoreView(adapter, source, error) {
                     source: source.number,
                 });
                 const changed = updated.current.number !== adapter.current.number;
-                detail(
+                complete(
                     updated,
                     changed
                         ? `v${source.number} 설정을 v${updated.current.number}으로 복원했습니다.`
@@ -330,6 +398,8 @@ function restoreView(adapter, source, error) {
             muted(
                 `현재 v${adapter.current.number} · 복원 원본 v${source.number} · 실행 상태 ${stateLabel(adapter.active)}`,
             ),
+            muted(`현재 연결 · ${connectionSummary(adapter.current)}`),
+            muted(`이전 연결 · ${connectionSummary(source)}`),
             error && notice(error, true),
             diff.length ? muted("복원하면 새 버전이 생깁니다. 이미 접수한 요청에는 기존 설정이 적용됩니다.") : null,
             diff.length
@@ -401,6 +471,15 @@ function drawEditor(error, field) {
         cancel: () => {
             const { adapter } = editor;
             editor.password = undefined;
+            if (editor.stage === 2) {
+                const reset = createEditor(adapter);
+                editor.outputs = reset.outputs;
+                editor.settings.output = reset.settings.output;
+                editor.newTable = null;
+                editor.stage = 1;
+                drawEditor();
+                return;
+            }
             editor = null;
             return adapter ? detail(adapter) : list();
         },
@@ -422,6 +501,11 @@ function refreshPreview(context) {
     currentPreview?.abort();
     const controller = new AbortController();
     currentPreview = controller;
+    for (const row of context.steps ?? [])
+        for (const step of row) {
+            step.choices.replaceChildren();
+            step.output.replaceChildren();
+        }
     const { editor, preview } = context;
     if (editor.stage === 2 && editor.settings.output.source === "APP_DB" && !selectedAppTable(editor)) {
         preview.replaceChildren(muted("출력 테이블을 선택하거나 새 테이블을 정의하세요."));
@@ -436,7 +520,46 @@ function refreshPreview(context) {
     controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
 }
 
+function paths(value, prefix = "") {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+    return Object.keys(value)
+        .filter((key) => key.trim() && !key.includes("."))
+        .flatMap((key) => {
+            const path = prefix + key;
+            return [path, ...paths(value[key], path + ".")];
+        });
+}
+
+async function previewSteps(context, signal) {
+    const { editor, steps } = context;
+    const { settings, sample } = editor;
+    try {
+        const rows = await send("/preview/steps", { settings, sample, includeOutput: false }, signal);
+        if (signal.aborted) return;
+        rows.forEach((row, i) => {
+            row.forEach((result, j) => {
+                const { choices, output } = steps[i][j];
+                const input = j ? row[j - 1].json : sample;
+                for (const path of paths(JSON.parse(input))) {
+                    const option = node("option");
+                    option.value = path;
+                    choices.append(option);
+                }
+                output.replaceChildren(
+                    muted("입력"),
+                    code(input),
+                    result.error ? notice(result.error, true) : muted("출력"),
+                );
+                if (result.json) output.append(code(result.json));
+            });
+        });
+    } catch (error) {
+        if (!signal.aborted) steps[0]?.[0]?.output.replaceChildren(notice(error.message, true));
+    }
+}
+
 async function loadPreview(context, signal) {
+    if (context.steps) void previewSteps(context, signal);
     const { editor, preview } = context;
     try {
         const data = await send(
@@ -506,9 +629,13 @@ function saveSettings(context) {
                     : `v${saved.current.number} 설정을 저장했습니다.`;
             editor.password = undefined;
             editor = null;
-            detail(saved, message);
+            complete(saved, message);
         },
         (error) => {
+            if (error.field?.startsWith("output.connection") && editor.password) {
+                editor.password = undefined;
+                error.replacePassword = true;
+            }
             editor.stage = errorStage(error.field) ?? editor.stage;
             drawEditor(error);
         },

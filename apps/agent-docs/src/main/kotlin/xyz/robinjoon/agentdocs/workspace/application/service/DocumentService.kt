@@ -163,7 +163,11 @@ class DocumentService(
         change: HeaderChange,
     ): DocumentWrite {
         journal.replayed(context, HEADER)?.let { return replay(context.access, it) }
-        val document = lockForEdit(context.access, id)
+        val document = lockForEdit(context.access, id, allowTrash = change.path != null)
+        if (document.isTrashed && change.path != document.header.path) {
+            throw InvalidRequestException("a document in the trash cannot move", "restore it first")
+        }
+        document.requireOutsideTrash()
         requireVersion(document, change.baseVersion ?: throw InvalidRequestException("baseVersion is required"))
         val header = headerWith(document.header, change)
         val content = Content(header, document.blocks)
@@ -181,7 +185,7 @@ class DocumentService(
         id: DocumentId,
     ): DocumentWrite {
         journal.replayed(context, Transition.TRASH.operation)?.let { return replay(context.access, it) }
-        val document = lockForEdit(context.access, id)
+        val document = lockForEdit(context.access, id, allowTrash = true)
         if (document.isTrashed) return remember(context, Transition.TRASH.operation, unchanged(document))
         val now = journal.now()
         val written = transition(context, document, Transition.TRASH, now)
@@ -195,7 +199,7 @@ class DocumentService(
         id: DocumentId,
     ): DocumentWrite {
         journal.replayed(context, Transition.UNTRASH.operation)?.let { return replay(context.access, it) }
-        val document = lockForEdit(context.access, id)
+        val document = lockForEdit(context.access, id, allowTrash = true)
         if (!document.isTrashed) return remember(context, Transition.UNTRASH.operation, unchanged(document))
         val together = tree.planRestore(document)
         val now = journal.now()
@@ -466,9 +470,11 @@ class DocumentService(
     private fun lockForEdit(
         access: Access,
         id: DocumentId,
+        allowTrash: Boolean = false,
     ): Document {
         val document = documents.findByIdForUpdate(id)?.takeIf { access.sees(it.spaceId) } ?: throw DocumentNotFoundException(id)
         Permissions.require(access, document.spaceId, Permission.EDIT, "editing a document")
+        if (!allowTrash) document.requireOutsideTrash()
         return document
     }
 

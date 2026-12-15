@@ -78,10 +78,30 @@ class ThreadServiceTest {
     private val agentAccess = agentAccess(Permission.EDIT, setOf(spaceId))
 
     init {
+        every { threads.findById(threadId) } returns thread(owner)
         every { documents.pending(any()) } returns null
+        every { documents.findByIdForUpdate(documentId) } returns current
         every { activity.record(any()) } just runs
         every { inbox.addAll(any()) } just runs
         every { documents.confirmPending(any(), any()) } answers { firstArg() }
+    }
+
+    @Test
+    fun `trash rejects ThreadService writes even for the owner`() {
+        every { documents.findByIdForUpdate(documentId) } returns document(emptyList(), 4, WorkspaceFixtures.now)
+        assertThatThrownBy { service.open(context(ownerAccess), documentId, AnchorRequest.Text(intro.id, "a delay", null), "How long?") }
+            .hasMessageContaining("trash")
+    }
+
+    @Test
+    fun `trash also protects an existing thread and its comments`() {
+        val opened = thread(owner)
+        val comment = opened.comments.first().id
+        every { threads.findByComment(comment) } returns opened
+        every { documents.findByIdForUpdate(documentId) } returns document(emptyList(), 4, WorkspaceFixtures.now)
+        assertThatThrownBy { service.reply(context(ownerAccess), threadId, "reply", false) }.hasMessageContaining("trash")
+        assertThatThrownBy { service.editComment(context(ownerAccess), comment, "edit") }.hasMessageContaining("trash")
+        assertThatThrownBy { service.deleteComment(context(ownerAccess), comment) }.hasMessageContaining("trash")
     }
 
     @Test

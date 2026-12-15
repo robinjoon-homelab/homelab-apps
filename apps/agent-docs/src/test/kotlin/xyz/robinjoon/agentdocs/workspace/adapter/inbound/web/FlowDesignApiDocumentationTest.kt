@@ -98,6 +98,32 @@ class FlowDesignApiDocumentationTest : RestDocsWebTest() {
     }
 
     @Test
+    fun `parts reads nested paint addresses on a box without offering a coordinate patch`() {
+        val screen =
+            block(
+                "screen01",
+                """
+                {"id":"edit","kind":"screen","name":"Box","code":"F-01","root":{"id":"panel","kind":"box",
+                "style":{"fills":[{"id":"paint","stops":[{"id":"stop"}]}]},"children":[]}}
+                """,
+            )
+        val model = document(listOf(blocks.first(), screen))
+        every { queries.open(any(), id) } returns DocumentView(model, WebFixtures.space, emptyList())
+        mvc
+            .perform(
+                post("/api/documents/{id}/flow-design/read", id)
+                    .principal(WebFixtures.owner)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"view":"parts","screen":"screen01","target":{"owner":"edit","node":"panel"}}"""),
+            ).andExpect(status().isOk)
+            .andExpect(jsonPath("$.items[1].parts[0].id").value("paint"))
+            .andExpect(jsonPath("$.items[1].parts[1].id").value("stop"))
+            .andExpect(jsonPath("$.items[1].x").doesNotExist())
+            .andExpect(jsonPath("$.items[1].guards.screen01").exists())
+            .andDo(documented("flow-design-detail-read"))
+    }
+
+    @Test
     fun `read a contour vertex and patch its state coordinate with the returned IDs and hashes`() {
         val vector =
             block(

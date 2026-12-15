@@ -222,3 +222,13 @@ it('applies the most recent pointer selection while the viewer link is still cha
   rerender({ address: first });
   expect(result.current.addresses).toEqual([first]);
 });
+
+it('selects all unlocked layers from inside a selection', () => {
+  render(<View />);
+  fireEvent.click(item('a'));
+  press('a', { metaKey: true });
+  expect(screen.getByRole('heading', { name: '요소 2개 선택' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '위치 잠금' }));
+  press('a', { metaKey: true });
+  expect(screen.queryByRole('heading', { name: '요소 2개 선택' })).toBeNull();
+});

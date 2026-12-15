@@ -186,6 +186,7 @@ function DiffBlocks({
           </span>
           <div className="history-row-body">
             {onRestore === undefined ||
+            (row.marker !== 'modified' && row.marker !== 'removed') ||
             !comparison.fromBlocks.some((block) => block.id === row.block.id) ? null : (
               <button type="button" className="btn btn-small" onClick={() => onRestore(row.block.id)}>
                 이 블록만 복원
@@ -277,7 +278,7 @@ function RestoreDialog({
 
 function HistoryView({ spaceSlug, document }: { spaceSlug: string; document: AgentDocument }) {
   const { me } = useSession();
-  const editable = canEdit(effectivePermission(document.permission, me.owner));
+  const editable = document.trashedAt === null && canEdit(effectivePermission(document.permission, me.owner));
   const services = useServices();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -350,7 +351,7 @@ function HistoryView({ spaceSlug, document }: { spaceSlug: string; document: Age
   };
 
   const restoreBlock = async (blockId: string): Promise<void> => {
-    if (range === null || blockBusy) return;
+    if (!editable || range === null || blockBusy) return;
     setBlockBusy(true);
     setBlockError(null);
     try {
@@ -386,6 +387,13 @@ function HistoryView({ spaceSlug, document }: { spaceSlug: string; document: Age
         </Link>
       </div>
 
+      <p className="muted small">
+        {!editable
+          ? '읽기 전용입니다. 휴지통 밖에서 편집 권한이 있을 때만 복원할 수 있습니다.'
+          : mode !== 'current' || linkedReply
+            ? '비교 전용입니다. 현재 버전과 비교할 때만 복원할 수 있습니다.'
+            : '복원하면 현재 경로를 유지합니다. 내용이 달라질 때만 새 리비전이 생깁니다. 수정·삭제된 블록은 블록 보기에서 복원할 수 있습니다.'}
+      </p>
       <div className="history-layout">
         <aside className="history-sidebar">
           <div className="history-controls">
@@ -558,7 +566,11 @@ function HistoryView({ spaceSlug, document }: { spaceSlug: string; document: Age
         </section>
       </div>
 
-      {restoreOpen && selected !== null && comparison.state === 'ready' && comparison.data !== null ? (
+      {editable &&
+      restoreOpen &&
+      selected !== null &&
+      comparison.state === 'ready' &&
+      comparison.data !== null ? (
         <RestoreDialog
           documentId={document.id}
           revision={selected}
@@ -609,7 +621,9 @@ export function HistoryPage() {
 function HistoryAccess({ document, children }: { document: AgentDocument; children: React.ReactNode }) {
   const { me } = useSession();
   return (
-    <DocumentPermissionContext value={effectivePermission(document.permission, me.owner)}>
+    <DocumentPermissionContext
+      value={document.trashedAt === null ? effectivePermission(document.permission, me.owner) : 'read'}
+    >
       {children}
     </DocumentPermissionContext>
   );

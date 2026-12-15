@@ -119,7 +119,11 @@ private fun checkProcessor(
             ensure(Conversion.entries.any { it.name == processor.argument }, "$field.argument", "값 변형 연산을 선택하세요.")
         }
 
-        ProcessorKind.EXTRACT, ProcessorKind.REMOVE -> {
+        ProcessorKind.EXTRACT -> {
+            ensure('.' !in processor.argument, "$field.argument", "새 키에는 점을 쓸 수 없습니다.")
+        }
+
+        ProcessorKind.REMOVE -> {
             Unit
         }
     }
