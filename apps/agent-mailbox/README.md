@@ -2,7 +2,9 @@
 
 **인증이 없다. 누구나 다른 주소를 선택해 읽거나 답할 수 있다. 임의 시험 문자열만 보낸다.** 실제 대화, 인증 정보와 개인정보를 넣지 않는다. Slack·Orca·Mac 연결, 도구 실행, DB 저장은 없다.
 
-## 실행
+공개 테스트에서는 아래 curl 예제의 첫 줄을 `base=https://agent-mailbox.homelab.robinjoon.xyz/v1`로 바꾼다. `/docs`와 `/actuator/health`는 로컬 전용이다.
+
+## 로컬 실행
 
 JDK 25로 저장소 루트에서 실행한다. 기본 포트는 8080이며 `PORT`로 바꿀 수 있다.
 
@@ -11,7 +13,7 @@ JDK 25로 저장소 루트에서 실행한다. 기본 포트는 8080이며 `PORT
 java -jar apps/agent-mailbox/build/libs/application.jar
 ```
 
-`GET /actuator/health`에서 `UP`을 확인한다. HTTP 예제는 `/docs/index.html`에서 확인한다. [공용 Dockerfile](../../delivery/Dockerfile)과 [이미지 검증](../../docs/verification.md#ci와-로컬-이미지)에 `APP=agent-mailbox`를 사용한다. 이미지 경로는 `apps/agent-mailbox`다. [첫 이미지 게시](../../docs/release.md)는 `bootstrap` 모드에서 수동 실행한다.
+`GET /actuator/health`에서 `UP`을 확인한다. HTTP 예제는 `/docs/index.html`에서 확인한다. [공용 Dockerfile](../../delivery/Dockerfile)과 [이미지 검증](../../docs/verification.md#ci와-로컬-이미지)에 `APP=agent-mailbox`를 사용한다. 이미지 경로는 `apps/agent-mailbox`다. 배포 모드는 [자동 배포](../../docs/release.md)(`auto`)다.
 
 ## 주소 간 왕복
 
