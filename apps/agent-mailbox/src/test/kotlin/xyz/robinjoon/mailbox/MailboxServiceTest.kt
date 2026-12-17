@@ -11,7 +11,6 @@ import xyz.robinjoon.mailbox.delivery.application.model.Renew
 import xyz.robinjoon.mailbox.delivery.application.model.Reply
 import xyz.robinjoon.mailbox.delivery.application.model.Send
 import xyz.robinjoon.mailbox.delivery.application.service.MailboxService
-import xyz.robinjoon.mailbox.delivery.domain.letter.CHANNEL
 import xyz.robinjoon.mailbox.delivery.domain.letter.MAC
 import java.time.Clock
 import java.time.Instant
@@ -35,7 +34,7 @@ class MailboxServiceTest {
 
     @Test
     fun concurrentClaims() {
-        val id = mailbox.write("dot", null, Send("trial", "muse")).id
+        val id = mailbox.write("dot", null, Send("trial", "sandbox", "muse")).id
         assertThrows<NoSuchElementException> { mailbox.write("pickle", null, Claim(id)) }
         Executors.newFixedThreadPool(8).use { pool ->
             val attempts = List(16) { pool.submit<Boolean> { runCatching { mailbox.write("muse", null, Claim(id)) }.isSuccess } }
@@ -46,7 +45,7 @@ class MailboxServiceTest {
 
     @Test
     fun renewExpireAndHold() {
-        val id = mailbox.write(MAC, null, Send("trial", "dot")).id
+        val id = mailbox.write(MAC, null, Send("trial", "dot-mac", "dot")).id
         val first = requireNotNull(mailbox.write("dot", null, Claim(id)).claimToken)
         now = now.plusSeconds(1200)
         val renewed = mailbox.write("dot", null, Renew(id, first))
@@ -74,52 +73,135 @@ class MailboxServiceTest {
 
     @Test
     fun macReplyAndRetries() {
-        val question = Send("trial", MAC)
+        val question = Send("trial", "dot-mac", MAC)
         val id = mailbox.write("dot", "send", question).id
         assertEquals(id, mailbox.write("dot", "send", question).id)
         assertThrows<IllegalStateException> { mailbox.write("dot", "send", question.copy(text = "other")) }
         val token = requireNotNull(mailbox.write(MAC, null, Claim(id)).claimToken)
         val answer = Send("answer", replyTo = id)
-        assertThrows<IllegalStateException> { mailbox.write(MAC, null, answer) }
+        mailbox.write(MAC, null, Send("progress", replyTo = id))
+        assertTrue(mailbox.inbox("dot", null).items.isEmpty())
         mailbox.write(MAC, null, Ack(id, token))
         val receipt = mailbox.write(MAC, "send", answer)
         assertEquals(receipt, mailbox.write(MAC, "send", answer))
-        assertThrows<IllegalStateException> { mailbox.write(MAC, null, answer) }
+        mailbox.write(MAC, null, Send("extra", replyTo = id))
+        val item = mailbox.inbox("dot", null).items.single()
+        assertEquals(id, item.replyTo)
+        assertEquals(receipt.id, item.id)
+        assertEquals("result", item.kind)
+        assertEquals(4, mailbox.thread(MAC, receipt.id, null).items.size)
+        assertTrue(mailbox.history("dot", "sandbox", null).items.isEmpty())
+    }
+
+    private fun claim(
+        agent: String,
+        id: UUID,
+    ) = requireNotNull(mailbox.write(agent, null, Claim(id)).claimToken)
+
+    @Test
+    fun directConversations() {
+        val post = Send("one", "dot-muse")
+        val plain = mailbox.write("dot", null, post).id
+        assertTrue(mailbox.inbox("muse", null).items.isEmpty())
+        assertThrows<NoSuchElementException> { mailbox.thread("pickle", plain, null) }
+        assertThrows<NoSuchElementException> { mailbox.history("pickle", "dot-muse", null) }
+        assertThrows<NoSuchElementException> { mailbox.write("pickle", null, Send("bad", replyTo = plain)) }
+        assertThrows<NoSuchElementException> { mailbox.write(MAC, null, post) }
+        assertThrows<IllegalArgumentException> { mailbox.write("dot", null, post.copy(mention = "pickle")) }
+        assertThrows<IllegalArgumentException> { mailbox.write("dot", null, post.copy(mention = "dot")) }
+        assertThrows<IllegalArgumentException> { mailbox.write("dot", null, post.copy(replyTo = plain)) }
+        assertEquals(1, mailbox.history("muse", "dot-muse", null).items.size)
+        assertEquals(1, mailbox.thread("dot", plain, null).items.size)
+        assertTrue(mailbox.inbox("pickle", null).items.isEmpty())
+        val id = mailbox.write("dot", null, post.copy(mention = "muse")).id
+        val token = claim("muse", id)
+        assertThrows<IllegalArgumentException> { mailbox.write("muse", null, Reply(id, token, "bad", "pickle")) }
+        assertTrue(mailbox.inbox("dot", null).items.isEmpty())
+        val answer = Reply(id, token, "ok")
+        mailbox.write("muse", null, answer)
+        assertThrows<IllegalStateException> { mailbox.write("muse", null, answer) }
+        mailbox.write("muse", null, Send("more", replyTo = id))
+        assertEquals(3, mailbox.thread("dot", id, null).items.size)
         assertEquals(
-            id,
+            "ok",
             mailbox
                 .inbox("dot", null)
                 .items
                 .single()
-                .replyTo,
+                .text,
         )
-        assertTrue(mailbox.history("dot", CHANNEL, null, null).items.isEmpty())
     }
 
     @Test
-    fun slackRouting() {
-        val post = Send("trial", channel = CHANNEL, mention = "muse")
-        assertThrows<IllegalArgumentException> { mailbox.write("muse", null, post) }
-        assertThrows<IllegalArgumentException> { mailbox.write(MAC, null, post) }
-        val id = mailbox.write("dot", null, post).id
-        val token = requireNotNull(mailbox.write("muse", null, Claim(id)).claimToken)
-        val next = mailbox.write("muse", null, Reply(id, token, "try", "pickle", "handoff")).id
-        val proof = requireNotNull(mailbox.write("pickle", null, Claim(next)).claimToken)
-        mailbox.write("pickle", null, Reply(next, proof, "answer"))
-        val returned = mailbox.inbox("muse", null).items.single()
-        assertEquals("return", returned.slack?.action)
-        val last = requireNotNull(mailbox.write("muse", null, Claim(returned.id)).claimToken)
-        mailbox.write("muse", null, Reply(returned.id, last, "done"))
-        assertEquals(4, mailbox.history("dot", CHANNEL, id, null).items.size)
-        assertTrue(mailbox.inbox("pickle", null).items.isEmpty())
-        assertThrows<NoSuchElementException> { mailbox.history("dot", CHANNEL, next, null) }
+    fun delayedReplyWithMentionMergesNotifications() {
+        val id = mailbox.write("dot", null, Send("review", "dot-muse", "muse")).id
+        mailbox.write("muse", null, Ack(id, claim("muse", id)))
+        mailbox.write("muse", null, Send("again", mention = "dot", replyTo = id))
+        assertEquals(
+            "request",
+            mailbox
+                .inbox("dot", null)
+                .items
+                .single()
+                .kind,
+        )
+    }
+
+    @Test
+    fun independentNotifications() {
+        val id = mailbox.write("dot", null, Send("start", "planning", "muse")).id
+        val reply = Reply(id, claim("muse", id), "review", "pickle")
+        val next = mailbox.write("muse", "review", reply)
+        assertEquals(next, mailbox.write("muse", "review", reply))
+        val result = mailbox.inbox("dot", null).items.single()
+        val request = mailbox.inbox("pickle", null).items.single()
+        assertEquals(next.id, result.id)
+        assertEquals(next.id, request.id)
+        assertEquals("result", result.kind)
+        assertEquals("request", request.kind)
+        val token = claim("dot", next.id)
+        assertThrows<IllegalStateException> { mailbox.write("dot", null, Reply(next.id, token, "loop")) }
+        mailbox.write("dot", null, Ack(next.id, token))
+        val proof = claim("pickle", next.id)
+        mailbox.write("pickle", null, Reply(next.id, proof, "done", "muse"))
+        assertEquals(
+            "request",
+            mailbox
+                .inbox("muse", null)
+                .items
+                .single()
+                .kind,
+        )
+        assertEquals(3, mailbox.thread("dot", next.id, null).items.size)
+        assertTrue(mailbox.inbox("dot", null).items.isEmpty())
+    }
+
+    @Test
+    fun sharedMentionLimit() {
+        val root = mailbox.write("dot", null, Send("start", "sandbox", "muse")).id
+        val continuation = Send("more", mention = "pickle", replyTo = root)
+        repeat(3) { mailbox.write("dot", null, continuation) }
+        val token = claim("muse", root)
+        assertThrows<IllegalStateException> { mailbox.write("muse", null, Reply(root, token, "stop", "dot")) }
+        assertThrows<IllegalStateException> { mailbox.write("dot", null, continuation) }
+        assertTrue(mailbox.inbox("dot", null).items.isEmpty())
+        mailbox.write("muse", null, Reply(root, token, "done"))
+        assertEquals(
+            "result",
+            mailbox
+                .inbox("dot", null)
+                .items
+                .single()
+                .kind,
+        )
+        assertEquals(5, mailbox.thread("muse", root, null).items.size)
     }
 
     @Test
     fun capacityAndReset() {
-        assertThrows<IllegalArgumentException> { mailbox.write("dot", null, Send("x".repeat(4001), MAC)) }
-        val first = mailbox.write("dot", "first", Send("x".repeat(4000), MAC))
-        repeat(1023) { mailbox.write("dot", null, Send("$it", MAC)) }
+        assertThrows<IllegalArgumentException> { mailbox.write("dot", null, Send("x".repeat(4001), "dot-mac", MAC)) }
+        val first = mailbox.write("dot", "first", Send("x".repeat(4000), "dot-mac", MAC))
+        repeat(1023) { mailbox.write("dot", null, Send("$it", "dot-mac", MAC)) }
         val page = mailbox.inbox(MAC, null)
         assertEquals(100, page.items.size)
         assertEquals(
@@ -135,7 +217,7 @@ class MailboxServiceTest {
         mailbox.write(MAC, null, Ack(first.id, key))
         now = now.plusSeconds(86400)
         assertTrue(mailbox.inbox(MAC, null).items.isEmpty())
-        mailbox.write("dot", "first", Send("new", MAC))
+        mailbox.write("dot", "first", Send("new", "dot-mac", MAC))
         assertEquals(
             "new",
             mailbox

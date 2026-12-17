@@ -1,7 +1,9 @@
 package xyz.robinjoon.mailbox.delivery.application.service
 
 import xyz.robinjoon.mailbox.delivery.application.model.Ack
+import xyz.robinjoon.mailbox.delivery.application.model.ChannelInfo
 import xyz.robinjoon.mailbox.delivery.application.model.Claim
+import xyz.robinjoon.mailbox.delivery.application.model.Entry
 import xyz.robinjoon.mailbox.delivery.application.model.Page
 import xyz.robinjoon.mailbox.delivery.application.model.Receipt
 import xyz.robinjoon.mailbox.delivery.application.model.Renew
@@ -9,11 +11,9 @@ import xyz.robinjoon.mailbox.delivery.application.model.Reply
 import xyz.robinjoon.mailbox.delivery.application.model.Send
 import xyz.robinjoon.mailbox.delivery.application.model.Write
 import xyz.robinjoon.mailbox.delivery.application.port.input.MailboxUseCase
-import xyz.robinjoon.mailbox.delivery.domain.letter.CHANNEL
+import xyz.robinjoon.mailbox.delivery.domain.letter.Channel
 import xyz.robinjoon.mailbox.delivery.domain.letter.Letter
-import xyz.robinjoon.mailbox.delivery.domain.letter.MAC
 import xyz.robinjoon.mailbox.delivery.domain.letter.Message
-import xyz.robinjoon.mailbox.delivery.domain.letter.Slack
 import xyz.robinjoon.mailbox.delivery.domain.letter.State
 import xyz.robinjoon.mailbox.delivery.domain.letter.agents
 import java.time.Clock
@@ -23,7 +23,8 @@ import java.util.UUID
 class MailboxService(
     private val clock: Clock,
 ) : MailboxUseCase {
-    private val letters = linkedMapOf<UUID, Letter>()
+    private val messages = linkedMapOf<UUID, Message>()
+    private val letters = mutableMapOf<Pair<String, UUID>, Letter>()
     private val retries = mutableMapOf<Pair<String, String>, Pair<Write, Receipt>>()
 
     private var resetAt = clock.instant().plusSeconds(86400)
@@ -31,6 +32,7 @@ class MailboxService(
     private fun resetIfDue(): Instant {
         val now = clock.instant()
         if (now >= resetAt) {
+            messages.clear()
             letters.clear()
             retries.clear()
             resetAt = now.plusSeconds(86400)
@@ -56,16 +58,14 @@ class MailboxService(
             }
             check(retries.size < 8192)
         }
-        val result =
+        val receipt =
             when (command) {
-                is Send -> send(agent, command, now)
-                is Claim -> owned(agent, command.id).expire(now).claim(now)
-                is Renew -> owned(agent, command.id).renew(command.key, now)
-                is Ack -> owned(agent, command.id).acknowledge(command.key, now)
+                is Send -> send(agent, command)
+                is Claim -> update(agent, command.id) { it.expire(now).claim(now) }
+                is Renew -> update(agent, command.id) { it.renew(command.key, now) }
+                is Ack -> update(agent, command.id) { it.complete(command.key, now, answering = false) }
                 is Reply -> reply(agent, command, now)
             }
-        letters[result.message.id] = result
-        val receipt = Receipt(result.message.id, result.state, result.lease?.claimToken, result.lease?.expiresAt)
         if (key != null) retries[agent to key] = command to receipt
         return receipt
     }
@@ -73,67 +73,78 @@ class MailboxService(
     private fun owned(
         agent: String,
         id: UUID,
-    ) = letters[id]?.takeIf { it.message.to == agent } ?: throw NoSuchElementException()
+    ) = letters[agent to id] ?: throw NoSuchElementException()
+
+    private fun update(
+        agent: String,
+        id: UUID,
+        change: (Letter) -> Letter,
+    ): Receipt {
+        val next = change(owned(agent, id))
+        val message = messages.getValue(id)
+        letters[agent to id] = next
+        return Receipt(id, message.channel, message.threadId, next.state, next.lease?.claimToken, next.lease?.expiresAt)
+    }
+
+    private fun visible(
+        agent: String,
+        id: UUID,
+    ): Message {
+        val message = messages[id] ?: throw NoSuchElementException()
+        Channel.access(agent, message.channel)
+        return message
+    }
 
     private fun send(
         agent: String,
         request: Send,
-        now: Instant,
-    ): Letter {
-        if (request.channel != null) {
-            require(request.to == null && request.replyTo == null)
-            require(agent != MAC && request.channel == CHANNEL)
-            request.threadTs?.let { root(it) }
-            val id = UUID.randomUUID()
-            val slack = Slack(request.channel, id, request.threadTs ?: id)
-            return allocate(Message(id, agent, request.mention, request.text, slack = slack))
-        }
-        require(request.mention == null && request.threadTs == null)
-        if (request.replyTo == null) return allocate(Message(UUID.randomUUID(), agent, request.to, request.text))
-        require(agent == MAC && request.to == null)
-        val done = owned(agent, request.replyTo).complete(null, now)
-        return respond(done, request.text, done.message.from, null)
+    ): Receipt {
+        require((request.channel == null) != (request.replyTo == null))
+        val parent = request.replyTo?.let { visible(agent, it) }
+        val channel = parent?.channel ?: requireNotNull(request.channel)
+        val message = Message(channel, agent, request.text, request.mention, parent)
+        if (parent == null || Channel.access(agent, channel).visibility != "direct") return publish(message)
+        val previous = letters[agent to parent.id]
+        if (previous?.state != State.ACKED) return publish(message)
+        val done = previous.finishDelayedReply()
+        val receipt = publish(message, parent.from)
+        letters[agent to parent.id] = done
+        return receipt
     }
 
     private fun reply(
         agent: String,
         request: Reply,
         now: Instant,
-    ): Letter {
-        val done = owned(agent, request.id).complete(request.key, now)
-        val source = done.message
-        if (source.slack == null) {
-            require(request.mention == null && request.action == null)
-            return respond(done, request.text, source.from, null)
+    ): Receipt {
+        val done = owned(agent, request.id).complete(request.key, now, answering = true)
+        val original = visible(agent, request.id)
+        val answer = Message(original.channel, agent, request.text, request.mention, original)
+        val receipt = publish(answer, original.from)
+        letters[agent to request.id] = done
+        return receipt
+    }
+
+    private fun publish(
+        message: Message,
+        resultFor: String? = null,
+    ): Receipt {
+        check(messages.size < 1024)
+        val target = message.mention
+        if (target != null) {
+            check(messages.values.count { it.threadId == message.threadId && it.mention != null } < 4)
         }
-        val action = request.action ?: if (source.slack.action == "handoff") "return" else "final"
-        require((action == "handoff") == (request.mention != null))
-        val recipient =
-            when (action) {
-                "handoff" -> request.mention
-                "return" -> source.from
-                "final" -> null
-                else -> throw IllegalArgumentException()
-            }
-        return respond(done, request.text, recipient, source.slack.copy(ts = UUID.randomUUID(), action = action))
+        // One post may create two independently claimable notifications.
+        messages[message.id] = message
+        if (target != null) letters[target to message.id] = Letter.request()
+        if (resultFor != null && resultFor != target) letters[resultFor to message.id] = Letter.result()
+        return Receipt(message.id, message.channel, message.threadId)
     }
 
-    private fun respond(
-        done: Letter,
-        text: String,
-        recipient: String?,
-        slack: Slack?,
-    ): Letter {
-        val original = done.message
-        val response = Message(slack?.ts ?: UUID.randomUUID(), requireNotNull(original.to), recipient, text, original.id, slack)
-        val next = allocate(response)
-        letters[original.id] = done
-        return next
-    }
-
-    private fun allocate(message: Message): Letter {
-        check(letters.size < 1024)
-        return Letter.deliver(message)
+    @Synchronized
+    override fun channels(agent: String): List<ChannelInfo> {
+        resetIfDue()
+        return Channel.available(agent).map { ChannelInfo(it.id, it.name, it.visibility, it.candidates(agent)) }
     }
 
     @Synchronized
@@ -143,43 +154,48 @@ class MailboxService(
     ): Page {
         require(agent in agents)
         val now = resetIfDue()
-        return page(cursor) { it.message.to == agent && it.expire(now).state == State.PENDING }
-    }
-
-    private fun root(id: UUID) {
-        if (letters[id]?.message?.slack?.threadTs != id) throw NoSuchElementException()
+        val source = messages.values.asSequence().filter { agent to it.id in letters }
+        return page(source, cursor) { message ->
+            val letter = owned(agent, message.id).expire(now)
+            if (letter.state == State.PENDING) Entry(message, letter.kind) else null
+        }
     }
 
     @Synchronized
     override fun history(
         agent: String,
         channel: String,
-        thread: UUID?,
         cursor: UUID?,
     ): Page {
-        require(agent in agents && agent != MAC)
         resetIfDue()
-        if (channel != CHANNEL) throw NoSuchElementException()
-        if (thread != null) root(thread)
-        return page(cursor) { letter ->
-            val slack = letter.message.slack
-            slack != null && slack.threadTs == (thread ?: slack.ts)
-        }
+        Channel.access(agent, channel)
+        val roots = messages.values.asSequence().filter { it.channel == channel && it.replyTo == null }
+        return page(roots, cursor) { Entry(it) }
+    }
+
+    @Synchronized
+    override fun thread(
+        agent: String,
+        id: UUID,
+        cursor: UUID?,
+    ): Page {
+        resetIfDue()
+        val root = visible(agent, id).threadId
+        return page(messages.values.asSequence().filter { it.threadId == root }, cursor) { Entry(it) }
     }
 
     private fun page(
+        source: Sequence<Message>,
         cursor: UUID?,
-        matches: (Letter) -> Boolean,
+        entry: (Message) -> Entry?,
     ): Page {
-        require(cursor == null || cursor in letters)
-        val start = if (cursor == null) 0 else letters.keys.indexOf(cursor) + 1
+        val start = if (cursor == null) 0 else source.indexOfFirst { it.id == cursor } + 1
+        require(cursor == null || start > 0)
         val items =
-            letters.values
-                .asSequence()
+            source
                 .drop(start)
-                .filter(matches)
+                .mapNotNull(entry)
                 .take(101)
-                .map { it.message }
                 .toList()
         return Page(items.take(100), if (items.size > 100) items[99].id else null)
     }

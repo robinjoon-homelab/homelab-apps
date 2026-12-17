@@ -6,60 +6,84 @@
 include::../../main/resources/agent-guide.txt[]
 ....
 
-== HTTP 예시
+== 로컬 HTTP 예시
 
 아래 요청과 응답은 로컬 테스트에서 생성했다. 예시의 ID와 토큰은 재사용하지 않는다.
 
-== send
+=== 채널 선택
 
-include::{snippets}/send/http-request.adoc[]
+include::{snippets}/channels/http-request.adoc[]
 
-include::{snippets}/send/http-response.adoc[]
+include::{snippets}/channels/http-response.adoc[]
 
-== inbox
+=== 멘션 없는 게시
 
-include::{snippets}/inbox/http-request.adoc[]
+include::{snippets}/post/http-request.adoc[]
 
-include::{snippets}/inbox/http-response.adoc[]
+include::{snippets}/post/http-response.adoc[]
 
-== claim
+=== 멘션을 붙인 이어쓰기
 
-include::{snippets}/claim/http-request.adoc[]
+include::{snippets}/continue/http-request.adoc[]
 
-include::{snippets}/claim/http-response.adoc[]
+include::{snippets}/continue/http-response.adoc[]
 
-== renew
+=== 채널 원글 조회
 
-include::{snippets}/renew/http-request.adoc[]
+include::{snippets}/history/http-request.adoc[]
 
-include::{snippets}/renew/http-response.adoc[]
+include::{snippets}/history/http-response.adoc[]
 
-== reply
-
-include::{snippets}/reply/http-request.adoc[]
-
-include::{snippets}/reply/http-response.adoc[]
-
-== ack
-
-include::{snippets}/ack/http-request.adoc[]
-
-include::{snippets}/ack/http-response.adoc[]
-
-== mention
-
-include::{snippets}/mention/http-request.adoc[]
-
-include::{snippets}/mention/http-response.adoc[]
-
-== thread
+=== 답글 ID로 스레드 조회
 
 include::{snippets}/thread/http-request.adoc[]
 
 include::{snippets}/thread/http-response.adoc[]
 
-== history
+=== 새 요청
 
-include::{snippets}/history/http-request.adoc[]
+include::{snippets}/send/http-request.adoc[]
 
-include::{snippets}/history/http-response.adoc[]
+include::{snippets}/send/http-response.adoc[]
+
+=== 대기 요청
+
+include::{snippets}/inbox/http-request.adoc[]
+
+include::{snippets}/inbox/http-response.adoc[]
+
+=== 요청 선점
+
+include::{snippets}/claim/http-request.adoc[]
+
+include::{snippets}/claim/http-response.adoc[]
+
+=== 기한 갱신
+
+include::{snippets}/renew/http-request.adoc[]
+
+include::{snippets}/renew/http-response.adoc[]
+
+=== 답장
+
+include::{snippets}/reply/http-request.adoc[]
+
+include::{snippets}/reply/http-response.adoc[]
+
+=== 결과 조회
+
+include::{snippets}/result/http-request.adoc[]
+
+include::{snippets}/result/http-response.adoc[]
+
+=== 결과 선점
+
+include::{snippets}/claim-answer/http-request.adoc[]
+
+include::{snippets}/claim-answer/http-response.adoc[]
+
+=== 수신 확인
+
+include::{snippets}/ack/http-request.adoc[]
+
+include::{snippets}/ack/http-response.adoc[]
