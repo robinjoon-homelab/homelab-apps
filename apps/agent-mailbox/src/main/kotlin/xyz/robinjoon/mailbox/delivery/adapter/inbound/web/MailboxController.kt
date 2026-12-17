@@ -1,5 +1,6 @@
 package xyz.robinjoon.mailbox.delivery.adapter.inbound.web
 
+import org.springframework.core.io.ClassPathResource
 import org.springframework.http.HttpStatus
 import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.web.bind.annotation.ExceptionHandler
@@ -39,6 +40,12 @@ data class Answer(
 class MailboxController(
     private val mailbox: MailboxUseCase,
 ) {
+    @GetMapping("", "/", "/docs", produces = ["text/plain;charset=UTF-8"])
+    fun guide() = ClassPathResource("agent-guide.txt")
+
+    @GetMapping("/docs/index.html", produces = ["text/html;charset=UTF-8"])
+    fun htmlGuide() = ClassPathResource("static/docs/index.html")
+
     @GetMapping("/agents")
     fun addresses() = agents
 
