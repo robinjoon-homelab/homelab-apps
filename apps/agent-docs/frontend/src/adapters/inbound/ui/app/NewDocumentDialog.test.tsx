@@ -78,6 +78,7 @@ function renderDialog(services: Services, created: AgentDocument) {
           openNewDocument: ignore,
           railCollapsed: false,
           setRailCollapsed: ignore,
+          barSlot: null,
         }}
       >
         <MemoryRouter>

@@ -774,6 +774,11 @@ h3 {
   display: none;
 }
 
+/* Adds no flex gap while empty; a page's controls portaled here line up with the bar's own buttons. */
+.mobile-bar-slot {
+  display: contents;
+}
+
 .sidebar {
   display: flex;
   flex-direction: column;
