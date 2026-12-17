@@ -251,6 +251,33 @@ class ReleaseTests(GitFixture):
         with self.assertRaises(ValueError):
             self.plan("", self.commit())
 
+    def test_initial_image_is_scoped_to_trusted_bootstrap_dispatch_without_workload_reads(self):
+        self.tags.clear()
+        manual = {"GITHUB_EVENT_NAME": "workflow_dispatch", "OPERATION": "publish-initial", "REQUESTED_APP": BLOG}
+        for sha in [self.base, self.enabled]:
+            with self.assertRaises(ValueError):
+                self.plan("", sha, **manual)
+        self.set_mode(BLOG, "bootstrap")
+        candidate = self.commit()
+        plan = self.plan("", candidate, **manual)
+        self.assert_selection(plan, [BLOG], [BLOG])
+        self.assertEqual(plan["revisions"], [checks(candidate)])
+        self.assertFalse(plan["targets"][0].get("cliOnly"))
+        self.assertTrue(self.eligible(candidate, candidate, **manual))
+        for override in [{"REQUESTED_APP": ""}, {"REQUESTED_APP": "unknown"}, {"OPERATION": "rebuild"},
+                         {"GITHUB_REF": "refs/heads/topic"}, {"GITHUB_EVENT_NAME": "push"},
+                         {"GITHUB_REPOSITORY_ID": "1"}, {"GITHUB_REPOSITORY_OWNER_ID": "1"}]:
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                self.plan("", candidate, **{**manual, **override})
+        with self.assertRaises(ValueError):
+            self.eligible(candidate, candidate, REGISTRY_IMAGE="other", **manual)
+        changed = self.change(f"apps/{BLOG}/source.kt")
+        self.assertFalse(self.eligible(candidate, changed, **manual))
+        self.set_mode(BLOG, "auto")
+        latest = self.commit()
+        self.assert_selection(self.plan("", changed, latest, **manual), [], [BLOG])
+        self.assertFalse(self.eligible(changed, latest, **manual))
+
     def test_rebuild_same_sha_is_scoped_and_an_older_or_retried_run_cannot_overwrite(self):
         manual = {"GITHUB_EVENT_NAME": "workflow_dispatch", "OPERATION": "rebuild", "REQUESTED_APP": BLOG}
         self.runs[9, 1] = self.run_metadata(9, 20)

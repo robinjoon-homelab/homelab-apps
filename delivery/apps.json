@@ -13,5 +13,10 @@
     "capabilities": ["react-vite", "kotlin-cli", "h2-test-support"],
     "imageRepository": "apps/agent-docs",
     "javaImageVersion": "25.0.5.1_2"
+  },
+  "agent-mailbox": {
+    "capabilities": [],
+    "imageRepository": "apps/agent-mailbox",
+    "javaImageVersion": "25.0.5.1_2"
   }
 }

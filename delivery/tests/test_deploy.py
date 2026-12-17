@@ -260,6 +260,13 @@ class DeploymentTests(unittest.TestCase):
                     self.assertNotIn("sensitive-body", log.getvalue() + output.getvalue())
                     self.assert_one_release(harness, tag)
 
+    def test_initial_publication_cannot_apply_even_with_credentials(self):
+        env = {**self.release_environment(), "OPERATION": "publish-initial", "GITHUB_EVENT_NAME": "workflow_dispatch"}
+        with patch.dict(os.environ, env, clear=True), patch.object(deploy, "gh") as gh:
+            with self.assertRaisesRegex(RuntimeError, "Initial publication"):
+                deploy.apply(self.target, deploy.image_tag(env))
+            gh.assert_not_called()
+
     def test_pr_cannot_trigger_deployment(self):
         with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/heads/main"}, clear=True):
             with patch.object(deploy, "gh"), self.assertRaisesRegex(RuntimeError, "restricted"):
