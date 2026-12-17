@@ -1,5 +1,6 @@
 package xyz.robinjoon.mailbox
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.restdocs.test.autoconfigure.AutoConfigureRestDocs
@@ -66,12 +67,28 @@ class MailboxHttpTest
         }
 
         @Test
+        fun acceptsExactlySixteenKiB() {
+            val body = """{"to":"pickle","text":"trial"}""".padEnd(16384)
+            mvc
+                .perform(post("/v1/messages?agent=dot").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk)
+        }
+
+        @Test
+        fun drainsOnlySmallFixedLengthRejections() {
+            for (size in listOf(16385, 17000, 65536, 65537)) {
+                val request = post("/v1/messages?agent=dot").contentType(MediaType.APPLICATION_JSON).content("x".repeat(size))
+                val result = mvc.perform(request).andExpect(status().isContentTooLarge).andReturn()
+                assertEquals(if (size <= 65536) -1 else 'x'.code, result.request.inputStream.read(), "size=$size")
+            }
+            val encoded = post("/v1/messages?agent=dot").header("Transfer-Encoding", "chunked").content("x".repeat(17000))
+            val result = mvc.perform(encoded).andExpect(status().isContentTooLarge).andReturn()
+            assertEquals('x'.code, result.request.inputStream.read())
+        }
+
+        @Test
         fun invalidInput() {
             val request = "/v1/messages?agent=dot"
-            mvc
-                .perform(
-                    post(request).contentType(MediaType.APPLICATION_JSON).content("x".repeat(16385)),
-                ).andExpect(status().isContentTooLarge)
             mvc
                 .perform(post(request).contentType(MediaType.APPLICATION_JSON).content("""{"from":"muse","to":"dot","text":"trial"}"""))
                 .andExpect(status().isBadRequest)
