@@ -112,3 +112,23 @@ esac
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("registry.example/apps/blog@" + self.env["DIGEST"], (self.root / "summary").read_text())
                 (self.root / "release.txt").unlink()
+
+    def test_only_initial_dispatch_can_push_without_harness(self):
+        del self.env["HARNESS_ACTIONS_TOKEN"]
+        self.assertEqual(self.command("load").returncode, 0)
+        (self.root / "manifest.json").write_text(json.dumps({
+            "schemaVersion": 2, "config": {"digest": self.archive_digest}, "layers": []}))
+        for operation in ["", "rebuild"]:
+            self.env.update(OPERATION=operation)
+            self.assertNotEqual(self.command("push").returncode, 0)
+        self.env.update(OPERATION="publish-initial", GITHUB_EVENT_NAME="workflow_dispatch",
+                        GITHUB_REF="refs/heads/main", REQUESTED_APP="blog")
+        for key, value in [("GITHUB_EVENT_NAME", "push"), ("GITHUB_REF", "refs/heads/topic"), ("REQUESTED_APP", "other")]:
+            original = self.env[key]
+            self.env[key] = value
+            self.assertNotEqual(self.command("push").returncode, 0)
+            self.env[key] = original
+        self.assertFalse((self.root / "push.log").exists())
+        result = self.command("push")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(self.env["DIGEST"], (self.root / "release.txt").read_text())

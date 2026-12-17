@@ -127,3 +127,21 @@ test("mixed changes require both checks before release and cannot relax the trus
         assert.deepEqual(rows(deploy, needs, { ...main, ...override }), []);
     }
 });
+
+test("initial publication keeps Zot, image checks and evidence but skips both harness steps", () => {
+    assert.ok(workflow.on.workflow_dispatch.inputs.operation.options.includes("publish-initial"));
+    const harness = deploy.steps.filter((step) => step.with?.app === "harness" || step.run === "python3 delivery/deploy.py apply");
+    const publication = deploy.steps.filter((step) =>
+        step.with?.app === "zot" || step.run?.includes("publish-image.sh") || step.with?.path?.endsWith("/release.txt"));
+    assert.equal(harness.length, 2);
+    assert.equal(publication.length, 4);
+    for (const operation of ["publish-initial", "rebuild", ""]) {
+        for (const eligible of ["true", "false"]) {
+            const context = { inputs: { operation }, steps: { guard: { outputs: { eligible } } } };
+            for (const step of harness) {
+                assert.equal(evaluate(step.if, context), eligible === "true" && operation !== "publish-initial");
+            }
+            for (const step of publication) assert.equal(evaluate(step.if, context), eligible === "true");
+        }
+    }
+});

@@ -6,6 +6,7 @@ import subprocess
 import ci
 
 
+RELEASE_MODES = {"push": "auto", "rebuild": "auto", "publish-initial": "bootstrap"}
 TAG = re.compile(r"sha-([0-9a-f]{40})-run-([1-9][0-9]*)-([1-9][0-9]*)")
 
 
@@ -20,13 +21,14 @@ def requested_apps(apps, environment):
     event = environment["GITHUB_EVENT_NAME"]
     operation = environment.get("OPERATION") or "verify"
     app = environment.get("REQUESTED_APP", "")
-    if operation not in ("verify", "rebuild") or (operation == "verify") != (not app):
-        raise ValueError("Choose verify alone, or rebuild with one registered app")
-    if operation == "rebuild":
+    if operation not in ("verify", "rebuild", "publish-initial") or (operation == "verify") != (not app):
+        raise ValueError("Choose verify alone, or rebuild or publish-initial with one registered app")
+    if operation != "verify":
         if not trusted(environment) or event != "workflow_dispatch" or app not in apps:
             raise ValueError("A targeted release requires a registered app on trusted main")
-        if apps[app]["releaseMode"] != "auto":
-            raise ValueError(f"{app} must be in auto mode for rebuild")
+        mode = RELEASE_MODES[operation]
+        if apps[app]["releaseMode"] != mode:
+            raise ValueError(f"{app} must be in {mode} mode for {operation}")
         return {app: operation}
     if trusted(environment) and event == "push":
         return {name: "push" for name in apps if apps[name]["releaseMode"] == "auto"}
@@ -53,11 +55,11 @@ def ancestor(older, newer):
     return True
 
 
-def current_registration(app, candidate, latest):
+def current_registration(app, candidate, latest, operation):
     if not ancestor(candidate, latest):
         raise ValueError("Candidate is outside the current main history")
     apps = ci.read_apps(latest)
-    if app not in apps or apps[app]["releaseMode"] != "auto":
+    if app not in apps or apps[app]["releaseMode"] != RELEASE_MODES[operation]:
         return None
     return apps
 
@@ -88,7 +90,10 @@ def newer_rebuild(environment, previous_id, previous_attempt, read_run):
     return current["run_number"] > previous["run_number"]
 
 
-def should_release(app, apps, operation, candidate, latest, tag, environment, read_run):
+def should_release(app, apps, operation, candidate, latest, read_tag, environment, read_run):
+    if operation == "publish-initial":
+        return True
+    tag = read_tag(app, apps[app])
     parsed = TAG.fullmatch(tag)
     if not parsed or len(tag) > 128 or parsed[1] == "0" * 40:
         raise ValueError(f"{app}: invalid deployed image tag")
@@ -129,10 +134,9 @@ def add_releases(plan, environment, read_tag, latest_main, read_run):
             for checks in plan["revisions"]:
                 checks.update(sample=False, buildLogic=False)
         for app, operation in requested.items():
-            if not current_registration(app, candidate, latest):
+            if not current_registration(app, candidate, latest, operation):
                 continue
-            tag = read_tag(app, apps[app])
-            if should_release(app, apps, operation, candidate, latest, tag, environment, read_run):
+            if should_release(app, apps, operation, candidate, latest, read_tag, environment, read_run):
                 # The deployed tree may still lack server changes from an earlier push.
                 row = ci.verification_target(apps, app, candidate)
                 row["publish"] = True
@@ -151,10 +155,9 @@ def recheck(environment, read_tag, latest_main, read_run):
         raise ValueError("Release restricted to enabled apps on trusted main")
     operation = requested[app]
     latest = latest_main()
-    apps = current_registration(app, candidate, latest)
+    apps = current_registration(app, candidate, latest, operation)
     if not apps or affects(app, apps, candidate, latest):
         return False
     if apps[app]["imageRepository"] != environment["REGISTRY_IMAGE"]:
         raise ValueError("Image repository differs from the registered app")
-    tag = read_tag(app, apps[app])
-    return should_release(app, apps, operation, candidate, latest, tag, environment, read_run)
+    return should_release(app, apps, operation, candidate, latest, read_tag, environment, read_run)

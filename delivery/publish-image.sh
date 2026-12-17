@@ -25,7 +25,14 @@ case "${1:?expected load or push}" in
     printf 'sha256:%s\n' "${config%% *}" > "$RUNNER_TEMP/verified-config.digest"
     ;;
   push)
-    : "${HARNESS_ACTIONS_TOKEN:?SMS did not supply the harness credential}"
+    if [[ "${OPERATION:-}" == publish-initial ]]; then
+      if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != refs/heads/main || "$REQUESTED_APP" != "$APP_NAME" ]]; then
+        echo "Initial publication requires a targeted main dispatch" >&2
+        exit 1
+      fi
+    else
+      : "${HARNESS_ACTIONS_TOKEN:?SMS did not supply the harness credential}"
+    fi
     config=$(cat "$RUNNER_TEMP/verified-config.digest")
     [[ "$config" =~ ^sha256:[0-9a-f]{64}$ ]]
     docker push --platform linux/amd64 "$IMAGE" | tee "$RUNNER_TEMP/push.log"

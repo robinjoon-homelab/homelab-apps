@@ -228,6 +228,8 @@ def summary(message):
 def apply(target, tag):
     if not release_policy.trusted(os.environ):
         raise RuntimeError("Deployment is restricted to trusted main")
+    if os.environ.get("OPERATION") == "publish-initial":
+        raise RuntimeError("Initial publication cannot deploy a workload")
     if tag != image_tag(os.environ):
         raise ValueError("IMAGE_TAG must match this GitHub commit, run ID and attempt.")
     if not release_policy.recheck(os.environ, harness_tag, latest_main, source_run):
