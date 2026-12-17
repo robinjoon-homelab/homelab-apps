@@ -34,6 +34,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import type { MetaPatch } from '../../../../../application/document/ports/DocumentGateway';
 import { isNotVisible } from '../../../../../application/shared/ports/errors';
@@ -63,6 +64,9 @@ import { DocumentLifecycleControl } from '../lifecycle/DocumentLifecycleControl'
 import { lifecycleBoardReturn } from '../lifecycle/lifecycleLocation';
 import { useThreadState } from './useThreadState';
 import './document.css';
+
+/** A finger is the main pointer: documents open for reading and a floating pencil starts editing. */
+const TOUCH_FIRST = '(hover: none) and (pointer: coarse)';
 
 export function DocumentPage() {
   const { space: slug = '', docId = '' } = useParams();
@@ -220,7 +224,11 @@ function DocumentWorkspace({
   const legacy = projection?.source === visibleBlocks ? projection : undefined;
   const design = document.type === 'flow' && (!!legacy || isDesignFlow(visibleBlocks));
   const editorRef = useRef<DocumentEditorHandle>(null);
-  const [reading, setReading] = useState(false);
+  // The dialog that creates a document opens it with this state, for every type, to start in editing.
+  const created = (location.state as { flowEdit?: boolean } | null)?.flowEdit === true;
+  const touch = useMediaQuery(TOUCH_FIRST);
+  // On a touch screen a tap that only stops a scroll would focus the body and raise the keyboard.
+  const [reading, setReading] = useState(() => touch && !created);
   const [finishing, setFinishing] = useState(false);
   const flowRef = useRef<FlowHandle>(null);
   const [flowModeTarget, setFlowModeTarget] = useState<HTMLDivElement | null>(null);
@@ -318,6 +326,15 @@ function DocumentWorkspace({
   useEffect(() => {
     if (state.lastSavedAt !== null && currentAccess().revoked === null) void reloadThreads();
   }, [state.lastSavedAt, reloadThreads, currentAccess]);
+
+  // Flow documents drop the creation state themselves; here it goes once read, so returning to the entry reads.
+  useEffect(() => {
+    if (created && document.type !== 'flow')
+      void navigate(
+        { pathname: location.pathname, search: location.search, hash: location.hash },
+        { replace: true, state: null },
+      );
+  }, [created, document.type, navigate, location.pathname, location.search, location.hash]);
 
   useEffect(() => {
     if (!editable || state.status !== 'saved' || !session.hasPendingRevision()) return;
@@ -469,11 +486,17 @@ function DocumentWorkspace({
     return false;
   }, [currentAccess, session, toast]);
 
+  /** iOS raises the keyboard only for a focus made inside the tap, so the body turns editable and takes focus here. */
+  const resumeBodyEditing = (place?: 'visible') => {
+    if (!editable || finishing || !session.isWritable()) return;
+    flushSync(() => setReading(false));
+    editorRef.current?.resumeEditing(place);
+  };
+
   const switchBodyMode = async () => {
     if (!editable || finishing || !session.isWritable()) return;
     if (reading) {
-      setReading(false);
-      requestAnimationFrame(() => editorRef.current?.resumeEditing());
+      resumeBodyEditing();
       return;
     }
     if (editorRef.current?.hasDrawingDraft()) {
@@ -690,6 +713,9 @@ function DocumentWorkspace({
   };
 
   const openCount = threads.filter((thread) => thread.status !== 'resolved').length;
+  const floatingEdit = touch && reading && editable && document.type !== 'flow';
+  // Only where the top bar stays on screen; a wide touch screen keeps the header button to finish editing.
+  const doneSlot = touch && !reading && editable && document.type !== 'flow' ? shell.barSlot : null;
   const focusFlowBlock = (blockId: string, viewedStateId?: string) => {
     if (design) {
       const search = flowAnchorSearch(session.currentBlocks(), blockId, location.search, viewedStateId);
@@ -775,7 +801,7 @@ function DocumentWorkspace({
     >
       <DocumentPermissionContext value={!access.trashed ? access.permission : 'read'}>
         <div
-          className={`doc-layout${document.type === 'flow' ? ' is-flow' : ''}${docked ? '' : ' is-undocked'}`}
+          className={`doc-layout${document.type === 'flow' ? ' is-flow' : ''}${docked ? '' : ' is-undocked'}${floatingEdit ? ' has-edit-fab' : ''}`}
           inert={sidebarTrashing}
         >
           <div className="doc-main">
@@ -788,7 +814,8 @@ function DocumentWorkspace({
               ) : null}
               <DocumentHeader
                 bodyModeSlot={
-                  document.type !== 'flow' && editable ? (
+                  // The pencil and the top bar's 완료 replace the header button wherever they show.
+                  document.type !== 'flow' && editable && !floatingEdit && doneSlot === null ? (
                     <BodyModeButton
                       disabled={finishing || state.status === 'conflict'}
                       onClick={() => void switchBodyMode()}
@@ -1091,6 +1118,32 @@ function DocumentWorkspace({
               />
             </div>
           </div>
+          {floatingEdit ? (
+            <button
+              type="button"
+              className={`body-edit-fab${docked ? '' : ' is-stacked'}`}
+              aria-label="본문 편집"
+              title="본문 편집"
+              disabled={state.status === 'conflict'}
+              onClick={() => resumeBodyEditing('visible')}
+            >
+              <Icon name="edit" size={24} />
+            </button>
+          ) : null}
+          {doneSlot
+            ? createPortal(
+                <button
+                  type="button"
+                  className="btn btn-primary btn-small body-done"
+                  disabled={finishing || state.status === 'conflict'}
+                  onClick={() => void switchBodyMode()}
+                >
+                  {finishing ? null : <Icon name="check" size={18} />}
+                  {finishing ? '저장 확인 중…' : '완료'}
+                </button>,
+                doneSlot,
+              )
+            : null}
           {document.type === 'flow' ? null : docked ? (
             rail()
           ) : wide ? (

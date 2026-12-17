@@ -534,6 +534,47 @@ button.body-mode {
   margin-left: 2px;
 }
 
+/* Touch screens open documents for reading; the pencil sits within thumb reach above the comment button. */
+.body-edit-fab {
+  position: fixed;
+  right: calc(20px + env(safe-area-inset-right, 0px));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  z-index: 120;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid var(--link);
+  border-radius: 50%;
+  background: var(--link);
+  color: var(--hl-on-action);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+
+/* The comment button is 44px tall at 20px from the bottom; keep a 12px gap above it. */
+.body-edit-fab.is-stacked {
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+}
+
+.body-edit-fab:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+
+/* Finishing a touch edit sits in the sticky top bar, so it stays in reach above the keyboard and at any scroll. */
+.body-done {
+  flex: none;
+  padding: 0 14px;
+}
+
+/* The end of the body can still scroll above both floating buttons. */
+.doc-layout.has-edit-fab .doc-main {
+  padding-bottom: calc(148px + env(safe-area-inset-bottom, 0px));
+}
+
 .drawer.rail-drawer {
   width: min(380px, 100vw);
   margin-left: auto;

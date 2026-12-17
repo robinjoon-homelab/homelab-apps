@@ -342,10 +342,8 @@ export function NewDocumentDialog({
       }
       onCreated();
       onClose();
-      void navigate(
-        documentHref(result.value.space.slug, result.value.id),
-        type === 'flow' ? { state: { flowEdit: true } } : undefined,
-      );
+      // Every new document opens for editing, also on touch screens where existing ones open for reading.
+      void navigate(documentHref(result.value.space.slug, result.value.id), { state: { flowEdit: true } });
     } catch (error) {
       if (type === 'doc' && template !== undefined && (await templateNeedsReview(template, error))) {
         setBlocked(true);

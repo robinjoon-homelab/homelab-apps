@@ -93,6 +93,7 @@ function TrashPanel({ store, services, me }: ReturnType<typeof setupTrash>) {
                 openNewDocument: () => undefined,
                 railCollapsed: false,
                 setRailCollapsed: () => undefined,
+                barSlot: null,
               }}
             >
               <TrashSection spaceSlug="team" />

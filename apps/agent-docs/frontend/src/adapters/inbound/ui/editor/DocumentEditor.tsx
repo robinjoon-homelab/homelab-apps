@@ -1,7 +1,7 @@
 import type { Editor } from '@tiptap/core';
 import HardBreak from '@tiptap/extension-hard-break';
 import { Dropcursor, Gapcursor, Placeholder, UndoRedo } from '@tiptap/extensions';
-import { TextSelection } from '@tiptap/pm/state';
+import { Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { EditorContent, useEditor } from '@tiptap/react';
 import type { Ref } from 'react';
@@ -104,7 +104,11 @@ export type DocumentEditorHandle = {
   readonly blockTop: (blockId: string) => number | null;
   readonly scrollToThread: (threadId: string) => void;
   readonly scrollToBlock: (blockId: string) => void;
-  readonly resumeEditing: () => void;
+  /**
+   * Focuses the editor at its selection. 'visible' first moves a selection that lies off screen to the first
+   * block on screen, so a touch keyboard does not scroll the reader away from the passage they were reading.
+   */
+  readonly resumeEditing: (place?: 'visible') => void;
   readonly commentOnSelection: () => void;
   /** An open drawing dialog holds something the server has not accepted (changed, saving, or kept while read-only). */
   readonly hasDrawingDraft: () => boolean;
@@ -182,6 +186,34 @@ function replacePastedUrlParagraph(
     editor.state.tr.replaceWith(found.pos, found.pos + found.node.nodeSize, node).scrollIntoView(),
   );
   return true;
+}
+
+function keepSelectionOnScreen(view: EditorView): void {
+  const height = window.innerHeight;
+  const onScreen = (top: number, bottom: number) => bottom > 0 && top < height;
+  try {
+    const head = view.coordsAtPos(view.state.selection.head);
+    if (onScreen(head.top, head.bottom)) return;
+  } catch {
+    // Without layout (or inside a node view) there is no caret box; fall back to the blocks.
+  }
+  const { doc } = view.state;
+  let target: number | null = null;
+  for (let index = 0, offset = 0; index < doc.childCount; offset += doc.child(index).nodeSize, index++) {
+    const dom = view.nodeDOM(offset);
+    if (!(dom instanceof HTMLElement)) continue;
+    const rect = dom.getBoundingClientRect();
+    if (rect.top >= height) break;
+    if (!onScreen(rect.top, rect.bottom)) continue;
+    // A block whose start is already scrolled past would pull the page back up to its first line.
+    if (rect.top >= 0) {
+      target = offset;
+      break;
+    }
+    target ??= offset;
+  }
+  if (target === null) return;
+  view.dispatch(view.state.tr.setSelection(Selection.near(doc.resolve(target + 1))));
 }
 
 function selectionFromDom(view: EditorView): void {
@@ -872,8 +904,10 @@ export function DocumentEditor(props: DocumentEditorProps) {
           block: 'center',
           behavior: 'smooth',
         }),
-      resumeEditing: () => {
-        if (!editor.isDestroyed && editor.isEditable && session.isWritable()) editor.view.focus();
+      resumeEditing: (place) => {
+        if (editor.isDestroyed || !editor.isEditable || !session.isWritable()) return;
+        if (place === 'visible') keepSelectionOnScreen(editor.view);
+        editor.view.focus();
       },
       commentOnSelection: () => requestComment(false),
       hasDrawingDraft: () => drawingDraft.current,

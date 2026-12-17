@@ -26,6 +26,7 @@ export function AppShell() {
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [treeVersion, setTreeVersion] = useState(0);
+  const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
   const [newDocument, setNewDocument] = useState<{
     spaceSlug: string;
     path: string;
@@ -55,6 +56,7 @@ export function AppShell() {
       openNewDocument,
       railCollapsed,
       setRailCollapsed,
+      barSlot,
     }),
     [
       spaces.state,
@@ -66,6 +68,7 @@ export function AppShell() {
       openPalette,
       openNewDocument,
       railCollapsed,
+      barSlot,
     ],
   );
 
@@ -113,6 +116,8 @@ export function AppShell() {
                 <Icon name="search" />
               </button>
               <ThemeToggle />
+              {/* Only the narrow bar stays on screen while scrolling; the folded-sidebar bar scrolls away. */}
+              {narrow ? <div ref={setBarSlot} className="mobile-bar-slot" /> : null}
             </div>
           ) : null}
           <Outlet />

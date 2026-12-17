@@ -16,6 +16,8 @@ export type Shell = {
   /** Whether the comment rail beside documents is folded away; it stays so from one document to the next. */
   readonly railCollapsed: boolean;
   readonly setRailCollapsed: (collapsed: boolean) => void;
+  /** The end of the top bar that stays on screen below 1024px, for a page to portal its controls into. */
+  readonly barSlot: HTMLElement | null;
 };
 
 const ShellContext = createContext<Shell | null>(null);
