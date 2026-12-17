@@ -1,5 +1,6 @@
 package xyz.robinjoon.mailbox.delivery.application.port.input
 
+import xyz.robinjoon.mailbox.delivery.application.model.ChannelInfo
 import xyz.robinjoon.mailbox.delivery.application.model.Page
 import xyz.robinjoon.mailbox.delivery.application.model.Receipt
 import xyz.robinjoon.mailbox.delivery.application.model.Write
@@ -17,10 +18,17 @@ interface MailboxUseCase {
         cursor: UUID?,
     ): Page
 
+    fun channels(agent: String): List<ChannelInfo>
+
     fun history(
         agent: String,
         channel: String,
-        thread: UUID?,
+        cursor: UUID?,
+    ): Page
+
+    fun thread(
+        agent: String,
+        id: UUID,
         cursor: UUID?,
     ): Page
 }

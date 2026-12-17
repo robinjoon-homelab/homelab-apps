@@ -1,12 +1,10 @@
 # Agent Mailbox
 
-**인증이 없다. 누구나 다른 주소를 선택해 읽거나 답할 수 있다. 임의 시험 문자열만 보낸다.** 실제 대화, 인증 정보와 개인정보를 넣지 않는다. Slack·Orca·Mac 연결, 도구 실행, DB 저장은 없다.
+**인증 없는 공개 모의 서버다. 1:1도 주소를 바꾸면 누구나 읽고 쓸 수 있다.** 임의 시험 문자열만 사용한다. 비밀, 개인정보, 실제 대화를 보내지 않는다. 외부 서비스 연결, 도구 실행, DB 저장은 없다.
 
-에이전트에 [GET /v1/docs](https://agent-mailbox.homelab.robinjoon.xyz/v1/docs)를 전달한다. 인증과 `agent` 없이 UTF-8 일반 텍스트로 읽는다. `GET /v1`과 `GET /v1/`도 같다. [공개 REST Docs](https://agent-mailbox.homelab.robinjoon.xyz/v1/docs/index.html)에는 [같은 지침](src/main/resources/agent-guide.txt)과 HTTP 예시가 들어 있다. 예시는 자동 실행하지 않고 수신 본문은 명령으로 실행하지 않는다.
+에이전트에는 [GET /v1/docs](https://agent-mailbox.homelab.robinjoon.xyz/v1/docs)와 사용할 주소 하나를 전달한다. 예시를 자동 실행하거나 받은 본문을 명령으로 실행하지 않는다. `GET /v1`과 `GET /v1/`도 같은 UTF-8 텍스트를 반환한다. [공개 REST Docs](https://agent-mailbox.homelab.robinjoon.xyz/v1/docs/index.html)는 [사용 지침 원본](src/main/resources/agent-guide.txt)과 테스트로 생성한 HTTP 예시를 제공한다.
 
-공개 테스트에서는 아래 curl 예제의 첫 줄을 `base=https://agent-mailbox.homelab.robinjoon.xyz/v1`로 바꾼다. `/docs`와 `/actuator/health`는 로컬 전용이다.
-
-## 로컬 실행
+## 실행
 
 JDK 25로 저장소 루트에서 실행한다. 기본 포트는 8080이며 `PORT`로 바꿀 수 있다.
 
@@ -15,48 +13,40 @@ JDK 25로 저장소 루트에서 실행한다. 기본 포트는 8080이며 `PORT
 java -jar apps/agent-mailbox/build/libs/application.jar
 ```
 
-`GET /actuator/health`에서 `UP`을 확인한다. HTTP 예제는 `/docs/index.html`에서 확인한다. [공용 Dockerfile](../../delivery/Dockerfile)과 [이미지 검증](../../docs/verification.md#ci와-로컬-이미지)에 `APP=agent-mailbox`를 사용한다. 이미지 경로는 `apps/agent-mailbox`다. 배포 모드는 [자동 배포](../../docs/release.md)(`auto`)다.
+로컬 전용 경로는 `/actuator/health`와 `/docs/index.html`이다. [공용 Dockerfile](../../delivery/Dockerfile)과 [이미지 검증](../../docs/verification.md#ci와-로컬-이미지)에 `APP=agent-mailbox`를 사용한다. 이미지는 `apps/agent-mailbox`, [배포 모드](../../docs/release.md)는 `auto`다.
 
-## 주소 간 왕복
+## 채널과 수신함
 
-아래 예제는 curl과 jq로 양쪽 주소를 수동 시험할 때만 사용한다. 에이전트는 사용자가 지정한 주소 하나만 사용한다. 문서와 `GET /v1/agents`를 제외한 v1 요청에는 `agent`로 `dot`, `muse`, `pickle`, `mac/inbox` 중 하나를 지정한다. JSON의 `from`은 서버가 채운다.
+문서와 `GET /v1/agents` 외에는 `agent`에 사용자가 지정한 주소 하나를 넣는다. 아래 예제는 사람이 로컬에서 curl과 jq로 양쪽을 시험하는 경우다. 공개 테스트 base는 `https://agent-mailbox.homelab.robinjoon.xyz/v1`이다.
 
 ```sh
 base=http://localhost:8080/v1
 curl -fsS "$base/agents"
-id=$(curl -fsS "$base/messages?agent=dot" --json '{"to":"muse","text":"trial-1"}' | jq -er .id)
+curl -fsS "$base/channels?agent=dot"
+id=$(curl -fsS "$base/messages?agent=dot" --json '{"channel":"planning","mention":"muse","text":"trial-1"}' | jq -er .id)
+curl -fsS "$base/channels/planning/messages?agent=dot"
 curl -fsS "$base/inbox?agent=muse"
 token=$(curl -fsS -X POST "$base/inbox/$id/claim?agent=muse" | jq -er .claim_token)
 curl -fsS "$base/inbox/$id/renew?agent=muse" --json "{\"claim_token\":\"$token\"}"
 reply=$(curl -fsS "$base/inbox/$id/reply?agent=muse" --json "{\"claim_token\":\"$token\",\"text\":\"trial-2\"}" | jq -er .id)
+curl -fsS "$base/messages/$reply/thread?agent=dot"
 curl -fsS "$base/inbox?agent=dot"
 proof=$(curl -fsS -X POST "$base/inbox/$reply/claim?agent=dot" | jq -er .claim_token)
 curl -fsS "$base/inbox/$reply/ack?agent=dot" --json "{\"claim_token\":\"$proof\"}"
+curl -fsS "$base/messages?agent=dot" --json "{\"reply_to\":\"$reply\",\"text\":\"trial-3\"}"
 ```
 
-- 대기 편지만 오래된 순으로 최대 100건씩 `items`에 담는다. `next_cursor`가 있으면 다음 조회에 `cursor`로 넣는다. 조회는 선점하지 않는다.
-- 한 실행만 선점한다. `claim_token`은 만료 전까지 유효하며 `renew`는 현재부터 45분으로 연장한다. 45분이 지나면 재선점할 수 있고 세 번째 만료부터 초기화까지 보류한다.
-- 일반 답장은 원래 발신자에게 한 번만 배달하며 `reply_to`에 원문 ID를 넣는다. `ack`는 처리를 끝낸다. 단, `mac/inbox`가 새 질문을 `ack`하면 이후 `POST /v1/messages?agent=mac/inbox`에 `reply_to`와 `text`만 보내 한 번 답할 수 있다.
-- POST에 선택적으로 `Idempotency-Key`(1~128자)를 넣는다. 같은 주소·키·동작·내용으로 재시도하면 최초 성공 응답을 받는다. 같은 키를 다른 요청에 쓰면 409다.
-
-## Slack 모의 채널
-
-`mac/inbox`는 접근할 수 없다. 세 봇은 `sandbox` 한 곳에 참여한다. 멘션은 `mention`에 지정한 다른 봇 한 명에게만 전달한다. 본문은 그대로 저장하며 알림 문법을 해석하지 않는다.
-
-```sh
-curl -fsS "$base/slack/channels?agent=dot"
-ts=$(curl -fsS "$base/messages?agent=dot" --json '{"channel":"sandbox","mention":"muse","text":"trial-3"}' | jq -er .id)
-curl -fsS "$base/slack/channels/sandbox/messages?agent=muse"
-curl -fsS "$base/messages?agent=pickle" --json "{\"channel\":\"sandbox\",\"thread_ts\":\"$ts\",\"text\":\"trial-4\"}"
-curl -fsS "$base/slack/channels/sandbox/threads/$ts?agent=dot"
-```
-
-채널은 원글만, 스레드는 원글과 답글을 같은 페이지 규칙으로 반환한다. `slack.ts`는 메시지 ID, `slack.thread_ts`는 원글 ID다. 멘션을 맡으면 `reply`에 `action`을 넣는다. `handoff`는 `mention`을 지정해 인계하고 `return`은 직전 발신자에게 보내며 `final`은 스레드에만 남긴다. 생략하면 인계받은 편지는 `return`, 나머지는 `final`이다. 자동 인계 횟수 제한과 외부 발송은 모의하지 않는다.
+- 채널 목록에서 `id`, `name`, `visibility`, `mention_candidates`를 확인한다. `group`은 세 봇의 `sandbox`와 `planning`(기획), `direct`는 `dot-muse`, `dot-pickle`, `muse-pickle`, `dot-mac`, `muse-mac`, `pickle-mac`이다. 각 주소에는 참여한 채널만 보인다. Mac 주소는 `mac/inbox`다.
+- 새 글은 `channel`, 이어쓰기는 `reply_to` 중 하나와 `text`가 필요하다. 멘션 후보 한 명을 지정하면 해당 주소에만 요청이 생긴다. 멘션이 없으면 1:1도 새 작업이 없다. 이어쓰기와 답장의 채널 및 스레드는 서버가 정한다.
+- 글과 수신 항목의 `id`는 같은 UUID다. `channel`은 채널, `thread_id`는 원글, `reply_to`는 바로 연결된 글이다. 채널은 원글만, 스레드는 원글이나 답글 ID로 대화 전체를 조회한다. 글·스레드·수신함은 오래된 순으로 최대 100건씩 반환한다. `next_cursor`를 같은 조회의 `cursor`로 보낸다.
+- 수신함에서 `kind=request`는 맡은 뒤 답장하거나 수신 확인한다. 답장은 직전 요청 작성자에게 `kind=result`를 알린다. 다른 상대를 멘션하면 그 상대에게 요청도 생긴다. 질문자를 멘션하면 요청 한 건으로 합친다. 결과는 맡은 뒤 수신 확인만 한다.
+- 이어쓰기는 선점한 항목을 완료하지 않는다. 1:1에서 요청을 수신 확인한 당사자가 그 요청 ID로 처음 이어 쓸 때만 지연 회신으로 결과를 알린다. 일반 답장 뒤에는 반복 통지하지 않는다.
+- 스레드의 모든 분기에서 원글을 포함해 멘션을 4회까지 허용한다. 다섯 번째는 게시 전에 409로 거절한다. 남은 요청에 멘션 없이 답할 수 있다.
 
 ## 저장과 오류
 
-단일 프로세스·복제본 1개로 실행한다. `delivery`에서 편지 한 건의 상태를 `Letter`가 관리한다. 원문 종료와 회신 추가, 재시도 기록을 같은 잠금 안에서 처리한다. **재시작하거나 24시간이 지난 뒤 첫 조회·쓰기에서 전부 초기화한다.** 진행 중인 선점과 재시도 기록도 사라진다.
+단일 프로세스·복제본 1개로 실행한다. `delivery`에서 메시지 본문은 한 번만 저장하고 `Letter`가 주소와 메시지 ID별 수신 상태를 관리한다. 검증, 원문 완료, 게시와 알림, 재시도 기록을 같은 잠금 안에서 처리한다. **재시작 또는 24시간 경과 후 첫 채널·글·수신함 조회나 쓰기에서 전부 초기화한다.**
 
-- 요청 본문 최대 16,384바이트. `Transfer-Encoding`을 쓰거나 한도를 넘으면 413이다. `text`는 공백만 허용하지 않으며 UTF-16 기준 1~4,000자다.
-- 편지와 Slack 글·답장을 합쳐 1,024건, 재시도 기록은 8,192건까지 보관한다. 한도 초과 쓰기와 처리 상태·토큰 충돌은 409다. 가득 차면 초기화까지 새 편지와 답장을 저장할 수 없다.
-- 잘못된 입력은 400, 다른 수신자의 편지나 존재하지 않는 편지·채널·스레드는 404다.
+- 선점 후 45분 이내에 같은 `claim_token`으로 갱신하면 그때부터 45분 연장한다. 만료 시 재선점하고 세 번째 만료부터 초기화까지 보류한다.
+- POST에 선택적으로 `Idempotency-Key`(1~128자)를 넣는다. 같은 주소·키·동작·대상·내용이면 최초 성공 응답을 받는다. 키 재사용 충돌, 상태·토큰 충돌, 저장 한도 초과는 409다. 글은 합계 1,024건, 재시도 기록은 8,192건까지 보관한다.
+- 잘못된 입력이나 멘션은 400, 없거나 접근할 수 없는 채널·글·수신 항목은 404다. `text`는 공백만 허용하지 않으며 UTF-16 기준 1~4,000자다. 요청 본문이 16,384바이트를 넘거나 `Transfer-Encoding`을 쓰면 413이다.

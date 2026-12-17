@@ -4,33 +4,22 @@ import xyz.robinjoon.mailbox.domain.AggregateRoot
 import java.time.Instant
 import java.util.UUID
 
-const val MAC = "mac/inbox"
-const val CHANNEL = "sandbox"
-val agents = listOf("dot", "muse", "pickle", MAC)
-
-data class Slack(
+class Message(
     val channel: String,
-    val ts: UUID,
-    val threadTs: UUID,
-    val action: String? = null,
-)
-
-data class Message(
-    val id: UUID,
     val from: String,
-    val to: String?,
     val text: String,
-    val replyTo: UUID? = null,
-    val slack: Slack? = null,
+    val mention: String?,
+    parent: Message?,
 ) {
+    val id: UUID = UUID.randomUUID()
+    val replyTo = parent?.id
+    val threadId: UUID = parent?.threadId ?: id
+
     init {
-        require(from in agents && (to == null || to in agents))
+        val room = Channel.access(from, channel)
+        require(parent == null || parent.channel == channel)
+        require(mention == null || mention in room.candidates(from))
         require(text.isNotBlank() && text.length <= 4000)
-        if (slack == null) {
-            require(to != null)
-        } else {
-            require(from != to && from != MAC && to != MAC && slack.channel == CHANNEL)
-        }
     }
 }
 
@@ -39,11 +28,11 @@ data class Lease(
     val expiresAt: Instant,
 )
 
-enum class State { PENDING, CLAIMED, HELD, WAITING, DONE }
+enum class State { PENDING, CLAIMED, HELD, ACKED, DONE }
 
 @AggregateRoot
 class Letter private constructor(
-    val message: Message,
+    val kind: String,
     val state: State,
     val lease: Lease? = null,
     private val expirations: Int = 0,
@@ -51,7 +40,7 @@ class Letter private constructor(
     fun expire(now: Instant): Letter {
         if (lease == null || now < lease.expiresAt) return this
         val next = if (expirations >= 2) State.HELD else State.PENDING
-        return Letter(message, next, expirations = expirations + 1)
+        return Letter(kind, next, expirations = expirations + 1)
     }
 
     fun claim(now: Instant): Letter {
@@ -70,7 +59,7 @@ class Letter private constructor(
     private fun leased(
         key: UUID,
         now: Instant,
-    ) = Letter(message, State.CLAIMED, Lease(key, now.plusSeconds(45 * 60)), expirations)
+    ) = Letter(kind, State.CLAIMED, Lease(key, now.plusSeconds(45 * 60)), expirations)
 
     private fun verify(
         key: UUID,
@@ -79,29 +68,24 @@ class Letter private constructor(
         check(lease != null && lease.claimToken == key && now < lease.expiresAt)
     }
 
-    fun acknowledge(
+    fun complete(
         key: UUID,
         now: Instant,
+        answering: Boolean,
     ): Letter {
         verify(key, now)
-        val waiting = message.to == MAC && message.replyTo == null
-        return Letter(message, if (waiting) State.WAITING else State.DONE)
+        check(!answering || kind == "request")
+        return Letter(kind, if (!answering && kind == "request") State.ACKED else State.DONE)
     }
 
-    fun complete(
-        key: UUID?,
-        now: Instant,
-    ): Letter {
-        if (key == null) {
-            check(state == State.WAITING)
-        } else {
-            verify(key, now)
-            check(message.slack != null || message.replyTo == null)
-        }
-        return Letter(message, State.DONE)
+    fun finishDelayedReply(): Letter {
+        check(state == State.ACKED)
+        return Letter(kind, State.DONE)
     }
 
     companion object {
-        fun deliver(message: Message) = Letter(message, if (message.to == null) State.DONE else State.PENDING)
+        fun request() = Letter("request", State.PENDING)
+
+        fun result() = Letter("result", State.PENDING)
     }
 }

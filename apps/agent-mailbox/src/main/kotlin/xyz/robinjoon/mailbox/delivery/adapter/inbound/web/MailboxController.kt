@@ -19,8 +19,6 @@ import xyz.robinjoon.mailbox.delivery.application.model.Renew
 import xyz.robinjoon.mailbox.delivery.application.model.Reply
 import xyz.robinjoon.mailbox.delivery.application.model.Send
 import xyz.robinjoon.mailbox.delivery.application.port.input.MailboxUseCase
-import xyz.robinjoon.mailbox.delivery.domain.letter.CHANNEL
-import xyz.robinjoon.mailbox.delivery.domain.letter.MAC
 import xyz.robinjoon.mailbox.delivery.domain.letter.agents
 import java.util.UUID
 
@@ -31,7 +29,6 @@ data class Token(
 data class Answer(
     val claimToken: UUID,
     val text: String,
-    val action: String? = null,
     val mention: String? = null,
 )
 
@@ -55,21 +52,24 @@ class MailboxController(
         @RequestParam cursor: UUID?,
     ) = mailbox.inbox(agent, cursor)
 
-    @GetMapping("/slack/channels")
+    @GetMapping("/channels")
     fun channels(
         @RequestParam agent: String,
-    ): List<String> {
-        require(agent in agents && agent != MAC)
-        return listOf(CHANNEL)
-    }
+    ) = mailbox.channels(agent)
 
-    @GetMapping("/slack/channels/{id}/messages", "/slack/channels/{id}/threads/{ts}")
+    @GetMapping("/channels/{id}/messages")
     fun history(
         @RequestParam agent: String,
         @PathVariable id: String,
-        @PathVariable ts: UUID?,
         @RequestParam cursor: UUID?,
-    ) = mailbox.history(agent, id, ts, cursor)
+    ) = mailbox.history(agent, id, cursor)
+
+    @GetMapping("/messages/{id}/thread")
+    fun thread(
+        @RequestParam agent: String,
+        @PathVariable id: UUID,
+        @RequestParam cursor: UUID?,
+    ) = mailbox.thread(agent, id, cursor)
 
     @PostMapping("/messages")
     fun send(
@@ -91,7 +91,7 @@ class MailboxController(
         @PathVariable id: UUID,
         @RequestHeader("Idempotency-Key") key: String?,
         @RequestBody request: Answer,
-    ) = mailbox.write(agent, key, Reply(id, request.claimToken, request.text, request.mention, request.action))
+    ) = mailbox.write(agent, key, Reply(id, request.claimToken, request.text, request.mention))
 
     @PostMapping("/inbox/{id}/ack")
     fun ack(

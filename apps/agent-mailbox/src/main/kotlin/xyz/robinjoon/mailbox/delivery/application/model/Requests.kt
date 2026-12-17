@@ -8,11 +8,9 @@ sealed interface Write
 
 data class Send(
     val text: String,
-    val to: String? = null,
     val channel: String? = null,
     val mention: String? = null,
     val replyTo: UUID? = null,
-    val threadTs: UUID? = null,
 ) : Write
 
 data class Claim(
@@ -34,17 +32,38 @@ data class Reply(
     val key: UUID,
     val text: String,
     val mention: String? = null,
-    val action: String? = null,
 ) : Write
 
 data class Receipt(
     val id: UUID,
-    val state: State,
-    val claimToken: UUID?,
-    val expiresAt: java.time.Instant?,
+    val channel: String,
+    val threadId: UUID,
+    val state: State? = null,
+    val claimToken: UUID? = null,
+    val expiresAt: java.time.Instant? = null,
 )
 
+data class ChannelInfo(
+    val id: String,
+    val name: String,
+    val visibility: String,
+    val mentionCandidates: List<String>,
+)
+
+class Entry(
+    message: Message,
+    val kind: String? = null,
+) {
+    val id = message.id
+    val channel = message.channel
+    val threadId = message.threadId
+    val replyTo = message.replyTo
+    val from = message.from
+    val text = message.text
+    val mention = message.mention
+}
+
 data class Page(
-    val items: List<Message>,
+    val items: List<Entry>,
     val nextCursor: UUID?,
 )
