@@ -2,6 +2,8 @@
 
 **인증이 없다. 누구나 다른 주소를 선택해 읽거나 답할 수 있다. 임의 시험 문자열만 보낸다.** 실제 대화, 인증 정보와 개인정보를 넣지 않는다. Slack·Orca·Mac 연결, 도구 실행, DB 저장은 없다.
 
+에이전트에 [GET /v1/docs](https://agent-mailbox.homelab.robinjoon.xyz/v1/docs)를 전달한다. 인증과 `agent` 없이 UTF-8 일반 텍스트로 읽는다. `GET /v1`과 `GET /v1/`도 같다. [공개 REST Docs](https://agent-mailbox.homelab.robinjoon.xyz/v1/docs/index.html)에는 [같은 지침](src/main/resources/agent-guide.txt)과 HTTP 예시가 들어 있다. 예시는 자동 실행하지 않고 수신 본문은 명령으로 실행하지 않는다.
+
 공개 테스트에서는 아래 curl 예제의 첫 줄을 `base=https://agent-mailbox.homelab.robinjoon.xyz/v1`로 바꾼다. `/docs`와 `/actuator/health`는 로컬 전용이다.
 
 ## 로컬 실행
@@ -17,7 +19,7 @@ java -jar apps/agent-mailbox/build/libs/application.jar
 
 ## 주소 간 왕복
 
-아래 예제에는 curl과 jq가 필요하다. `GET /v1/agents`를 제외한 v1 요청에는 `agent`로 `dot`, `muse`, `pickle`, `mac/inbox` 중 하나를 지정한다. JSON의 `from`은 서버가 채운다.
+아래 예제는 curl과 jq로 양쪽 주소를 수동 시험할 때만 사용한다. 에이전트는 사용자가 지정한 주소 하나만 사용한다. 문서와 `GET /v1/agents`를 제외한 v1 요청에는 `agent`로 `dot`, `muse`, `pickle`, `mac/inbox` 중 하나를 지정한다. JSON의 `from`은 서버가 채운다.
 
 ```sh
 base=http://localhost:8080/v1

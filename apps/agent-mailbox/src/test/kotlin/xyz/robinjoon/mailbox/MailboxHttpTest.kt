@@ -6,11 +6,13 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.restdocs.test.autoconfigure.AutoConfigureRestDocs
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.core.io.ClassPathResource
 import org.springframework.http.MediaType
 import org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.document
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import tools.jackson.databind.ObjectMapper
@@ -36,6 +38,18 @@ class MailboxHttpTest
                 .andReturn()
                 .response.contentAsByteArray,
         )
+
+        @Test
+        fun anonymousGuide() {
+            val guide = ClassPathResource("agent-guide.txt").getContentAsString(Charsets.UTF_8)
+            for (path in listOf("/v1/docs", "/v1", "/v1/")) {
+                mvc
+                    .perform(get(path))
+                    .andExpect(status().isOk)
+                    .andExpect(content().contentType("text/plain;charset=UTF-8"))
+                    .andExpect(content().string(guide))
+            }
+        }
 
         @Test
         fun exchange() {

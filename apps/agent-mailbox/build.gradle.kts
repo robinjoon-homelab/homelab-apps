@@ -13,3 +13,7 @@ configurations.configureEach {
     exclude(module = "spring-boot-starter-security")
     exclude(module = "spring-boot-starter-security-test")
 }
+
+tasks.named("asciidoctor") {
+    inputs.file("src/main/resources/agent-guide.txt")
+}
