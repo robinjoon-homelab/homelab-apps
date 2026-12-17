@@ -1,12 +1,13 @@
 # homelab-apps
 
-세 홈랩 앱을 독립적으로 빌드하고 검증한다. `main`에 병합하면 CI가 운영 태그 이후 서버 배포에 필요한 변경이 있는 앱의 검증 이미지를 기존 하네스로 릴리스한다. [자동 배포와 롤백](docs/release.md)
+홈랩 앱을 독립적으로 빌드하고 검증한다. `main`에 병합하면 CI가 운영 태그 이후 서버 배포에 필요한 변경이 있는 앱의 검증 이미지를 기존 하네스로 릴리스한다. [자동 배포와 롤백](docs/release.md)
 
 | 앱 | 담당 기능 | 운영 도메인 · DB |
 | --- | --- | --- |
 | [Notion Blog](apps/notion-blog/README.md) | Notion 글을 동기화하고 운영자가 발행한 revision을 공개한다. | [blog.homelab.robinjoon.xyz](https://blog.homelab.robinjoon.xyz) · `notion_blog` |
 | [수집 플랫폼](apps/scraping-platform/README.md) | HTTP로 받은 JSON을 어댑터 설정대로 변환해 PostgreSQL에 저장하고 처리 이력을 제공한다. | [scraping-platform.homelab.robinjoon.xyz](https://scraping-platform.homelab.robinjoon.xyz) · `scraping_platform` |
 | [Agent Docs](apps/agent-docs/README.md) | 문서·댓글을 웹, REST, MCP와 CLI로 제공한다. | [agent-docs.homelab.robinjoon.xyz](https://agent-docs.homelab.robinjoon.xyz) · `agent_docs` |
+| [Agent Mailbox](apps/agent-mailbox/README.md) | 인증 없이 임의 문자열로 우편함과 Slack 흐름을 시험한다. | 메모리 전용 |
 
 ## 빌드
 
@@ -16,12 +17,13 @@ JDK 25를 선택하고 저장소 **루트**에서 실행한다.
 ./gradlew :apps:notion-blog:build
 ./gradlew :apps:scraping-platform:build
 ./gradlew :apps:agent-docs:build
+./gradlew :apps:agent-mailbox:build
 ./gradlew :apps:agent-docs:cli:check
 ./gradlew :samples:architecture:build
 ./gradlew build
 ```
 
-앱별 빌드는 검사·테스트·REST Docs를 실행하고 `apps/<id>/build/libs/application.jar`를 만든다. 루트 빌드는 세 앱·CLI·예제·공통 모듈과 `build-logic`을 검증한다. CLI 설치만 하려면 `./gradlew :apps:agent-docs:cli:installDist`를 실행한다. [CI와 이미지 검증](docs/verification.md) · [adocs 사용법](apps/agent-docs/cli/README.md)
+앱별 빌드는 검사·테스트·REST Docs를 실행하고 `apps/<id>/build/libs/application.jar`를 만든다. 루트 빌드는 등록 앱·CLI·예제·공통 모듈과 `build-logic`을 검증한다. CLI 설치만 하려면 `./gradlew :apps:agent-docs:cli:installDist`를 실행한다. [CI와 이미지 검증](docs/verification.md) · [adocs 사용법](apps/agent-docs/cli/README.md)
 
 ## 독립 실행
 

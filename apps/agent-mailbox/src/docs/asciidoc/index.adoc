@@ -1,0 +1,57 @@
+= Agent Mailbox
+
+인증 없는 임시 시험 서버입니다. 임의 문자열만 사용하세요.
+
+== send
+
+include::{snippets}/send/http-request.adoc[]
+
+include::{snippets}/send/http-response.adoc[]
+
+== inbox
+
+include::{snippets}/inbox/http-request.adoc[]
+
+include::{snippets}/inbox/http-response.adoc[]
+
+== claim
+
+include::{snippets}/claim/http-request.adoc[]
+
+include::{snippets}/claim/http-response.adoc[]
+
+== renew
+
+include::{snippets}/renew/http-request.adoc[]
+
+include::{snippets}/renew/http-response.adoc[]
+
+== reply
+
+include::{snippets}/reply/http-request.adoc[]
+
+include::{snippets}/reply/http-response.adoc[]
+
+== ack
+
+include::{snippets}/ack/http-request.adoc[]
+
+include::{snippets}/ack/http-response.adoc[]
+
+== mention
+
+include::{snippets}/mention/http-request.adoc[]
+
+include::{snippets}/mention/http-response.adoc[]
+
+== thread
+
+include::{snippets}/thread/http-request.adoc[]
+
+include::{snippets}/thread/http-response.adoc[]
+
+== history
+
+include::{snippets}/history/http-request.adoc[]
+
+include::{snippets}/history/http-response.adoc[]
