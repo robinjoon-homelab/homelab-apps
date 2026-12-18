@@ -33,6 +33,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
@@ -55,6 +56,7 @@ import type { DocumentEditorHandle } from '../../editor/DocumentEditor';
 import { DocumentEditor } from '../../editor/DocumentEditor';
 import { useLoad, type Load } from '../../hooks/useLoad';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { lastPointer, useTouchInput } from '../../hooks/useTouchInput';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { BodyModeButton } from './BodyModeButton';
 import { CommentRail } from './CommentRail';
@@ -65,8 +67,8 @@ import { lifecycleBoardReturn } from '../lifecycle/lifecycleLocation';
 import { useThreadState } from './useThreadState';
 import './document.css';
 
-/** A finger is the main pointer: documents open for reading and a floating pencil starts editing. */
-const TOUCH_FIRST = '(hover: none) and (pointer: coarse)';
+/** Presses inside the body that belong to a control rather than to its text. */
+const BODY_CONTROL = 'button, input, select, textarea, label, [role="button"], [contenteditable="false"]';
 
 export function DocumentPage() {
   const { space: slug = '', docId = '' } = useParams();
@@ -226,9 +228,16 @@ function DocumentWorkspace({
   const editorRef = useRef<DocumentEditorHandle>(null);
   // The dialog that creates a document opens it with this state, for every type, to start in editing.
   const created = (location.state as { flowEdit?: boolean } | null)?.flowEdit === true;
-  const touch = useMediaQuery(TOUCH_FIRST);
+  // A finger opens documents for reading and a floating pencil starts editing.
+  const touch = useTouchInput();
+  // The press whose click opened this document may not have reached `touch` yet; null when opened by address.
+  const [openedBy] = useState(lastPointer);
   // On a touch screen a tap that only stops a scroll would focus the body and raise the keyboard.
-  const [reading, setReading] = useState(() => touch && !created);
+  const [reading, setReading] = useState(
+    () => (openedBy === null ? touch : openedBy === 'touch') && !created,
+  );
+  // Opened with no press yet, reading or editing came from the screen alone; the first press on the body settles it.
+  const guessed = useRef(openedBy === null && !created);
   const [finishing, setFinishing] = useState(false);
   const flowRef = useRef<FlowHandle>(null);
   const [flowModeTarget, setFlowModeTarget] = useState<HTMLDivElement | null>(null);
@@ -489,6 +498,7 @@ function DocumentWorkspace({
   /** iOS raises the keyboard only for a focus made inside the tap, so the body turns editable and takes focus here. */
   const resumeBodyEditing = (place?: 'visible') => {
     if (!editable || finishing || !session.isWritable()) return;
+    guessed.current = false;
     flushSync(() => setReading(false));
     editorRef.current?.resumeEditing(place);
   };
@@ -503,12 +513,32 @@ function DocumentWorkspace({
       toast('손그림을 먼저 저장하거나 취소하세요.');
       return;
     }
+    guessed.current = false;
     setFinishing(true);
     try {
       if ((await editorRef.current?.finishEditing(saveFirst)) && session.isWritable()) setReading(true);
     } finally {
       setFinishing(false);
     }
+  };
+
+  /**
+   * Opened by address, some touchscreens pass for desktops and some desktops for touchscreens, so the first press on
+   * the body's text, before anything changed, picks the mode that press means. It runs on pointerdown, before the
+   * browser focuses the body: a finger then reads without raising the keyboard, and a mouse click places its caret.
+   * Controls, the header and everything outside the body keep their own taps and leave the guess standing.
+   */
+  const settleOpeningMode = (event: ReactPointerEvent) => {
+    if (!guessed.current || (event.pointerType !== 'touch' && event.pointerType !== 'mouse')) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const body = target?.closest('.doc-editor');
+    if (!target || !body) return;
+    const control = target.closest(BODY_CONTROL);
+    if (control !== null && control !== body) return;
+    guessed.current = false;
+    if (!editable || finishing || state.status === 'conflict' || !session.isWritable()) return;
+    const read = event.pointerType === 'touch';
+    if (read !== reading) flushSync(() => setReading(read));
   };
 
   const [sidebarTrashing, setSidebarTrashing] = useState(false);
@@ -805,7 +835,7 @@ function DocumentWorkspace({
           inert={sidebarTrashing}
         >
           <div className="doc-main">
-            <div className="doc-body" ref={bodyRef}>
+            <div className="doc-body" ref={bodyRef} onPointerDownCapture={settleOpeningMode}>
               <DocumentAccessBanner access={access} session={session} />
               {access.resuming ? (
                 <p className="muted" role="status">
@@ -1090,7 +1120,10 @@ function DocumentWorkspace({
                   session={session}
                   editable={editable && !reading}
                   github={spaceInfo.state === 'ready' ? githubContextOf(spaceInfo.data) : undefined}
-                  onInput={() => inputTime.mark('body')}
+                  onInput={() => {
+                    guessed.current = false;
+                    inputTime.mark('body');
+                  }}
                   drawingInput={inputTime.drawing}
                   threads={threads}
                   activeThreadId={highlightedThreadId}

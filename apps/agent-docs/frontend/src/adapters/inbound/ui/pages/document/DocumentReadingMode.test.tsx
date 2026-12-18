@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeServicesOf } from '../../../../../config/fakeServices';
 import { ServicesProvider } from '../../../../../config/ServicesContext';
 import type { Space } from '../../../../../domain/space/space';
-import { document as docFixture, paragraph, stored } from '../../../../../test-support/fixtures';
+import { document as docFixture, drawing, paragraph, stored } from '../../../../../test-support/fixtures';
 import { MemoryStore } from '../../../../outbound/memory/shared/store';
 import { AppShell } from '../../app/AppShell';
 import { SessionProvider } from '../../app/SessionContext';
 import { SpacePermissionsProvider } from '../../app/SpacePermissionsContext';
 import { ToastProvider } from '../../common/Toast';
+import { trackPointerInput } from '../../hooks/useTouchInput';
 import { DocumentPage } from './DocumentPage';
 
 if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
@@ -24,9 +25,17 @@ if (typeof HTMLDialogElement.prototype.close !== 'function') {
   };
 }
 
+let stopTracking = (): void => undefined;
+
+beforeEach(() => {
+  stopTracking = trackPointerInput(window);
+});
+
 afterEach(() => {
   cleanup();
+  stopTracking();
   vi.unstubAllGlobals();
+  Reflect.deleteProperty(window.navigator, 'maxTouchPoints');
 });
 
 const team: Space = {
@@ -52,12 +61,34 @@ function emulateScreen(...matching: string[]) {
   );
 }
 
+/** A touchscreen the browser admits to through navigator, whatever its media queries say. */
+function emulateTouchPoints(count: number) {
+  Object.defineProperty(window.navigator, 'maxTouchPoints', { value: count, configurable: true });
+}
+
+/** A press as the browser delivers it: pointerdown, pointerup, then the click. */
+function press(element: Element, pointerType: 'touch' | 'mouse') {
+  fireEvent.pointerDown(element, { pointerType });
+  fireEvent.pointerUp(element, { pointerType });
+  fireEvent.click(element);
+}
+
+/** Opens the child document `설치` from `안내서` with the given pointer, the way a reader follows a link. */
+async function openChildWith(pointerType: 'touch' | 'mouse'): Promise<HTMLElement> {
+  await body('안내 본문');
+  const children = within(await screen.findByRole('region', { name: '하위 문서' }));
+  press(await children.findByRole('link', { name: '설치' }), pointerType);
+  return body('설치 본문');
+}
+
 function setup({
   permission = 'edit',
   entry = '/s/team/d/guide',
+  guideBlocks = [stored(paragraph('p1', '안내 본문'))],
 }: {
   permission?: 'edit' | 'read';
   entry?: string | { pathname: string; state: unknown };
+  guideBlocks?: ReturnType<typeof stored>[];
 } = {}) {
   const me = { userId: 'editor', login: 'editor', name: 'Editor', avatarUrl: '', owner: false };
   const store = new MemoryStore(me);
@@ -71,7 +102,7 @@ function setup({
       permission,
       path: 'guide',
       title: '안내서',
-      blocks: [stored(paragraph('p1', '안내 본문'))],
+      blocks: guideBlocks,
     }),
   );
   store.documents.set(
@@ -274,5 +305,172 @@ describe('정밀 포인터 화면', () => {
     expect(document.querySelector('.mobile-bar')).not.toBeNull();
     expect(barDone()).toBeNull();
     expect(headerModeButton()?.textContent).toBe('편집 마치기');
+  });
+});
+
+describe('미디어 쿼리가 마우스 화면이라고 알리는 삼성 터치 화면', () => {
+  it('손가락으로 연 기존 문서는 읽기 상태와 연필로 연다', async () => {
+    emulateScreen();
+    setup();
+
+    const editor = await openChildWith('touch');
+
+    expect(editor.getAttribute('contenteditable')).toBe('false');
+    await waitFor(() => expect(floatingEdit()).not.toBeNull());
+    expect(headerModeButton()).toBeNull();
+  });
+
+  it('좁은 화면에서 연필로 편집을 시작하면 상단 바에 완료를 두고 헤더 버튼은 숨긴다', async () => {
+    emulateScreen(NARROW);
+    setup();
+    const editor = await openChildWith('touch');
+    await waitFor(() => expect(floatingEdit()).not.toBeNull());
+
+    press(floatingEdit() as HTMLElement, 'touch');
+
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+    expect(document.activeElement).toBe(editor);
+    expect(barDone()?.textContent).toBe('완료');
+    expect(headerModeButton()).toBeNull();
+  });
+});
+
+describe('마우스로 연 문서', () => {
+  it('데스크톱은 그대로 편집 상태로 열고 헤더의 편집 마치기를 둔다', async () => {
+    emulateScreen();
+    setup();
+
+    const editor = await openChildWith('mouse');
+
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+    expect(floatingEdit()).toBeNull();
+    expect(headerModeButton()?.textContent).toBe('편집 마치기');
+    expect(screen.queryByRole('button', { name: '완료' })).toBeNull();
+  });
+
+  it('터치 화면이라고 알리는 태블릿도 마우스로 열면 데스크톱처럼 편집 상태와 헤더 버튼으로 연다', async () => {
+    emulateScreen(TOUCH, NARROW);
+    setup();
+
+    const editor = await openChildWith('mouse');
+
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+    await waitFor(() => expect(headerModeButton()?.textContent).toBe('편집 마치기'));
+    expect(floatingEdit()).toBeNull();
+    expect(barDone()).toBeNull();
+  });
+});
+
+describe('주소로 열어 화면만으로 고른 상태의 첫 누름 보정', () => {
+  it('편집 상태로 연 넓은 삼성 태블릿은 본문의 첫 터치가 초점을 받기 전에 읽기 상태로 바꾼다', async () => {
+    emulateScreen();
+    emulateTouchPoints(10);
+    setup();
+    const editor = await body('안내 본문');
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+
+    fireEvent.pointerDown(screen.getByText('안내 본문'), { pointerType: 'touch' });
+
+    // No waiting: the browser focuses the body right after this press, and only an editable body takes the keyboard.
+    expect(editor.getAttribute('contenteditable')).toBe('false');
+    fireEvent.pointerUp(screen.getByText('안내 본문'), { pointerType: 'touch' });
+    fireEvent.click(screen.getByText('안내 본문'));
+    await waitFor(() => expect(floatingEdit()).not.toBeNull());
+    expect(headerModeButton()).toBeNull();
+  });
+
+  it('본문 밖 컨트롤의 탭은 그대로 두고, 그 뒤 본문의 첫 터치에서 읽기 상태로 바꾼다', async () => {
+    emulateScreen();
+    emulateTouchPoints(10);
+    setup();
+    const editor = await body('안내 본문');
+
+    press(screen.getByRole('button', { name: '하위 문서 추가' }), 'touch');
+
+    expect(await screen.findByRole('dialog', { name: '새 문서' })).not.toBeNull();
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: '새 문서' })).getByRole('button', { name: '취소' }),
+    );
+
+    press(screen.getByText('안내 본문'), 'touch');
+
+    expect(editor.getAttribute('contenteditable')).toBe('false');
+  });
+
+  it('본문 안 컨트롤인 손그림 대체 텍스트 칸의 첫 터치는 가로채지 않는다', async () => {
+    emulateScreen();
+    emulateTouchPoints(10);
+    setup({ guideBlocks: [stored(paragraph('p1', '안내 본문')), stored(drawing('d1'))] });
+    const editor = await body('안내 본문');
+    const alt = await screen.findByLabelText('대체 텍스트');
+
+    press(alt, 'touch');
+
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+    expect(screen.getByLabelText('대체 텍스트')).toBe(alt);
+    press(screen.getByText('안내 본문'), 'touch');
+    expect(editor.getAttribute('contenteditable')).toBe('false');
+  });
+
+  it('헤더의 편집 마치기를 손가락으로 눌러도 가로채지 않고 그 버튼의 저장 확인을 거친다', async () => {
+    emulateScreen();
+    emulateTouchPoints(10);
+    setup();
+    const editor = await body('안내 본문');
+
+    press(headerModeButton() as HTMLElement, 'touch');
+
+    expect(headerModeButton()?.textContent).toBe('저장 확인 중…');
+    await waitFor(() => expect(editor.getAttribute('contenteditable')).toBe('false'));
+    await waitFor(() => expect(floatingEdit()).not.toBeNull());
+  });
+
+  it('첫 누름으로 정해진 뒤에는 본문을 다시 눌러도 상태를 바꾸지 않는다', async () => {
+    emulateScreen();
+    emulateTouchPoints(10);
+    setup();
+    const editor = await body('안내 본문');
+
+    press(screen.getByText('안내 본문'), 'mouse');
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+    press(screen.getByText('안내 본문'), 'touch');
+
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+  });
+
+  it('읽기 상태로 연 좁은 터치스크린 노트북 창은 본문의 첫 마우스 누름에서 편집 상태로 바꾼다', async () => {
+    emulateScreen(NARROW);
+    emulateTouchPoints(10);
+    setup();
+    const editor = await body('안내 본문');
+    expect(editor.getAttribute('contenteditable')).toBe('false');
+    expect(floatingEdit()).not.toBeNull();
+
+    fireEvent.pointerDown(screen.getByText('안내 본문'), { pointerType: 'mouse' });
+
+    // Editable before mousedown, so the same click places the caret where it lands.
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+    fireEvent.pointerUp(screen.getByText('안내 본문'), { pointerType: 'mouse' });
+    fireEvent.click(screen.getByText('안내 본문'));
+    await waitFor(() => expect(headerModeButton()?.textContent).toBe('편집 마치기'));
+    expect(floatingEdit()).toBeNull();
+    expect(barDone()).toBeNull();
+  });
+});
+
+describe('마우스와 손가락을 함께 쓰는 터치스크린 노트북', () => {
+  it('마우스로 읽기 상태가 된 뒤 헤더의 본문 편집을 손가락으로 누르면 버튼이 연필로 바뀌기 전에 그 탭이 편집을 시작한다', async () => {
+    emulateScreen();
+    emulateTouchPoints(10);
+    setup();
+    const editor = await openChildWith('mouse');
+    press(headerModeButton() as HTMLElement, 'mouse');
+    await waitFor(() => expect(headerModeButton()?.textContent).toBe('본문 편집'));
+
+    press(headerModeButton() as HTMLElement, 'touch');
+
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+    await waitFor(() => expect(headerModeButton()?.textContent).toBe('편집 마치기'));
   });
 });
