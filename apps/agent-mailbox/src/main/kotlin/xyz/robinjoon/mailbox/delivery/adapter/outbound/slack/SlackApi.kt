@@ -17,6 +17,7 @@ internal class SlackFailure(
     val reason: String,
     val waitSeconds: Long? = null,
     cause: Throwable? = null,
+    val status: Int? = null,
 ) : RuntimeException("Slack API 요청 실패", cause)
 
 internal class SlackApi(
@@ -34,7 +35,7 @@ internal class SlackApi(
         fields: Map<String, Any> = emptyMap(),
     ): JsonNode {
         val remaining = (deadlines[method] ?: 0L) - clock.millis()
-        if (remaining > 0) throw SlackFailure("ratelimited", (remaining + 999) / 1000)
+        if (remaining > 0) throw SlackFailure("ratelimited", (remaining + 999) / 1000, status = 429)
         val request = request(method, fields)
         val response =
             try {
@@ -46,7 +47,7 @@ internal class SlackApi(
                 throw SlackFailure("unknown", cause = failure)
             }
         if (response.statusCode() == 429) limited(method, response)
-        if (response.statusCode() !in 200..299) throw SlackFailure("unknown")
+        if (response.statusCode() !in 200..299) throw SlackFailure("unknown", status = response.statusCode())
         val body =
             try {
                 json.readTree(response.body())
@@ -71,7 +72,7 @@ internal class SlackApi(
                 .toLongOrNull()
                 ?.coerceAtLeast(1) ?: 60
         deadlines.merge(method, clock.millis() + delay * 1000, ::maxOf)
-        throw SlackFailure("ratelimited", delay)
+        throw SlackFailure("ratelimited", delay, status = 429)
     }
 
     private fun request(

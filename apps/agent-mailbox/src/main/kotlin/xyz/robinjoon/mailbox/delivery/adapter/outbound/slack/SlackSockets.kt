@@ -6,21 +6,25 @@ import tools.jackson.databind.json.JsonMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.WebSocket
+import java.net.http.WebSocketHandshakeException
 import java.nio.ByteBuffer
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
 import java.util.concurrent.CompletionStage
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 internal class SlackSockets(
     private val workspace: SlackWorkspace,
-    private val client: HttpClient,
-    private val recoveries: Map<String, SlackRecovery>,
+    client: HttpClient,
+    recoveries: Map<String, SlackRecovery>,
 ) : SmartLifecycle {
-    private val log = LoggerFactory.getLogger(javaClass)
-    private val sockets = java.util.concurrent.ConcurrentHashMap<String, SlackListener>()
-    private val executor = Executors.newScheduledThreadPool(6)
+    private val connections =
+        recoveries.map { (agent, recovery) ->
+            SlackConnection(workspace.clients.getValue(agent), client, recovery)
+        }
+    private val executor = Executors.newScheduledThreadPool(7)
 
     @Volatile private var running = false
 
@@ -28,53 +32,17 @@ internal class SlackSockets(
         if (running) return
         workspace.initialize()
         running = true
-        if (recoveries.isNotEmpty()) executor.scheduleWithFixedDelay(workspace::refreshRelay, 0, 60, TimeUnit.SECONDS)
-        recoveries.forEach { (agent, recovery) ->
-            executor.scheduleWithFixedDelay({ connect(agent, recovery) }, 0, 10, TimeUnit.SECONDS)
+        if (connections.isNotEmpty()) executor.scheduleWithFixedDelay(workspace::refreshRelay, 0, 60, TimeUnit.SECONDS)
+        connections.forEach { connection ->
+            executor.scheduleWithFixedDelay(connection::recover, 0, 60, TimeUnit.SECONDS)
+            executor.execute { checkConnection(connection) }
         }
     }
 
-    private fun connect(
-        agent: String,
-        recovery: SlackRecovery,
-    ) {
-        runCatching {
-            val previous = sockets[agent]
-            if (previous != null && previous.healthy()) return
-            previous?.abort()
-            val url =
-                workspace.clients
-                    .getValue(agent)
-                    .call("apps.connections.open")
-                    .path("url")
-                    .asString("")
-            val uri = URI.create(url)
-            require(uri.scheme == "wss" && uri.host.endsWith(".slack.com") && uri.userInfo == null)
-            val listener = SlackListener(recovery)
-            client
-                .newWebSocketBuilder()
-                .connectTimeout(Duration.ofSeconds(10))
-                .buildAsync(uri, listener)
-                .join()
-            sockets[agent] = listener
-            if (running) executor.execute { recover(agent, listener, recovery, workspace.nowTs()) } else listener.abort()
-        }.onFailure { failure ->
-            log.warn("Slack 연결 재시도 agent={} error={}", agent, failure.javaClass.simpleName)
-        }
-    }
-
-    private fun recover(
-        agent: String,
-        listener: SlackListener,
-        recovery: SlackRecovery,
-        until: String,
-    ) {
-        if (!running || listener !== sockets[agent]) return
-        runCatching { recovery.recover(until) }.onFailure { failure ->
-            log.warn("Slack 이력 복구 재시도 agent={} error={}", agent, failure.javaClass.simpleName)
-            val wait = (failure as? SlackFailure)?.waitSeconds ?: 60
-            if (running) executor.schedule({ recover(agent, listener, recovery, until) }, wait, TimeUnit.SECONDS)
-        }
+    private fun checkConnection(connection: SlackConnection) {
+        if (!running) return
+        val delay = connection.check()
+        if (running) executor.schedule({ checkConnection(connection) }, delay, TimeUnit.SECONDS) else connection.close()
     }
 
     override fun isRunning() = running
@@ -82,8 +50,80 @@ internal class SlackSockets(
     override fun stop() {
         running = false
         executor.shutdownNow()
-        sockets.values.forEach { it.abort() }
+        connections.forEach { it.close() }
     }
+}
+
+internal class SlackConnection(
+    private val api: SlackApi,
+    private val client: HttpClient,
+    private val recovery: SlackRecovery,
+) {
+    @Volatile private var listener: SlackListener? = null
+    private var recovered: SlackListener? = null
+    private var backoff = 10L
+    private var connectedAt = 0L
+
+    fun check(): Long =
+        runCatching {
+            val current = listener
+            if (current == null) {
+                connect()
+            } else {
+                check(current.healthy())
+                if (current.ready() && System.nanoTime() - connectedAt >= TimeUnit.MINUTES.toNanos(1)) backoff = 10
+            }
+            10L
+        }.getOrElse { failure ->
+            close()
+            reportSlackFailure("연결", failure)
+            val delay = maxOf(backoff, (failure as? SlackFailure)?.waitSeconds ?: 0L)
+            backoff = minOf(300L, backoff * 2)
+            delay
+        }
+
+    private fun connect() {
+        val uri = URI.create(api.call("apps.connections.open").path("url").asString(""))
+        require(uri.scheme == "wss" && uri.host.endsWith(".slack.com") && uri.userInfo == null)
+        val next = SlackListener(recovery)
+        listener = next
+        client
+            .newWebSocketBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .buildAsync(uri, next)
+            .join()
+        connectedAt = System.nanoTime()
+    }
+
+    fun recover() {
+        // 연결 전이나 교체 중에 끝난 조회는 새 연결의 공백을 덮지 못한다.
+        val current = listener?.takeIf { it.ready() }
+        if (current != null && current === recovered) return
+        runCatching { recovery.recover() }
+            .onSuccess { recovered = current }
+            .onFailure { reportSlackFailure("이력 복구", it) }
+    }
+
+    fun close() {
+        listener?.abort()
+        listener = null
+    }
+}
+
+private val socketLog = LoggerFactory.getLogger(SlackSockets::class.java)
+
+internal tailrec fun slackDiagnostic(error: Throwable): String {
+    if (error is CompletionException && error.cause != null) return slackDiagnostic(requireNotNull(error.cause))
+    val cause = error
+    val status = (cause as? WebSocketHandshakeException)?.response?.statusCode() ?: (cause as? SlackFailure)?.status
+    return "error=${cause.javaClass.simpleName} status=${status ?: "-"}"
+}
+
+private fun reportSlackFailure(
+    operation: String,
+    error: Throwable,
+) {
+    socketLog.warn("Slack {} 실패 {}", operation, slackDiagnostic(error))
 }
 
 internal class SlackListener(
@@ -95,6 +135,15 @@ internal class SlackListener(
     @Volatile private var socket: WebSocket? = null
 
     @Volatile private var lastSeen = System.nanoTime()
+
+    @Volatile private var hello = false
+
+    fun ready(): Boolean = hello && active()
+
+    private fun active(): Boolean {
+        val current = socket ?: return false
+        return !current.isInputClosed && !current.isOutputClosed && System.nanoTime() - lastSeen <= TimeUnit.SECONDS.toNanos(45)
+    }
 
     override fun onOpen(webSocket: WebSocket) {
         socket = webSocket
@@ -112,8 +161,7 @@ internal class SlackListener(
 
     fun healthy(): Boolean {
         val current = socket ?: return false
-        if (current.isInputClosed || current.isOutputClosed) return false
-        if (System.nanoTime() - lastSeen > TimeUnit.SECONDS.toNanos(45)) return false
+        if (!ready()) return false
         current.sendPing(ByteBuffer.allocate(0)).orTimeout(5, TimeUnit.SECONDS).join()
         return true
     }
@@ -137,7 +185,7 @@ internal class SlackListener(
         val text = buffer.toString()
         buffer.clear()
         return CompletableFuture.runAsync { process(webSocket, text) }.whenComplete { _, error ->
-            if (error == null) webSocket.request(1) else abort()
+            if (error == null) webSocket.request(1) else onError(webSocket, error)
         }
     }
 
@@ -146,7 +194,17 @@ internal class SlackListener(
         text: String,
     ) {
         val frame = json.readTree(text)
-        if (frame.path("type").asString("") == "disconnect") return abort()
+        when (frame.path("type").asString("")) {
+            "hello" -> {
+                hello = true
+                socketLog.info("Slack 소켓 연결 완료")
+                return
+            }
+
+            "disconnect" -> {
+                return abort()
+            }
+        }
         val envelope = frame.path("envelope_id").asString("")
         if (envelope.isEmpty()) return
         if (!recovery.envelope(frame)) return abort()
@@ -157,5 +215,18 @@ internal class SlackListener(
     override fun onError(
         webSocket: WebSocket,
         error: Throwable,
-    ) = abort()
+    ) {
+        reportSlackFailure("소켓", error)
+        abort()
+    }
+
+    override fun onClose(
+        webSocket: WebSocket,
+        statusCode: Int,
+        reason: String,
+    ): CompletionStage<*>? {
+        socketLog.warn("Slack 소켓 종료 status={}", statusCode)
+        abort()
+        return null
+    }
 }
