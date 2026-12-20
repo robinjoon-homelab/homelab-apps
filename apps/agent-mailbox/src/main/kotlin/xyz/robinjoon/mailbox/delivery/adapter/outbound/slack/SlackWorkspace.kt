@@ -33,10 +33,10 @@ internal class SlackWorkspace(
         if (relayChannels.isEmpty()) return
         relayAvailable =
             try {
-                val api = clients.values.first()
+                val (agent, api) = clients.entries.first()
                 relayChannels.all { room ->
                     val channel = channels[room] ?: return@all false
-                    orca in api.members(channel)
+                    api.members(channel).containsAll(listOf(orca, users.getValue(agent)))
                 }
             } catch (failure: SlackFailure) {
                 if (failure.waitSeconds != null) return
@@ -83,8 +83,11 @@ internal class SlackRecovery(
         if (payload.path("team_id").asString("") != workspace.team) return true
         val channel = event.path("channel").asString("")
         if (channel !in workspace.channels.values) return true
+        if (!participates(channel)) return true
         return deliver(channel, event)
     }
+
+    private fun participates(channel: String) = workspace.users.getValue(agent) in api.members(channel)
 
     private fun deliver(
         channel: String,
@@ -102,16 +105,33 @@ internal class SlackRecovery(
         return true
     }
 
-    fun recover() {
-        val until = workspace.nowTs()
+    fun recover(until: String = workspace.nowTs()) {
+        val failures = mutableListOf<SlackFailure>()
         workspace.channels.values.forEach { channel ->
-            val scope = workspace.scope(agent, channel)
-            val positions = cursors.positions(scope)
-            recoverRange(channel, "", positions.getValue(""), until)
-            for ((thread, since) in (cursors.positions(scope) - "").entries.sortedBy { it.value }) {
-                recoverRange(channel, thread, since, until)
+            try {
+                failures.addAll(recoverChannel(channel, until))
+            } catch (failure: SlackFailure) {
+                failures.add(failure)
             }
         }
+        failures.maxByOrNull { it.waitSeconds ?: 0L }?.let { throw it }
+    }
+
+    private fun recoverChannel(
+        channel: String,
+        until: String,
+    ): List<SlackFailure> {
+        val scope = workspace.scope(agent, channel)
+        val positions = cursors.positions(scope)
+        if (positions.values.all { it >= until }) return emptyList()
+        if (!participates(channel)) throw SlackFailure("not_in_channel")
+        val history = recoverRange(channel, "", positions.getValue(""), until)
+        // 채널 이력을 읽으며 새로 등록된 스레드도 이번 복구에 포함한다.
+        val threads = (cursors.positions(scope) - "").entries.sortedBy { it.value }
+        return listOfNotNull(history) +
+            threads.mapNotNull { (thread, since) ->
+                recoverRange(channel, thread, since, until)
+            }
     }
 
     private fun recoverRange(
@@ -119,7 +139,8 @@ internal class SlackRecovery(
         thread: String,
         since: String,
         until: String,
-    ) {
+    ): SlackFailure? {
+        if (since >= until) return null
         val range = mapOf("oldest" to since, "latest" to until, "inclusive" to true)
         try {
             for (message in api.messages(channel, thread.ifEmpty { null }, range)) {
@@ -127,7 +148,8 @@ internal class SlackRecovery(
             }
             cursors.advance(workspace.scope(agent, channel), thread, until)
         } catch (failure: SlackFailure) {
-            if (failure.reason != "thread_not_found") throw failure
+            if (failure.reason != "thread_not_found") return failure
         }
+        return null
     }
 }

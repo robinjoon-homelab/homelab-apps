@@ -44,6 +44,8 @@ class SlackAdapterTest {
     private val api = SlackApi("test-bot", "test-app", HttpClient.newHttpClient(), base = base)
     private val letters = mutableSetOf<SlackIncoming>()
     private var healthy = true
+    private var members = """["UDOT","UORCA"]"""
+    private var deniedChannel: String? = null
     private val inbox =
         object : SlackInbox {
             override fun receive(event: SlackIncoming): Boolean {
@@ -58,12 +60,33 @@ class SlackAdapterTest {
             val auth = exchange.requestHeaders.getFirst("Authorization")
             val body =
                 when {
-                    url.toString().contains("test-") -> """{"ok":false}"""
-                    url.path == "/apps.connections.open" && auth == "Bearer test-app" -> """{"ok":true}"""
-                    auth != "Bearer test-bot" -> """{"ok":false}"""
-                    url.path == "/auth.test" -> """{"ok":true,"team_id":"T1","bot_id":"B1","user_id":"UDOT"}"""
-                    url.path == "/conversations.members" -> """{"ok":true,"members":["UDOT","UORCA"]}"""
-                    else -> response(exchange)
+                    url.toString().contains("test-") -> {
+                        """{"ok":false}"""
+                    }
+
+                    url.path == "/apps.connections.open" && auth == "Bearer test-app" -> {
+                        """{"ok":true}"""
+                    }
+
+                    auth != "Bearer test-bot" -> {
+                        """{"ok":false}"""
+                    }
+
+                    url.path == "/auth.test" -> {
+                        """{"ok":true,"team_id":"T1","bot_id":"B1","user_id":"UDOT"}"""
+                    }
+
+                    url.path == "/conversations.members" && "channel=$deniedChannel" in url.query -> {
+                        """{"ok":false,"error":"channel_not_found"}"""
+                    }
+
+                    url.path == "/conversations.members" -> {
+                        """{"ok":true,"members":$members}"""
+                    }
+
+                    else -> {
+                        response(exchange)
+                    }
                 }
             val bytes = body.toByteArray()
             exchange.sendResponseHeaders(if (body == "limited") 429 else 200, bytes.size.toLong())
@@ -203,11 +226,95 @@ class SlackAdapterTest {
         cursors.track(scope, root, root)
         assertThrows<SlackFailure> { recovery(workspace).recover() }
         assertEquals(root, cursors.positions(scope)[""])
+        assertTrue(cursors.positions(scope).getValue(root) > root)
+        assertEquals(reply, letters.single().ts)
         fail = false
         recovery(workspace).recover()
         assertEquals(reply, letters.single().ts)
         assertTrue(cursors.positions(scope).values.all { it > root })
         assertNull(SlackPublisher(workspace).channelId("private"))
+    }
+
+    @Test
+    fun `권한 오류가 난 스레드만 원래 커서부터 재시도하고 다음 채널과 스레드는 먼저 완료한다`() {
+        var retry = false
+        val local =
+            workspace {
+                val uri = it.requestURI
+                val failedRange = "channel=C1" in uri.query && "ts=$root" in uri.query
+                when {
+                    failedRange && !retry -> """{"ok":false,"error":"missing_scope"}"""
+                    failedRange && "oldest=$root" in uri.query -> """{"ok":true,"messages":[${event()}]}"""
+                    retry -> """{"ok":false,"error":"unexpected_range"}"""
+                    "channel=C2" in uri.query -> """{"ok":true,"messages":[${event().replace("C1", "C2")}]}"""
+                    else -> """{"ok":true,"messages":[]}"""
+                }
+            }
+        val channels = mapOf("planning" to "C1", "sandbox" to "C2")
+        val workspace = SlackWorkspace("T1", channels, local.clients, cursors, "UORCA")
+        val handler = recovery(workspace)
+        val until = "1700000010.000000"
+        val first = workspace.scope("dot", "C1")
+        val second = workspace.scope("dot", "C2")
+        cursors.track(first, "", root)
+        cursors.track(first, root, root)
+        cursors.track(first, reply, reply)
+        cursors.track(second, "", root)
+        assertEquals("missing_scope", assertThrows<SlackFailure> { handler.recover(until) }.reason)
+        assertEquals(mapOf("" to until, root to root, reply to until), cursors.positions(first))
+        assertEquals(until, cursors.positions(second)[""])
+        assertEquals("sandbox", letters.single().channel)
+        retry = true
+        handler.recover(until)
+        assertEquals(until, cursors.positions(first)[root])
+        assertEquals(setOf("planning", "sandbox"), letters.map { it.channel }.toSet())
+    }
+
+    @Test
+    fun `첫 채널의 참여자 조회가 거절돼도 다음 채널의 멘션을 복구한다`() {
+        deniedChannel = "C1"
+        val local =
+            workspace {
+                val channel = if ("channel=C1" in it.requestURI.query) "C1" else "C2"
+                """{"ok":true,"messages":[${event().replace("C1", channel)}]}"""
+            }
+        val channels = mapOf("planning" to "C1", "sandbox" to "C2")
+        val workspace = SlackWorkspace("T1", channels, local.clients, cursors, "UORCA")
+        val handler = recovery(workspace)
+        val until = "1700000010.000000"
+        val first = workspace.scope("dot", "C1")
+        val second = workspace.scope("dot", "C2")
+        cursors.track(first, "", root)
+        cursors.track(second, "", root)
+        assertEquals("channel_not_found", assertThrows<SlackFailure> { handler.recover(until) }.reason)
+        assertEquals(root, cursors.positions(first)[""])
+        assertEquals(until, cursors.positions(second)[""])
+        assertEquals("sandbox", letters.single().channel)
+        deniedChannel = "C2"
+        handler.recover(until)
+        assertEquals(until, cursors.positions(first)[""])
+        assertEquals(setOf("planning", "sandbox"), letters.map { it.channel }.toSet())
+    }
+
+    @Test
+    fun `봇이 참여하지 않은 채널에서는 수신과 게시와 중계를 막고 복구 위치를 유지한다`() {
+        members = """["UORCA"]"""
+        val local = workspace { """{"ok":true,"messages":[${event()}]}""" }
+        val workspace = SlackWorkspace("T1", local.channels, local.clients, cursors, "UORCA", setOf("planning"))
+        val scope = workspace.scope("dot", "C1")
+        cursors.track(scope, "", root)
+        val handler = recovery(workspace)
+        val frame = """{"type":"events_api","payload":{"team_id":"T1","event":${event()}}}"""
+        assertTrue(handler.envelope(json.readTree(frame)))
+        assertEquals("not_in_channel", assertThrows<SlackFailure> { handler.recover() }.reason)
+        assertEquals(root, cursors.positions(scope)[""])
+        assertTrue(letters.isEmpty())
+        assertEquals("HELD", SlackPublisher(workspace).publish(post.copy(threadTs = null)).status)
+        workspace.refreshRelay()
+        assertNull(workspace.userId("mac/inbox"))
+        members = """["UDOT","UORCA"]"""
+        handler.recover()
+        assertEquals(reply, letters.single().ts)
     }
 
     @Test

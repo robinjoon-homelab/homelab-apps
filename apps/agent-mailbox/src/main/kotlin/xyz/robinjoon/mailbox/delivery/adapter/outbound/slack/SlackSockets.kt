@@ -57,7 +57,7 @@ internal class SlackSockets(
                 .buildAsync(uri, listener)
                 .join()
             sockets[agent] = listener
-            if (running) executor.execute { recover(agent, listener, recovery) } else listener.abort()
+            if (running) executor.execute { recover(agent, listener, recovery, workspace.nowTs()) } else listener.abort()
         }.onFailure { failure ->
             log.warn("Slack 연결 재시도 agent={} error={}", agent, failure.javaClass.simpleName)
         }
@@ -67,12 +67,13 @@ internal class SlackSockets(
         agent: String,
         listener: SlackListener,
         recovery: SlackRecovery,
+        until: String,
     ) {
         if (!running || listener !== sockets[agent]) return
-        runCatching { recovery.recover() }.onFailure { failure ->
+        runCatching { recovery.recover(until) }.onFailure { failure ->
             log.warn("Slack 이력 복구 재시도 agent={} error={}", agent, failure.javaClass.simpleName)
             val wait = (failure as? SlackFailure)?.waitSeconds ?: 60
-            if (running) executor.schedule({ recover(agent, listener, recovery) }, wait, TimeUnit.SECONDS)
+            if (running) executor.schedule({ recover(agent, listener, recovery, until) }, wait, TimeUnit.SECONDS)
         }
     }
 
