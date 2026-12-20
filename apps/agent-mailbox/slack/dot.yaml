@@ -3,7 +3,7 @@ display_information:
   description: 돗의 우편함에서 협업 채널의 직접 멘션을 받고 같은 스레드에 답합니다.
 features:
   bot_user:
-    display_name: 돗
+    display_name: dot
     always_online: false
 oauth_config:
   scopes:
