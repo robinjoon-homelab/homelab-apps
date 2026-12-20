@@ -78,7 +78,7 @@ class MailboxAuthTest {
 
     @Test
     fun onlyExactPublicReadsSkipAuthentication() {
-        for (path in listOf("/v1", "/v1/", "/v1/docs", "/v1/docs/index.html", "/actuator/health")) {
+        for (path in listOf("/v1/docs/index.html", "/actuator/health")) {
             mvc.perform(get(path)).andExpect(content().string("anonymous"))
             mvc.perform(post(path)).andExpect(status().isUnauthorized)
         }
@@ -89,11 +89,28 @@ class MailboxAuthTest {
     }
 
     @Test
+    fun retiredDocumentsAlwaysReturnJsonNotFound() {
+        for (path in listOf("/v1", "/v1/", "/v1/docs", "/docs/index.html")) {
+            val authenticated = get(path).header("Authorization", "Bearer $dot")
+            val invalid = get(path).header("Authorization", "invalid")
+            for (read in listOf(get(path), authenticated, invalid)) {
+                mvc
+                    .perform(read)
+                    .andExpect(status().isNotFound)
+                    .andExpect(content().contentTypeCompatibleWith("application/json"))
+                    .andExpect(content().string("""{"error":"not_found"}"""))
+                    .andExpect(header().doesNotExist("Location"))
+                    .andExpect(header().doesNotExist("WWW-Authenticate"))
+            }
+        }
+    }
+
+    @Test
     fun registrationPrecedesRequestBodyFiltersAndRejectsOtherDispatches() {
         val registration = MailboxAuthConfig().mailboxAuth(credentials())
         assertEquals(Int.MIN_VALUE + 1, registration.order)
         for (dispatch in DispatcherType.entries.filter { it != DispatcherType.REQUEST }) {
-            val forwarded = get("/v1/docs").with { it.apply { dispatcherType = dispatch } }
+            val forwarded = get("/v1/docs/index.html").with { it.apply { dispatcherType = dispatch } }
             mvc.perform(forwarded).andExpect(status().isForbidden)
         }
         val nested = get("/nested/v1/relay/pending").contextPath("/nested").header("Authorization", "Bearer $dot")
