@@ -1,5 +1,7 @@
 import type {
   Approval,
+  AgentAccount,
+  Permissions,
   Connection,
   GrantError,
   IssuedToken,
@@ -10,13 +12,14 @@ import { validateApproval, validateScriptToken } from '../../domain/connection/c
 import type { Clock } from '../shared/ports/Clock';
 import type { Result } from '../shared/result';
 import { failure, ok } from '../shared/result';
-import type { ConnectionGateway, ConnectionPatch, OAuthRequestGateway } from './ports/ConnectionGateway';
+import type { ConnectionGateway, OAuthRequestGateway } from './ports/ConnectionGateway';
 
 export interface ConnectionUseCases {
   /** Active connections first (not revoked), each group by most recent use. */
   list(): Promise<Connection[]>;
   issueScriptToken(request: ScriptTokenRequest): Promise<Result<IssuedToken, GrantError[]>>;
-  update(connectionId: string, patch: ConnectionPatch): Promise<Connection>;
+  accounts(): Promise<AgentAccount[]>;
+  update(id: string, grant: Permissions): Promise<void>;
   revoke(connectionId: string): Promise<void>;
   getRequest(requestId: string): Promise<OAuthRequest>;
   approve(requestId: string, approval: Approval): Promise<Result<string, GrantError[]>>;
@@ -48,7 +51,8 @@ export function createConnectionUseCases(
       if (errors.length > 0) return failure(errors);
       return ok(await connections.issueScriptToken(normalized));
     },
-    update: (connectionId, patch) => connections.update(connectionId, patch),
+    accounts: () => connections.accounts(),
+    update: (id, grant) => connections.update(id, grant),
     revoke: (connectionId) => connections.revoke(connectionId),
     getRequest: (requestId) => requests.get(requestId),
     async approve(requestId, approval) {

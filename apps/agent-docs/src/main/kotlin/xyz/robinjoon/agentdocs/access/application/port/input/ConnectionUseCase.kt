@@ -1,13 +1,14 @@
 package xyz.robinjoon.agentdocs.access.application.port.input
 
-import xyz.robinjoon.agentdocs.access.application.model.GrantChange
 import xyz.robinjoon.agentdocs.access.application.model.IssuedToken
 import xyz.robinjoon.agentdocs.access.application.model.ScriptTokenRequest
+import xyz.robinjoon.agentdocs.access.domain.account.AccountGrant
+import xyz.robinjoon.agentdocs.access.domain.account.AgentAccount
 import xyz.robinjoon.agentdocs.access.domain.connection.Connection
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionId
 import xyz.robinjoon.agentdocs.application.model.Caller
+import java.util.UUID
 
-// Owner only; anyone else fails with OwnerOnlyException.
 interface ConnectionUseCase {
     // Newest first, revoked ones included.
     fun list(caller: Caller): List<Connection>
@@ -17,12 +18,13 @@ interface ConnectionUseCase {
         request: ScriptTokenRequest,
     ): IssuedToken
 
-    // Takes effect from the connection's next request.
-    fun regrant(
+    fun accounts(caller: Caller): List<AgentAccount>
+
+    fun change(
         caller: Caller,
-        id: ConnectionId,
-        change: GrantChange,
-    ): Connection
+        id: UUID,
+        grant: AccountGrant,
+    )
 
     fun revoke(
         caller: Caller,

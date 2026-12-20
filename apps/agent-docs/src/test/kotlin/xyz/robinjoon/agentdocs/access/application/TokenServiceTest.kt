@@ -13,19 +13,23 @@ import xyz.robinjoon.agentdocs.access.application.AccessFixtures.now
 import xyz.robinjoon.agentdocs.access.application.AccessFixtures.ownerId
 import xyz.robinjoon.agentdocs.access.application.AccessFixtures.settings
 import xyz.robinjoon.agentdocs.access.application.AccessFixtures.space
-import xyz.robinjoon.agentdocs.access.application.model.AccessSettings
 import xyz.robinjoon.agentdocs.access.application.model.CodeGrant
 import xyz.robinjoon.agentdocs.access.application.model.OAuthException
 import xyz.robinjoon.agentdocs.access.application.model.RefreshGrant
+import xyz.robinjoon.agentdocs.access.application.port.output.AgentAccountRepository
 import xyz.robinjoon.agentdocs.access.application.port.output.AuthorizationRequestRepository
 import xyz.robinjoon.agentdocs.access.application.port.output.ConnectionRepository
 import xyz.robinjoon.agentdocs.access.application.port.output.OAuthClientRepository
 import xyz.robinjoon.agentdocs.access.application.port.output.SecretSource
+import xyz.robinjoon.agentdocs.access.application.port.output.SpaceMembershipRepository
 import xyz.robinjoon.agentdocs.access.application.port.output.UserRepository
 import xyz.robinjoon.agentdocs.access.application.service.AccessJournal
+import xyz.robinjoon.agentdocs.access.application.service.AgentAccess
 import xyz.robinjoon.agentdocs.access.application.service.TokenPolicy
 import xyz.robinjoon.agentdocs.access.application.service.TokenService
 import xyz.robinjoon.agentdocs.access.domain.TokenHash
+import xyz.robinjoon.agentdocs.access.domain.account.AccountGrant
+import xyz.robinjoon.agentdocs.access.domain.account.AgentAccount
 import xyz.robinjoon.agentdocs.access.domain.authorization.Approval
 import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationAsk
 import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationDecision
@@ -33,7 +37,7 @@ import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationRequest
 import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationRequestId
 import xyz.robinjoon.agentdocs.access.domain.authorization.PkceChallenge
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionScope
-import xyz.robinjoon.agentdocs.access.domain.connection.Grant
+import xyz.robinjoon.agentdocs.access.domain.user.Allowlist
 import xyz.robinjoon.agentdocs.access.domain.user.GitHubAccount
 import xyz.robinjoon.agentdocs.access.domain.user.User
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
@@ -46,6 +50,8 @@ class TokenServiceTest {
     private val connections = mockk<ConnectionRepository>()
     private val clients = mockk<OAuthClientRepository>()
     private val secrets = mockk<SecretSource>()
+    private val accounts = mockk<AgentAccountRepository>()
+    private val memberships = mockk<SpaceMembershipRepository>()
     private val users = mockk<UserRepository>()
     private val service =
         TokenService(
@@ -54,10 +60,22 @@ class TokenServiceTest {
             clients,
             secrets,
             AccessJournal(mockk(relaxUnitFun = true), clock),
-            TokenPolicy(users, settings),
+            TokenPolicy(AgentAccess(accounts, users, memberships, Allowlist(settings.owner, settings.members)), settings),
         )
 
     init {
+        every { accounts.find(UserId(ownerId), CLAUDE_CODE) } returns
+            AgentAccount(
+                UUID.randomUUID(),
+                UserId(ownerId),
+                "Claude",
+                setOf(CLAUDE_CODE),
+                AccountGrant(
+                    mapOf(space to ConnectionScope.COMMENT),
+                    false,
+                ),
+            )
+        every { memberships.findActiveByMember(any()) } returns emptyList()
         every { users.findById(UserId(ownerId)) } returns
             User.restore(UserId(ownerId), GitHubAccount(42, "robinjoon"), UserProfile(null, null), now)
     }
@@ -66,7 +84,7 @@ class TokenServiceTest {
     private val redirect = "http://localhost:50111/callback"
 
     @Test
-    fun `a code becomes a connection with the approved grant, an hour-long access token, and a refresh token`() {
+    fun `a code issues tokens with the current account scope and an hour of access`() {
         val approved = approvedRequest()
         every { requests.findByCodeForUpdate(TokenHash.of("adt_c_code")) } returns approved
         every { requests.update(any()) } answers { firstArg() }
@@ -103,6 +121,7 @@ class TokenServiceTest {
 
         val tokens = service.refresh(RefreshGrant(CLAUDE_CODE, "adt_r_old", emptyList()))
 
+        assertThat(tokens.scope).isEqualTo("comment")
         assertThat(tokens.accessToken).isEqualTo("adt_a_new-access")
         assertThat(tokens.refreshToken).isEqualTo("adt_r_new-refresh")
         assertThatThrownBy { service.refresh(RefreshGrant(CLAUDE_CODE, "adt_r_unknown", emptyList())) }
@@ -110,24 +129,26 @@ class TokenServiceTest {
     }
 
     @Test
-    fun `removed or demoted delegators cannot refresh or exchange an already approved code`() {
+    fun `removed delegators cannot refresh or exchange an already approved code`() {
         every { connections.findByRefreshHashForUpdate(TokenHash.of("adt_r_old")) } returns connection("adt_a_old", "adt_r_old")
         every { requests.findByCodeForUpdate(TokenHash.of("adt_c_code")) } returns approvedRequest()
-        for (members in listOf(emptySet(), setOf("robinjoon"))) {
-            val changed =
-                TokenService(
-                    requests,
-                    connections,
-                    clients,
-                    secrets,
-                    AccessJournal(mockk(), clock),
-                    TokenPolicy(users, AccessSettings("new-owner", members, settings.issuer)),
-                )
-            assertThatThrownBy { changed.refresh(RefreshGrant(CLAUDE_CODE, "adt_r_old", emptyList())) }
-                .isInstanceOfSatisfying(OAuthException::class.java) { assertThat(it.error).isEqualTo("invalid_grant") }
-            assertThatThrownBy { changed.exchange(CodeGrant(CLAUDE_CODE, "adt_c_code", verifier, redirect, emptyList())) }
-                .isInstanceOfSatisfying(OAuthException::class.java) { assertThat(it.error).isEqualTo("invalid_grant") }
-        }
+        every { requests.update(any()) } answers { firstArg() }
+        every { clients.find(CLAUDE_CODE) } returns claudeCode
+        every { secrets.next() } returnsMany listOf("access", "refresh")
+        every { connections.add(any()) } answers { firstArg() }
+        val changed =
+            TokenService(
+                requests,
+                connections,
+                clients,
+                secrets,
+                AccessJournal(mockk(), clock),
+                TokenPolicy(AgentAccess(accounts, users, memberships, Allowlist("new-owner", emptySet())), settings),
+            )
+        assertThatThrownBy { changed.refresh(RefreshGrant(CLAUDE_CODE, "adt_r_old", emptyList())) }
+            .isInstanceOfSatisfying(OAuthException::class.java) { assertThat(it.error).isEqualTo("invalid_grant") }
+        assertThatThrownBy { changed.exchange(CodeGrant(CLAUDE_CODE, "adt_c_code", verifier, redirect, emptyList())) }
+            .isInstanceOfSatisfying(OAuthException::class.java) { assertThat(it.error).isEqualTo("invalid_grant") }
     }
 
     private fun approvedRequest(): AuthorizationRequest {
@@ -141,7 +162,7 @@ class TokenServiceTest {
                 null,
             )
         val approval =
-            Approval(UserId(ownerId), Grant.of(setOf(space), ConnectionScope.COMMENT), Duration.ofDays(90), TokenHash.of("adt_c_code"))
+            Approval(UserId(ownerId), Duration.ofDays(90), TokenHash.of("adt_c_code"))
         return AuthorizationRequest.restore(
             AuthorizationRequestId(UUID.randomUUID()),
             ask,

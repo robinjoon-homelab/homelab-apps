@@ -15,9 +15,7 @@ import xyz.robinjoon.agentdocs.access.application.model.AuthorizeRequest
 import xyz.robinjoon.agentdocs.access.application.model.PkceParameters
 import xyz.robinjoon.agentdocs.access.application.model.TargetParameters
 import xyz.robinjoon.agentdocs.access.application.port.input.AuthorizationUseCase
-import xyz.robinjoon.agentdocs.access.domain.InvalidAccessException
 import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationRequestId
-import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionScope
 import java.net.URI
 import java.security.Principal
 import java.time.Instant
@@ -87,8 +85,7 @@ class AuthorizationController(
         @RequestBody request: ApproveRequest,
         principal: Principal?,
     ): RedirectResponse {
-        val scope = ConnectionScope.of(request.scope) ?: throw InvalidAccessException("scope must be read, comment, or edit")
-        val approval = ApprovalRequest(request.spaceIds.toSet(), scope, request.expiresInDays, request.manageGlobalLibrary)
+        val approval = ApprovalRequest(request.accountId, request.permissions.grant(), request.expiresInDays)
         return RedirectResponse(authorization.approve(Callers.of(principal), AuthorizationRequestId(id), approval))
     }
 
@@ -118,10 +115,9 @@ data class ClientResponse(
 )
 
 data class ApproveRequest(
-    val spaceIds: List<UUID>,
-    val scope: String,
+    val accountId: UUID?,
+    val permissions: AccountRequest,
     val expiresInDays: Int,
-    val manageGlobalLibrary: Boolean = false,
 )
 
 data class RedirectResponse(

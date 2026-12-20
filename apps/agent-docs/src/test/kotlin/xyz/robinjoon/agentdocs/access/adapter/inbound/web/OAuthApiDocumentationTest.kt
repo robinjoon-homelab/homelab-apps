@@ -32,6 +32,7 @@ import xyz.robinjoon.agentdocs.access.application.model.TokenSet
 import xyz.robinjoon.agentdocs.access.application.port.input.AuthorizationUseCase
 import xyz.robinjoon.agentdocs.access.application.port.input.ClientRegistrationUseCase
 import xyz.robinjoon.agentdocs.access.application.port.input.TokenUseCase
+import xyz.robinjoon.agentdocs.access.domain.account.AccountGrant
 import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationAsk
 import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationDecision
 import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationRequest
@@ -147,7 +148,7 @@ class OAuthApiDocumentationTest : RestDocsWebTest() {
                         parameterWithName("state").optional().description("그대로 돌려준다"),
                         parameterWithName("code_challenge").description("PKCE S256 challenge"),
                         parameterWithName("code_challenge_method").description("S256"),
-                        parameterWithName("scope").optional().description("원하는 범위. 실제 범위는 소유자가 승인 화면에서 정한다"),
+                        parameterWithName("scope").optional().description("원하는 범위. 실제 권한은 에이전트 계정과 현재 사용자 권한으로 정한다"),
                         parameterWithName("resource").optional().description("이 서버의 MCP 엔드포인트 (RFC 8707)"),
                     ),
                     responseHeaders(headerWithName("Location").description("승인 화면")),
@@ -180,7 +181,7 @@ class OAuthApiDocumentationTest : RestDocsWebTest() {
             authorization.approve(
                 owner.principal,
                 requestId,
-                ApprovalRequest(setOf(space), ConnectionScope.EDIT, 90, manageGlobalLibrary = true),
+                ApprovalRequest(null, AccountGrant(mapOf(space to ConnectionScope.EDIT), true), 90),
             )
         } returns
             redirect
@@ -211,17 +212,20 @@ class OAuthApiDocumentationTest : RestDocsWebTest() {
                 post("/api/oauth/requests/{id}/approve", requestId.value)
                     .principal(owner)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"spaceIds":["$space"],"scope":"edit","expiresInDays":90,"manageGlobalLibrary":true}"""),
+                    .content("""{"permissions":{"spaces":{"$space":"edit"},"manageGlobalLibrary":true},"expiresInDays":90}"""),
             ).andExpect(status().isOk)
             .andExpect(jsonPath("$.redirectTo").value(redirect))
             .andDo(
                 documented(
                     "oauth-approve",
                     requestFields(
-                        fieldWithPath("spaceIds").description("허용할 스페이스. 나중에 만든 스페이스는 들어가지 않는다"),
-                        fieldWithPath("scope").description("read, comment, edit"),
+                        fieldWithPath("accountId").optional().type(JsonFieldType.STRING).description("기존 에이전트 ID. 새 계정이면 생략"),
+                        org.springframework.restdocs.payload.PayloadDocumentation
+                            .subsectionWithPath(
+                                "permissions.spaces",
+                            ).description("새 계정의 공간별 권한"),
                         fieldWithPath("expiresInDays").description("연결 유지 기간, 1~365일"),
-                        fieldWithPath("manageGlobalLibrary")
+                        fieldWithPath("permissions.manageGlobalLibrary")
                             .type(JsonFieldType.BOOLEAN)
                             .optional()
                             .description("소유자가 전역 라이브러리 관리를 위임할 때만 true"),
@@ -263,7 +267,7 @@ class OAuthApiDocumentationTest : RestDocsWebTest() {
                         fieldWithPath("token_type").description("Bearer"),
                         fieldWithPath("expires_in").description("초"),
                         fieldWithPath("refresh_token").description("한 번만 쓸 수 있는 리프레시 토큰. 쓸 때마다 새로 받는다"),
-                        fieldWithPath("scope").description("승인된 범위"),
+                        fieldWithPath("scope").description("공간별 유효 권한의 상한. 공간이 없으면 read"),
                     ),
                 ),
             )

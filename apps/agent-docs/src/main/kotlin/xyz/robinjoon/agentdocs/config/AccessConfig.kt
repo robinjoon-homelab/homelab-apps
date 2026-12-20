@@ -16,6 +16,8 @@ import xyz.robinjoon.agentdocs.access.application.port.input.SpaceMembershipUseC
 import xyz.robinjoon.agentdocs.access.application.port.input.TokenUseCase
 import xyz.robinjoon.agentdocs.access.application.port.input.WebSessionUseCase
 import xyz.robinjoon.agentdocs.access.application.service.AccessJournal
+import xyz.robinjoon.agentdocs.access.application.service.AgentAccess
+import xyz.robinjoon.agentdocs.access.application.service.AgentAccounts
 import xyz.robinjoon.agentdocs.access.application.service.AppLoginService
 import xyz.robinjoon.agentdocs.access.application.service.AuthorizationService
 import xyz.robinjoon.agentdocs.access.application.service.CallerService
@@ -101,6 +103,11 @@ class AccessConfig {
             clock,
         )
 
+    private fun agentAccess(
+        ports: AccessPorts,
+        settings: AccessSettings,
+    ) = AgentAccess(ports.accounts, ports.users, ports.memberships, Allowlist(settings.owner, settings.members))
+
     @Bean
     fun callerUseCase(
         ports: AccessPorts,
@@ -109,9 +116,8 @@ class AccessConfig {
     ): CallerUseCase =
         CallerService(
             ports.connections,
-            ports.users,
+            agentAccess(ports, settings),
             clock,
-            Allowlist(settings.owner, settings.members),
             settings.issuer.trimEnd('/') + "/oauth/clients/adocs",
         )
 
@@ -119,7 +125,7 @@ class AccessConfig {
     fun connectionUseCase(
         ports: AccessPorts,
         journal: AccessJournal,
-    ): ConnectionUseCase = ConnectionService(ports.connections, ports.secrets, journal)
+    ): ConnectionUseCase = ConnectionService(ports.connections, ports.secrets, journal, AgentAccounts(ports.accounts))
 
     @Bean
     fun authorizationUseCase(
@@ -127,7 +133,8 @@ class AccessConfig {
         directory: ClientDirectory,
         journal: AccessJournal,
         settings: AccessSettings,
-    ): AuthorizationUseCase = AuthorizationService(ports.requests, ports.clients, directory, ports.secrets, journal, settings)
+    ): AuthorizationUseCase =
+        AuthorizationService(ports.requests, directory, ports.secrets, journal, AgentAccounts(ports.accounts), settings)
 
     @Bean
     fun tokenUseCase(
@@ -135,7 +142,14 @@ class AccessConfig {
         journal: AccessJournal,
         settings: AccessSettings,
     ): TokenUseCase =
-        TokenService(ports.requests, ports.connections, ports.clients, ports.secrets, journal, TokenPolicy(ports.users, settings))
+        TokenService(
+            ports.requests,
+            ports.connections,
+            ports.clients,
+            ports.secrets,
+            journal,
+            TokenPolicy(agentAccess(ports, settings), settings),
+        )
 
     @Bean
     fun clientRegistrationUseCase(directory: ClientDirectory): ClientRegistrationUseCase = ClientRegistrationService(directory)

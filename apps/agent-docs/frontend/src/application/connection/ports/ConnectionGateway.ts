@@ -1,22 +1,18 @@
 import type {
   Approval,
+  AgentAccount,
+  Permissions,
   Connection,
-  ConnectionScope,
   IssuedToken,
   OAuthRequest,
   ScriptTokenRequest,
 } from '../../../domain/connection/connection';
 
-export type ConnectionPatch = {
-  readonly spaceIds?: readonly string[];
-  readonly scope?: ConnectionScope;
-  readonly manageGlobalLibrary?: boolean;
-};
-
 export interface ConnectionGateway {
   list(): Promise<Connection[]>;
   issueScriptToken(request: ScriptTokenRequest): Promise<IssuedToken>;
-  update(connectionId: string, patch: ConnectionPatch): Promise<Connection>;
+  accounts(): Promise<AgentAccount[]>;
+  update(id: string, grant: Permissions): Promise<void>;
   revoke(connectionId: string): Promise<void>;
 }
 

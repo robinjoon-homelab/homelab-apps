@@ -21,8 +21,7 @@ describe('connection gateways', () => {
             name: 'ci',
             clientId: null,
             clientHost: null,
-            spaceIds: ['s1'],
-            scope: 'comment',
+
             createdAt: '2026-10-18T00:00:00Z',
             lastUsedAt: null,
             expiresAt: '2027-01-16T00:00:00Z',
@@ -32,9 +31,13 @@ describe('connection gateways', () => {
         },
         201,
       ),
-    ).issueScriptToken({ name: 'ci', spaceIds: ['s1'], scope: 'comment', expiresInDays: 90 });
+    ).issueScriptToken({
+      name: 'ci',
+      permissions: { spaces: { s1: 'comment' }, manageGlobalLibrary: false },
+      expiresInDays: 90,
+    });
     expect(issued.token).toBe('adt_secret');
-    expect(issued.connection).toMatchObject({ kind: 'script', scope: 'comment', spaceIds: ['s1'] });
+    expect(issued.connection).toMatchObject({ kind: 'script' });
   });
 
   it('maps an OAuth request and the approval redirect', async () => {

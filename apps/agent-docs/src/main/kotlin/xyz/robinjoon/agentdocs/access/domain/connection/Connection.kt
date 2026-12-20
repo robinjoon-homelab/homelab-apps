@@ -5,15 +5,12 @@ import xyz.robinjoon.agentdocs.domain.AggregateRoot
 import java.time.Duration
 import java.time.Instant
 
-// One client's standing permission to act for a person in some spaces, until it expires or is revoked. A revoked or
-// narrowed connection applies from its next request, because every request is checked against the stored state.
-// No access token outlives its connection.
+// 연결은 인증과 수명만 관리하고 권한은 요청마다 에이전트 계정에서 읽는다.
 @AggregateRoot
 @ConsistentCopyVisibility
 data class Connection private constructor(
     val id: ConnectionId,
     val owner: ConnectionOwner,
-    val grant: Grant,
     val state: ConnectionState,
 ) {
     init {
@@ -31,8 +28,6 @@ data class Connection private constructor(
     fun acceptsAccessAt(at: Instant): Boolean = isActiveAt(at) && at < credentials.accessExpiresAt
 
     fun revoke(at: Instant): Connection? = if (term.revokedAt != null) null else copy(state = state.copy(term = term.copy(revokedAt = at)))
-
-    fun regrant(grant: Grant): Connection = copy(grant = grant)
 
     // A refresh never extends the connection: the new access token still ends with it.
     fun rotate(
@@ -58,16 +53,14 @@ data class Connection private constructor(
         fun issue(
             id: ConnectionId,
             owner: ConnectionOwner,
-            grant: Grant,
             state: ConnectionState,
-        ): Connection = Connection(id, owner, grant, state.copy(credentials = bounded(state.credentials, state.term)))
+        ): Connection = Connection(id, owner, state.copy(credentials = bounded(state.credentials, state.term)))
 
         fun restore(
             id: ConnectionId,
             owner: ConnectionOwner,
-            grant: Grant,
             state: ConnectionState,
-        ): Connection = Connection(id, owner, grant, state)
+        ): Connection = Connection(id, owner, state)
 
         private fun bounded(
             credentials: Credentials,

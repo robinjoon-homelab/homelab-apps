@@ -9,11 +9,9 @@ import xyz.robinjoon.agentdocs.access.domain.connection.Connection
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionId
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionKind
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionOwner
-import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionScope
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionState
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionTerm
 import xyz.robinjoon.agentdocs.access.domain.connection.Credentials
-import xyz.robinjoon.agentdocs.access.domain.connection.Grant
 import xyz.robinjoon.agentdocs.access.domain.user.GitHubAccount
 import xyz.robinjoon.agentdocs.access.domain.user.User
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
@@ -39,16 +37,16 @@ class ExposedConnectionRepositoryTest {
     fun closeDatabase() = database.close()
 
     @Test
-    fun `a connection round trips with its spaces and is found by either token hash`() {
+    fun `both hashes identify the connection and revocation preserves its credentials`() {
         database.inTransaction { insertUser(user) }
         val connection = connection()
         database.inTransaction { connections.add(connection) }
 
         assertThat(database.inTransaction { connections.findByAccessHash(TokenHash.of("access")) }).isEqualTo(connection)
         assertThat(database.inTransaction { connections.findByRefreshHashForUpdate(TokenHash.of("refresh")) }?.id).isEqualTo(connection.id)
-        val narrowed = database.inTransaction { connections.update(connection.regrant(Grant.of(emptySet(), ConnectionScope.READ))) }
-        assertThat(narrowed.grant.spaces).isEmpty()
-        assertThat(database.inTransaction { connections.findByUser(user.id) }).containsExactly(narrowed)
+        val revoked = requireNotNull(connection.revoke(at.plusSeconds(10)))
+        assertThat(database.inTransaction { connections.update(revoked) }).isEqualTo(revoked)
+        assertThat(database.inTransaction { connections.findByUser(user.id) }).containsExactly(revoked)
     }
 
     private fun connection(): Connection {
@@ -63,7 +61,6 @@ class ExposedConnectionRepositoryTest {
         return Connection.issue(
             ConnectionId(UUID.randomUUID()),
             owner,
-            Grant.of(setOf(UUID.randomUUID(), UUID.randomUUID()), ConnectionScope.COMMENT),
             ConnectionState(term, credentials),
         )
     }

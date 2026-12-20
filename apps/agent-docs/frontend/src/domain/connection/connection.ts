@@ -9,10 +9,6 @@ export type Connection = {
   readonly name: string;
   readonly clientId: string | null;
   readonly clientHost: string | null;
-  /** Spaces this connection may use. Names come from the space list; the server sends ids only. */
-  readonly spaceIds: readonly string[];
-  readonly scope: ConnectionScope;
-  readonly manageGlobalLibrary?: boolean;
   readonly createdAt: string;
   readonly lastUsedAt: string | null;
   readonly expiresAt: string;
@@ -21,13 +17,26 @@ export type Connection = {
 
 export type IssuedToken = { readonly connection: Connection; readonly token: string };
 
+export type Permissions = {
+  readonly spaces: Readonly<Record<string, ConnectionScope>>;
+  readonly manageGlobalLibrary: boolean;
+};
+export type AgentAccount = Permissions & {
+  readonly id: string;
+  readonly name: string;
+  readonly clients: readonly string[];
+};
+export const EMPTY_GRANT: Permissions = { spaces: {}, manageGlobalLibrary: false };
 export type ScriptTokenRequest = {
   readonly name: string;
-  readonly spaceIds: readonly string[];
-  readonly scope: ConnectionScope;
-  readonly manageGlobalLibrary?: boolean;
+  readonly permissions: Permissions;
   readonly expiresInDays: number;
 };
+export function accountFor(accounts: readonly AgentAccount[], connection: Connection) {
+  return accounts.find((account) =>
+    account.clients.includes(connection.clientId ?? 'script:' + connection.id),
+  );
+}
 
 export type OAuthClientKind = 'metadata_document' | 'registered';
 
@@ -52,9 +61,8 @@ export function requestingClientLabel(request: OAuthRequest): string {
 }
 
 export type Approval = {
-  readonly spaceIds: readonly string[];
-  readonly scope: ConnectionScope;
-  readonly manageGlobalLibrary?: boolean;
+  readonly accountId?: string;
+  readonly permissions: Permissions;
   readonly expiresInDays: number;
 };
 
@@ -93,7 +101,7 @@ export const GRANT_ERROR_TEXT: Record<GrantError, string> = {
 
 export function validateApproval(approval: Approval): GrantError[] {
   const errors: GrantError[] = [];
-  if (approval.spaceIds.length === 0) errors.push('no_spaces');
+  if (!approval.accountId && Object.keys(approval.permissions.spaces).length === 0) errors.push('no_spaces');
   if (
     !Number.isInteger(approval.expiresInDays) ||
     approval.expiresInDays < 1 ||
@@ -113,15 +121,11 @@ export const UNKNOWN_SPACE_NAME = '삭제되었거나 볼 수 없는 스페이�
 
 /** Names of the spaces a connection may use, in grant order, joined from the space list. */
 export function grantedSpaceNames(
-  connection: Connection,
+  connection: Permissions,
   spaces: readonly { readonly id: string; readonly name: string }[],
 ): string[] {
   const names = new Map(spaces.map((space) => [space.id, space.name]));
-  return connection.spaceIds.map((id) => names.get(id) ?? UNKNOWN_SPACE_NAME);
-}
-
-export function allowsSpace(connection: Connection, spaceId: string): boolean {
-  return connection.spaceIds.includes(spaceId);
+  return Object.keys(connection.spaces).map((id) => names.get(id) ?? UNKNOWN_SPACE_NAME);
 }
 
 export type McpSetup = { readonly add: readonly string[]; readonly login: readonly string[] };

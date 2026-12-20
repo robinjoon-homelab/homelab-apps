@@ -10,10 +10,11 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
-import xyz.robinjoon.agentdocs.access.application.model.GrantChange
 import xyz.robinjoon.agentdocs.access.application.model.ScriptTokenRequest
 import xyz.robinjoon.agentdocs.access.application.port.input.ConnectionUseCase
 import xyz.robinjoon.agentdocs.access.domain.InvalidAccessException
+import xyz.robinjoon.agentdocs.access.domain.account.AccountGrant
+import xyz.robinjoon.agentdocs.access.domain.account.AgentAccount
 import xyz.robinjoon.agentdocs.access.domain.connection.Connection
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionId
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionScope
@@ -41,25 +42,23 @@ class ConnectionController(
                 Callers.of(principal),
                 ScriptTokenRequest(
                     request.name,
-                    request.spaceIds.toSet(),
-                    scopeOf(request.scope),
+                    request.permissions.grant(),
                     request.expiresInDays,
-                    request.manageGlobalLibrary,
                 ),
             )
         val body = IssuedTokenResponse(ConnectionResponse.from(issued.connection), issued.token)
         return ResponseEntity.created(URI.create("/api/connections/${issued.connection.id}")).body(body)
     }
 
-    @PatchMapping("/{id}")
-    fun regrant(
+    @GetMapping("/accounts")
+    fun accounts(principal: Principal?): List<AccountResponse> = connections.accounts(Callers.of(principal)).map(::AccountResponse)
+
+    @PatchMapping("/accounts/{id}")
+    fun change(
         @PathVariable id: UUID,
-        @RequestBody request: RegrantRequest,
+        @RequestBody request: AccountRequest,
         principal: Principal?,
-    ): ConnectionResponse {
-        val change = GrantChange(request.spaceIds?.toSet(), request.scope?.let(::scopeOf), request.manageGlobalLibrary)
-        return ConnectionResponse.from(connections.regrant(Callers.of(principal), ConnectionId(id), change))
-    }
+    ) = connections.change(Callers.of(principal), id, request.grant())
 
     @DeleteMapping("/{id}")
     fun revoke(
@@ -69,24 +68,34 @@ class ConnectionController(
         connections.revoke(Callers.of(principal), ConnectionId(id))
         return ResponseEntity.status(HttpStatus.NO_CONTENT).build()
     }
-
-    private fun scopeOf(value: String): ConnectionScope =
-        ConnectionScope.of(value) ?: throw InvalidAccessException("scope must be read, comment, or edit")
 }
 
 data class IssueTokenRequest(
     val name: String,
-    val spaceIds: List<UUID>,
-    val scope: String,
+    val permissions: AccountRequest,
     val expiresInDays: Int,
-    val manageGlobalLibrary: Boolean = false,
 )
 
-data class RegrantRequest(
-    val spaceIds: List<UUID>?,
-    val scope: String?,
-    val manageGlobalLibrary: Boolean? = null,
-)
+data class AccountRequest(
+    val spaces: Map<UUID, String>,
+    val manageGlobalLibrary: Boolean,
+) {
+    fun grant(): AccountGrant =
+        AccountGrant(
+            spaces.mapValues { ConnectionScope.of(it.value) ?: throw InvalidAccessException("invalid scope") },
+            manageGlobalLibrary,
+        )
+}
+
+class AccountResponse(
+    account: AgentAccount,
+) {
+    val id = account.id
+    val name = account.name
+    val clients = account.clients
+    val spaces = account.grant.spaces.mapValues { it.value.wire }
+    val manageGlobalLibrary = account.grant.manageGlobalLibrary
+}
 
 data class IssuedTokenResponse(
     val connection: ConnectionResponse,
@@ -104,9 +113,6 @@ class ConnectionResponse private constructor(
     val name: String = connection.owner.client.name
     val clientId: String? = connection.owner.client.clientId
     val clientHost: String? = connection.owner.client.host
-    val spaceIds: List<UUID> = connection.grant.spaces.toList()
-    val scope: String = connection.grant.scope.wire
-    val manageGlobalLibrary: Boolean = connection.grant.manageGlobalLibrary
     val createdAt: Instant = connection.term.createdAt
     val lastUsedAt: Instant? = connection.term.lastUsedAt
     val expiresAt: Instant = connection.term.expiresAt

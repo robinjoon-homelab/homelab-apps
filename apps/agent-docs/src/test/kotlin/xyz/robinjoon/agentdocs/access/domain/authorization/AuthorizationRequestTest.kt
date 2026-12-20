@@ -4,8 +4,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.access.domain.TokenHash
-import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionScope
-import xyz.robinjoon.agentdocs.access.domain.connection.Grant
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
 import java.time.Duration
 import java.time.Instant
@@ -28,7 +26,7 @@ class AuthorizationRequestTest {
         )
     private val code = TokenHash.of("adt_c_code")
     private val approval =
-        Approval(UserId(UUID.randomUUID()), Grant.of(setOf(UUID.randomUUID()), ConnectionScope.EDIT), Duration.ofDays(90), code)
+        Approval(UserId(UUID.randomUUID()), Duration.ofDays(90), code)
     private val approved =
         AuthorizationRequest
             .start(
