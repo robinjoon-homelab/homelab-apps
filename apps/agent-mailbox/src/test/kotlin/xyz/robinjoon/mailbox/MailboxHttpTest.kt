@@ -4,16 +4,17 @@ import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.restdocs.test.autoconfigure.AutoConfigureRestDocs
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
-import org.springframework.core.io.ClassPathResource
 import org.springframework.http.MediaType
 import org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.document
 import org.springframework.restdocs.operation.preprocess.Preprocessors.modifyHeaders
+import org.springframework.restdocs.operation.preprocess.Preprocessors.modifyUris
 import org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessRequest
 import org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessResponse
 import org.springframework.restdocs.operation.preprocess.Preprocessors.replacePattern
@@ -27,6 +28,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
 import tools.jackson.databind.ObjectMapper
 import xyz.robinjoon.mailbox.delivery.application.model.Outcome
 import xyz.robinjoon.mailbox.delivery.application.port.input.DispatchUseCase
@@ -46,6 +48,7 @@ class MailboxHttpTest
     @Autowired
     constructor(
         private val mvc: MockMvc,
+        @Qualifier("requestMappingHandlerMapping") private val routes: RequestMappingHandlerMapping,
         private val mapper: ObjectMapper,
         private val queue: DispatchUseCase,
     ) {
@@ -109,10 +112,17 @@ class MailboxHttpTest
         private fun example(
             name: String,
             agent: String,
-        ) = document(
+        ) = documentedExample(
             name,
-            preprocessRequest(modifyHeaders().set("Authorization", "Bearer EXAMPLE_${agent}_KEY"), maskClaim()),
-            preprocessResponse(maskClaim()),
+            document(
+                name,
+                preprocessRequest(
+                    modifyUris().scheme("https").host("agent-mailbox.homelab.robinjoon.xyz").removePort(),
+                    modifyHeaders().set("Authorization", "Bearer EXAMPLE_${agent}_KEY"),
+                    maskClaim(),
+                ),
+                preprocessResponse(maskClaim()),
+            ),
         )
 
         private fun maskClaim() = replacePattern(Pattern.compile("""(?<="claim_token":")[a-f0-9-]{36}"""), "EXAMPLE_CLAIM_TOKEN")
@@ -132,24 +142,43 @@ class MailboxHttpTest
         )
 
         @Test
-        fun anonymousGuide() {
-            val guide = ClassPathResource("agent-guide.txt").getContentAsString(Charsets.UTF_8)
-            for (path in listOf("/v1/docs", "/v1", "/v1/")) {
-                mvc
-                    .perform(get(path))
-                    .andExpect(status().isOk)
-                    .andExpect(content().contentType("text/plain;charset=UTF-8"))
-                    .andExpect(content().string(guide))
+        fun documentationCoversEveryEndpoint() {
+            verifyDocumentation(routes)
+        }
+
+        @Test
+        fun noOtherDocumentationRoutes() {
+            for (path in listOf("/v1", "/v1/", "/v1/docs", "/docs/index.html")) {
+                mvc.perform(get(path)).andExpect(status().isNotFound)
+                mvc.perform(get(path).header("Authorization", auth("DOT"))).andExpect(status().isNotFound)
             }
         }
 
         @Test
+        fun discovery() {
+            mvc
+                .perform(get("/actuator/health"))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.status").value("UP"))
+                .andDo(document("health"))
+            mvc
+                .perform(read("DOT", "agents"))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$[3]").value("mac/inbox"))
+                .andDo(example("agents", "DOT"))
+        }
+
+        @Test
         fun exchange() {
-            mvc.perform(get("/actuator/health")).andExpect(jsonPath("$.status").value("UP"))
-            mvc.perform(read("DOT", "agents")).andExpect(jsonPath("$[3]").value("mac/inbox"))
             val body = """{"channel":"planning","mention":"muse","text":"검토해 주세요."}"""
             val id = submit("DOT", "messages", body, "send")["id"].asString()
             queue.settle(requireNotNull(queue.take()), Outcome("SENT", "1800000000.000001", null))
+            mvc
+                .perform(read("DOT", "messages/$id/status"))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.publication").value("SENT"))
+                .andExpect(jsonPath("$.recipients[0].agent").value("muse"))
+                .andDo(example("status", "DOT"))
             mvc
                 .perform(read("MUSE", "inbox"))
                 .andExpect(jsonPath("$.items[0].id").value(id))
@@ -310,6 +339,59 @@ class MailboxHttpTest
                 .andExpect(status().isOk)
                 .andExpect(jsonPath("$.items[0].id").value(id))
             mvc.perform(get("/v1/messages/$id/thread").header("Authorization", auth("PICKLE"))).andExpect(status().isNotFound)
+        }
+
+        @Test
+        fun relayConversation() {
+            val ref = registerProject()
+            val outbox = """{"session_ref":"$ref","channel":"C2","text":"초안을 남깁니다."}"""
+            val reserved = submit("RELAY", "relay/outbox", outbox, "outbox")
+            assertEquals("RELAY", reserved["status"].asString())
+            val publication = """{"slack_channel":"C2","slack_ts":"1800000001.000001"}"""
+            val published = submit("RELAY", "relay/${reserved["id"].asString()}/published", publication, "published")
+            assertEquals("published", published["status"].asString())
+
+            val question = """{"channel":"C2","text":"검색 결과가 비었을 때의 동작을 확인해 주세요.","mention":"$ref"}"""
+            val id = submit("DOT", "messages", question, "project-request")["id"].asString()
+            queue.settle(requireNotNull(queue.take()), Outcome("SENT", "1800000002.000001", null))
+            val claim = submit("RELAY", "inbox/$id/claim", "", "relay-claim")
+            val receipt = """{"claim_token":"${claim["claim_token"].asString()}","receipt":"msg_example"}"""
+            val waiting = submit("RELAY", "relay/$id/delivered", receipt, "delivered")
+            assertEquals("waiting", waiting["status"].asString())
+            mvc
+                .perform(read("RELAY", "relay/pending"))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.items[0].id").value(id))
+                .andExpect(jsonPath("$.items[0].session_ref").value(ref))
+                .andDo(example("pending", "RELAY"))
+            val answer = """{"session_ref":"$ref","text":"검색 결과가 없으면 빈 목록을 표시합니다."}"""
+            val result = submit("RELAY", "relay/$id/finalize", answer, "finalize")
+            assertEquals("1800000002.000001", result["slack_thread_ts"].asString())
+            val proof = """{"slack_channel":"C2","slack_ts":"1800000002.000002"}"""
+            submit("RELAY", "relay/${result["id"].asString()}/published", proof, "published-answer")
+            mvc.perform(read("DOT", "inbox")).andExpect(jsonPath("$.items[0].reply_to").value(id))
+        }
+
+        private fun registerProject(): String {
+            val registration =
+                """
+                {"sessions":[{"ref":"orca-12345678-1234-4123-8123-123456789abc",
+                "title":"블로그 · 검색","channels":["*"],"bindings":{"*":"T1:U0"}}]}
+                """.trimIndent()
+            val registered = submit("RELAY", "relay/sessions", registration, "sessions")
+            assertEquals("registered", registered["status"].asString())
+            val response =
+                mvc
+                    .perform(read("DOT", "channels"))
+                    .andExpect(status().isOk)
+                    .andExpect(jsonPath("$[1].id").value("C2"))
+                    .andDo(example("project-channels", "DOT"))
+                    .andReturn()
+                    .response.contentAsByteArray
+            val room = mapper.readTree(response)[1]
+            val ref = room["mention_candidates"][1].asString()
+            assertEquals("블로그 · 검색", room["session_titles"][ref].asString())
+            return ref
         }
 
         @Test

@@ -39,9 +39,6 @@ data class Answer(
 class MailboxController(
     private val mailbox: MailboxUseCase,
 ) {
-    @GetMapping("", "/", "/docs", produces = ["text/plain;charset=UTF-8"])
-    fun guide() = ClassPathResource("agent-guide.txt")
-
     @GetMapping("/docs/index.html", produces = ["text/html;charset=UTF-8"])
     fun htmlGuide() = ClassPathResource("static/docs/index.html")
 

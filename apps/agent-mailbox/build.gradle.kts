@@ -13,6 +13,6 @@ dependencies {
     testImplementation(libs.embedded.postgres)
 }
 
-tasks.named("asciidoctor") {
-    inputs.file("src/main/resources/agent-guide.txt")
+tasks.test {
+    inputs.file("src/docs/asciidoc/index.adoc")
 }
