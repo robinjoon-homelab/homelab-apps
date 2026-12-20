@@ -208,14 +208,59 @@ class RelayTests(unittest.TestCase):
             found = relay.locate(self.sid)
         self.assertEqual((found["title"], found["target"]), ("탭", "term_test"))
 
-    def test_private_recovery_skips_slack(self):
+    def private_request(self):
+        sessions = next(data["sessions"] for path, data in self.api.history if path.endswith("/sessions"))
+        private = next(entry for entry in sessions if entry["channels"] == ["dot-mac"])
+        self.assertEqual(private["title"], "비공개")
+        self.assertNotIn(private["ref"], self.out.getvalue())
         self.events.clear()
-        self.item.update(channel="dot-mac", session_ref=None, slack_channel=None, **{"from": "dot"})
+        self.item.update(channel="dot-mac", session_ref=private["ref"], **{"from": "dot"})
+        for field in list(self.item):
+            if field.startswith("slack_"):
+                del self.item[field]
         self.api.responses[self.claim][1]["channel"] = "dot-mac"
-        self.api.responses[f"/v1/inbox/{self.key}/ack"] = (200, {})
+        self.api.responses[f"/v1/relay/{self.key}/finalize"] = (
+            200, dict(id=self.post, channel="dot-mac", status="LOCAL", text="최종본")
+        )
+
+    def test_private_recovery_skips_slack(self):
+        self.private_request()
         self.r.run("recover", "")
         self.assertEqual(self.r.get(self.key)["state"], "waiting")
+        self.assertIn((self.confirm, dict(claim_token="secret", receipt=self.mailbox[0]["id"])), self.api.history)
+        ref = self.draft(self.key)
+        with patch.object(relay, "review") as review:
+            self.r.run("finalize", ref)
+            self.r.run("finalize", ref)
+        review.assert_called_once()
+        self.assertEqual(self.r.get(self.key)["state"], "done")
+        answers = [body for path, body in self.api.history if path.endswith("/finalize")]
+        self.assertEqual(answers, [dict(session_ref=self.item["session_ref"], text="최종본")])
         self.assertFalse(any(a[0] == "slack" for a, _ in self.events))
+        self.assertFalse(any(p.endswith("/ack") for p, _ in self.api.history))
+
+    def test_private_reassignment_before_first_read(self):
+        self.private_request()
+        self.sid = new()
+        self.cfg["grants"][0]["sid"] = self.sid
+        self.config.write_text(json.dumps(self.cfg))
+        other = relay.Relay(self.home)
+        self.addCleanup(other.db.close)
+        other.sync()
+        other.run("recover", "")
+        self.assertFalse(self.mailbox)
+        self.assertNotIn(self.claim, [p for p, _ in self.api.history])
+
+    def test_missing_private_ref_and_legacy_record_are_held(self):
+        self.private_request()
+        del self.item["session_ref"]
+        self.r.run("recover", "")
+        self.assertNotIn(self.claim, [p for p, _ in self.api.history])
+        grant = self.r.grant(self.sid, "dot-mac")
+        self.r.new(self.key, grant, state="claimed", item=self.item)
+        with self.assertRaises(relay.Hold):
+            self.r.resume(self.r.get(self.key))
+        self.assertFalse(self.mailbox)
 
     def test_paused_grant_and_mock_server(self):
         self.cfg["grants"][0]["paused"] = True
@@ -263,3 +308,48 @@ print(json.dumps({'ok': True, 'result': {'accepted': True}}))
             with patch.dict(os.environ, ORCA_CLI_COMMAND=str(fake), MAILBOX_RELAY_KEY="x" * 32):
                 result = relay.cli("slack", "post", "slack:T1:C1", "--text-file", "-", body="원문")
             self.assertTrue(result["accepted"])
+
+
+class CredentialsTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        home = Path(temp.name)
+        self.key = home / "relay.key"
+        self.key.write_text("z" * 32 + "\n")
+        self.key.chmod(0o600)
+        for mock in (patch.object(relay, "HOME", home), patch.dict(os.environ, clear=True)):
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def test_file_key_always_uses_live_https(self):
+        for url in ("http://127.0.0.1:8080/v1", "https://example.invalid/v1"):
+            with patch.dict(os.environ, MAILBOX_URL=url), patch("http.client.HTTPSConnection") as https, \
+                    patch("http.client.HTTPConnection") as http:
+                response = https.return_value.getresponse.return_value
+                response.status = 200
+                response.read.return_value = b'{}'
+                relay.api("relay/pending")
+                http.assert_not_called()
+                https.assert_called_once_with("agent-mailbox.homelab.robinjoon.xyz", None, timeout=15)
+                args = https.return_value.request.call_args.args
+                self.assertEqual(args[1], "/v1/relay/pending?agent=mac/inbox")
+                self.assertEqual(args[3]["Authorization"], "Bearer " + "z" * 32)
+
+    def test_env_key_precedes_file(self):
+        self.key.unlink()
+        with patch.dict(os.environ, MAILBOX_RELAY_KEY="e" * 32, MAILBOX_URL="http://127.0.0.1/v1"):
+            self.assertEqual(relay.credentials(), ("http://127.0.0.1/v1", "e" * 32))
+
+    def test_reject_wrong_permissions_owner_and_symlink(self):
+        for mode in (0o400, 0o640, 0o644, 0o700):
+            self.key.chmod(mode)
+            with self.assertRaises(relay.Hold):
+                relay.credentials()
+        self.key.chmod(0o600)
+        with patch("os.getuid", return_value=-1), self.assertRaises(relay.Hold):
+            relay.credentials()
+        target = self.key.rename(self.key.with_name("other"))
+        self.key.symlink_to(target)
+        with self.assertRaises(OSError):
+            relay.credentials()

@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import stat
 import subprocess
 import sys
 import time
@@ -17,6 +18,7 @@ from urllib.parse import urlsplit
 import uuid
 
 HOME = Path.home() / "Library/Application Support/agent-mailbox"
+LIVE_URL = "https://agent-mailbox.homelab.robinjoon.xyz/v1"
 CLI = "/Applications/Orca.app/Contents/Resources/bin/orca"
 TS = r"[0-9]{10}\.[0-9]{6}"
 AGENTS = {"dot", "muse", "pickle"}
@@ -68,11 +70,31 @@ def cli(*args, body="", record=None):
     return answer["result"]
 
 
+def endpoint():
+    if "MAILBOX_RELAY_KEY" not in os.environ:
+        return LIVE_URL
+    return os.getenv("MAILBOX_URL", LIVE_URL)
+
+
+def credentials():
+    if "MAILBOX_RELAY_KEY" in os.environ:
+        return endpoint(), os.environ["MAILBOX_RELAY_KEY"]
+    # 같은 파일 기술자로 권한을 검사하고 읽어 경로 교체를 차단한다.
+    fd = os.open(HOME / "relay.key", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid())
+        require(stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1)
+        token = stream.read().decode("ascii").rstrip("\r\n")
+        require(token.isprintable() and not any(c.isspace() for c in token))
+        return LIVE_URL, token
+
+
 def api(path, data=None, key=None):
-    url = urlsplit(os.environ["MAILBOX_URL"])
+    base, token = credentials()
+    url = urlsplit(base)
     local = url.scheme == "http" and url.hostname == "127.0.0.1"
     require((local or url.scheme == "https") and url.path.rstrip("/") == "/v1")
-    token = os.environ["MAILBOX_RELAY_KEY"]
     require(len(token) >= 32)
     connection = http.client.HTTPConnection if local else http.client.HTTPSConnection
     client = connection(url.hostname, url.port, timeout=15)
@@ -181,7 +203,7 @@ class Relay:
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.execute("CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, data TEXT NOT NULL)")
         self.scope = digest([self.config[k] for k in ("bot", "team", "orca", "users", "channels")]
-                            + [os.getenv("MAILBOX_URL")])
+                            + [endpoint()])
 
     def get(self, key):
         row = self.db.execute("SELECT data FROM records WHERE id=?", (key,)).fetchone()
@@ -224,8 +246,11 @@ class Relay:
             require(sum(channel in r["channels"] for r in self.config["grants"]) == 1)
         current = locate(sid)
         require(current["kind"] == rule["kind"])
-        name = rule.get("public_title") or current["title"]
-        require(rule.get("public_title") or rule.get("publish_title") is True)
+        if channel.endswith("-mac"):
+            name = "비공개"
+        else:
+            require(rule.get("public_title") or rule.get("publish_title") is True)
+            name = rule.get("public_title") or current["title"]
         require(name.isprintable() and not any(x in name for x in "<>&/\\") and sid not in name)
         require(not re.search(r"xox[baprs]-|xapp-|Bearer |orca_session_id:", name, re.I))
         key = f"grant:{sid}:{channel}"
@@ -239,8 +264,6 @@ class Relay:
         grants = {}
         for rule in self.config["grants"]:
             for channel in rule["channels"]:
-                if channel.endswith("-mac"):
-                    continue
                 try:
                     self.route(channel)
                     g = self.grant(rule["sid"], channel)
@@ -249,6 +272,9 @@ class Relay:
                     print("후보 제외")
         sessions = []
         for ref, g in grants.items():
+            if g["channel"].endswith("-mac"):
+                sessions.append(dict(ref=ref, title=g["name"], channels=[g["channel"]]))
+                continue
             title = g["name"]
             if sum(x["name"] == title and x["channel"] == g["channel"] for x in grants.values()) > 1:
                 title += f" · {g['kind']} · {ref[-6:]}"
@@ -256,12 +282,15 @@ class Relay:
         api("relay/sessions", {"sessions": sessions})
         for entry in sessions:
             self.save(dict(key="grant:published:" + entry["ref"], label=entry["title"]))
-        print(json.dumps(sessions, ensure_ascii=False))
+        public = [entry for entry in sessions if not entry["channels"][0].endswith("-mac")]
+        print(json.dumps(public, ensure_ascii=False))
 
     def check(self, job):
         require(job["scope"] == self.scope)
         grant = self.grant(job["sid"], job["channel"])
         require(grant["ref"] == job["ref"] and grant["kind"] == job["kind"])
+        if "item" in job:
+            require(job["item"].get("session_ref") == job["ref"])
         return grant
 
     def new(self, key, g, **fields):
@@ -348,13 +377,12 @@ class Relay:
             require(message["app"] is True and message.get("userId", item["slack_user"]) == item["slack_user"])
             tags = re.findall(r"<@([A-Z0-9]+)(?:\|[^>]*)?>", message["text"])
             require(tags == [self.config["orca"]])
-            saved = self.get_by_ref(item["session_ref"], channel)
-            g = self.grant(saved["sid"], channel)
         else:
             require(not wake and not item.get("slack_channel") and channel == sender + "-mac")
-            rule = one(r for r in self.config["grants"] if channel in r["channels"])
-            g = self.grant(rule["sid"], channel)
-            require(item.get("session_ref") in (None, g["ref"]))
+        require(item.get("session_ref"))
+        saved = self.get_by_ref(item["session_ref"], channel)
+        g = self.grant(saved["sid"], channel)
+        require(g["ref"] == item["session_ref"])
         return g
 
     def get_by_ref(self, ref, channel):
@@ -416,7 +444,7 @@ class Relay:
         key = job["key"]
         data = {"claim_token": job["token"]}
         request = job["item"]["kind"] == "request"
-        if request and not job["channel"].endswith("-mac"):
+        if request:
             data["receipt"] = job["mail"]
             path = f"relay/{key}/delivered"
         else:
@@ -446,14 +474,11 @@ class Relay:
         payload = dict(session_ref=g["ref"], text=job["text"])
         if parent:
             original = self.get(parent)
-            if direct:
-                path = "messages"
-                payload = dict(reply_to=parent, text=job["text"])
-            else:
-                pending = one(i for i in pages("relay/pending") if i["id"] == parent)
-                require(all(pending.get(k) == original["item"].get(k) for k in
-                            ("channel", "session_ref", "thread_id", "slack_thread_ts", "slack_channel", "text", "from")))
-                path = f"relay/{parent}/finalize"
+            pending = one(i for i in pages("relay/pending") if i["id"] == parent)
+            require(pending.get("session_ref") == g["ref"])
+            require(all(pending.get(k) == original["item"].get(k) for k in
+                        ("channel", "session_ref", "thread_id", "slack_thread_ts", "slack_channel", "text", "from")))
+            path = f"relay/{parent}/finalize"
             existing = original.get("final")
             require(not existing or existing == job["key"])
             if not existing:
@@ -473,6 +498,8 @@ class Relay:
         require(job["payload"]["text"] == job["text"] and digest(job["text"]) == job["hash"])
         if job["parent"]:
             original = self.get(job["parent"])
+            self.check(original)
+            require(job["path"] == f"relay/{job['parent']}/finalize")
             require(original["final"] == job["key"] and original["approved"] == digest(job["payload"]))
         result = api(job["path"], job["payload"], job["key"])
         uid(result["id"])
@@ -620,6 +647,7 @@ def main():
     parser.add_argument("--mention", choices=sorted(AGENTS))
     args = parser.parse_args()
     require(not args.mention or args.action == "draft")
+    require(not HOME.is_symlink())
     require(HOME.stat().st_uid == os.getuid() and HOME.stat().st_mode & 0o077 == 0)
     with (HOME / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
