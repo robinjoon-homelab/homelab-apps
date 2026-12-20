@@ -17,6 +17,7 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 import org.springframework.security.web.util.matcher.RequestMatcher
 import xyz.robinjoon.agentdocs.access.adapter.inbound.web.ApiAccessDeniedHandler
 import xyz.robinjoon.agentdocs.access.adapter.inbound.web.ApiAuthenticationEntryPoint
+import xyz.robinjoon.agentdocs.access.adapter.inbound.web.AppLoginBridge
 import xyz.robinjoon.agentdocs.access.adapter.inbound.web.BearerTokenFilter
 import xyz.robinjoon.agentdocs.access.adapter.inbound.web.CsrfCookieFilter
 import xyz.robinjoon.agentdocs.access.adapter.inbound.web.GitHubTokenDiscarder
@@ -26,10 +27,10 @@ import xyz.robinjoon.agentdocs.access.adapter.inbound.web.NextPathAuthorizationR
 import xyz.robinjoon.agentdocs.access.adapter.inbound.web.RateLimitFilter
 import xyz.robinjoon.agentdocs.access.adapter.inbound.web.SessionCookie
 import xyz.robinjoon.agentdocs.access.adapter.inbound.web.SessionCookieFilter
-import xyz.robinjoon.agentdocs.access.adapter.inbound.web.SignInFailureHandler
 import xyz.robinjoon.agentdocs.access.adapter.inbound.web.SignInSuccessHandler
 import xyz.robinjoon.agentdocs.access.adapter.inbound.web.SignOutHandler
 import xyz.robinjoon.agentdocs.access.application.model.AccessSettings
+import xyz.robinjoon.agentdocs.access.application.port.input.AppLoginUseCase
 import xyz.robinjoon.agentdocs.access.application.port.input.CallerUseCase
 import xyz.robinjoon.agentdocs.access.application.port.input.SignInUseCase
 import xyz.robinjoon.agentdocs.access.application.port.input.WebSessionUseCase
@@ -39,7 +40,7 @@ import java.time.Clock
 
 // Two chains. Agents and OAuth clients use stateless bearer tokens on /mcp and the OAuth endpoints. Everything else is
 // the web app: GitHub sign-in kept as a stored sign-in behind a cookie, with CSRF tokens, plus bearer tokens for
-// scripts on /api. The HTTP session only carries the GitHub login round trip. Only the login page, the OAuth flow,
+// scripts on /api. The HTTP session only carries the GitHub login round trip. Only the login pages, app exchange, OAuth flow,
 // health checks, and the static web app are open without signing in.
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
@@ -61,6 +62,7 @@ class SecurityConfig {
     @Bean
     fun webSignInComponents(
         signIn: SignInUseCase,
+        apps: AppLoginUseCase,
         sessions: WebSessionUseCase,
         settings: AccessSettings,
     ): WebSignInComponents {
@@ -68,7 +70,7 @@ class SecurityConfig {
         return WebSignInComponents(
             SessionCookieFilter(sessions, cookie),
             GitHubUserService(signIn),
-            SignInSuccessHandler(sessions, cookie),
+            AppLoginBridge(apps, SignInSuccessHandler(sessions, cookie)),
             SignOutHandler(sessions, cookie),
         )
     }
@@ -120,6 +122,10 @@ class SecurityConfig {
                     .permitAll()
                     .requestMatchers("/actuator/metrics", "/actuator/metrics/**")
                     .hasRole("OWNER")
+                    .requestMatchers(HttpMethod.GET, "/api/app-login/csrf")
+                    .permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/app-login/start", "/api/app-login/exchange")
+                    .permitAll()
                     .requestMatchers("/api/**")
                     .authenticated()
                     .anyRequest()
@@ -141,12 +147,14 @@ class SecurityConfig {
             .oauth2Login { login ->
                 login
                     .loginPage("/login")
-                    .authorizationEndpoint { it.authorizationRequestResolver(NextPathAuthorizationRequestResolver(registrations)) }
-                    .tokenEndpoint { it.accessTokenResponseClient(GitHubTokenResponseClient.create()) }
+                    .authorizationEndpoint {
+                        it.authorizationRequestResolver(NextPathAuthorizationRequestResolver(registrations, web.login))
+                        it.authorizationRequestRepository(web.login)
+                    }.tokenEndpoint { it.accessTokenResponseClient(GitHubTokenResponseClient.create()) }
                     .userInfoEndpoint { it.userService(web.users) }
                     .authorizedClientRepository(GitHubTokenDiscarder())
-                    .successHandler(web.success)
-                    .failureHandler(SignInFailureHandler())
+                    .successHandler(web.login)
+                    .failureHandler(web.login)
             }.logout { it.logoutUrl("/logout").addLogoutHandler(web.signOut).logoutSuccessUrl("/login") }
     }
 
