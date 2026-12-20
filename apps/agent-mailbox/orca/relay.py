@@ -21,7 +21,7 @@ HOME = Path.home() / "Library/Application Support/agent-mailbox"
 SERVER_URL = "https://agent-mailbox.homelab.robinjoon.xyz/v1"
 CLI = "/Applications/Orca.app/Contents/Resources/bin/orca"
 TS = r"[0-9]{10}\.[0-9]{6}"
-SLACK_CHANNEL = r"[CG][A-Z0-9]+"
+SLACK_CHANNEL = r"[CG][A-Z0-9]{1,63}"
 AGENTS = {"dot", "muse", "pickle"}
 
 
@@ -288,6 +288,7 @@ class Relay:
             require(channel[:-4] in AGENTS)
             return None
         c = self.config
+        require(re.fullmatch(r"[a-z][a-z0-9_-]{0,63}|" + SLACK_CHANNEL, channel))
         require(channel in c["verified"] and re.fullmatch("T[A-Z0-9]+", c["team"]))
         require(set(c["users"]) == AGENTS and len(set(c["users"].values()) | {c["orca"]}) == 4)
         require(all(re.fullmatch("U[A-Z0-9]+", u) for u in [*c["users"].values(), c["orca"]]))
@@ -304,6 +305,7 @@ class Relay:
         rule = one(r for r in self.config["grants"] if r["sid"] == sid and channel in r["channels"])
         require(not rule.get("paused") and sid not in self.config["relay_sessions"])
         if channel.endswith("-mac"):
+            require(channel[:-4] in AGENTS)
             require(sum(channel in r["channels"] for r in self.config["grants"]) == 1)
         current = locate(sid)
         require(current["kind"] == rule["kind"])
@@ -337,35 +339,42 @@ class Relay:
                 except Exception:
                     print("후보 제외")
         visible = [(ref, g["channel"], g["name"]) for ref, g in grants.items()]
-        snapshot = dict(key="grant:snapshot", fingerprint=digest([self.scope, self.config["verified"], visible]))
+        snapshot = dict(key="grant:snapshot", schema=2,
+                        fingerprint=digest([self.scope, self.config["verified"], visible]))
         if auto and self.get(snapshot["key"]) == snapshot:
             return
         sessions = []
-        excluded = False
+        bindings = {}
         for ref, g in grants.items():
-            try:
-                self.route(g["channel"])
-            except Exception:
-                excluded = True
-                print("후보 제외")
+            channel = g["channel"]
+            if channel.endswith("-mac"):
+                sessions.append(dict(ref=ref, title=g["name"], channels=[channel]))
                 continue
-            if g["channel"].endswith("-mac"):
-                sessions.append(dict(ref=ref, title=g["name"], channels=[g["channel"]]))
+            # 같은 채널의 여러 세션은 한 번 확인한 참여 상태를 공유한다.
+            if channel not in bindings:
+                try:
+                    place = self.route(channel)
+                    bindings[channel] = place.removeprefix("slack:") + ":" + self.config["orca"]
+                except Exception:
+                    bindings[channel] = None
+                    print("후보 제외")
+            if bindings[channel] is None:
                 continue
             title = g["name"]
             if sum(x["name"] == title and x["channel"] == g["channel"] for x in grants.values()) > 1:
                 title += f" · {g['kind']} · {ref[-6:]}"
-            sessions.append(dict(ref=ref, title=title, channels=[g["channel"]]))
+            sessions.append(dict(ref=ref, title=title, channels=[channel],
+                                 bindings={channel: bindings[channel]}))
         require(json.loads((self.home / "config.json").read_text()) == self.config)
         api("relay/sessions", {"sessions": sessions})
         for entry in sessions:
             self.save(dict(key="grant:published:" + entry["ref"], label=entry["title"]))
-        if excluded:
+        if None in bindings.values():
             snapshot["fingerprint"] = None
         self.save(snapshot)
         if auto:
             return
-        public = [entry for entry in sessions if not entry["channels"][0].endswith("-mac")]
+        public = [{k: entry[k] for k in ("ref", "title", "channels")} for entry in sessions if "bindings" in entry]
         print(json.dumps(public, ensure_ascii=False))
 
     def matches_previous_delegation(self, job):

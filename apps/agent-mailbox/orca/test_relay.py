@@ -70,6 +70,8 @@ class RelayTests(unittest.TestCase):
             {"id": self.wake_chat, "home": False, "closed": False, "self": True},
         ]}
         self.events = []
+        self.denied = set()
+        self.unavailable = set()
         self.read = []
         self.mailbox = []
         self.handle = "orca_session_id:" + self.sid
@@ -112,7 +114,9 @@ class RelayTests(unittest.TestCase):
             place = dict(orcaSessionId=self.sid, kind="chat", title="비공개 제목", state="working")
             return dict(orcaSessionId=self.sid, kind="chat", places=[place, place])
         if args[:2] == ("slack", "check"):
-            return dict(target={"ref": args[2]}, access=dict(member=True, canRead=True, canPost=True))
+            if args[2] in self.unavailable:
+                raise TimeoutError()
+            return dict(target={"ref": args[2]}, access=dict(member=args[2] not in self.denied, canRead=True, canPost=True))
         if args[:2] == ("slack", "read"):
             return dict(messages=self.read, target={"ref": getattr(self, "resolved", args[2])})
         if args[:2] == ("slack", "post"):
@@ -146,6 +150,62 @@ class RelayTests(unittest.TestCase):
         self.r.sync()
         sessions = self.api.history[-1][1]["sessions"]
         return next(s["ref"] for s in sessions if s["channels"] == [channel])
+
+    def registered(self):
+        return [data["sessions"] for path, data in self.api.history if path.endswith("/sessions")]
+
+    def test_bindings_pin_verified_destination_and_exclude_direct(self):
+        self.add_room("review", "G2")
+        entries = {s["channels"][0]: s for s in self.registered()[-1]}
+        self.assertEqual(entries["planning"]["bindings"], {"planning": "T1:C1:U0"})
+        self.assertEqual(entries["review"]["bindings"], {"review": "T1:G2:U0"})
+        self.assertNotIn("bindings", entries["dot-mac"])
+        self.assertNotEqual(entries["planning"]["ref"], entries["review"]["ref"])
+        self.assertNotIn("T1:C1:U0", self.out.getvalue())
+
+    def test_previous_snapshot_forces_one_registration(self):
+        snapshot = self.r.get("grant:snapshot")
+        del snapshot["schema"]
+        self.r.save(snapshot)
+        self.api.responses["/v1/inbox"] = (200, {"items": []})
+        self.r.run("recover", "")
+        self.r.run("recover", "")
+        self.assertEqual(len(self.registered()), 2)
+        self.assertEqual(self.registered()[-1][0]["bindings"], {"planning": "T1:C1:U0"})
+
+    def test_failed_slack_checks_allow_other_rooms_revocation_and_direct_recovery(self):
+        self.private_request()
+        self.add_room("review", "G2")
+        self.add_room("other", "C3")
+        self.add_room("removed", "C4")
+        self.cfg["grants"][0]["channels"].remove("removed")
+        self.reload_config()
+        self.unavailable.add("slack:T1:C1")
+        self.denied.add("slack:T1:G2")
+        self.r.run("recover", "")
+        entries = {s["channels"][0]: s for s in self.registered()[-1]}
+        self.assertEqual(set(entries), {"other", "dot-mac"})
+        self.assertEqual(entries["other"]["bindings"], {"other": "T1:C3:U0"})
+        self.assertEqual(self.r.get(self.key)["state"], "waiting")
+        self.unavailable.clear()
+        self.denied.clear()
+        self.r.run("recover", "")
+        self.assertEqual({s["channels"][0] for s in self.registered()[-1]},
+                         {"other", "review", "planning", "dot-mac"})
+        self.assertEqual(len(self.mailbox), 1)
+
+    def test_registration_failure_stops_recovery_and_preserves_snapshot(self):
+        self.private_request()
+        old = self.r.get("grant:snapshot")
+        self.cfg["channels"]["planning"] = "C2"
+        self.reload_config()
+        for status in (401, 403, 503):
+            self.api.responses["/v1/relay/sessions"] = (status, {})
+            with self.subTest(status=status), self.assertRaises(relay.Hold):
+                self.r.run("recover", "")
+            self.assertEqual(self.r.get("grant:snapshot"), old)
+            self.assertNotIn(self.claim, [path for path, _ in self.api.history])
+        self.assertFalse(self.mailbox)
 
     def test_two_rooms_have_distinct_refs_and_optional_mention(self):
         first = self.draft()
