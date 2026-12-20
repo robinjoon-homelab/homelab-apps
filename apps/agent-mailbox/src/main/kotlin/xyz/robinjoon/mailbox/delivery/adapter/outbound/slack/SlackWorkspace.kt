@@ -13,7 +13,6 @@ internal class SlackWorkspace(
     val clients: Map<String, SlackApi>,
     val cursors: SlackCursorStore?,
     orca: String?,
-    private val relayChannels: Set<String> = emptySet(),
 ) {
     val users =
         clients.mapValues { (_, api) ->
@@ -63,31 +62,39 @@ internal class SlackWorkspace(
                 }
             }
         val discovered =
-            listings.values.flatMap { it.keys }.distinct().associateWith { channel ->
-                val agents = listings.filterValues { channel in it }.keys
-                val name = listings.getValue(agents.first()).getValue(channel)
-                val members = if (orcaPresent(channel, agents)) agents + MAC else agents.toSet()
-                SlackRoom(names[channel] ?: channel, name, members)
-            }
+            listings.values
+                .flatMap { it.keys }
+                .distinct()
+                .associateWith { channel ->
+                    val agents = listings.filterValues { channel in it }.keys
+                    val name = listings.getValue(agents.first()).getValue(channel)
+                    val members = channelMembers(channel, agents.toList())
+                    SlackRoom(names[channel] ?: channel, name, members)
+                }.filterValues { it.members.isNotEmpty() }
         initialize(discovered)
         snapshot = Snapshot(discovered, started, checked)
     }
 
-    private fun orcaPresent(
+    private fun channelMembers(
         channel: String,
-        agents: Set<String>,
-    ): Boolean {
-        if ((names[channel] ?: channel) !in relayChannels) return false
-        val orca = users[MAC] ?: return false
-        return agents.any { agent ->
+        agents: List<String>,
+    ): Set<String> {
+        val orca = users[MAC] ?: return agents.toSet()
+        val expected = agents.map { users.getValue(it) }.toSet() + orca
+        // 채널마다 첫 조회 앱을 분산하고, 조회 실패 시에만 다른 앱을 시도한다.
+        val start = channel.hashCode().mod(agents.size)
+        for (offset in agents.indices) {
+            val agent = agents[(start + offset) % agents.size]
             try {
-                val members = clients.getValue(agent).members(channel)
-                users.getValue(agent) in members && orca in members
+                val found = clients.getValue(agent).members(channel, expected)
+                val present = agents.filter { users.getValue(it) in found }.toSet()
+                return if (present.isNotEmpty() && orca in found) present + MAC else present
             } catch (failure: SlackFailure) {
                 reportSlackFailure("참여자 조회", failure)
-                false
             }
         }
+        // 각 앱이 직접 조회한 참여 목록만 남기고 Orca 중계는 닫는다.
+        return agents.toSet()
     }
 
     private fun initialize(discovered: Map<String, SlackRoom>) {
@@ -147,7 +154,7 @@ internal class SlackRecovery(
         return deliver(channel, event)
     }
 
-    private fun participates(channel: String) = workspace.users.getValue(agent) in api.members(channel)
+    private fun participates(channel: String) = api.members(channel, setOf(workspace.users.getValue(agent))).isNotEmpty()
 
     private fun deliver(
         channel: String,
