@@ -17,6 +17,8 @@ interface MailboxStore {
 
     fun external(key: String): Post?
 
+    fun recordExternal(key: String): Boolean
+
     fun thread(root: UUID): List<Post>
 
     fun channel(channel: String): List<Post>

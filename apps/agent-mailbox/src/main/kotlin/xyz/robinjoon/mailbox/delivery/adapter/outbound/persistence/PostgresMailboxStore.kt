@@ -40,6 +40,10 @@ private object Posts : Table("mailbox_post") {
     val body = text("body")
 }
 
+private object SlackReceipts : Table("mailbox_slack_receipt") {
+    val externalKey = text("external_key")
+}
+
 private object Recipients : Table("mailbox_recipient") {
     val agent = varchar("agent", 64)
     val item = varchar("item", 36)
@@ -78,6 +82,8 @@ class PostgresMailboxStore : MailboxStore {
             .where { Posts.id eq id.toString() }
             .singleOrNull()
             ?.let { decode(it[Posts.body]) }
+
+    override fun recordExternal(key: String) = SlackReceipts.insertIgnore { it[externalKey] = key }.insertedCount == 1
 
     override fun external(key: String) =
         Posts

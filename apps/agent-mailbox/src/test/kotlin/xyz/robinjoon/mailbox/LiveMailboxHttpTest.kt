@@ -74,6 +74,15 @@ class LiveMailboxHttpTest
         @Test
         fun relayDirect() {
             val ref = "orca-${UUID.randomUUID()}"
+            val sync = """{"sessions":[{"ref":"$ref","title":"비공개","channels":["pickle-mac"]}]}"""
+            mvc
+                .perform(
+                    post("/v1/relay/sessions")
+                        .header("Authorization", auth("RELAY"))
+                        .header("Idempotency-Key", "register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(sync),
+                ).andExpect(status().isOk)
             val body = """{"session_ref":"$ref","channel":"pickle-mac","mention":"pickle","text":"direct"}"""
             mvc
                 .perform(

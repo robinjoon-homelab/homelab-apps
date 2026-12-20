@@ -10,6 +10,7 @@ data class Route(
     val root: UUID,
     val parent: UUID? = null,
     val request: UUID = root,
+    val directSession: String? = null,
 )
 
 data class Author(

@@ -51,11 +51,16 @@ class LiveChannels(
         store.register(sessions)
     }
 
+    fun directSession(channel: String): String? {
+        if (!channel.endsWith("-mac")) return null
+        return store.sessions().singleOrNull { channel in it.channels }?.ref
+    }
+
     fun enabled(
         session: String,
         channel: String,
     ): Boolean {
-        if (channel !in shared) return refPattern.matches(session) && channel.endsWith("-mac")
+        if (channel !in shared) return directSession(channel) == session
         if (!delegated(channel)) return false
         return store.sessions().any { it.ref == session && channel in it.channels }
     }
@@ -63,16 +68,19 @@ class LiveChannels(
     fun list(agent: String): List<ChannelInfo> {
         val direct = Channel.available(agent)
         val rooms = if (agent == MAC) direct + Channel.available("dot").filter { delegated(it.id) } else direct
-        return rooms.map { room ->
-            val titles =
-                if (agent != MAC && delegated(room.id)) {
-                    store.sessions().filter { room.id in it.channels }.associate { it.ref to it.title }
-                } else {
-                    emptyMap()
-                }
+        return rooms.filter { !it.id.endsWith("-mac") || directSession(it.id) != null }.map { room ->
+            val titles = titles(agent, room.id)
             val candidates = if (agent == MAC && room.id in shared) agents - MAC else room.candidates(agent)
             ChannelInfo(room.id, room.name, room.visibility, candidates + titles.keys, titles)
         }
+    }
+
+    private fun titles(
+        agent: String,
+        channel: String,
+    ): Map<String, String> {
+        if (agent == MAC || !delegated(channel)) return emptyMap()
+        return store.sessions().filter { channel in it.channels }.associate { it.ref to it.title }
     }
 
     fun target(
@@ -83,6 +91,7 @@ class LiveChannels(
         if (value == null) return null
         val room = list(agent).firstOrNull { it.id == channel } ?: throw NoSuchElementException()
         require(value in room.mentionCandidates)
+        if (value == MAC) return Author(MAC, requireNotNull(directSession(channel)))
         return if (value in agents) Author(value) else Author(MAC, value)
     }
 
@@ -105,6 +114,10 @@ class LiveChannels(
 
     fun current(post: Post): Boolean {
         val room = post.route.channel
+        if (room.endsWith("-mac")) {
+            val pinned = post.route.directSession ?: return false
+            if (pinned != directSession(room)) return false
+        }
         val location = post.delivery.slack
         if (location != null && (location.team != settings.team || connection(room) != location.channel)) return false
         val sessions = listOfNotNull(post.author.session, post.content.resultFor?.session, post.content.mention?.takeIf { it !in agents })

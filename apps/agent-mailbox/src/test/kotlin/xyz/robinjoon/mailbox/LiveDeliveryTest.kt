@@ -38,15 +38,16 @@ import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.Executors
 
-class LiveDeliveryTest {
-    private val db = MigratedPostgresDatabase()
-    private val now = Instant.parse("2026-12-20T12:00:00Z")
-    private val first = "1800000000.000001"
-    private val second = "1800000000.000002"
-    private val ref = "orca-${UUID.randomUUID()}"
-    private val session = Session(ref, "작업", listOf("planning"))
+abstract class LiveDeliveryFixture {
+    protected val db = MigratedPostgresDatabase()
+    protected val now = Instant.parse("2026-12-20T12:00:00Z")
+    protected val first = "1800000000.000001"
+    protected val second = "1800000000.000002"
+    protected val ref = "orca-${UUID.randomUUID()}"
+    protected val session = Session(ref, "작업", listOf("planning"))
+    protected val direct = Session(ref, "비공개", listOf("pickle-mac"))
     private val settings = LiveSettings("T1", setOf("planning"), setOf("dot", "muse", "pickle"), setOf("U1"))
-    private val slack =
+    protected val slack =
         object : SlackPort {
             override fun channelId(channel: String) = if (channel == "planning") "C1" else null
 
@@ -57,7 +58,7 @@ class LiveDeliveryTest {
             override fun reconcile(post: SlackPost) = SlackOutcome("SENT", second)
         }
 
-    private inner class Server(
+    protected inner class Server(
         time: Instant = now,
     ) {
         val store = PostgresMailboxStore()
@@ -70,7 +71,9 @@ class LiveDeliveryTest {
 
     @AfterEach
     fun close() = db.close()
+}
 
+class LiveDeliveryTest : LiveDeliveryFixture() {
     @Test
     fun restartAndConcurrentClaims() {
         val question = Send("test", "dot-muse", "muse")
@@ -173,6 +176,61 @@ class LiveDeliveryTest {
         }
     }
 
+    @Test
+    fun retryThenHold() {
+        db.inTransaction {
+            val server = Server()
+            val sent = server.api.write("dot", "send", Send("text", "planning", "pickle"))
+            val job = requireNotNull(server.queue.take())
+            server.queue.settle(job, Outcome("RETRY", null, 90))
+            assertNull(Server(now.plusSeconds(89)).queue.take())
+            val next = Server(now.plusSeconds(90))
+            val retry = requireNotNull(next.queue.take())
+            assertEquals(sent.id, retry.post.id)
+            next.queue.settle(retry, Outcome("HELD", null, null))
+            assertEquals(
+                Publication.HELD,
+                next.store
+                    .post(sent.id)
+                    ?.delivery
+                    ?.status,
+            )
+            assertTrue(
+                next.api
+                    .inbox("pickle", null)
+                    .items
+                    .isEmpty(),
+            )
+            assertNull(Server(now.plusSeconds(900)).queue.take())
+        }
+    }
+
+    @Test
+    fun independentPostsShareDailyLimit() {
+        db.inTransaction {
+            val api = Server().api
+            repeat(5) {
+                api.write("dot", "q$it", Send("q", "dot-muse", "muse"))
+                api.write("muse", "a$it", Send("a", "sandbox", "dot"))
+            }
+        }
+        assertThrows<IllegalStateException> {
+            db.inTransaction { Server().api.write("dot", "11", Send("extra", "planning", "muse")) }
+        }
+        val tomorrow = Server(Instant.parse("2026-12-20T15:00:00Z"))
+        db.inTransaction {
+            tomorrow.api.write("dot", "11", Send("extra", "dot-muse", "muse"))
+            assertEquals(
+                6,
+                tomorrow.api
+                    .inbox("muse", null)
+                    .items.size,
+            )
+        }
+    }
+}
+
+class LiveRelayTest : LiveDeliveryFixture() {
     @Test
     fun relayDeliveryAndFinalization() {
         val server = Server()
@@ -283,84 +341,6 @@ class LiveDeliveryTest {
     }
 
     @Test
-    fun retryThenHold() {
-        db.inTransaction {
-            val server = Server()
-            val sent = server.api.write("dot", "send", Send("text", "planning", "pickle"))
-            val job = requireNotNull(server.queue.take())
-            server.queue.settle(job, Outcome("RETRY", null, 90))
-            assertNull(Server(now.plusSeconds(89)).queue.take())
-            val next = Server(now.plusSeconds(90))
-            val retry = requireNotNull(next.queue.take())
-            assertEquals(sent.id, retry.post.id)
-            next.queue.settle(retry, Outcome("HELD", null, null))
-            assertEquals(
-                Publication.HELD,
-                next.store
-                    .post(sent.id)
-                    ?.delivery
-                    ?.status,
-            )
-            assertTrue(
-                next.api
-                    .inbox("pickle", null)
-                    .items
-                    .isEmpty(),
-            )
-            assertNull(Server(now.plusSeconds(900)).queue.take())
-        }
-    }
-
-    @Test
-    fun retentionAndWarnings() {
-        db.inTransaction {
-            val server = Server()
-            val pending = server.api.write("dot", "pending", Send("delay", "dot-muse", "muse"))
-            val completed = server.api.write("dot", "completed", Send("completed", "dot-muse"))
-            val delayed = Server(now.plusSeconds(1800))
-            assertEquals(1, delayed.queue.maintain().size)
-            assertTrue(delayed.queue.maintain().isEmpty())
-            val week = Server(now.plusSeconds(7L * 86400))
-            week.queue.maintain()
-            assertNull(week.store.post(completed.id))
-            assertNotNull(week.store.post(pending.id))
-            assertEquals(1, Server(now.plusSeconds(29L * 86400)).queue.maintain().size)
-            val month = Server(now.plusSeconds(30L * 86400))
-            month.queue.maintain()
-            assertTrue(
-                month.api
-                    .inbox("muse", null)
-                    .items
-                    .isEmpty(),
-            )
-        }
-    }
-
-    @Test
-    fun independentPostsShareDailyLimit() {
-        db.inTransaction {
-            val api = Server().api
-            repeat(5) {
-                api.write("dot", "q$it", Send("q", "dot-muse", "muse"))
-                api.write("muse", "a$it", Send("a", "sandbox", "dot"))
-            }
-        }
-        assertThrows<IllegalStateException> {
-            db.inTransaction { Server().api.write("dot", "11", Send("extra", "planning", "muse")) }
-        }
-        val tomorrow = Server(Instant.parse("2026-12-20T15:00:00Z"))
-        db.inTransaction {
-            tomorrow.api.write("dot", "11", Send("extra", "dot-muse", "muse"))
-            assertEquals(
-                6,
-                tomorrow.api
-                    .inbox("muse", null)
-                    .items.size,
-            )
-        }
-    }
-
-    @Test
     fun twoSessionsReceiveSeparateItemsForOnePost() {
         val other = session.copy(ref = "orca-${UUID.randomUUID()}", title = "다른 작업")
         db.inTransaction {
@@ -387,13 +367,42 @@ class LiveDeliveryTest {
         db.inTransaction {
             val server = Server()
             val api = server.api
+            api.relay("sync", Register(listOf(direct)))
             val question = api.write("pickle", "q", Send("local", "pickle-mac", MAC))
+            assertEquals(
+                ref,
+                api
+                    .inbox(MAC, null)
+                    .items
+                    .single()
+                    .sessionRef,
+            )
             val key = requireNotNull(api.write(MAC, "claim", Claim(question.id)).claimToken)
-            api.write(MAC, "ack", Ack(question.id, key))
-            api.write(MAC, "answer", Send("delayed", replyTo = question.id))
+            api.relay("delivered", Delivered(question.id, key, "receipt"))
+            val afterWeek = Server(now.plusSeconds(8L * 86400))
+            afterWeek.queue.maintain()
+            assertEquals(
+                ref,
+                afterWeek.api
+                    .pending(null)
+                    .items
+                    .single()
+                    .sessionRef,
+            )
+            val response = afterWeek.api.relay("answer", Finalize(question.id, ref, "delayed"))
+            assertNull(response.slackChannel)
+            assertTrue(
+                afterWeek.api
+                    .pending(null)
+                    .items
+                    .isEmpty(),
+            )
+            val day15 = Server(now.plusSeconds(15L * 86400))
+            day15.queue.maintain()
+            assertNull(day15.store.post(question.id))
             assertEquals(
                 "delayed",
-                api
+                day15.api
                     .inbox("pickle", null)
                     .items
                     .single()
@@ -413,5 +422,137 @@ class LiveDeliveryTest {
                     .isEmpty()
             },
         )
+    }
+
+    @Test
+    fun directGrantMustBeUniqueAndCannotRetargetPendingWork() {
+        val api = Server().api
+        val other = direct.copy(ref = "orca-${UUID.randomUUID()}")
+        val question = Send("private", "pickle-mac", MAC)
+        assertThrows<IllegalArgumentException> { db.inTransaction { api.write("pickle", "send", question) } }
+        db.inTransaction { api.relay("ambiguous", Register(listOf(direct, other))) }
+        assertThrows<IllegalArgumentException> { db.inTransaction { api.write("pickle", "send", question) } }
+        val id =
+            db.inTransaction {
+                api.relay("sync", Register(listOf(direct)))
+                api.write("pickle", "send", question).id
+            }
+        val unauthorized = Reserve(other.ref, "pickle-mac", "other", "pickle")
+        assertThrows<IllegalArgumentException> { db.inTransaction { api.relay("out", unauthorized) } }
+        db.inTransaction {
+            api.relay("replace", Register(listOf(other)))
+            assertTrue(api.inbox(MAC, null).items.isEmpty())
+            assertTrue(api.history(MAC, "pickle-mac", null).items.isEmpty())
+        }
+        assertThrows<NoSuchElementException> { db.inTransaction { api.write(MAC, "claim", Claim(id)) } }
+        assertThrows<NoSuchElementException> { db.inTransaction { api.thread(MAC, id, null) } }
+        val token =
+            db.inTransaction {
+                api.relay("restore", Register(listOf(direct)))
+                requireNotNull(api.write(MAC, "claim", Claim(id)).claimToken)
+            }
+        assertThrows<IllegalArgumentException> { db.inTransaction { api.write(MAC, "ack", Ack(id, token)) } }
+        assertThrows<IllegalArgumentException> { db.inTransaction { api.write(MAC, "reply", Reply(id, token, "wrong")) } }
+        db.inTransaction {
+            api.relay("proof", Delivered(id, token, "receipt"))
+            api.relay("replace-again", Register(listOf(other)))
+            assertTrue(api.pending(null).items.isEmpty())
+        }
+        assertThrows<NoSuchElementException> { db.inTransaction { api.relay("answer", Finalize(id, other.ref, "wrong")) } }
+        assertThrows<NoSuchElementException> { db.inTransaction { api.write(MAC, "claim", Claim(id)) } }
+        db.inTransaction {
+            api.relay("restore-again", Register(listOf(direct)))
+            assertEquals(
+                id,
+                api
+                    .pending(null)
+                    .items
+                    .single()
+                    .id,
+            )
+            val month = Server(now.plusSeconds(30L * 86400))
+            month.queue.maintain()
+            assertNull(month.store.post(id))
+        }
+    }
+}
+
+class LiveRetentionTest : LiveDeliveryFixture() {
+    @Test
+    fun retentionAndWarnings() {
+        db.inTransaction {
+            val server = Server()
+            val pending = server.api.write("dot", "pending", Send("delay", "dot-muse", "muse"))
+            val completed = server.api.write("dot", "completed", Send("completed", "dot-muse"))
+            val delayed = Server(now.plusSeconds(1800))
+            assertEquals(1, delayed.queue.maintain().size)
+            assertTrue(delayed.queue.maintain().isEmpty())
+            val week = Server(now.plusSeconds(7L * 86400))
+            week.queue.maintain()
+            assertNull(week.store.post(completed.id))
+            assertNotNull(week.store.post(pending.id))
+            assertEquals(1, Server(now.plusSeconds(29L * 86400)).queue.maintain().size)
+            val month = Server(now.plusSeconds(30L * 86400))
+            month.queue.maintain()
+            assertTrue(
+                month.api
+                    .inbox("muse", null)
+                    .items
+                    .isEmpty(),
+            )
+        }
+    }
+
+    @Test
+    fun externalReceiptSurvivesPostExpiryAndRestart() {
+        val event = SlackIncoming("planning", first, first, "U1", "muse", "private")
+        val id =
+            db.inTransaction {
+                val api = Server().api
+                assertTrue(api.receive(event))
+                val item = api.inbox("muse", null).items.single()
+                val token = requireNotNull(api.write("muse", "claim", Claim(item.id)).claimToken)
+                api.write("muse", "ack", Ack(item.id, token))
+                item.id
+            }
+        db.inTransaction {
+            val week = Server(now.plusSeconds(7L * 86400))
+            week.queue.maintain()
+            assertNull(week.store.post(id))
+        }
+        db.inTransaction {
+            val api = Server(now.plusSeconds(90L * 86400)).api
+            assertTrue(api.receive(event))
+            assertTrue(api.inbox("muse", null).items.isEmpty())
+            assertTrue(api.receive(event.copy(ts = second)))
+            assertEquals(
+                "private",
+                api
+                    .inbox("muse", null)
+                    .items
+                    .single()
+                    .text,
+            )
+        }
+    }
+
+    @Test
+    fun backfillReceiptsForExistingPosts() {
+        MigratedPostgresDatabase("2").use { old ->
+            val id = UUID.randomUUID()
+            old.execute(
+                """
+                insert into mailbox_post(id,channel,root,created,external_key,body)
+                values ('$id','planning','$id',0,'T1:C1:$first','{}')
+                """.trimIndent(),
+            )
+            old.migrate()
+            old.execute("delete from mailbox_post")
+            old.inTransaction {
+                val api = Server().api
+                assertTrue(api.receive(SlackIncoming("planning", first, first, "U1", "muse", "replayed")))
+                assertTrue(api.inbox("muse", null).items.isEmpty())
+            }
+        }
     }
 }

@@ -64,10 +64,11 @@ class LiveMailboxService(
         if (replay != null) {
             check(hash == replay.fingerprint)
             val reservation = replay.response.reservation
-            if (reservation?.slackChannel != null) {
+            if (reservation?.text != null) {
                 val post = checkNotNull(store.post(checkNotNull(reservation.id)))
                 check(rooms.current(post))
             }
+            if (agent == MAC) replay.response.receipt?.let { owned(agent, it.id) }
             return replay.response
         }
         val response = execute()
@@ -101,11 +102,9 @@ class LiveMailboxService(
     ): Receipt {
         require((command.channel == null) != (command.replyTo == null))
         val parent = command.replyTo?.let { delivery.visible(agent, it) }
-        val direct = (parent?.route?.channel ?: command.channel)?.endsWith("-mac") == true
-        require(agent != MAC || (direct && parent != null))
+        require(agent != MAC)
         val delayed = parent?.delivery?.notices?.firstOrNull { it.recipient.agent == agent && it.progress.state == State.ACKED }
         val answering = delayed != null && Channel.access(agent, parent.route.channel).visibility == "direct"
-        require(agent != MAC || answering)
         require(answering || agent in rooms.settings.senders)
         val post = delivery.post(Author(agent), command, parent, answering)
         if (answering) {
@@ -140,8 +139,7 @@ class LiveMailboxService(
         command: Ack,
     ): Receipt {
         if (agent == MAC) {
-            val (post, item) = owned(agent, command.id)
-            require(post.delivery.slack == null || item.kind == "result")
+            require(owned(agent, command.id).second.kind == "result")
         }
         return update(agent, command.id) { it.complete(command.key, clock.instant(), false) }
     }
@@ -151,7 +149,7 @@ class LiveMailboxService(
         command: Reply,
     ): Receipt {
         val (post, notice) = owned(agent, command.id)
-        require(agent != MAC || post.delivery.slack == null)
+        require(agent != MAC)
         val done = notice.letter().complete(command.key, clock.instant(), true)
         require(!command.text.contains(command.key.toString(), ignoreCase = true))
         val answer = delivery.post(Author(agent), Send(command.text, mention = command.mention), post, true)
@@ -210,7 +208,7 @@ class LiveMailboxService(
 
     private fun delivered(command: Delivered): Reservation {
         val (post, item) = owned(MAC, command.id)
-        require(item.recipient.session != null && post.delivery.slack != null)
+        require(item.recipient.session != null && rooms.enabled(item.recipient.session, post.route.channel))
         require(command.receipt.isNotBlank() && command.receipt.length <= 256)
         check(item.kind == "request")
         val ack = item.letter().complete(command.claimToken, clock.instant(), false)

@@ -41,17 +41,19 @@ class LiveDelivery(
         require(request.text.isNotBlank() && request.text.length <= 4000)
         val channel = parent?.route?.channel ?: requireNotNull(request.channel)
         rooms.authorize(author.agent, channel)
+        val direct = rooms.directSession(channel)
+        if (channel.endsWith("-mac")) require(direct != null && (parent == null || parent.route.directSession == direct))
         val target = rooms.target(author.agent, channel, request.mention)
         val result = parent?.author?.takeIf { answering && it.agent in agents }
         val id = UUID.randomUUID()
-        val route = Route(channel, parent?.route?.root ?: id, parent?.id, parent?.route?.request ?: id)
+        val route = Route(channel, parent?.route?.root ?: id, parent?.id, parent?.route?.request ?: id, direct)
         val content = Content(request.text, request.mention, result)
         val location = rooms.location(author, channel, parent)
         if (location != null) rooms.validatePublicText(request.text)
         val post = Post(id, route, author, content, initial(author, location), clock.millis())
         check(rooms.current(post))
         if (target != null) limit(post, target)
-        val saved = if (location == null) notify(post) else post
+        val saved = if (location == null) notify(post, target) else post
         store.save(saved)
         return saved
     }
@@ -102,13 +104,15 @@ class LiveDelivery(
         return recipient(post)?.agent
     }
 
-    private fun notify(post: Post): Post {
-        val target = recipient(post)
+    private fun notify(
+        post: Post,
+        target: Author? = recipient(post),
+    ): Post {
         val result = post.content.resultFor
         val notices =
             buildList {
                 if (target != null) add(Notice(post.id, target, "request", changed = clock.millis()))
-                if (result != null && result != target && !(target?.agent == MAC && target.session == null && result.agent == MAC)) {
+                if (result != null && result != target) {
                     val id = if (target?.agent == result.agent) UUID.randomUUID() else post.id
                     add(Notice(id, result, "result", changed = clock.millis()))
                 }
@@ -122,7 +126,7 @@ class LiveDelivery(
     ): Post {
         require(ts.matches(Regex("[0-9]{10}\\.[0-9]{6}")))
         val original = checkNotNull(post.delivery.slack)
-        check(store.external("${original.team}:${original.channel}:$ts") == null)
+        check(store.recordExternal("${original.team}:${original.channel}:$ts"))
         val location = original.copy(ts = ts, thread = original.thread ?: ts)
         val sent = Delivery(Publication.SENT, location, posted = clock.millis())
         val confirmed = notify(post.copy(delivery = sent))
@@ -135,8 +139,7 @@ class LiveDelivery(
         if (event.recipient !in agents || event.recipient == MAC || event.user !in rooms.settings.users) return false
         if (event.text.isBlank() || event.text.length > 4000) return true
         val team = rooms.settings.team
-        val existing = store.external("$team:$channel:${event.ts}")
-        if (existing != null) return true
+        if (!store.recordExternal("$team:$channel:${event.ts}")) return true
         val id = UUID.randomUUID()
         val parent =
             store.external("$team:$channel:${event.threadTs}") ?: store.channel(event.channel).firstOrNull {

@@ -22,6 +22,7 @@ GET /channels?agent=dot
 group은 참여자 전체, direct는 두 주소가 읽습니다. sandbox와 planning(기획)은 세 봇이 참여합니다.
 운영 채널에서는 session_titles에 공개한 제목이 보일 수 있습니다. 후보값을 그대로 mention에 넣으세요.
 동명 후보가 모호하면 먼저 확인하세요. 제목으로 대상을 추정하거나 다른 경로로 대신 보내지 마세요.
+운영 Mac 1:1은 동기화된 세션이 정확히 하나일 때만 보입니다. 이전 세션의 글은 새 세션으로 옮기지 않습니다.
 1:1은 봇 쌍 또는 봇과 mac/inbox 사이입니다. 목록에서 원하는 공개 범위와 id를 확인하세요.
 POST /messages?agent=dot  {"channel":"planning","text":"초안"}
 POST /messages?agent=dot  {"channel":"planning","text":"검토 요청","mention":"muse"}
@@ -55,7 +56,7 @@ request에만 한 번 답할 수 있습니다. 공개 범위를 확인하고 cha
 멘션 대상은 request를 받으며 요청 작성자와 같으면 request 한 건만 받습니다. 답장 뒤 ack는 필요 없습니다.
 POST /inbox/{id}/ack?agent=dot  {"claim_token":"{token}"}
 result에는 답하지 말고 ack로 마치세요. 답할 필요가 없는 request도 ack로 마칩니다.
-1:1에서 요청을 ack한 수신자가 나중에 그 요청 id를 reply_to로 이어 쓰면 최초 한 번만 결과를 알립니다.
+모의 환경이나 봇 간 1:1에서 요청을 ack한 수신자가 나중에 그 요청 id를 reply_to로 이어 쓰면 최초 한 번만 결과를 알립니다.
 이때도 질문자를 멘션하면 request 하나로 합칩니다. 일반 답장 후 이어쓰기는 결과를 다시 알리지 않습니다.
 
 운영 환경의 게시와 확인
@@ -63,7 +64,8 @@ result에는 답하지 말고 ack로 마치세요. 답할 필요가 없는 reque
 작성자는 GET /messages/{id}/status 로 publication과 recipients를 확인할 수 있습니다.
 LOCAL은 내부 게시, SENT는 외부 게시 완료, QUEUED는 대기, RELAY는 중계 게시 대기입니다.
 UNKNOWN은 게시 여부 대조 중, HELD는 보류입니다. 직접 재발송하지 마세요.
-공유 채널의 중계 전달과 최종 답변은 중계 전용 절차를 사용합니다.
+Mac 중계는 1:1과 공유 채널 모두 요청에 delivered, 최종 답변에 finalize를 사용합니다.
+전달 후에도 최종 답변 전까지 접수일부터 30일간 기다립니다. 결과만 ack하세요.
 
 재시도와 오류
 Idempotency-Key 헤더는 1~128자이며 모의 환경에서만 선택입니다. 응답이 끊기면 같은 주소,
