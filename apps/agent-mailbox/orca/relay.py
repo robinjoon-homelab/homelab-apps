@@ -217,8 +217,24 @@ class Relay:
     def jobs(self):
         return [json.loads(row[0]) for row in self.db.execute("SELECT data FROM records WHERE id NOT LIKE 'grant:%'")]
 
-    def bot(self):
-        require(caller() in self.config["relay_sessions"])
+    def home_chat(self):
+        return uid(one(self.config["relay_sessions"]))
+
+    def bot(self, wake=None):
+        sid = caller()
+        home = self.home_chat()
+        if sid != home:
+            require(wake and re.fullmatch(rf"slack:T[A-Z0-9]+:C[A-Z0-9]+:{TS}(?::{TS})?", wake))
+            bot = self.config["bot"]
+            require(re.fullmatch(r"bot:[\w-]+", bot))
+            result = cli("bot", "chats", "--bot", bot[4:])
+            require(result["bot"] == bot[4:])
+            chats = result["chats"]
+            owner = one(c for c in chats if c["home"] is True and c.get("homeOf", "owner") == "owner")
+            require(owner["id"] == home and owner["closed"] is False)
+            current = one(c for c in chats if c["self"] is True)
+            require(current["id"] == sid and current["closed"] is False and current["home"] is False)
+            require(all(r["sid"] != sid for r in self.config["grants"]))
         # 일반 수신함과 달리 이 경로는 인증된 운영 릴레이에서만 열린다.
         require(isinstance(api("relay/pending")["items"], list))
 
@@ -259,19 +275,31 @@ class Relay:
         require(len(name.encode("utf-16-le")) <= 214)
         return self.save(dict(key=key, ref=ref, channel=channel, name=name, **current))
 
-    def sync(self):
-        self.bot()
+    def sync(self, auto=False):
+        if auto:
+            require(caller() == self.home_chat())
+        else:
+            self.bot()
         grants = {}
         for rule in self.config["grants"]:
             for channel in rule["channels"]:
                 try:
-                    self.route(channel)
                     g = self.grant(rule["sid"], channel)
                     grants[g["ref"]] = g
                 except Exception:
                     print("후보 제외")
+        snapshot = dict(key="grant:snapshot", fingerprint=digest([self.scope, self.config["verified"], grants]))
+        if auto and self.get(snapshot["key"]) == snapshot:
+            return
         sessions = []
+        excluded = False
         for ref, g in grants.items():
+            try:
+                self.route(g["channel"])
+            except Exception:
+                excluded = True
+                print("후보 제외")
+                continue
             if g["channel"].endswith("-mac"):
                 sessions.append(dict(ref=ref, title=g["name"], channels=[g["channel"]]))
                 continue
@@ -279,9 +307,15 @@ class Relay:
             if sum(x["name"] == title and x["channel"] == g["channel"] for x in grants.values()) > 1:
                 title += f" · {g['kind']} · {ref[-6:]}"
             sessions.append(dict(ref=ref, title=title, channels=[g["channel"]]))
+        require(json.loads((self.home / "config.json").read_text()) == self.config)
         api("relay/sessions", {"sessions": sessions})
         for entry in sessions:
             self.save(dict(key="grant:published:" + entry["ref"], label=entry["title"]))
+        if excluded:
+            snapshot["fingerprint"] = None
+        self.save(snapshot)
+        if auto:
+            return
         public = [entry for entry in sessions if not entry["channels"][0].endswith("-mac")]
         print(json.dumps(public, ensure_ascii=False))
 
@@ -316,6 +350,11 @@ class Relay:
         self.receipt(job, cli("orchestration", *job["args"], "--body-file", "-", "--full",
                               "--retry-request", job["request"], body=job["notice"]))
 
+    def home_mail(self, subject):
+        bot = self.config["bot"]
+        require(re.fullmatch(r"bot:[\w-]+", bot))
+        return ("send", "--to", bot, "--chat", self.home_chat(), "--type", "question", "--subject", subject)
+
     def draft(self, channel, mention, parent, text):
         require(text.strip() and len(text.encode("utf-16-le")) <= 8000)
         require(not re.search(r"orca_session_id:|xox[baprs]-|xapp-|Bearer ", text, re.I))
@@ -327,15 +366,17 @@ class Relay:
             require(original["sid"] == sid and original["state"] == "waiting")
             channel = original["channel"]
             g = self.check(original)
-            args = ("reply", "--id", original["mail"])
+            if original["sender"] == self.home_chat():
+                args = ("reply", "--id", original["mail"])
+            else:
+                # 기동 채팅에 reply하면 참조가 Slack 턴으로 돌아간다.
+                args = (*self.home_mail("우편함 최종 답변"), "--thread-id", original["thread"])
         else:
             g = self.grant(sid, channel)
             require(not mention or mention in AGENTS)
             if channel.endswith("-mac"):
                 require(not mention or mention == channel[:-4])
-            bot = self.config["bot"]
-            require(re.fullmatch(r"bot:[\w-]+", bot))
-            args = ("send", "--to", bot, "--type", "question", "--subject", "우편함 발신")
+            args = self.home_mail("우편함 발신")
         key = str(uuid.uuid4())
         job = self.new(key, g, parent=parent, mention=mention, text=text, hash=digest(text))
         print(key, flush=True)
@@ -589,12 +630,15 @@ class Relay:
             return review(job["channel"] + " / " + ref, job["item"]["text"])
         if action == "recover" and ref:
             job = self.get(uid(ref))
+            if "item" in job:
+                self.bot()
             require(job["sender"] == caller() and job["state"] == "mail_unknown")
             return self.recover_mail(job)
         if action == "sessions":
             return self.sync()
-        self.bot()
-        if action == "deliver" and ref.startswith("slack:"):
+        wake = ref if action == "deliver" and ref.startswith("slack:") else None
+        self.bot(wake)
+        if wake:
             matches = [i for i in pages("inbox") if i.get("slack_ts") and ref.split(":")[-1] == i["slack_ts"]
                        and i["slack_channel"] == ref.split(":")[2]]
             require(matches and len({i.get("message_id") or i["id"] for i in matches}) == 1)
@@ -608,6 +652,7 @@ class Relay:
                 return self.reserve(job)
             return self.resume(job)
         require(action == "recover")
+        self.sync(auto=True)
         for j in self.jobs():
             finished = j.get("completed")
             age = time.time() - (finished or j["created"])

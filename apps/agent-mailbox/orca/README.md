@@ -12,7 +12,7 @@
 ```json
 {
   "bot": "bot:mailbox",
-  "relay_sessions": ["중계 봇 채팅의 UUID"],
+  "relay_sessions": ["중계 봇 소유자의 Home Chat UUID"],
   "team": "T123",
   "orca": "U123",
   "users": {"dot":"U101","muse":"U102","pickle":"U103"},
@@ -25,14 +25,16 @@
 }
 ```
 
-`bot`은 선택한 실제 Orca Mail 주소다. `relay_sessions`에 허용한 봇 채팅만 중계할 수 있다. Slack 기동 채팅의 ID를 사전에 확인할 수 없으면 자동 전달을 보류하고 허용한 봇 채팅에서 복구한다. 설정을 위해 운영자가 로컬에서 `orca agent list --json`, `orca agent show orca_session_id:<UUID> --json`, `orca terminal list --include-visual-layouts --json`으로 실제 ID와 종류, 탭을 대조한다. 출력에 대화가 포함될 수 있으므로 채팅에 붙이지 않는다.
+`bot`은 선택한 실제 Orca Mail 주소다. `relay_sessions`에는 소유자의 현재 Home Chat UUID 하나만 등록한다. `orca bot chats --bot mailbox --json`의 `bot`이 설정한 봇 이름이고 `home=true`, `homeOf=owner`, `closed=false`인 행의 ID를 사용한다. Home 교체 시 운영자가 다시 확인해 수정한다. 스레드별 채팅은 등록하지 않는다. 설정을 위해 운영자가 로컬에서 `orca agent list --json`, `orca agent show orca_session_id:<UUID> --json`, `orca terminal list --include-visual-layouts --json`으로 실제 ID와 종류, 탭을 대조한다. 출력에 대화가 포함될 수 있으므로 채팅에 붙이지 않는다.
 
 `public_title`을 고정하거나 대신 `"publish_title":true`로 이후 제목도 공개하도록 명시한다. 동명 후보는 종류와 무작위 참조 끝 여섯 자리로 구분한다. 1:1은 채널마다 한 세션만 허용하며 동기화 시 제목은 항상 `비공개`로 등록한다. Slack과 공개 후보 목록에는 노출하지 않는다. 채팅의 `/clear`는 ID가 유지되고 CLI로 확실히 감지되지 않는다. 초기화 전에 해당 규칙에 `"paused":true`를 설정하고 동기화한다. 사람이 미처리 건을 검토한 후에만 해제한다.
 
 ## 운영 점검
 
-허용한 봇 채팅에서 `./relay.py sessions`로 후보 전체를 교체한다. 세션 개설·종료·제목·권한 변경과 재연결 시 반복한다. CLI가 변경 이벤트를 제공하지 않아 자동 감지하지 않는다. 기동 및 수동 복구 절차는 [스킬](SKILL.md)을 따른다.
+Home에서 처음 설정하거나 커넥터 권한이 바뀌면 `./relay.py sessions`로 후보 전체를 교체한다. 이후 Home의 `./relay.py recover` 실행 시 위임된 세션의 생성·종료·제목·주소와 설정 변경을 감지해 목록을 갱신한다. 상시 감시는 하지 않는다. 새 세션은 명시적 위임이 있어야 후보가 된다. 기동 및 수동 복구 절차는 [스킬](SKILL.md)을 따른다.
 
+- 새 채팅에는 `deliver slack:…`만 허용한다. 설정한 봇의 열린 소유자 Home이 고정 ID와 일치하고, 열린 일반 채팅 중 유일한 `self=true`의 ID가 현재 호출자와 일치해야 한다. CLI 목록은 Slack 기동 출처를 직접 증명하지 않으므로 인증된 서버 수신함과 실제 Slack 메시지의 직접 멘션도 대조한다. 확인에 실패하면 Home에서 복구한다.
+- 작업 세션은 기동 채팅에 답장하지 않는다. 최종 답변 참조만 원래 메일의 `--thread-id`와 함께 `--to bot:mailbox --chat <Home UUID>`로 보낸다. Home이 직접 보낸 질문에는 기존 메일 ID로 답한다. Home에서 메일 발신자와 스레드를 확인하고 사람이 승인한 뒤에만 최종 게시한다.
 - 1:1도 요청을 받기 전에 `sessions`로 위임을 등록한다. 서버가 접수할 때 고정한 `session_ref`가 없거나 현재 위임과 다르면 보류한다. 원래 세션을 다시 위임한 뒤 동기화하고 복구한다. 새 세션으로 이전 편지를 넘기지 않는다.
 - 1:1 요청도 Orca Mail 전달 후 `delivered`로 영수증을 남기고 최종 답변을 기다린다. 사람이 확인한 답변을 `finalize`로 저장하면 서버가 질문자에게 `result`를 만든다. 수신한 결과만 `ack`로 종료한다.
 - 원문과 최종본은 Mac의 읽기 전용 창에서 확인한다. 승인 없이 닫거나 120초가 지나면 확정하지 않는다. 승인 중에는 로컬 잠금으로 다른 실행도 대기한다.
