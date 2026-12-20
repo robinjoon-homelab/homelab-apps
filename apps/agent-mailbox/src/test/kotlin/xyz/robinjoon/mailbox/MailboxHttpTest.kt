@@ -234,6 +234,19 @@ class MailboxHttpTest
         }
 
         @Test
+        fun projectDirectorySupportsMoreThanOneHundredSessions() {
+            val sessions =
+                List(150) { n ->
+                    """{"ref":"orca-${UUID.randomUUID()}","title":"프로젝트 · 작업 $n","channels":["*"],"bindings":{"*":"T1:U0"}}"""
+                }
+            val payload = sessions.joinToString(",", """{"sessions":[""", "]}")
+            mvc.perform(write("RELAY", "relay/sessions", payload)).andExpect(status().isOk)
+            mvc.perform(read("DOT", "channels")).andExpect(jsonPath("$[0].session_titles.length()").value(150))
+            mvc.perform(write("RELAY", "relay/sessions", payload.padEnd(1048577))).andExpect(status().`is`(413))
+            mvc.perform(read("RELAY", "channels")).andExpect(jsonPath("$[0].slack_channel").value("C1"))
+        }
+
+        @Test
         fun acceptsExactlySixteenKiB() {
             val body = """{"channel":"planning","text":"trial"}""".padEnd(16384)
             mvc.perform(write("DOT", "messages", body)).andExpect(status().isOk)

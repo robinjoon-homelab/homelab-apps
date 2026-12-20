@@ -69,7 +69,6 @@ class MailboxChannels(
     }
 
     fun register(sessions: List<Session>) {
-        require(sessions.size <= 100 && sessions.distinctBy { it.ref }.size == sessions.size)
         sessions.forEach(::validateRegistration)
         val references = sessions.flatMap { it.bindings.filterKeys(bindingPattern::matches).values + it.ref }
         require(references.distinct().size == references.size)
