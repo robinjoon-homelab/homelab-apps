@@ -23,7 +23,8 @@ class DeliveryStatusService(
     ): DeliveryStatus {
         val post = store.post(id) ?: throw NoSuchElementException()
         rooms.authorize(agent, post.route.channel)
-        if (post.author.agent != agent || (post.route.channel.endsWith("-mac") && !rooms.current(post))) throw NoSuchElementException()
+        if (post.author.agent != agent || !rooms.matchesLocation(post)) throw NoSuchElementException()
+        if (post.route.channel.endsWith("-mac") && !rooms.current(post)) throw NoSuchElementException()
         return DeliveryStatus(id, post.delivery.status, post.delivery.notices.map(::recipient))
     }
 

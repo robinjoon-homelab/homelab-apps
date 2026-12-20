@@ -9,6 +9,7 @@ import xyz.robinjoon.mailbox.delivery.application.model.Ack
 import xyz.robinjoon.mailbox.delivery.application.model.Claim
 import xyz.robinjoon.mailbox.delivery.application.model.Delivered
 import xyz.robinjoon.mailbox.delivery.application.model.Finalize
+import xyz.robinjoon.mailbox.delivery.application.model.Outcome
 import xyz.robinjoon.mailbox.delivery.application.model.Register
 import xyz.robinjoon.mailbox.delivery.application.model.Renew
 import xyz.robinjoon.mailbox.delivery.application.model.Reply
@@ -19,15 +20,25 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 class MailboxServiceTest : DeliveryFixture() {
-    override val connected = false
     private var time = now
     private val mailbox get() = Server(time).api
+    private var timestamp = 1800000000L
+
+    private fun publish() {
+        val queue = Server(time).queue
+        val task = queue.take() ?: return
+        queue.settle(task, Outcome("SENT", "${timestamp++}.000000", null))
+    }
 
     private fun write(
         agent: String,
         command: Write,
         key: String = UUID.randomUUID().toString(),
-    ) = db.inTransaction { mailbox.write(agent, key, command) }
+    ) = db.inTransaction {
+        val receipt = mailbox.write(agent, key, command)
+        if (command is Send || command is Reply) publish()
+        receipt
+    }
 
     private fun inbox(
         agent: String,
@@ -228,9 +239,11 @@ class MailboxServiceTest : DeliveryFixture() {
             val api = mailbox
             repeat(26) { group ->
                 val root = api.write("dot", "root-$group", Send("topic", "planning")).id
+                publish()
                 repeat(4) { index ->
                     val text = (4 * group + index).toString()
                     api.write("dot", "item-$text", Send(text, mention = "muse", replyTo = root))
+                    publish()
                 }
             }
         }

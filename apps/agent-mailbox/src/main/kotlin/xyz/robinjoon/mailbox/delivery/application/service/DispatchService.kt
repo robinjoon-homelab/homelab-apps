@@ -25,6 +25,11 @@ class DispatchService(
         store.lock()
         val now = clock.millis()
         val post = store.queued(now) ?: return null
+        // 채널 목록이 갱신될 때까지 기존 발송과 대조 작업을 구분해 유지한다.
+        if (!rooms.availableForDispatch(post)) {
+            store.save(post.copy(delivery = post.delivery.copy(due = now + 30000)))
+            return null
+        }
         if (!rooms.current(post)) {
             store.save(post.copy(delivery = post.delivery.copy(status = Publication.HELD, due = null)))
             return null
@@ -47,15 +52,23 @@ class DispatchService(
             delivery.confirm(post, checkNotNull(outcome.ts))
             return
         }
-        val status =
-            when (outcome.status) {
-                "RETRY" -> if (dispatch.reconcile) Publication.UNKNOWN else Publication.QUEUED
-                "UNKNOWN" -> Publication.UNKNOWN
-                else -> Publication.HELD
-            }
+        val status = nextStatus(dispatch, outcome.status)
         val wait = (outcome.retryAfterSeconds ?: 30L).coerceIn(1L, 86400L)
         val due = if (status == Publication.HELD) null else clock.millis() + wait * 1000
         store.save(post.copy(delivery = post.delivery.copy(status = status, due = due, attempt = null)))
+    }
+
+    private fun nextStatus(
+        dispatch: Dispatch,
+        outcome: String,
+    ): Publication {
+        val retry = if (dispatch.reconcile) Publication.UNKNOWN else Publication.QUEUED
+        return when (outcome) {
+            "RETRY" -> retry
+            "UNKNOWN" -> Publication.UNKNOWN
+            "HELD" -> if (rooms.availableForDispatch(dispatch.post)) Publication.HELD else retry
+            else -> Publication.HELD
+        }
     }
 
     override fun maintain(): List<String> {

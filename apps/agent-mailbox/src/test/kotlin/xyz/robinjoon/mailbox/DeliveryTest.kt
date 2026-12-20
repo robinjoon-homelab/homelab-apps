@@ -44,20 +44,10 @@ abstract class DeliveryFixture {
     protected val first = "1800000000.000001"
     protected val second = "1800000000.000002"
     protected val ref = "orca-${UUID.randomUUID()}"
-    protected val session = Session(ref, "작업", listOf("planning"))
+    protected val session = Session(ref, "작업", listOf("planning"), mapOf("planning" to "T1:C1:U0"))
     protected val direct = Session(ref, "비공개", listOf("pickle-mac"))
-    private val settings = MailboxSettings("T1", setOf("planning"), setOf("dot", "muse", "pickle"), setOf("U1"))
-    protected open val connected = true
-    protected val slack =
-        object : SlackPort {
-            override fun channelId(channel: String) = if (connected && channel == "planning") "C1" else null
-
-            override fun userId(agent: String) = "U" + agent.uppercase()
-
-            override fun publish(post: SlackPost) = SlackOutcome("UNKNOWN")
-
-            override fun reconcile(post: SlackPost) = SlackOutcome("SENT", second)
-        }
+    private val settings = MailboxSettings("T1", setOf("planning", "C2"), setOf("dot", "muse", "pickle"), setOf("U1"))
+    protected val slack = TestSlack()
 
     protected inner class Server(
         time: Instant = now,

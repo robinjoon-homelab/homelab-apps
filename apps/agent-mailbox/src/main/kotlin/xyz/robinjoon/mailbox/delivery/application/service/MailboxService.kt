@@ -28,7 +28,7 @@ import xyz.robinjoon.mailbox.delivery.application.port.input.RelayUseCase
 import xyz.robinjoon.mailbox.delivery.application.port.input.SlackInbox
 import xyz.robinjoon.mailbox.delivery.application.port.input.SlackIncoming
 import xyz.robinjoon.mailbox.delivery.application.port.output.MailboxStore
-import xyz.robinjoon.mailbox.delivery.domain.letter.Channel
+import xyz.robinjoon.mailbox.delivery.domain.letter.DirectChannel
 import xyz.robinjoon.mailbox.delivery.domain.letter.Letter
 import xyz.robinjoon.mailbox.delivery.domain.letter.MAC
 import xyz.robinjoon.mailbox.delivery.domain.letter.State
@@ -66,14 +66,28 @@ class MailboxService(
             val reservation = replay.response.reservation
             if (reservation?.text != null) {
                 val post = checkNotNull(store.post(checkNotNull(reservation.id)))
-                check(rooms.current(post))
+                check(rooms.readable(agent, post))
             }
-            if (agent == MAC) replay.response.receipt?.let { owned(agent, it.id) }
+            val receipt = replay.response.receipt
+            if (receipt != null) verifyReplay(agent, command, receipt)
             return replay.response
         }
         val response = execute()
         store.remember(Replay(scope, hash, response, clock.millis()))
         return response
+    }
+
+    private fun verifyReplay(
+        agent: String,
+        command: Any,
+        receipt: Receipt,
+    ) {
+        if (command is Send || command is Reply) {
+            val post = store.post(receipt.id) ?: throw NoSuchElementException()
+            if (!rooms.readable(agent, post)) throw NoSuchElementException()
+        } else {
+            owned(agent, receipt.id)
+        }
     }
 
     override fun write(
@@ -104,7 +118,7 @@ class MailboxService(
         val parent = command.replyTo?.let { delivery.visible(agent, it) }
         require(agent != MAC)
         val delayed = parent?.delivery?.notices?.firstOrNull { it.recipient.agent == agent && it.progress.state == State.ACKED }
-        val answering = delayed != null && Channel.access(agent, parent.route.channel).visibility == "direct"
+        val answering = delayed != null && DirectChannel.exists(parent.route.channel)
         require(answering || agent in rooms.settings.senders)
         val post = delivery.post(Author(agent), command, parent, answering)
         if (answering) {
@@ -119,7 +133,7 @@ class MailboxService(
     ): Pair<Post, Notice> {
         val post = store.received(agent, id) ?: throw NoSuchElementException()
         val item = post.delivery.notices.single { it.recipient.agent == agent && it.id == id }
-        if (!rooms.current(post)) throw NoSuchElementException()
+        if (!rooms.readable(agent, post)) throw NoSuchElementException()
         return post to item
     }
 
@@ -228,7 +242,7 @@ class MailboxService(
     private fun publish(command: Published): Reservation {
         val post = store.post(command.id) ?: throw NoSuchElementException()
         require(post.author.agent == MAC && post.author.session != null)
-        require(post.delivery.slack?.channel == command.slackChannel && rooms.current(post))
+        require(post.delivery.slack?.channel == command.slackChannel && rooms.readable(MAC, post))
         check(post.delivery.status == Publication.RELAY)
         delivery.confirm(post, command.slackTs)
         return Reservation(post.id, post.route.channel, status = "published")
@@ -253,7 +267,7 @@ class MailboxService(
     ): Page {
         require(agent in agents)
         val source =
-            store.addressed(agent).asSequence().filter { rooms.current(it) }.flatMap { post ->
+            store.addressed(agent).asSequence().filter { rooms.readable(agent, it) }.flatMap { post ->
                 post.delivery.notices
                     .filter { it.recipient.agent == agent }
                     .map { post to it }
@@ -285,7 +299,7 @@ class MailboxService(
         cursor: UUID?,
     ): Page {
         rooms.authorize(agent, channel)
-        return read(store.channel(channel).filter { it.route.parent == null }, cursor)
+        return read(agent, store.channel(channel).filter { it.route.parent == null }, cursor)
     }
 
     @Transactional(readOnly = true)
@@ -294,15 +308,17 @@ class MailboxService(
         id: UUID,
         cursor: UUID?,
     ): Page {
-        val root = delivery.visible(agent, id).route.root
-        return read(store.thread(root), cursor)
+        val original = delivery.visible(agent, id)
+        val thread = store.thread(original.route.root).filter { it.route.channel == original.route.channel }
+        return read(agent, thread, cursor)
     }
 
     private fun read(
+        agent: String,
         posts: List<Post>,
         cursor: UUID?,
     ): Page {
-        val visible = posts.filter { it.published() && rooms.current(it) }
+        val visible = posts.filter { it.published() && rooms.readable(agent, it) }
         val start = if (cursor == null) 0 else visible.indexOfFirst { it.id == cursor } + 1
         require(cursor == null || start > 0)
         return page(

@@ -1,17 +1,14 @@
 package xyz.robinjoon.mailbox.delivery.domain.letter
 
-const val PLANNING = "planning"
 const val MAC = "mac/inbox"
 private val bots = listOf("dot", "muse", "pickle")
 val agents = bots + MAC
 
-class Channel private constructor(
+class DirectChannel private constructor(
     val id: String,
     val name: String,
     private val members: List<String>,
 ) {
-    val visibility = if (members.size == 2) "direct" else "group"
-
     fun candidates(agent: String): List<String> {
         require(agent in members)
         return members - agent
@@ -20,7 +17,6 @@ class Channel private constructor(
     companion object {
         private val channels =
             listOf(
-                Channel(PLANNING, "기획", bots),
                 direct("dot", "muse"),
                 direct("dot", "pickle"),
                 direct("muse", "pickle"),
@@ -32,11 +28,11 @@ class Channel private constructor(
         private fun direct(
             first: String,
             second: String,
-        ) = Channel("$first-${second.substringBefore('/')}", "$first · $second", listOf(first, second))
+        ) = DirectChannel("$first-${second.substringBefore('/')}", "$first · $second", listOf(first, second))
 
         fun exists(id: String) = channels.any { it.id == id }
 
-        fun available(agent: String): List<Channel> {
+        fun available(agent: String): List<DirectChannel> {
             require(agent in agents)
             return channels.filter { agent in it.members }
         }

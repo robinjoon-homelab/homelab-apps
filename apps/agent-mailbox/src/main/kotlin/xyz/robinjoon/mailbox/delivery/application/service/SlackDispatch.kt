@@ -13,6 +13,10 @@ class SlackDispatch(
         val dispatch = queue.take() ?: return
         val post = dispatch.post
         val location = checkNotNull(post.delivery.slack)
+        if (slack.channelId(post.route.channel) != location.channel || slack.userId(post.author.agent) != location.user) {
+            queue.settle(dispatch, Outcome("RETRY", null, 30))
+            return
+        }
         val outbound =
             SlackPost(post.id, post.author.agent, post.route.channel, location.thread, post.content.text, dispatch.mention)
         val result = if (dispatch.reconcile) slack.reconcile(outbound) else slack.publish(outbound)

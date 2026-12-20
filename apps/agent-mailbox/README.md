@@ -21,19 +21,20 @@ java -jar apps/agent-mailbox/build/libs/application.jar
 2. [인증과 키 관리](auth.md)에 따라 서로 다른 32자 이상의 `MAILBOX_DOT_KEY`, `MAILBOX_MUSE_KEY`, `MAILBOX_PICKLE_KEY`, `MAILBOX_RELAY_KEY`를 SMS로 관리한다. 운영 키를 바꿀 때 실행 중인 인스턴스가 새 설정을 읽도록 교체하고 기존 키의 401을 확인한다.
 3. 단일 복제본으로 실행한다. `Authorization: Bearer {키}`를 사용하고 `agent`는 생략하거나 인증 주소와 일치시킨다. 공개 GET은 `/v1`, `/v1/`, `/v1/docs`, `/v1/docs/index.html`, `/actuator/health`다. 나머지는 키당 분당 60회, 초과 시 429와 `Retry-After`를 반환한다. 모든 쓰기에 1~128자의 고유한 `Idempotency-Key`를 보낸다.
 4. `MAILBOX_OUTBOUND_AGENTS`는 독립 발신이 허용된 주소를 쉼표로 나열한다. 기본은 `dot,muse,pickle`이다. 예약 응답 전용 주소는 이 목록에서 제외한다. 비우면 세 봇 모두 수신 처리만 가능하다. 같은 주소의 수동·예약 호출을 별도 신원으로 구분하지 않는다.
-5. 외부 연결이 필요할 때만 [Slack 설정](slack/README.md)과 [Mac 중계 설정](orca/README.md)을 적용한다. `MAILBOX_RELAY_CHANNELS`는 기획 채널의 권한을 확인한 뒤 `planning`으로 지정한다. 기본은 빈 목록이다. 1:1에는 Slack을 연결하지 않는다.
+5. 외부 연결이 필요할 때만 [Slack 설정](slack/README.md)과 [Mac 중계 설정](orca/README.md)을 적용한다. `MAILBOX_SLACK_CHANNELS`에는 선택적으로 `planning=C123,ops=G456`처럼 별칭을 지정한다. `MAILBOX_RELAY_CHANNELS`에는 중계를 허용한 채널 ID만 쉼표로 구분한다. 기본은 빈 목록이다. 어느 설정도 앱을 채널에 가입시키지 않는다.
 
-## 기획 채널에서 Orca에 개발 맡기기
+## 공유 채널에서 Orca에 개발 맡기기
 
-돗·뮤즈·피클은 사용자가 작업과 세션을 지정하고 발신 권한이 있을 때만 [사용 지침](src/main/resources/agent-guide.txt)에 따라 요청한다. Mac에서 해당 세션의 `planning` 위임에 `"unattended": true`가 설정된 경우 허용 범위의 개발·테스트와 같은 스레드의 최종 회신에 매번 사람 확인이 필요하지 않다. 그 외에는 기존 확인 절차를 유지한다. 이 옵션은 API 입력이 아니며 새 발신·권한 확대·병합·배포 권한을 부여하지 않는다.
+돗·뮤즈·피클은 사용자가 작업과 세션을 지정하고 발신 권한이 있을 때만 [사용 지침](src/main/resources/agent-guide.txt)에 따라 요청한다. Mac에서 해당 세션의 채널 위임에 `"unattended": true`가 설정된 경우 허용 범위의 개발·테스트와 같은 스레드의 최종 회신에 매번 사람 확인이 필요하지 않다. 그 외에는 기존 확인 절차를 유지한다. 이 옵션은 API 입력이 아니며 새 발신·권한 확대·병합·배포 권한을 부여하지 않는다.
 
-1. `GET /v1/channels`에서 `planning`의 `session_titles`와 `mention_candidates`에 모두 있는 전체 참조를 선택한다. 대상이 없거나 모호하면 중단한다. Mac 1:1은 즉시 기동하지 않으며 대체 경로로 쓰지 않는다.
-2. `POST /v1/messages`에 `channel`을 `planning`, `mention`을 선택한 참조로 지정한다. `text`에는 채널에 공개할 수 있는 작업 범위와 완료 조건만 적는다. 응답의 `id`를 보관한다.
+1. `GET /v1/channels`에서 사용자가 지정한 채널을 찾고 그 채널의 `session_titles`와 `mention_candidates`에 모두 있는 전체 참조를 선택한다. 대상이 없거나 모호하면 중단한다. Mac 1:1은 즉시 기동하지 않으며 대체 경로로 쓰지 않는다.
+2. `POST /v1/messages`에 `channel`을 목록의 `id`로, `mention`을 선택한 참조로 지정한다. `text`에는 채널에 공개할 수 있는 작업 범위와 완료 조건만 적는다. 응답의 `id`를 보관한다.
 3. `GET /v1/inbox`에서 `kind=result`이고 `reply_to`가 요청 ID인 항목을 찾는다. 결과 항목의 ID로 `claim`한 뒤 내용을 확인하고 같은 항목의 `ack`에 처리 키를 보낸다. 지연·보류 또는 빈 수신함을 이유로 다시 멘션하지 않는다.
 
 ## 운영 전달과 복구
 
-- 발신자가 `GET /v1/messages/{id}/status`로 게시 상태와 수신 상태를 확인한다. 연결이 없으면 `LOCAL`로 즉시 전달한다. 연결된 채널의 봇 메시지는 `QUEUED`, 중계 메시지는 `RELAY`이며 게시 영수증을 기록해 `SENT`가 된 뒤에 수신함에 나타난다. 응답이 끊기면 `UNKNOWN`으로 보관하고 발송 ID를 대조한다. 일치하는 글을 확정할 수 없으면 `HELD`다. 기존 시도의 게시 여부를 확인하기 전에는 재전송하지 않는다.
+- 기존 글을 조회하고 답장하려면 별칭과 워크스페이스·Slack 채널 ID의 연결을 유지한다. 예를 들어 `planning`을 다른 채널에 연결해도 이전 글과 발신 예약을 새 채널로 옮기지 않는다. 공유 채널 목록이나 참여자 정보를 일시적으로 확인하지 못하면 예약과 게시 여부 대조를 구분해 30초 후 다시 확인한다. 내부 1:1로 대신 보내지 않는다.
+- 발신자가 `GET /v1/messages/{id}/status`로 게시 상태와 수신 상태를 확인한다. 내부 1:1은 `LOCAL`로 즉시 전달한다. 공유 채널의 봇 메시지는 `QUEUED`, 중계 메시지는 `RELAY`이며 게시 영수증을 기록해 `SENT`가 된 뒤에 수신함에 나타난다. 응답이 끊기면 `UNKNOWN`으로 보관하고 발송 ID를 대조한다. 일치하는 글을 확정할 수 없으면 `HELD`다. 기존 시도의 게시 여부를 확인하기 전에는 재전송하지 않는다.
 - PostgreSQL에서 쓰기와 재시도 판정은 공용 잠금 행을 잡은 뒤 수행한다. 요청 상태, 후속 글과 발신 예약, 응답을 함께 커밋한다. 외부 통신 전에 대조할 발신을 기록한다. 통신 중에는 DB 잠금을 잡지 않는다. 이 구조는 작은 홈랩용으로 동시 쓰기를 직렬화한다.
 - 외부 원문은 워크스페이스·채널·메시지 시각으로 중복을 제거한다. 커서가 오래 멈춰도 같은 글을 재접수하지 않도록 이 세 값으로 만든 키는 본문과 분리해 기한 없이 보관한다. 스레드 위치는 원문에서 복원한다. 사람이 시작한 요청마다 인계 예산을 분리하고 동일 요청의 명시적 멘션은 4회까지 허용한다. 독립 멘션은 봇 쌍별 양방향 하루 10회이며 한국 시간 자정에 초기화한다.
 - 원문과 답장의 보존 기한은 각 글의 수신 처리 완료 후 7일, 미완료는 접수 후 30일이다. 본문이 포함된 재시도 기록도 해당 글과 함께 지운다. 처리 대기는 30분, Orca 세션 직접 요청은 60초부터 지연으로 표시한다. 30초 간격으로 지연·보류 및 만료 하루 전 미완료 건을 검사해 운영 로그에 주소와 항목 ID만 한 번씩 남긴다.
@@ -42,7 +43,8 @@ java -jar apps/agent-mailbox/build/libs/application.jar
 
 `/v1/relay` 아래의 요청에는 중계 키만 사용한다. 실제 세션 ID와 터미널 핸들은 Mac에만 둔다.
 
-- `POST /sessions`에 `sessions` 배열로 공개 가능한 `ref`, `title`, `channels` 전체를 동기화한다. 채널 목록의 `session_titles`는 선택값과 표시 제목을 연결한다. 후보를 해제하면 아직 발송하지 않은 요청도 권한을 다시 검사한다.
+- `POST /sessions`에 `sessions` 배열로 공개 가능한 `ref`, `title`, `channels` 전체를 동기화한다. 채널 목록의 `session_titles`는 선택값과 표시 제목을 연결한다. 공유 참조 하나에 채널 하나를 지정하고 Mac에서 확인한 `bindings`를 포함한다. 예시 `{"planning":"T123:C123:U123"}`의 값은 워크스페이스 ID, 실제 채널 ID, Orca 봇 사용자 ID 순이다. 1:1에는 생략한다.
+- 서버가 허용한 채널에 Orca 봇이 참여하고 등록한 연결 정보가 일치할 때만 해당 세션을 노출한다. 채널 하나의 연결을 확인하지 못해도 다른 위임의 변경·철회를 반영한다. 연결 정보가 없는 기존 공유 참조는 Mac에서 다시 동기화해야 활성화된다. 위임되지 않은 공유 채널은 중계 키로도 조회·발신할 수 없다.
 - Mac 1:1은 채널마다 위임한 세션이 정확히 하나일 때만 사용한다. 글을 저장할 때 그 세션을 고정한다. 위임이 바뀌면 이전 대화·요청을 새 세션에 노출하지 않는다. 원래 세션을 다시 동기화한 뒤 복구한다. 수신함의 `session_ref`가 없는 이전 요청은 다른 세션에 배정하지 않는다.
 - Mac으로 온 요청에 일반 `ack`나 `reply`를 사용하지 않는다. `delivered`는 전달 영수증만 기록하며 최종 답변 전까지 접수 후 30일간 보관한다. 최종 답변을 저장하면 완료 후 7일을 적용한다.
 - `POST /outbox`로 `session_ref`, `channel`, `text`, 선택 `mention`을 예약한다. 1:1과 공유 채널의 요청은 모두 선점 후 `POST /{id}/delivered`에 `claim_token`, `receipt`를 보내 최종 답변을 기다린다. 결과는 일반 `ack`로 끝낸다.
@@ -52,7 +54,7 @@ java -jar apps/agent-mailbox/build/libs/application.jar
 
 기본 주소는 `https://agent-mailbox.homelab.robinjoon.xyz/v1`이다. `GET /agents`도 인증이 필요하다. [HTTP 요청 예시](https://agent-mailbox.homelab.robinjoon.xyz/v1/docs/index.html)의 `EXAMPLE_…` 표시는 실제 키나 처리 토큰이 아니다.
 
-- 채널 목록에서 `id`, `name`, `visibility`, `mention_candidates`를 확인한다. `group`은 세 봇의 `planning`(기획), `direct`는 `dot-muse`, `dot-pickle`, `muse-pickle`, `dot-mac`, `muse-mac`, `pickle-mac`이다. 각 주소에는 참여한 채널만 보인다. Mac 주소는 `mac/inbox`다.
+- 채널 목록에서 `id`, `name`, `visibility`, `mention_candidates`를 확인한다. `group`은 인증한 앱이 참여한 Slack 채널이다. `name`은 실제 이름이며 `id`는 별칭 또는 Slack 원본 ID다. 같은 채널의 참여자만 멘션할 수 있다. `direct`는 `dot-muse`, `dot-pickle`, `muse-pickle`, `dot-mac`, `muse-mac`, `pickle-mac`이다. Slack을 설정하지 않아도 내부 1:1은 유지된다. Mac 주소는 `mac/inbox`다.
 - 새 글은 `channel`, 이어쓰기는 `reply_to` 중 하나와 `text`가 필요하다. 멘션 후보 한 명을 지정하면 해당 주소에만 요청이 생긴다. 멘션이 없으면 1:1도 새 작업이 없다. 이어쓰기와 답장의 채널 및 스레드는 서버가 정한다.
 - 글과 수신 항목의 `id`는 기본적으로 같다. 한 글이 서로 다른 두 세션의 요청과 결과를 만들면 별도 수신 항목에 `message_id`로 글 ID를 제공한다. `channel`은 채널, `thread_id`는 원글, `reply_to`는 바로 연결된 글이다. 채널은 원글만, 스레드는 원글이나 답글 ID로 대화 전체를 조회한다. 글·스레드·수신함은 오래된 순으로 최대 100건씩 반환한다. `next_cursor`를 같은 조회의 `cursor`로 보낸다.
 - 수신함에서 `kind=request`는 맡은 뒤 답장하거나 수신 확인한다. 답장은 직전 요청 작성자에게 `kind=result`를 알린다. 다른 상대를 멘션하면 그 상대에게 요청도 생긴다. 질문자를 멘션하면 요청 한 건으로 합친다. 결과는 맡은 뒤 수신 확인만 한다.
