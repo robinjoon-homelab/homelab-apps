@@ -65,5 +65,4 @@ fun problemFields(): Array<FieldDescriptor> =
         fieldWithPath("title").description("오류 요약"),
         fieldWithPath("status").description("HTTP 상태 코드"),
         fieldWithPath("detail").description("오류의 구체적인 원인"),
-        fieldWithPath("instance").description("오류가 발생한 요청 경로"),
     )

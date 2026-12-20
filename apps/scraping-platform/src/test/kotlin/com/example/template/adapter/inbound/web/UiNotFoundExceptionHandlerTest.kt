@@ -44,17 +44,17 @@ class UiNotFoundExceptionHandlerTest {
 
     @Test
     fun `wildcard client keeps problem json`() {
-        mockMvc.perform(get("/nope").header("Accept", "*/*")).expectProblem("/nope")
+        mockMvc.perform(get("/nope").header("Accept", "*/*")).expectProblem()
     }
 
     @Test
     fun `json client keeps problem json`() {
-        mockMvc.perform(get("/nope").header("Accept", MediaType.APPLICATION_JSON_VALUE)).expectProblem("/nope")
+        mockMvc.perform(get("/nope").header("Accept", MediaType.APPLICATION_JSON_VALUE)).expectProblem()
     }
 
     @Test
     fun `api path keeps problem json for browsers`() {
-        mockMvc.perform(get("/api/nope").header("Accept", BROWSER_ACCEPT)).expectProblem("/api/nope")
+        mockMvc.perform(get("/api/nope").header("Accept", BROWSER_ACCEPT)).expectProblem()
     }
 
     // A handler that throws falls through to sendError, so an empty reason is what shows that it answered.
@@ -67,11 +67,11 @@ class UiNotFoundExceptionHandlerTest {
             .andExpect(content().string(not(containsString(NOT_FOUND_MESSAGE))))
     }
 
-    private fun ResultActions.expectProblem(instance: String) {
+    private fun ResultActions.expectProblem() {
         andExpect(status().isNotFound)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.status").value(404))
             .andExpect(jsonPath("$.title").value("Not Found"))
-            .andExpect(jsonPath("$.instance").value(instance))
+            .andExpect(jsonPath("$.instance").doesNotHaveJsonPath())
     }
 }
