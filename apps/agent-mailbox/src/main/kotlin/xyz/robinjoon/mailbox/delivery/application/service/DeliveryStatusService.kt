@@ -14,7 +14,7 @@ import java.util.UUID
 @Transactional(readOnly = true)
 class DeliveryStatusService(
     private val store: MailboxStore,
-    private val rooms: LiveChannels,
+    private val rooms: MailboxChannels,
     private val clock: Clock,
 ) : DeliveryStatusUseCase {
     override fun status(

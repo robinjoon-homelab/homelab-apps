@@ -3,6 +3,7 @@ package xyz.robinjoon.mailbox.delivery.adapter.inbound.web
 import org.springframework.core.io.ClassPathResource
 import org.springframework.http.HttpStatus
 import org.springframework.http.converter.HttpMessageNotReadableException
+import org.springframework.web.bind.MissingRequestHeaderException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -75,7 +76,7 @@ class MailboxController(
     @PostMapping("/messages")
     fun send(
         @RequestParam agent: String,
-        @RequestHeader("Idempotency-Key") key: String?,
+        @RequestHeader("Idempotency-Key") key: String,
         @RequestBody request: Send,
     ) = mailbox.write(agent, key, request)
 
@@ -83,14 +84,14 @@ class MailboxController(
     fun claim(
         @RequestParam agent: String,
         @PathVariable id: UUID,
-        @RequestHeader("Idempotency-Key") key: String?,
+        @RequestHeader("Idempotency-Key") key: String,
     ) = mailbox.write(agent, key, Claim(id))
 
     @PostMapping("/inbox/{id}/reply")
     fun reply(
         @RequestParam agent: String,
         @PathVariable id: UUID,
-        @RequestHeader("Idempotency-Key") key: String?,
+        @RequestHeader("Idempotency-Key") key: String,
         @RequestBody request: Answer,
     ) = mailbox.write(agent, key, Reply(id, request.claimToken, request.text, request.mention))
 
@@ -98,7 +99,7 @@ class MailboxController(
     fun ack(
         @RequestParam agent: String,
         @PathVariable id: UUID,
-        @RequestHeader("Idempotency-Key") key: String?,
+        @RequestHeader("Idempotency-Key") key: String,
         @RequestBody request: Token,
     ) = mailbox.write(agent, key, Ack(id, request.claimToken))
 
@@ -106,7 +107,7 @@ class MailboxController(
     fun renew(
         @RequestParam agent: String,
         @PathVariable id: UUID,
-        @RequestHeader("Idempotency-Key") key: String?,
+        @RequestHeader("Idempotency-Key") key: String,
         @RequestBody request: Token,
     ) = mailbox.write(agent, key, Renew(id, request.claimToken))
 }
@@ -114,7 +115,7 @@ class MailboxController(
 @RestControllerAdvice(assignableTypes = [MailboxController::class, RelayController::class, DeliveryStatusController::class])
 class MailboxErrors {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
-    @ExceptionHandler(IllegalArgumentException::class, HttpMessageNotReadableException::class)
+    @ExceptionHandler(IllegalArgumentException::class, HttpMessageNotReadableException::class, MissingRequestHeaderException::class)
     fun invalid() = mapOf("error" to "invalid_request")
 
     @ResponseStatus(HttpStatus.CONFLICT)

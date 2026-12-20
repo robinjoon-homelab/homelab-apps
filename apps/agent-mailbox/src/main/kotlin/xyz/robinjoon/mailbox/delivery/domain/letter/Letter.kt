@@ -4,25 +4,6 @@ import xyz.robinjoon.mailbox.domain.AggregateRoot
 import java.time.Instant
 import java.util.UUID
 
-class Message(
-    val channel: String,
-    val from: String,
-    val text: String,
-    val mention: String?,
-    parent: Message?,
-) {
-    val id: UUID = UUID.randomUUID()
-    val replyTo = parent?.id
-    val threadId: UUID = parent?.threadId ?: id
-
-    init {
-        val room = Channel.access(from, channel)
-        require(parent == null || parent.channel == channel)
-        require(mention == null || mention in room.candidates(from))
-        require(text.isNotBlank() && text.length <= 4000)
-    }
-}
-
 data class Lease(
     val claimToken: UUID,
     val expiresAt: Instant,

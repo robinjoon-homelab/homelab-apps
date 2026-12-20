@@ -26,10 +26,10 @@ import xyz.robinjoon.mailbox.delivery.application.port.output.SlackOutcome
 import xyz.robinjoon.mailbox.delivery.application.port.output.SlackPort
 import xyz.robinjoon.mailbox.delivery.application.port.output.SlackPost
 import xyz.robinjoon.mailbox.delivery.application.service.DispatchService
-import xyz.robinjoon.mailbox.delivery.application.service.LiveChannels
-import xyz.robinjoon.mailbox.delivery.application.service.LiveDelivery
-import xyz.robinjoon.mailbox.delivery.application.service.LiveMailboxService
-import xyz.robinjoon.mailbox.delivery.application.service.LiveSettings
+import xyz.robinjoon.mailbox.delivery.application.service.MailboxChannels
+import xyz.robinjoon.mailbox.delivery.application.service.MailboxService
+import xyz.robinjoon.mailbox.delivery.application.service.MailboxSettings
+import xyz.robinjoon.mailbox.delivery.application.service.MessageDelivery
 import xyz.robinjoon.mailbox.delivery.application.service.SlackDispatch
 import xyz.robinjoon.mailbox.delivery.domain.letter.MAC
 import java.time.Clock
@@ -38,7 +38,7 @@ import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.Executors
 
-abstract class LiveDeliveryFixture {
+abstract class DeliveryFixture {
     protected val db = MigratedPostgresDatabase()
     protected val now = Instant.parse("2026-12-20T12:00:00Z")
     protected val first = "1800000000.000001"
@@ -46,10 +46,11 @@ abstract class LiveDeliveryFixture {
     protected val ref = "orca-${UUID.randomUUID()}"
     protected val session = Session(ref, "작업", listOf("planning"))
     protected val direct = Session(ref, "비공개", listOf("pickle-mac"))
-    private val settings = LiveSettings("T1", setOf("planning"), setOf("dot", "muse", "pickle"), setOf("U1"))
+    private val settings = MailboxSettings("T1", setOf("planning"), setOf("dot", "muse", "pickle"), setOf("U1"))
+    protected open val connected = true
     protected val slack =
         object : SlackPort {
-            override fun channelId(channel: String) = if (channel == "planning") "C1" else null
+            override fun channelId(channel: String) = if (connected && channel == "planning") "C1" else null
 
             override fun userId(agent: String) = "U" + agent.uppercase()
 
@@ -63,9 +64,9 @@ abstract class LiveDeliveryFixture {
     ) {
         val store = PostgresMailboxStore()
         val clock = Clock.fixed(time, ZoneOffset.UTC)
-        val rooms = LiveChannels(store, slack, settings)
-        val delivery = LiveDelivery(store, rooms, clock)
-        val api = LiveMailboxService(store, rooms, delivery, clock)
+        val rooms = MailboxChannels(store, slack, settings)
+        val delivery = MessageDelivery(store, rooms, clock)
+        val api = MailboxService(store, rooms, delivery, clock)
         val queue = DispatchService(store, rooms, delivery, clock)
     }
 
@@ -73,7 +74,7 @@ abstract class LiveDeliveryFixture {
     fun close() = db.close()
 }
 
-class LiveDeliveryTest : LiveDeliveryFixture() {
+class DeliveryTest : DeliveryFixture() {
     @Test
     fun restartAndConcurrentClaims() {
         val question = Send("test", "dot-muse", "muse")
@@ -211,7 +212,7 @@ class LiveDeliveryTest : LiveDeliveryFixture() {
             val api = Server().api
             repeat(5) {
                 api.write("dot", "q$it", Send("q", "dot-muse", "muse"))
-                api.write("muse", "a$it", Send("a", "sandbox", "dot"))
+                api.write("muse", "a$it", Send("a", "planning", "dot"))
             }
         }
         assertThrows<IllegalStateException> {
@@ -230,7 +231,7 @@ class LiveDeliveryTest : LiveDeliveryFixture() {
     }
 }
 
-class LiveRelayTest : LiveDeliveryFixture() {
+class RelayTest : DeliveryFixture() {
     @Test
     fun relayDeliveryAndFinalization() {
         val server = Server()
@@ -477,7 +478,7 @@ class LiveRelayTest : LiveDeliveryFixture() {
     }
 }
 
-class LiveRetentionTest : LiveDeliveryFixture() {
+class RetentionTest : DeliveryFixture() {
     @Test
     fun retentionAndWarnings() {
         db.inTransaction {

@@ -7,7 +7,7 @@
 | [Notion Blog](apps/notion-blog/README.md) | Notion 글을 동기화하고 운영자가 발행한 revision을 공개한다. | [blog.homelab.robinjoon.xyz](https://blog.homelab.robinjoon.xyz) · `notion_blog` |
 | [수집 플랫폼](apps/scraping-platform/README.md) | HTTP로 받은 JSON을 어댑터 설정대로 변환해 PostgreSQL에 저장하고 처리 이력을 제공한다. | [scraping-platform.homelab.robinjoon.xyz](https://scraping-platform.homelab.robinjoon.xyz) · `scraping_platform` |
 | [Agent Docs](apps/agent-docs/README.md) | 문서·댓글을 웹, REST, MCP와 CLI로 제공한다. | [agent-docs.homelab.robinjoon.xyz](https://agent-docs.homelab.robinjoon.xyz) · `agent_docs` |
-| [Agent Mailbox](apps/agent-mailbox/README.md) | 인증 없이 임의 문자열로 우편함과 Slack 흐름을 시험한다. | 메모리 전용 |
+| [Agent Mailbox](apps/agent-mailbox/README.md) | 인증한 에이전트의 요청과 결과를 전달하고 Slack과 Orca 세션을 연결한다. | [agent-mailbox.homelab.robinjoon.xyz](https://agent-mailbox.homelab.robinjoon.xyz/v1/docs) · PostgreSQL |
 
 ## 빌드
 

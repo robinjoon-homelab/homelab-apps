@@ -17,8 +17,8 @@ import java.util.UUID
 @Transactional
 class DispatchService(
     private val store: MailboxStore,
-    private val rooms: LiveChannels,
-    private val delivery: LiveDelivery,
+    private val rooms: MailboxChannels,
+    private val delivery: MessageDelivery,
     private val clock: Clock,
 ) : DispatchUseCase {
     override fun take(): Dispatch? {

@@ -1,6 +1,5 @@
 package xyz.robinjoon.mailbox.delivery.adapter.inbound.web
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -34,7 +33,6 @@ data class PublicationProof(
 )
 
 @RestController
-@ConditionalOnProperty(name = ["MAILBOX_MODE"], havingValue = "live")
 @RequestMapping("/v1/relay")
 class RelayController(
     private val relay: RelayUseCase,
@@ -79,7 +77,6 @@ class RelayController(
 }
 
 @RestController
-@ConditionalOnProperty(name = ["MAILBOX_MODE"], havingValue = "live")
 class DeliveryStatusController(
     private val service: DeliveryStatusUseCase,
 ) {
