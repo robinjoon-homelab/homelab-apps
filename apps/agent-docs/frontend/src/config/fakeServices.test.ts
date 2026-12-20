@@ -6,7 +6,7 @@ import { fakeServicesOf } from './fakeServices';
 
 function fake() {
   const store = seededStore();
-  return { store, services: fakeServicesOf(store, 'Asia/Seoul') };
+  return { store, services: fakeServicesOf(store) };
 }
 
 /** The store reports changes after the request's synchronous work, like an event arriving after a commit. */
@@ -53,25 +53,6 @@ describe('fake services', () => {
     await settled();
 
     expect(reactions).toContain('👍');
-  });
-
-  it('saves a quick memo where the editor reads it', async () => {
-    const { services } = fake();
-
-    const id = await services.navigation.writeMemo({
-      opId: 'op-memo',
-      blockId: 'memoblock1',
-      space: 'personal',
-      path: '메모/2026-11-16-a1',
-      text: '장보기',
-    });
-
-    const memo = await services.documents.get(id);
-    expect([memo.space.slug, memo.path, memo.blocks.map((block) => block.id)]).toEqual([
-      'personal',
-      '메모/2026-11-16-a1',
-      ['memoblock1'],
-    ]);
   });
 
   it('keeps unsupported import and export visibly failing and invents no statistics', async () => {

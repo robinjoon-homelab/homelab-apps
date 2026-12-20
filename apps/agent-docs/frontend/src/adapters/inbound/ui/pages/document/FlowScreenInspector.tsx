@@ -91,7 +91,7 @@ export function FlowScreenFields({
         <input
           value={screen.entry}
           maxLength={200}
-          placeholder="예: 사이드바 › 빠른 메모"
+          placeholder="예: 사이드바 › 인박스"
           onChange={(e) => onScreen({ entry: e.target.value })}
         />
       </label>

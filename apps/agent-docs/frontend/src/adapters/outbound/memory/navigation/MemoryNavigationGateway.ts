@@ -1,23 +1,15 @@
 import type { NavigationGateway } from '../../../../application/navigation/ports/NavigationGateway';
-import type {
-  MemoCommand,
-  MobilePreferences,
-  NavigationDocument,
-  NavigationPage,
-} from '../../../../domain/navigation/navigation';
+import type { NavigationDocument, NavigationPage } from '../../../../domain/navigation/navigation';
 
 export type MemoryNavigationState = {
   readonly visits: Map<string, number>;
   readonly favorites: Map<string, number>;
-  readonly preferences: Map<string, MobilePreferences>;
 };
 export type MemoryNavigationBackend = {
   readonly userId: () => string;
   readonly visible: () => readonly NavigationDocument[];
   readonly backlinks: (id: string) => readonly NavigationDocument[];
-  readonly writeMemo: (command: MemoCommand) => Promise<string>;
   readonly now: () => number;
-  readonly timeZone: string;
 };
 
 export class MemoryNavigationGateway implements NavigationGateway {
@@ -70,20 +62,5 @@ export class MemoryNavigationGateway implements NavigationGateway {
       if (enabled) this.state.favorites.set(this.key(id), this.backend.now());
       else this.state.favorites.delete(this.key(id));
     });
-  }
-  preferences(userId: string): MobilePreferences {
-    return (
-      this.state.preferences.get(userId) ?? {
-        space: '',
-        diaryPattern: '일기/{YYYY-MM-DD}',
-        timeZone: this.backend.timeZone,
-      }
-    );
-  }
-  savePreferences(userId: string, value: MobilePreferences): void {
-    this.state.preferences.set(userId, { ...value });
-  }
-  writeMemo(command: MemoCommand): Promise<string> {
-    return this.backend.writeMemo(command);
   }
 }

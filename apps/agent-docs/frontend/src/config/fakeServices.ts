@@ -30,8 +30,7 @@ import { assembleServices, systemClock } from './services';
 import { ApiError } from '../application/shared/ports/errors';
 
 /** The fake backend over one store. Exported for tests; the app goes through createFakeServices. */
-export function fakeServicesOf(store: MemoryStore, timeZone: string): Services {
-  // One document gateway: its pending-confirmation state must be the same for the editor and quick memos.
+export function fakeServicesOf(store: MemoryStore): Services {
   const documents = new MemoryDocumentGateway(store);
   const documentEvents = new MemoryDocumentEventsGateway();
   store.onDocumentChange((documentId) => documentEvents.invalidate(documentId));
@@ -58,10 +57,7 @@ export function fakeServicesOf(store: MemoryStore, timeZone: string): Services {
       activity: new MemoryActivityGateway(store),
       connections: new MemoryConnectionGateway(store),
       oauthRequests: new MemoryOAuthRequestGateway(store),
-      navigation: new MemoryNavigationGateway(
-        memoryNavigationState(),
-        memoryNavigationBackend(store, documents, timeZone),
-      ),
+      navigation: new MemoryNavigationGateway(memoryNavigationState(), memoryNavigationBackend(store)),
       // Starts empty: the preview does not invent edit time it never measured.
       statistics: new MemoryStatisticsGateway(),
       // Rejects every call: import and export need the server.
@@ -83,5 +79,5 @@ export function createFakeServices(): Services {
         simulateAgentEdit(store, documentId, blockId, text),
     },
   });
-  return fakeServicesOf(store, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  return fakeServicesOf(store);
 }

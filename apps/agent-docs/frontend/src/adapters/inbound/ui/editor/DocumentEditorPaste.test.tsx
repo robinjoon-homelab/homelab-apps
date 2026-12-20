@@ -29,7 +29,7 @@ function setupEditor(initialBlocks: readonly StoredBlock[] = [stored(paragraph('
       permission: 'owner',
     },
   ];
-  const baseServices = fakeServicesOf(store, 'UTC');
+  const baseServices = fakeServicesOf(store);
   const editorRef: { current: DocumentEditorHandle | null } = { current: null };
   const doc = docFixture({
     space: { id: 'space-1', slug: 'agent-docs', name: 'Agent Docs' },

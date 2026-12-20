@@ -75,7 +75,7 @@ export type Services = {
   readonly inbox: InboxUseCases;
   readonly activity: ActivityUseCases;
   readonly connections: ConnectionUseCases;
-  /** Recently viewed and favorite documents, backlinks and the mobile quick memo. */
+  /** Recently viewed and favorite documents and backlinks. */
   readonly navigation: NavigationUseCases;
   /** Edit time per document; failures here never change an edit's outcome. */
   readonly statistics: StatisticsUseCases;

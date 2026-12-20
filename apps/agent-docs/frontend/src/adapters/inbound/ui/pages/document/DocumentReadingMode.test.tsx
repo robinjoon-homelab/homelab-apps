@@ -118,7 +118,7 @@ function setup({
   );
   render(
     <MemoryRouter initialEntries={[entry]}>
-      <ServicesProvider services={fakeServicesOf(store, 'UTC')}>
+      <ServicesProvider services={fakeServicesOf(store)}>
         <SessionProvider session={{ me, inboxVersion: 0, refreshInbox: () => undefined }}>
           <SpacePermissionsProvider>
             <ToastProvider>

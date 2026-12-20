@@ -17,16 +17,6 @@ import java.util.UUID
 class NavigationController(
     private val navigation: NavigationUseCase,
 ) {
-    @GetMapping("/api/navigation/mobile-target")
-    fun mobileTarget(
-        @RequestParam space: String,
-        @RequestParam path: String,
-        principal: Principal?,
-    ): Map<String, Any>? {
-        val target = navigation.mobileTarget(CallerAccess.of(principal), space, path) ?: return null
-        return mapOf("id" to target.id.value, "version" to target.version, "blocks" to target.blocks.map(BlockJson::write))
-    }
-
     @GetMapping("/api/navigation/recent")
     fun recent(
         @RequestParam(defaultValue = "20") limit: Int,

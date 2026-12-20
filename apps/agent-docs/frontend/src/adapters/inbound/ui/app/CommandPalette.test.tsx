@@ -21,7 +21,7 @@ function Location() {
 it.each(['/s/team/d/doc-1', '/', '/settings/data'])(
   'opens global search from %s without carrying space filters',
   async (path) => {
-    const services = fakeServicesOf(seededStore(), 'Asia/Seoul');
+    const services = fakeServicesOf(seededStore());
     render(
       <MemoryRouter initialEntries={[path + '?space=team']}>
         <ServicesProvider services={services}>

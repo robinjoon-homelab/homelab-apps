@@ -1,6 +1,5 @@
 package xyz.robinjoon.agentdocs.workspace.application.port.input
 
-import xyz.robinjoon.agentdocs.workspace.application.model.MobileMemoTarget
 import xyz.robinjoon.agentdocs.workspace.application.model.NavigationPage
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.domain.Access
@@ -11,12 +10,6 @@ interface NavigationUseCase {
         access: Access,
         id: DocumentId,
     ): Boolean
-
-    fun mobileTarget(
-        access: Access,
-        space: String,
-        path: String,
-    ): MobileMemoTarget?
 
     fun recent(
         access: Access,

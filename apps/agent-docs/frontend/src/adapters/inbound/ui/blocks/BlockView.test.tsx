@@ -11,7 +11,6 @@ afterEach(cleanup);
 it('renders existing alt read-only for image and drawing blocks without missing-alt warnings', () => {
   const services = fakeServicesOf(
     new MemoryStore({ userId: 'u1', login: 'owner', name: 'Owner', avatarUrl: '', owner: true }),
-    'UTC',
   );
   render(
     <ServicesProvider services={services}>
