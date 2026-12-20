@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.bind.annotation.RestControllerAdvice
 import xyz.robinjoon.mailbox.delivery.application.model.Ack
 import xyz.robinjoon.mailbox.delivery.application.model.Claim
 import xyz.robinjoon.mailbox.delivery.application.model.Renew
@@ -108,7 +109,10 @@ class MailboxController(
         @RequestHeader("Idempotency-Key") key: String?,
         @RequestBody request: Token,
     ) = mailbox.write(agent, key, Renew(id, request.claimToken))
+}
 
+@RestControllerAdvice(assignableTypes = [MailboxController::class, RelayController::class, DeliveryStatusController::class])
+class MailboxErrors {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     @ExceptionHandler(IllegalArgumentException::class, HttpMessageNotReadableException::class)
     fun invalid() = mapOf("error" to "invalid_request")

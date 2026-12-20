@@ -15,7 +15,7 @@
     "javaImageVersion": "25.0.5.1_2"
   },
   "agent-mailbox": {
-    "capabilities": [],
+    "capabilities": ["postgres-test-support"],
     "imageRepository": "apps/agent-mailbox",
     "javaImageVersion": "25.0.5.1_2"
   }

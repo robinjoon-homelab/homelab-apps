@@ -48,19 +48,39 @@ data class ChannelInfo(
     val name: String,
     val visibility: String,
     val mentionCandidates: List<String>,
+    val sessionTitles: Map<String, String> = emptyMap(),
 )
 
 class Entry(
-    message: Message,
+    post: Post,
     val kind: String? = null,
+    relay: Boolean = false,
+    notice: Notice? = null,
+    val delayed: Boolean? = null,
 ) {
-    val id = message.id
-    val channel = message.channel
-    val threadId = message.threadId
-    val replyTo = message.replyTo
-    val from = message.from
-    val text = message.text
-    val mention = message.mention
+    constructor(message: Message, kind: String? = null) : this(
+        Post(
+            message.id,
+            Route(message.channel, message.threadId, message.replyTo),
+            Author(message.from),
+            Content(message.text, message.mention),
+        ),
+        kind,
+    )
+
+    val id = notice?.id ?: post.id
+    val messageId = if (id != post.id) post.id else null
+    val channel = post.route.channel
+    val threadId = post.route.root
+    val replyTo = post.route.parent
+    val from = post.author.agent
+    val text = post.content.text
+    val mention = post.content.mention
+    val sessionRef = if (relay) notice?.recipient?.session else null
+    val slackChannel = if (relay) post.delivery.slack?.channel else null
+    val slackTs = if (relay) post.delivery.slack?.ts else null
+    val slackThreadTs = if (relay) post.delivery.slack?.thread else null
+    val slackUser = if (relay) post.delivery.slack?.user else null
 }
 
 data class Page(
