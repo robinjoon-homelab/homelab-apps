@@ -47,7 +47,6 @@ class MailboxConfig(
         val settings =
             MailboxSettings(
                 env.getProperty("MAILBOX_SLACK_TEAM_ID", "").trim(),
-                csv("MAILBOX_RELAY_CHANNELS"),
                 csv("MAILBOX_OUTBOUND_AGENTS", "dot,muse,pickle"),
                 csv("MAILBOX_SLACK_ALLOWED_USERS"),
             )

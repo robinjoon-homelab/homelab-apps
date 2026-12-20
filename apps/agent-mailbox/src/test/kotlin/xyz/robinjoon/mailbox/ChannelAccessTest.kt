@@ -175,8 +175,8 @@ class ChannelAccessTest : DeliveryFixture() {
     }
 
     @Test
-    fun relayRequiresMembershipChannelPermissionAndMatchingGrant() {
-        val excluded = Session("orca-${UUID.randomUUID()}", "디자인", listOf("design"), mapOf("design" to "T1:C3:U0"))
+    fun relayRequiresMembershipAndMatchingSlackIdentity() {
+        val excluded = Session("orca-${UUID.randomUUID()}", "디자인", listOf("design"), mapOf("design" to "T1:C3:U9"))
         val id = publish("C2")
         assertThrows<NoSuchElementException> { db.inTransaction { api.history(MAC, "C2", null) } }
         db.inTransaction {

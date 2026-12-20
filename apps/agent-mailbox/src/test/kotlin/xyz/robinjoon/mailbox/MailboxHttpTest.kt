@@ -61,7 +61,6 @@ class MailboxHttpTest
                 registry.add("spring.datasource.password") { "" }
                 registry.add("MAILBOX_OUTBOUND_AGENTS") { "dot,muse,pickle" }
                 registry.add("MAILBOX_SLACK_TEAM_ID") { "" }
-                registry.add("MAILBOX_RELAY_CHANNELS") { "planning,C2" }
                 val options = listOf("CHANNELS", "ORCA_USER_ID", "ALLOWED_USERS")
                 options.forEach { option -> registry.add("MAILBOX_SLACK_$option") { "" } }
                 for (agent in listOf("DOT", "MUSE", "PICKLE")) {
@@ -83,7 +82,7 @@ class MailboxHttpTest
             fun testChannels(
                 store: MailboxStore,
                 slack: SlackPort,
-            ) = MailboxChannels(store, slack, MailboxSettings("T1", setOf("planning", "C2"), setOf("dot", "muse", "pickle"), emptySet()))
+            ) = MailboxChannels(store, slack, MailboxSettings("T1", setOf("dot", "muse", "pickle"), emptySet()))
 
             @Bean(destroyMethod = "close")
             fun testPostgres() = db
