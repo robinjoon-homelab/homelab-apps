@@ -223,6 +223,18 @@ class CiTests(GitFixture):
         self.assertCountEqual(result.stderr.removeprefix("CI input error: ").splitlines(),
                               [f"{path}: missing link target gone.md" for path in guides])
 
+    def test_native_client_only_skips_server_images_but_mixed_changes_keep_them(self):
+        self.register_agent_docs()
+        base = self.commit()
+        self.write(f"apps/{AGENT_DOCS}/client/shared/build.gradle.kts", "client")
+        self.write(".github/workflows/agent-docs-client.yml", "workflow")
+        client = self.commit()
+        self.write(f"apps/{AGENT_DOCS}/src/main/Main.kt", "server")
+        mixed = self.commit()
+        for event in ("push", "pull_request"):
+            self.assertEqual(self.targets(base, client, event), [])
+            self.assertEqual([row["app"] for row in self.targets(base, mixed, event)], [AGENT_DOCS])
+
     def test_cli_only_uses_the_cli_but_frontend_server_and_shared_paths_build_images(self):
         self.register_agent_docs()
         base = self.commit()

@@ -29,6 +29,7 @@ PR 소스 검증은 병합 기준점과 소스 커밋 사이의 변경 경로를
 | 변경 경로 | 기본 검증 |
 | --- | --- |
 | 등록 앱의 서버·화면·테스트·REST Docs | 해당 앱의 전체 빌드와 이미지 검사. Agent Docs는 React 자산을 포함한다. |
+| `apps/agent-docs/client/**`·`.github/workflows/agent-docs-client.yml` | [전용 워크플로](../.github/workflows/agent-docs-client.yml)에서 네이티브 테스트와 APK·DMG 검증. 함께 바뀐 서버·공통 경로는 기존 규칙으로 검사한다. |
 | `kotlin-cli` 앱의 `apps/<id>/cli/**` | CLI `check`로 테스트·설치본 `help` 실행. 같은 앱의 전체 빌드가 선택되면 그 안에서 실행한다. |
 | `samples/architecture/**` | 예제의 빌드·테스트·REST Docs·UI 검사. 운영 이미지 행렬에 넣지 않는다. |
 | `platform/**` | 선택 모듈은 해당 SHA의 `capabilities`에 등록된 앱을 검사한다. `thymeleaf-kit`·`h2-test-support`·`admin-login` 변경은 예제도 검사한다. `server-versions`·`quality-rules`·`architecture-tests`·`design-tokens`·`design-systems`는 모든 앱과 예제를 검사한다. |

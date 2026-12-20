@@ -1,0 +1,4 @@
+gradle.projectsEvaluated {
+    def editor = gradle.rootProject.project(':editor-core')
+    editor.dependencies.add('commonMainImplementation', editor.project(':shared'))
+}

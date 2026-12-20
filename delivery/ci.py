@@ -103,6 +103,8 @@ def is_guide(path, apps):
     parts = path.split("/", 2)
     if len(parts) == 3 and parts[0] == "apps" and parts[1] in apps:
         path = parts[2]
+        if parts[1] == "agent-docs" and path in {"client/README.md", "client/AGENTS.md"}:
+            return True
         if path == "cli/README.md" and is_cli_path(apps[parts[1]], path):
             return True
     elif path.startswith(SAMPLE):
@@ -207,6 +209,10 @@ def platform_consumers(apps, module):
     return None
 
 
+def is_agent_docs_client(path):
+    return path.startswith("apps/agent-docs/client/") or path == ".github/workflows/agent-docs-client.yml"
+
+
 def selected_scopes(apps, paths):
     full_build = dict.fromkeys(apps, False), True, True
     if paths is None:
@@ -215,6 +221,8 @@ def selected_scopes(apps, paths):
     sample = False
     for path in paths:
         parts = path.split("/", 2)
+        if is_agent_docs_client(path):
+            continue
         if path.startswith(SAMPLE):
             sample = True
         elif len(parts) == 3 and parts[0] == "apps" and parts[1] in apps:

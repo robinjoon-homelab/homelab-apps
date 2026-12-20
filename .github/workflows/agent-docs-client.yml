@@ -1,0 +1,53 @@
+name: Agent Docs native client
+
+on:
+  pull_request:
+    paths:
+      - 'apps/agent-docs/client/**'
+      - '.github/workflows/agent-docs-client.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/agent-docs/client/**'
+      - '.github/workflows/agent-docs-client.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/agent-docs/client
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '25'
+          architecture: aarch64
+      - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb
+      - name: Install Android SDK
+        run: |
+          test "$(uname -m)" = arm64
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.1' 'build-tools;36.0.0'
+      - name: Reject a reverse dependency from the editor
+        run: |
+          if ./gradlew checkArchitecture -I gradle/fixtures/editor-reverse-dependency.init.gradle > "$RUNNER_TEMP/invalid.log" 2>&1; then
+            exit 1
+          fi
+          grep -F ':editor-core cannot depend on [:shared]' "$RUNNER_TEMP/invalid.log"
+      - name: Test, package and verify local signatures
+        run: ./package-local.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: agent-docs-local
+          if-no-files-found: error
+          path: |
+            apps/agent-docs/client/androidApp/build/outputs/apk/debug/*.apk
+            apps/agent-docs/client/desktopApp/build/compose/binaries/main/dmg/*.dmg
