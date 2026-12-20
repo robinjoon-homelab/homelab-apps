@@ -23,7 +23,7 @@ import xyz.robinjoon.agentdocs.access.domain.membership.MembershipTakenException
 @RestControllerAdvice(
     assignableTypes = [
         AuthorizationController::class, TokenController::class, RegistrationController::class, ConnectionController::class,
-        MeController::class, OAuthMetadataController::class, SpaceMembershipController::class,
+        AppLoginController::class, MeController::class, OAuthMetadataController::class, SpaceMembershipController::class,
     ],
 )
 @Order(Ordered.HIGHEST_PRECEDENCE)

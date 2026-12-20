@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Configuration
 import tools.jackson.databind.ObjectMapper
 import xyz.robinjoon.agentdocs.access.adapter.outbound.http.HttpClientMetadataSource
 import xyz.robinjoon.agentdocs.access.application.model.AccessSettings
+import xyz.robinjoon.agentdocs.access.application.port.input.AppLoginUseCase
 import xyz.robinjoon.agentdocs.access.application.port.input.AuthorizationUseCase
 import xyz.robinjoon.agentdocs.access.application.port.input.CallerUseCase
 import xyz.robinjoon.agentdocs.access.application.port.input.ClientRegistrationUseCase
@@ -15,6 +16,7 @@ import xyz.robinjoon.agentdocs.access.application.port.input.SpaceMembershipUseC
 import xyz.robinjoon.agentdocs.access.application.port.input.TokenUseCase
 import xyz.robinjoon.agentdocs.access.application.port.input.WebSessionUseCase
 import xyz.robinjoon.agentdocs.access.application.service.AccessJournal
+import xyz.robinjoon.agentdocs.access.application.service.AppLoginService
 import xyz.robinjoon.agentdocs.access.application.service.AuthorizationService
 import xyz.robinjoon.agentdocs.access.application.service.CallerService
 import xyz.robinjoon.agentdocs.access.application.service.ClientDirectory
@@ -75,6 +77,13 @@ class AccessConfig {
         settings: AccessSettings,
         journal: AccessJournal,
     ): SpaceMembershipUseCase = SpaceMembershipService(ports.memberships, ports.users, Allowlist(settings.owner, settings.members), journal)
+
+    @Bean
+    fun appLoginUseCase(
+        ports: AccessPorts,
+        settings: AccessSettings,
+        clock: Clock,
+    ): AppLoginUseCase = AppLoginService(ports.secrets, clock, settings.issuer)
 
     @Bean
     fun emergencyLoginUseCase(
