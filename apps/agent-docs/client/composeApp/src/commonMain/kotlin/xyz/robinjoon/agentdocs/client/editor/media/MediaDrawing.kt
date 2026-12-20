@@ -101,4 +101,3 @@ internal fun MediaDrawing(
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("취소") } },
     )
 }
-

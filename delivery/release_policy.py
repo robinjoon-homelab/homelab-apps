@@ -37,7 +37,7 @@ def requested_apps(apps, environment):
 
 def affects(app, apps, base, head):
     for path in ci.git_paths(base, head):
-        if path.startswith(ci.SAMPLE):
+        if path.startswith(ci.SAMPLE) or ci.is_agent_docs_client(path):
             continue
         parts = path.split("/", 2)
         if len(parts) != 3 or parts[0] != "apps" or parts[1] not in apps:

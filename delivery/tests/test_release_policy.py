@@ -63,6 +63,38 @@ class ReleaseTests(GitFixture):
         self.assertCountEqual([row["app"] for row in plan["targets"] if row.get("publish")], releases)
         self.assertCountEqual([row["app"] for row in plan["targets"]], verify)
 
+    def test_native_client_and_workflow_do_not_release_servers_or_cancel_pending_work(self):
+        self.register_agent_docs()
+        self.set_mode(AGENT_DOCS, "auto")
+        base = self.commit()
+        self.tags = dict.fromkeys(self.apps, tag(base))
+        client = self.change(f"apps/{AGENT_DOCS}/client/composeApp/src/App.kt")
+        workflow = self.change(".github/workflows/agent-docs-client.yml")
+        self.assert_selection(self.plan(base, client), [], [])
+        self.assert_selection(self.plan(client, workflow), [], [])
+
+        self.write(f"apps/{AGENT_DOCS}/client/README.md", "설치")
+        self.write(f"apps/{AGENT_DOCS}/src/main/Server.kt", "server")
+        mixed = self.commit()
+        self.assert_selection(self.plan(workflow, mixed), [AGENT_DOCS], [AGENT_DOCS])
+        later = self.change(f"apps/{AGENT_DOCS}/client/androidApp/build.gradle.kts")
+        self.assert_selection(self.plan(mixed, later), [AGENT_DOCS], [AGENT_DOCS])
+        self.assertTrue(self.eligible(mixed, later, AGENT_DOCS))
+        self.tags[AGENT_DOCS] = tag(mixed)
+        self.assert_selection(self.plan(mixed, later), [], [])
+
+    def test_native_paths_never_mask_delivery_tool_or_similarly_named_server_changes(self):
+        self.register_agent_docs()
+        self.set_mode(AGENT_DOCS, "auto")
+        base = self.commit()
+        self.tags = dict.fromkeys(self.apps, tag(base))
+        server = self.change(f"apps/{AGENT_DOCS}/client-support/Server.kt")
+        self.assert_selection(self.plan(base, server), [AGENT_DOCS], [AGENT_DOCS])
+        self.tags[AGENT_DOCS] = tag(server)
+        self.write(".github/workflows/agent-docs-client.yml", "workflow")
+        self.write("delivery/release_policy.py", "policy")
+        self.assert_selection(self.plan(server, self.commit()), self.apps, self.apps)
+
     def test_sample_changes_and_deletions_preserve_pending_releases_without_new_workloads(self):
         self.register_agent_docs()
         self.set_mode(AGENT_DOCS, "auto")

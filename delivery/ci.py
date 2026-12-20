@@ -209,6 +209,10 @@ def platform_consumers(apps, module):
     return None
 
 
+def is_agent_docs_client(path):
+    return path.startswith("apps/agent-docs/client/") or path == ".github/workflows/agent-docs-client.yml"
+
+
 def selected_scopes(apps, paths):
     full_build = dict.fromkeys(apps, False), True, True
     if paths is None:
@@ -217,8 +221,7 @@ def selected_scopes(apps, paths):
     sample = False
     for path in paths:
         parts = path.split("/", 2)
-        # Native packages have a separate workflow and never ship in a server image.
-        if path.startswith("apps/agent-docs/client/") or path == ".github/workflows/agent-docs-client.yml":
+        if is_agent_docs_client(path):
             continue
         if path.startswith(SAMPLE):
             sample = True
