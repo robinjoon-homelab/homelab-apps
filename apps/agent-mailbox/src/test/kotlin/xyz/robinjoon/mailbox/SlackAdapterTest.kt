@@ -15,11 +15,13 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import xyz.robinjoon.mailbox.delivery.adapter.inbound.slack.SlackMentions
 import xyz.robinjoon.mailbox.delivery.adapter.outbound.slack.SlackApi
+import xyz.robinjoon.mailbox.delivery.adapter.outbound.slack.SlackConnection
 import xyz.robinjoon.mailbox.delivery.adapter.outbound.slack.SlackFailure
 import xyz.robinjoon.mailbox.delivery.adapter.outbound.slack.SlackListener
 import xyz.robinjoon.mailbox.delivery.adapter.outbound.slack.SlackPublisher
 import xyz.robinjoon.mailbox.delivery.adapter.outbound.slack.SlackRecovery
 import xyz.robinjoon.mailbox.delivery.adapter.outbound.slack.SlackWorkspace
+import xyz.robinjoon.mailbox.delivery.adapter.outbound.slack.slackDiagnostic
 import xyz.robinjoon.mailbox.delivery.application.port.input.SlackInbox
 import xyz.robinjoon.mailbox.delivery.application.port.input.SlackIncoming
 import xyz.robinjoon.mailbox.delivery.application.port.output.SlackCursorStore
@@ -27,9 +29,12 @@ import xyz.robinjoon.mailbox.delivery.application.port.output.SlackPost
 import java.net.InetSocketAddress
 import java.net.URI
 import java.net.http.HttpClient
+import java.net.http.HttpResponse
 import java.net.http.WebSocket
+import java.net.http.WebSocketHandshakeException
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
 import java.util.concurrent.ConcurrentLinkedQueue
 
 class SlackAdapterTest {
@@ -65,7 +70,7 @@ class SlackAdapterTest {
                     }
 
                     url.path == "/apps.connections.open" && auth == "Bearer test-app" -> {
-                        """{"ok":true}"""
+                        """{"ok":true,"url":"wss://wss-primary.slack.com/link/?ticket=redacted"}"""
                     }
 
                     auth != "Bearer test-bot" -> {
@@ -174,7 +179,9 @@ class SlackAdapterTest {
         val result = SlackPublisher(workspace).publish(post.copy(threadTs = null))
         assertEquals("RETRY", result.status)
         assertEquals(37L, result.retryAfterSeconds)
-        assertEquals("ratelimited", assertThrows<SlackFailure> { api.call("chat.postMessage") }.reason)
+        val limited = assertThrows<SlackFailure> { api.call("chat.postMessage") }
+        assertEquals("ratelimited", limited.reason)
+        assertEquals("error=SlackFailure status=429", slackDiagnostic(limited))
         assertTrue(api.call("auth.test").path("ok").asBoolean())
     }
 
@@ -315,6 +322,88 @@ class SlackAdapterTest {
         members = """["UDOT","UORCA"]"""
         handler.recover()
         assertEquals(reply, letters.single().ts)
+    }
+
+    @Test
+    fun `소켓의 404가 지속돼도 재접속과 별개로 채널과 스레드를 복구한다`() {
+        val response = mockk<HttpResponse<String>>()
+        every { response.statusCode() } returns 404
+        val error = WebSocketHandshakeException(response)
+        assertEquals("error=WebSocketHandshakeException status=404", slackDiagnostic(CompletionException(error)))
+        assertEquals("error=IllegalArgumentException status=-", slackDiagnostic(IllegalArgumentException("wss://example/?ticket=test")))
+        val client = mockk<HttpClient>()
+        val builder = mockk<WebSocket.Builder>()
+        every { client.newWebSocketBuilder() } returns builder
+        every { builder.connectTimeout(any()) } returns builder
+        every { builder.buildAsync(any(), any()) } returns CompletableFuture.failedFuture(error)
+        var round = 0
+        val local =
+            workspace {
+                val event = event().replace(reply, "170000000${round + 1}.000002")
+                when {
+                    round == 0 -> """{"ok":false,"error":"missing_scope"}"""
+                    it.requestURI.path == "/conversations.history" && round == 1 -> """{"ok":true,"messages":[$event]}"""
+                    it.requestURI.path == "/conversations.replies" && round == 2 -> """{"ok":true,"messages":[$event]}"""
+                    else -> """{"ok":true,"messages":[]}"""
+                }
+            }
+        val scope = local.scope("dot", "C1")
+        cursors.track(scope, "", root)
+        val connection = SlackConnection(api, client, recovery(local))
+        assertEquals(listOf(10L, 20L, 40L, 80L, 160L, 300L, 300L), List(7) { connection.check() })
+        connection.recover()
+        assertEquals(root, cursors.positions(scope)[""])
+        round = 1
+        connection.recover()
+        assertEquals("1700000002.000002", letters.single().ts)
+        round = 2
+        connection.recover()
+        assertEquals(setOf("1700000002.000002", "1700000003.000002"), letters.map { it.ts }.toSet())
+    }
+
+    @Test
+    fun `연결되면 한 번 대조하고 소켓이 끊기면 다음 접속 전에 복구한다`() {
+        val local = workspace { """{"ok":true,"messages":[]}""" }
+        val client = mockk<HttpClient>()
+        val builder = mockk<WebSocket.Builder>()
+        val socket = mockk<WebSocket>(relaxed = true)
+        val listeners = mutableListOf<WebSocket.Listener>()
+        every { client.newWebSocketBuilder() } returns builder
+        every { builder.connectTimeout(any()) } returns builder
+        every { builder.buildAsync(any(), capture(listeners)) } answers {
+            listeners.last().onOpen(socket)
+            CompletableFuture.completedFuture(socket)
+        }
+        val scope = local.scope("dot", "C1")
+        cursors.track(scope, "", root)
+        val connection = SlackConnection(api, client, recovery(local))
+        connection.check()
+        listeners
+            .single()
+            .onText(socket, """{"type":"hello"}""", true)
+            ?.toCompletableFuture()
+            ?.join()
+        connection.recover()
+        val completed = cursors.positions(scope).getValue("")
+        assertTrue(completed > root)
+        connection.recover()
+        assertEquals(completed, cursors.positions(scope)[""])
+        listeners.single().onClose(socket, 1001, "sensitive")
+        connection.recover()
+        assertTrue(cursors.positions(scope).getValue("") > completed)
+        assertEquals(10L, connection.check())
+        connection.check()
+        assertEquals(20L, connection.check())
+        connection.check()
+        listeners
+            .last()
+            .onText(socket, """{"type":"hello"}""", true)
+            ?.toCompletableFuture()
+            ?.join()
+        every { socket.sendPing(any()) } returns CompletableFuture.failedFuture(IllegalStateException("sensitive"))
+        assertEquals(40L, connection.check())
+        connection.recover()
+        assertTrue(cursors.positions(scope).getValue("") > completed)
     }
 
     @Test
