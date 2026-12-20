@@ -188,6 +188,102 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(entries[0][0]["ref"], entries[-1][0]["ref"])
         self.assertFalse(self.mailbox)
 
+    def unattended(self, enabled=True):
+        self.cfg["grants"][0]["unattended"] = enabled
+        self.config.write_text(json.dumps(self.cfg))
+        self.r = relay.Relay(self.home)
+        self.addCleanup(self.r.db.close)
+
+    def start_request(self):
+        self.unattended()
+        self.r.run("deliver", self.wake)
+        self.mailbox[0]["from_handle"] = "orca_session_id:" + self.bot
+        self.assertIn("./relay.py read " + self.key, self.mailbox[0]["body"])
+        self.assertNotIn(self.item["text"], self.mailbox[0]["body"])
+
+    def read_request(self):
+        with patch.dict(os.environ, ORCA_AGENT_SESSION_ID=self.sid):
+            self.r.run("read", self.key)
+
+    def test_unattended_round_trip_once(self):
+        self.start_request()
+        self.read_request()
+        data = json.loads(self.out.getvalue().splitlines()[-1])
+        self.assertEqual(data, dict(id=self.key, channel="planning", kind="request",
+                                    external_text=self.item["text"], **{"from": "muse"}))
+        with self.assertRaises(relay.Hold):
+            self.read_request()
+        ref = self.draft(self.key)
+        with self.assertRaises(relay.Hold):
+            self.draft(self.key)
+        with patch.object(relay, "review") as review:
+            self.r.run("finalize", ref)
+            self.r.run("finalize", ref)
+            review.assert_not_called()
+        self.assertEqual([a[2] for a, _ in self.events if a[1] == "post"], [self.wake])
+        with self.assertRaises(relay.Hold):
+            self.read_request()
+
+    def test_unattended_direct_request(self):
+        self.private_request()
+        self.unattended()
+        self.r.run("recover", "")
+        self.mailbox[0]["from_handle"] = self.cfg["bot"]
+        self.read_request()
+        ref = self.draft(self.key)
+        with patch.object(relay, "review") as review:
+            self.r.run("finalize", ref)
+            review.assert_not_called()
+        self.assertEqual(self.r.get(self.key)["state"], "done")
+        self.assertFalse(any(a[0] == "slack" for a, _ in self.events))
+
+    def test_unattended_denies_forgery_and_revocation(self):
+        self.start_request()
+        with self.assertRaises(relay.Hold):
+            self.r.run("read", self.key)
+        with patch.dict(self.mailbox[0], from_handle="other"), self.assertRaises(relay.Hold):
+            self.read_request()
+        with self.assertRaises(relay.Hold):
+            self.draft(self.key)
+        for field, value in (("from", "dot"), ("text", "교체"), ("kind", "result"),
+                             ("thread_id", new()), ("channel", "sandbox"), ("session_ref", "other")):
+            with patch.dict(self.item, {field: value}), self.assertRaises(relay.Hold):
+                self.read_request()
+        job = self.r.get(self.key)
+        job["item"]["text"] = "다른 원문"
+        self.r.save(job)
+        with self.assertRaises(relay.Hold):
+            self.read_request()
+        self.r.save(job, item=self.item)
+        self.read_request()
+        for value in ("MAILBOX_RELAY_KEY=secret", "token=hidden", self.item["session_ref"]):
+            with self.assertRaises(relay.Hold):
+                self.draft(self.key, value)
+        ref = self.draft(self.key)
+        self.unattended(False)
+        with self.assertRaises(relay.Hold):
+            self.r.run("finalize", ref)
+        self.assertFalse(any(a[1] == "post" for a, _ in self.events))
+
+    def test_unattended_never_applies_retroactively(self):
+        self.unattended("true")
+        self.r.run("deliver", self.wake)
+        self.unattended()
+        with self.assertRaises(relay.Hold):
+            self.read_request()
+        self.assertNotIn("./relay.py read", self.mailbox[0]["body"])
+        ref = self.draft(self.key)
+        with patch.object(relay, "review") as review:
+            self.r.run("finalize", ref)
+            review.assert_called_once()
+
+    def test_result_never_starts_work(self):
+        self.unattended()
+        self.receive_result()
+        self.assertNotIn("./relay.py read", self.mailbox[-1]["body"])
+        with self.assertRaises(relay.Hold):
+            self.read_request()
+
     def test_final_and_receipt_recovery(self):
         self.api.responses[self.confirm] = (503, {})
         with self.assertRaises(relay.Hold):
@@ -231,6 +327,9 @@ class RelayTests(unittest.TestCase):
         self.assertFalse(any(a[1] == "post" for a, _ in self.events))
 
     def test_result_replies_only_to_original_mail(self):
+        self.receive_result()
+
+    def receive_result(self):
         ref = self.draft()
         self.api.responses["/v1/relay/outbox"] = (200, dict(id=self.post, channel="planning",
                                                           slack_channel="C1", text="<@U2> 최종본"))

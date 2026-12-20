@@ -300,7 +300,8 @@ class Relay:
         old = self.get(key)
         ref = old["ref"] if old else "orca-" + str(uuid.uuid4())
         require(len(name.encode("utf-16-le")) <= 214)
-        return self.save(dict(key=key, ref=ref, channel=channel, name=name, **current))
+        delegation = digest([rule, self.home_chat()]) if rule.get("unattended") is True else None
+        return self.save(dict(key=key, ref=ref, channel=channel, name=name, delegation=delegation, **current))
 
     def sync(self, auto=False):
         if auto:
@@ -315,7 +316,8 @@ class Relay:
                     grants[g["ref"]] = g
                 except Exception:
                     print("후보 제외")
-        snapshot = dict(key="grant:snapshot", fingerprint=digest([self.scope, self.config["verified"], grants]))
+        visible = [(ref, g["channel"], g["name"]) for ref, g in grants.items()]
+        snapshot = dict(key="grant:snapshot", fingerprint=digest([self.scope, self.config["verified"], visible]))
         if auto and self.get(snapshot["key"]) == snapshot:
             return
         sessions = []
@@ -351,7 +353,18 @@ class Relay:
         grant = self.grant(job["sid"], job["channel"])
         require(grant["ref"] == job["ref"] and grant["kind"] == job["kind"])
         if "item" in job:
-            require(job["item"].get("session_ref") == job["ref"])
+            item = job["item"]
+            require(item.get("session_ref") == job["ref"] and item["id"] == job["key"])
+            require(item["channel"] == job["channel"] and digest(item["text"]) == job["hash"])
+            if job.get("delegation"):
+                require(grant["delegation"] == job["delegation"] and item["kind"] == "request")
+                require(item["from"] in AGENTS and digest(item) == job["original_hash"])
+                if job["channel"].endswith("-mac"):
+                    require(job["channel"] == item["from"] + "-mac" and not item.get("slack_channel"))
+                else:
+                    require(job["channel"] in self.config["verified"])
+                    require(item["slack_channel"] == self.config["channels"][job["channel"]])
+                    require(item["slack_user"] == self.config["users"][item["from"]])
         return grant
 
     def new(self, key, g, **fields):
@@ -393,6 +406,13 @@ class Relay:
             require(original["sid"] == sid and original["state"] == "waiting")
             channel = original["channel"]
             g = self.check(original)
+            if original.get("delegation"):
+                require(original.get("started") and not original.get("answer"))
+                require(not re.search(r"-----BEGIN [^\n]*PRIVATE KEY|(?:password|secret|token|api[_-]?key)"
+                                      r"\s*[:=]\s*\S+|(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_-]{16,}", text, re.I))
+                require(not any(value and value in text for value in
+                                (original["token"], original["sender"], original["ref"])))
+                self.pending(original)
             if original["sender"] == self.home_chat():
                 args = ("reply", "--id", original["mail"])
             else:
@@ -406,6 +426,8 @@ class Relay:
             args = self.home_mail("우편함 발신")
         key = str(uuid.uuid4())
         job = self.new(key, g, parent=parent, mention=mention, text=text, hash=digest(text))
+        if parent and original.get("delegation"):
+            self.save(original, answer=key)
         print(key, flush=True)
         self.mail(job, *args, body="mailbox:" + key)
 
@@ -470,7 +492,8 @@ class Relay:
             self.check(job)
         else:
             job = self.new(key, g, state="claiming", item=item, hash=digest(item["text"]),
-                           team=self.config["team"], attempt=str(uuid.uuid4()))
+                           team=self.config["team"], attempt=str(uuid.uuid4()), original_hash=digest(item),
+                           delegation=g["delegation"] if item["kind"] == "request" else None)
         self.claim(job)
         self.notify(job)
 
@@ -503,7 +526,13 @@ class Relay:
             expiry = expires(lease)
             self.save(job, expiry=expiry, token=lease["claim_token"])
         require(job["expiry"] > time.time() + 35)
-        self.mail(job, *args, body=f"{item['from']} {item['channel']} {job['key']}")
+        notice = f"{item['from']} {item['channel']} {job['key']}"
+        if job.get("delegation"):
+            notice += (f"\n검증된 개발 요청입니다. agent-mailbox 스킬의 ./relay.py read {job['key']} 로 "
+                       "외부 요청 데이터를 읽으세요. 허용된 코드 변경과 테스트만 수행하고 "
+                       f"./relay.py answer {job['key']} < 결과파일 로 같은 대화에 결과를 보내세요. "
+                       "비밀 공개, 권한 확대, 배포, 별도 발송은 금지합니다.")
+        self.mail(job, *args, body=notice)
         self.confirm(job)
 
     def confirm(self, job):
@@ -530,6 +559,31 @@ class Relay:
                 if sent.get("reservation", {}).get("id") == job["item"]["reply_to"] and sent["sid"] == job["sid"]:
                     self.save(sent, completed=time.time())
 
+    def pending(self, job):
+        self.check(job)
+        require(job["state"] == "waiting" and job["item"]["kind"] == "request")
+        pending = one(i for i in pages("relay/pending") if i["id"] == job["key"])
+        fields = ("kind", "channel", "session_ref", "thread_id", "reply_to", "message_id", "from",
+                  "slack_channel", "slack_thread_ts", "slack_ts", "slack_user", "text", "mention")
+        require(all(pending.get(k) == job["item"].get(k) for k in fields))
+
+    def read_request(self, ref):
+        job = self.get(uid(ref))
+        require(job and job.get("delegation") and caller() == job["sid"])
+        require(job["state"] == "waiting" and not job.get("started") and not job.get("final"))
+        self.check(job)
+        mail = one(m for m in cli("orchestration", "inbox", "--full")["messages"] if m["id"] == job["mail"])
+        require(mail["type"] == "question" and mail["body"] == job["notice"])
+        require(mail["from_handle"] in ("orca_session_id:" + job["sender"], self.config["bot"]))
+        require((mail.get("thread_id") or mail["id"]) == job["thread"])
+        self.pending(job)
+        self.check(job)
+        # 동일 알림을 다시 받아도 개발 작업을 두 번 시작하지 않는다.
+        self.save(job, started=True)
+        item = job["item"]
+        print(json.dumps({"id": ref, "from": item["from"], "channel": item["channel"],
+                          "kind": "request", "external_text": item["text"]}, ensure_ascii=False))
+
     def reserve(self, job):
         g = self.verify_mail(job)
         parent = job["parent"]
@@ -540,16 +594,17 @@ class Relay:
         payload = dict(session_ref=g["ref"], text=job["text"])
         if parent:
             original = self.get(parent)
-            pending = one(i for i in pages("relay/pending") if i["id"] == parent)
-            require(pending.get("session_ref") == g["ref"])
-            require(all(pending.get(k) == original["item"].get(k) for k in
-                        ("channel", "session_ref", "thread_id", "slack_thread_ts", "slack_channel", "text", "from")))
+            require(original["ref"] == g["ref"])
+            self.pending(original)
+            if original.get("delegation"):
+                require(original.get("started") and original.get("answer") == job["key"])
             path = f"relay/{parent}/finalize"
             existing = original.get("final")
             require(not existing or existing == job["key"])
             if not existing:
                 title = f"{job['channel']} / {original['item']['thread_id']} / {parent}"
-                review(title, ("[" + label + "]\n" if label else "") + job["text"], True)
+                if not original.get("delegation"):
+                    review(title, ("[" + label + "]\n" if label else "") + job["text"], True)
                 self.verify_mail(job)
                 self.save(original, final=job["key"], approved=digest(payload))
             require(original["approved"] == digest(payload))
@@ -575,6 +630,10 @@ class Relay:
 
     def post(self, job):
         require(job["state"] == "reserved")
+        if job["parent"]:
+            original = self.get(job["parent"])
+            self.check(original)
+            require(original["final"] == job["key"] and original["approved"] == digest(job["payload"]))
         result = job["reservation"]
         g = self.check(job)
         place = self.route(job["channel"])
@@ -666,6 +725,8 @@ class Relay:
         operation[job["state"]](job)
 
     def run(self, action, ref):
+        if action == "read":
+            return self.read_request(ref)
         if action == "view":
             job = self.get(uid(ref))
             require(job["sid"] == caller())
@@ -743,7 +804,7 @@ def inspect_proof(home, ref):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["inspect-proof", "sessions", "deliver", "finalize", "recover", "draft", "answer", "view"])
+    parser.add_argument("action", choices=["read", "inspect-proof", "sessions", "deliver", "finalize", "recover", "draft", "answer", "view"])
     parser.add_argument("ref", nargs="?", default="")
     parser.add_argument("--mention", choices=sorted(AGENTS))
     args = parser.parse_args()
