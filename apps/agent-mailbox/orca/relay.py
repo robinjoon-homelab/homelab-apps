@@ -21,6 +21,7 @@ HOME = Path.home() / "Library/Application Support/agent-mailbox"
 SERVER_URL = "https://agent-mailbox.homelab.robinjoon.xyz/v1"
 CLI = "/Applications/Orca.app/Contents/Resources/bin/orca"
 TS = r"[0-9]{10}\.[0-9]{6}"
+SLACK_CHANNEL = r"[CG][A-Z0-9]+"
 AGENTS = {"dot", "muse", "pickle"}
 
 
@@ -63,7 +64,7 @@ def proof_shape(proof):
             return "empty"
         if re.fullmatch(TS, value):
             return "ts"
-        if re.fullmatch("[TC][A-Z0-9]+", value):
+        if re.fullmatch("[TCG][A-Z0-9]+", value):
             return value[0]
         return "opaque"
     if not proof:
@@ -268,7 +269,7 @@ class Relay:
         sid = caller()
         home = self.home_chat()
         if sid != home:
-            require(wake and re.fullmatch(rf"slack:T[A-Z0-9]+:C[A-Z0-9]+:(?:{TS}(?::{TS})?|:{TS})", wake))
+            require(wake and re.fullmatch(rf"slack:T[A-Z0-9]+:{SLACK_CHANNEL}:(?:{TS}(?::{TS})?|:{TS})", wake))
             bot = self.config["bot"]
             require(re.fullmatch(r"bot:[\w-]+", bot))
             result = cli("bot", "chats", "--bot", bot[4:])
@@ -291,7 +292,7 @@ class Relay:
         require(set(c["users"]) == AGENTS and len(set(c["users"].values()) | {c["orca"]}) == 4)
         require(all(re.fullmatch("U[A-Z0-9]+", u) for u in [*c["users"].values(), c["orca"]]))
         cid = c["channels"][channel]
-        require(re.fullmatch("C[A-Z0-9]+", cid))
+        require(re.fullmatch(SLACK_CHANNEL, cid))
         ref = f"slack:{c['team']}:{cid}"
         check = cli("slack", "check", ref)
         require(check["target"]["ref"] == ref)

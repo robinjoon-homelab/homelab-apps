@@ -195,6 +195,31 @@ class RelayTests(unittest.TestCase):
             self.r.run("finalize", answer)
         self.assertEqual([a[2] for a, _ in self.events if a[1] == "post"], [wake])
 
+    def test_private_slack_channel_wake_and_reply(self):
+        ref = self.add_room("review", "G456")
+        self.item.update(channel="review", session_ref=ref, slack_channel="G456")
+        self.api.responses[self.claim][1]["channel"] = "review"
+        self.api.responses[f"/v1/relay/{self.key}/finalize"][1].update(channel="review", slack_channel="G456")
+        thread = self.wake.replace("C1", "G456")
+        wake = thread.replace(":100", "::100")
+        self.read[0]["ref"] = wake
+        with patch.dict(os.environ, ORCA_AGENT_SESSION_ID=self.wake_chat):
+            self.r.run("deliver", wake)
+        answer = self.draft(self.key)
+        with patch.object(relay, "review"):
+            self.r.run("finalize", answer)
+        self.assertEqual([a[2] for a, _ in self.events if a[1] == "post"], [thread])
+        self.assertEqual(self.r.get(answer)["state"], "done")
+
+    def test_slack_dm_is_not_a_channel(self):
+        self.cfg["channels"]["planning"] = "D456"
+        self.reload_config()
+        with self.assertRaises(relay.Hold):
+            self.r.route("planning")
+        with patch.dict(os.environ, ORCA_AGENT_SESSION_ID=self.wake_chat), self.assertRaises(relay.Hold):
+            self.r.run("deliver", self.wake.replace("C1", "D456"))
+        self.assertFalse(self.mailbox)
+
     def test_channel_change_never_redirects_existing_draft(self):
         key = self.draft()
         self.add_room()

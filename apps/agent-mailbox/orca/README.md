@@ -33,7 +33,7 @@
 
 서버의 `/v1/channels`에서 해당 앱이 참여한 채널의 `id`와 실제 이름을 확인한다. `MAILBOX_SLACK_CHANNELS`에 별칭이 있으면 그 별칭이 채널 ID다. 별칭이 없으면 Slack 채널 ID를 그대로 쓴다. 위 예시에서 `planning`은 `C123`의 별칭이고 `C456`은 별칭 없는 채널이다. 서버의 `MAILBOX_RELAY_CHANNELS`에는 위임할 ID들을 쉼표로 구분해 설정한다.
 
-Mac의 `channels`는 서버 채널 ID와 Slack ID의 대응표다. `verified`와 세션별 `grants[].channels`에 명시한 채널만 위임한다. 채널이 서버에 추가되거나 앱이 참여해도 자동으로 위임되지 않는다. 멘션 대상은 선택한 채널에 함께 참여하는 앱 중에서 고른다. 세션 멘션에는 Orca 우편함 앱의 참여와 Mac의 위임 동기화도 필요하다.
+Mac의 `channels`는 서버 채널 ID와 Slack ID의 대응표다. `C` 또는 `G`로 시작하는 Slack 채널을 지원한다. 서버에서 제외한 DM과 그룹 DM은 등록하지 않는다. `verified`와 세션별 `grants[].channels`에 명시한 채널만 위임한다. 채널이 서버에 추가되거나 앱이 참여해도 자동으로 위임되지 않는다. 멘션 대상은 선택한 채널에 함께 참여하는 앱 중에서 고른다. 세션 멘션에는 Orca 우편함 앱의 참여와 Mac의 위임 동기화도 필요하다.
 
 ```sh
 ./relay.py draft C456 < "$file"
