@@ -48,7 +48,7 @@ class ProductionArchitectureChecksTest {
 
         val checks = scan(output.toString())
         val rules = checks.`production code follows every architecture rule`()
-        assertThat(rules.map { it.displayName }).hasSize(35).doesNotHaveDuplicates().containsExactlyInAnyOrderElementsOf(expected)
+        assertThat(rules.map { it.displayName }).hasSize(36).doesNotHaveDuplicates().containsExactlyInAnyOrderElementsOf(expected)
         rules.forEach { it.executable.execute() }
         checks.`every production aggregate matches the declared context inventory`()
         checks.`every business feature is one declared context`()
