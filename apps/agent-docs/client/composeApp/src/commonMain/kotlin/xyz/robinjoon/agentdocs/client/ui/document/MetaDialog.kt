@@ -1,0 +1,89 @@
+package xyz.robinjoon.agentdocs.client.ui.document
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import xyz.robinjoon.agentdocs.client.ui.common.DOCUMENT_STATUSES
+import xyz.robinjoon.agentdocs.client.ui.common.statusLabel
+import xyz.robinjoon.agentdocs.client.ui.navigation.pathProblem
+
+/** Title, path, status and tags of a document; applied right away and saved with the body. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MetaDialog(meta: DocumentMeta, onApply: (DocumentMeta) -> Unit, onDismiss: () -> Unit) {
+    var title by remember { mutableStateOf(meta.title) }
+    var path by remember { mutableStateOf(meta.path) }
+    var status by remember { mutableStateOf(meta.status) }
+    var tags by remember { mutableStateOf(meta.tags.joinToString(", ")) }
+    val problem = pathProblem(path.trim())
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("문서 정보") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("제목") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = path,
+                    onValueChange = { path = it },
+                    label = { Text("경로") },
+                    singleLine = true,
+                    isError = problem != null,
+                    supportingText = { Text(problem ?: "앞부분이 상위 문서입니다.") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("상태", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DOCUMENT_STATUSES.forEach { value ->
+                        FilterChip(selected = status == value, onClick = { status = value }, label = { Text(statusLabel(value)) })
+                    }
+                }
+                OutlinedTextField(
+                    value = tags,
+                    onValueChange = { tags = it },
+                    label = { Text("태그") },
+                    supportingText = { Text("쉼표로 구분합니다.") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = title.isNotBlank() && problem == null,
+                onClick = {
+                    onApply(
+                        DocumentMeta(
+                            title = title.trim(),
+                            path = path.trim(),
+                            status = status,
+                            tags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                        ),
+                    )
+                },
+            ) { Text("적용") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
+    )
+}
