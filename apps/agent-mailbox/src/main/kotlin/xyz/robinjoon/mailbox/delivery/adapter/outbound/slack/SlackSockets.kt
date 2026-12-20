@@ -30,13 +30,17 @@ internal class SlackSockets(
 
     override fun start() {
         if (running) return
-        workspace.initialize()
+        workspace.refresh()
         running = true
-        if (connections.isNotEmpty()) executor.scheduleWithFixedDelay(workspace::refreshRelay, 0, 60, TimeUnit.SECONDS)
+        if (connections.isNotEmpty()) executor.scheduleWithFixedDelay(::refresh, 60, 60, TimeUnit.SECONDS)
         connections.forEach { connection ->
             executor.scheduleWithFixedDelay(connection::recover, 0, 60, TimeUnit.SECONDS)
             executor.execute { checkConnection(connection) }
         }
+    }
+
+    private fun refresh() {
+        runCatching { workspace.refresh() }.onFailure { reportSlackFailure("채널 갱신", it) }
     }
 
     private fun checkConnection(connection: SlackConnection) {
@@ -61,6 +65,7 @@ internal class SlackConnection(
 ) {
     @Volatile private var listener: SlackListener? = null
     private var recovered: SlackListener? = null
+    private var recoveredChannels = emptySet<String>()
     private var backoff = 10L
     private var connectedAt = 0L
 
@@ -98,10 +103,13 @@ internal class SlackConnection(
     fun recover() {
         // 연결 전이나 교체 중에 끝난 조회는 새 연결의 공백을 덮지 못한다.
         val current = listener?.takeIf { it.ready() }
-        if (current != null && current === recovered) return
+        val channels = recovery.channels()
+        if (current != null && current === recovered && channels == recoveredChannels) return
         runCatching { recovery.recover() }
-            .onSuccess { recovered = current }
-            .onFailure { reportSlackFailure("이력 복구", it) }
+            .onSuccess {
+                recovered = current
+                recoveredChannels = channels
+            }.onFailure { reportSlackFailure("이력 복구", it) }
     }
 
     fun close() {
@@ -119,7 +127,7 @@ internal tailrec fun slackDiagnostic(error: Throwable): String {
     return "error=${cause.javaClass.simpleName} status=${status ?: "-"}"
 }
 
-private fun reportSlackFailure(
+internal fun reportSlackFailure(
     operation: String,
     error: Throwable,
 ) {

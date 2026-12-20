@@ -11,8 +11,10 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.springframework.mock.env.MockEnvironment
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import xyz.robinjoon.mailbox.config.SlackConfig
 import xyz.robinjoon.mailbox.delivery.adapter.inbound.slack.SlackMentions
 import xyz.robinjoon.mailbox.delivery.adapter.outbound.slack.SlackApi
 import xyz.robinjoon.mailbox.delivery.adapter.outbound.slack.SlackConnection
@@ -50,6 +52,7 @@ class SlackAdapterTest {
     private val letters = mutableSetOf<SlackIncoming>()
     private var healthy = true
     private var members = """["UDOT","UORCA"]"""
+    private var listing: (HttpExchange) -> String = { """{"ok":true,"channels":[{"id":"C1","name":"기획"}]}""" }
     private var deniedChannel: String? = null
     private val inbox =
         object : SlackInbox {
@@ -73,8 +76,16 @@ class SlackAdapterTest {
                         """{"ok":true,"url":"wss://wss-primary.slack.com/link/?ticket=redacted"}"""
                     }
 
-                    auth != "Bearer test-bot" -> {
+                    auth == "Bearer test-muse" && url.path == "/auth.test" -> {
+                        """{"ok":true,"team_id":"T1","bot_id":"B2","user_id":"UMUSE"}"""
+                    }
+
+                    auth !in setOf("Bearer test-bot", "Bearer test-muse") -> {
                         """{"ok":false}"""
+                    }
+
+                    url.path == "/users.conversations" -> {
+                        listing(exchange)
                     }
 
                     url.path == "/auth.test" -> {
@@ -98,7 +109,14 @@ class SlackAdapterTest {
             exchange.responseBody.use { it.write(bytes) }
         }
         server.start()
-        return SlackWorkspace("T1", mapOf("planning" to "C1"), mapOf("dot" to api), cursors, "UORCA")
+        return SlackWorkspace(
+            "T1",
+            mapOf("planning" to "C1"),
+            mapOf("dot" to api),
+            cursors,
+            "UORCA",
+            setOf("planning"),
+        ).also { it.refresh() }
     }
 
     @AfterEach
@@ -200,7 +218,7 @@ class SlackAdapterTest {
         val ignored =
             listOf(
                 frame.replace("T1", "T2"),
-                frame.replace("C1", "C2"),
+                frame.replace("C1", "D2"),
                 frame.replace("UHUMAN", "UOTHER"),
                 frame.replace("안녕", "<@UORCA>"),
                 frame.replace("\"user\"", "\"bot_id\":\"B1\",\"user\""),
@@ -229,8 +247,8 @@ class SlackAdapterTest {
                 }
             }
         val scope = workspace.scope("dot", "C1")
-        cursors.track(scope, "", root)
-        cursors.track(scope, root, root)
+        cursors.advance(scope, "", root)
+        cursors.advance(scope, root, root)
         assertThrows<SlackFailure> { recovery(workspace).recover() }
         assertEquals(root, cursors.positions(scope)[""])
         assertTrue(cursors.positions(scope).getValue(root) > root)
@@ -258,15 +276,16 @@ class SlackAdapterTest {
                 }
             }
         val channels = mapOf("planning" to "C1", "second-channel" to "C2")
-        val workspace = SlackWorkspace("T1", channels, local.clients, cursors, "UORCA")
+        listing = { """{"ok":true,"channels":[{"id":"C1","name":"기획"},{"id":"C2","name":"두 번째"}]}""" }
+        val workspace = SlackWorkspace("T1", channels, local.clients, cursors, "UORCA").also { it.refresh() }
         val handler = recovery(workspace)
         val until = "1700000010.000000"
         val first = workspace.scope("dot", "C1")
         val second = workspace.scope("dot", "C2")
-        cursors.track(first, "", root)
-        cursors.track(first, root, root)
-        cursors.track(first, reply, reply)
-        cursors.track(second, "", root)
+        cursors.advance(first, "", root)
+        cursors.advance(first, root, root)
+        cursors.advance(first, reply, reply)
+        cursors.advance(second, "", root)
         assertEquals("missing_scope", assertThrows<SlackFailure> { handler.recover(until) }.reason)
         assertEquals(mapOf("" to until, root to root, reply to until), cursors.positions(first))
         assertEquals(until, cursors.positions(second)[""])
@@ -286,13 +305,14 @@ class SlackAdapterTest {
                 """{"ok":true,"messages":[${event().replace("C1", channel)}]}"""
             }
         val channels = mapOf("planning" to "C1", "second-channel" to "C2")
-        val workspace = SlackWorkspace("T1", channels, local.clients, cursors, "UORCA")
+        listing = { """{"ok":true,"channels":[{"id":"C1","name":"기획"},{"id":"C2","name":"두 번째"}]}""" }
+        val workspace = SlackWorkspace("T1", channels, local.clients, cursors, "UORCA").also { it.refresh() }
         val handler = recovery(workspace)
         val until = "1700000010.000000"
         val first = workspace.scope("dot", "C1")
         val second = workspace.scope("dot", "C2")
-        cursors.track(first, "", root)
-        cursors.track(second, "", root)
+        cursors.advance(first, "", root)
+        cursors.advance(second, "", root)
         assertEquals("channel_not_found", assertThrows<SlackFailure> { handler.recover(until) }.reason)
         assertEquals(root, cursors.positions(first)[""])
         assertEquals(until, cursors.positions(second)[""])
@@ -306,10 +326,9 @@ class SlackAdapterTest {
     @Test
     fun `봇이 참여하지 않은 채널에서는 수신과 게시와 중계를 막고 복구 위치를 유지한다`() {
         members = """["UORCA"]"""
-        val local = workspace { """{"ok":true,"messages":[${event()}]}""" }
-        val workspace = SlackWorkspace("T1", local.channels, local.clients, cursors, "UORCA", setOf("planning"))
+        val workspace = workspace { """{"ok":true,"messages":[${event()}]}""" }
         val scope = workspace.scope("dot", "C1")
-        cursors.track(scope, "", root)
+        cursors.advance(scope, "", root)
         val handler = recovery(workspace)
         val frame = """{"type":"events_api","payload":{"team_id":"T1","event":${event()}}}"""
         assertTrue(handler.envelope(json.readTree(frame)))
@@ -317,8 +336,8 @@ class SlackAdapterTest {
         assertEquals(root, cursors.positions(scope)[""])
         assertTrue(letters.isEmpty())
         assertEquals("HELD", SlackPublisher(workspace).publish(post.copy(threadTs = null)).status)
-        workspace.refreshRelay()
-        assertNull(workspace.userId("mac/inbox"))
+        workspace.refresh()
+        assertFalse("mac/inbox" in SlackPublisher(workspace).channels().single().members)
         members = """["UDOT","UORCA"]"""
         handler.recover()
         assertEquals(reply, letters.single().ts)
@@ -348,7 +367,7 @@ class SlackAdapterTest {
                 }
             }
         val scope = local.scope("dot", "C1")
-        cursors.track(scope, "", root)
+        cursors.advance(scope, "", root)
         val connection = SlackConnection(api, client, recovery(local))
         assertEquals(listOf(10L, 20L, 40L, 80L, 160L, 300L, 300L), List(7) { connection.check() })
         connection.recover()
@@ -375,7 +394,7 @@ class SlackAdapterTest {
             CompletableFuture.completedFuture(socket)
         }
         val scope = local.scope("dot", "C1")
-        cursors.track(scope, "", root)
+        cursors.advance(scope, "", root)
         val connection = SlackConnection(api, client, recovery(local))
         connection.check()
         listeners
@@ -432,15 +451,149 @@ class SlackAdapterTest {
     fun `Orca 참여를 확인하기 전에는 위임 대상을 제공하지 않는다`() {
         val local = workspace { "" }
 
-        fun relay(user: String) = SlackWorkspace("T1", local.channels, local.clients, cursors, user, setOf("planning"))
-        val eligible = relay("UORCA")
-        assertNull(eligible.userId("mac/inbox"))
-        eligible.refreshRelay()
-        assertEquals("UORCA", eligible.userId("mac/inbox"))
-        val absent = relay("UOTHER")
-        absent.refreshRelay()
-        assertNull(absent.userId("mac/inbox"))
-        assertEquals("UDOT", absent.userId("dot"))
+        val port = SlackPublisher(local)
+        assertEquals("UORCA", port.userId("mac/inbox"))
+        assertTrue("mac/inbox" in port.channels().single().members)
+        members = """["UDOT"]"""
+        local.refresh()
+        assertFalse("mac/inbox" in port.channels().single().members)
+        assertEquals("UORCA", port.userId("mac/inbox"))
+        assertEquals("UDOT", port.userId("dot"))
+    }
+
+    @Test
+    fun `별칭이 없으면 원본 ID를 쓰고 충돌하거나 경로를 침범하는 설정은 거절한다`() {
+        fun parse(value: String) = SlackConfig(MockEnvironment().withProperty("MAILBOX_SLACK_CHANNELS", value)).channels()
+        assertTrue(parse("").isEmpty())
+        assertEquals(mapOf("planning" to "C1", "ops" to "C2"), parse("planning=C1, ops=C2"))
+        val invalid = listOf("dot-muse=C1", "room-mac=C2", "C2=C1", "a=C1,b=C1", "a=C1,a=C2", "../a=C1", "a/b=C1", "room=D1", "a=C1,")
+        invalid.forEach { assertThrows<IllegalArgumentException> { parse(it) } }
+    }
+
+    @Test
+    fun `봇별 전체 페이지를 모아 별칭과 실제 이름을 구분하고 탈퇴와 부분 실패를 반영한다`() {
+        val local = workspace { "" }
+        val muse = SlackApi("test-muse", "app-muse", HttpClient.newHttpClient(), base = base)
+        val workspace =
+            SlackWorkspace("T1", mapOf("planning" to "C1"), local.clients + ("muse" to muse), cursors, "UORCA", setOf("C2", "C3"))
+        val port = SlackPublisher(workspace)
+        members = """["UDOT","UMUSE","UORCA"]"""
+        deniedChannel = "C2"
+        var failure = false
+        listing = { exchange ->
+            val params =
+                exchange.requestURI.query
+                    .split("&")
+                    .toSet()
+            val required = setOf("types=public_channel,private_channel", "exclude_archived=true")
+            when {
+                exchange.requestMethod != "GET" || !params.containsAll(required) || params.any { it.startsWith("user=") } -> {
+                    """{"ok":false}"""
+                }
+
+                exchange.requestHeaders.getFirst("Authorization") == "Bearer test-muse" -> {
+                    """{"ok":true,"channels":[{"id":"C2","name":"개발"},{"id":"C3","name":"운영"}]}"""
+                }
+
+                "cursor=more" !in params -> {
+                    """{"ok":true,"channels":[{"id":"C1","name":"기획"}],"response_metadata":{"next_cursor":"more"}}"""
+                }
+
+                failure -> {
+                    """{"ok":false,"error":"missing_scope"}"""
+                }
+
+                else -> {
+                    """{"ok":true,"channels":[{"id":"C2","name":"개발"},
+                  {"id":"C4","name":"보관","is_archived":true},{"id":"C5","name":"그룹","is_mpim":true},
+                  {"id":"D1","name":"개인","is_im":true},{"id":"C6","name":"탈퇴","is_member":false}]}"""
+                }
+            }
+        }
+        workspace.refresh()
+        val rooms = port.channels().associateBy { it.id }
+        assertEquals(setOf("planning", "C2", "C3"), rooms.keys)
+        assertEquals("기획", rooms.getValue("planning").name)
+        assertEquals("C1", port.channelId("planning"))
+        assertNull(port.channelId("C1"))
+        assertEquals("C2", port.channelId("C2"))
+        assertEquals(setOf("dot", "muse"), rooms.getValue("C2").members)
+        assertEquals(setOf("muse", "mac/inbox"), rooms.getValue("C3").members)
+        assertTrue(cursors.positions("T1:C2:UDOT").containsKey(""))
+        assertTrue(cursors.positions("T1:C2:UMUSE").containsKey(""))
+        assertTrue(cursors.positions("T1:C3:UDOT").isEmpty())
+        assertEquals("HELD", port.publish(post.copy(channel = "C3")).status)
+        failure = true
+        workspace.refresh()
+        assertNull(port.channelId("planning"))
+        assertEquals(setOf("muse"), port.channels().single { it.id == "C2" }.members)
+        listing = { """{"ok":true,"channels":[]}""" }
+        workspace.refresh()
+        assertTrue(port.channels().isEmpty())
+        assertNull(port.channelId("C3"))
+    }
+
+    @Test
+    fun `이전 비공개 채널은 채널 표시와 그룹 DM 제외가 모두 확인되어야 한다`() {
+        listing = {
+            """{"ok":true,"channels":[
+            {"id":"G1","name":"팀","is_group":true,"is_mpim":false},
+            {"id":"G2","name":"개발","is_channel":true,"is_mpim":false},
+            {"id":"G3","name":"그룹","is_group":true,"is_mpim":true},
+            {"id":"G4","name":"불명","is_group":true},
+            {"id":"G5","name":"불명","is_mpim":false}]}"""
+        }
+        val local = workspace { "" }
+        val port = SlackPublisher(local)
+        assertEquals(setOf("G1", "G2"), port.channels().map { it.id }.toSet())
+        assertTrue(port.channels().all { it.members == setOf("dot") })
+        assertEquals("G1", port.channelId("G1"))
+        val config = SlackConfig(MockEnvironment().withProperty("MAILBOX_SLACK_CHANNELS", "team=G1"))
+        assertEquals(mapOf("team" to "G1"), config.channels())
+    }
+
+    @Test
+    fun `초대 직후 첫 멘션은 참여 조회와 채널 등록을 마친 뒤 수신한다`() {
+        val local = workspace { "" }
+        val handler = recovery(local)
+        val frame = json.readTree("""{"type":"events_api","payload":{"team_id":"T1","event":${event().replace("C1","C2")}}}""")
+        members = """["UORCA"]"""
+        assertTrue(handler.envelope(frame))
+        assertTrue(letters.isEmpty())
+        members = """["UDOT","UORCA"]"""
+        assertFalse(handler.envelope(frame))
+        assertTrue(letters.isEmpty())
+        listing = { """{"ok":true,"channels":[{"id":"C2","name":"새 채널"}]}""" }
+        assertTrue(handler.envelope(frame))
+        assertEquals("C2", letters.single().channel)
+        assertTrue(cursors.positions(local.scope("dot", "C2")).containsKey(root))
+    }
+
+    @Test
+    fun `단절 중 발견한 채널은 마지막 온전한 조회 시작 시각부터 복구한다`() {
+        var oldest = ""
+        val local =
+            workspace {
+                if ("channel=C2" in it.requestURI.query && it.requestURI.path == "/conversations.history") {
+                    oldest =
+                        it.requestURI.query
+                            .substringAfter("oldest=")
+                            .substringBefore("&")
+                    """{"ok":true,"messages":[${event().replace("C1","C2")}]}"""
+                } else {
+                    """{"ok":true,"messages":[]}"""
+                }
+            }
+        val first = local.nowTs()
+        local.refresh()
+        val after = local.nowTs()
+        listing = { """{"ok":false,"error":"missing_scope"}""" }
+        local.refresh()
+        listing = { """{"ok":true,"channels":[{"id":"C2","name":"새 채널"}]}""" }
+        local.refresh()
+        recovery(local).recover()
+        assertTrue(oldest in first..after)
+        assertEquals("C2", letters.single().channel)
     }
 
     private class Positions : SlackCursorStore {
