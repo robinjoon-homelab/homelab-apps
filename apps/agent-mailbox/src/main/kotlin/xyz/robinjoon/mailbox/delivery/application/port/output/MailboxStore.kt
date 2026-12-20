@@ -27,8 +27,6 @@ interface MailboxStore {
 
     fun maintenance(now: Long): List<Post>
 
-    fun since(time: Long): List<Post>
-
     fun queued(time: Long): Post?
 
     fun save(post: Post)

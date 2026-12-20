@@ -198,23 +198,29 @@ class MailboxServiceTest : DeliveryFixture() {
     }
 
     @Test
-    fun sharedMentionLimit() {
-        val root = write("dot", Send("start", "planning", "muse")).id
-        val continuation = Send("more", mention = "pickle", replyTo = root)
-        repeat(3) { write("dot", continuation) }
-        val token = claim("muse", root)
-        assertThrows<IllegalStateException> { write("muse", Reply(root, token, "stop", "dot")) }
-        assertThrows<IllegalStateException> { write("dot", continuation) }
-        assertTrue(inbox("dot").items.isEmpty())
-        write("muse", Reply(root, token, "done"))
-        assertEquals(
-            "result",
-            inbox("dot")
-                .items
-                .single()
-                .kind,
-        )
-        assertEquals(5, thread("muse", root).items.size)
+    fun agentsCanKeepAskingAndEndWithOneResult() {
+        val root = write("pickle", Send("질문", "planning", "muse")).id
+        var current = root
+        repeat(12) { turn ->
+            val sender = if (turn % 2 == 0) "muse" else "pickle"
+            val other = if (sender == "muse") "pickle" else "muse"
+            val item = inbox(sender).items.single()
+            assertEquals(current, item.id)
+            assertEquals("request", item.kind)
+            val reply = Reply(current, claim(sender, current), "후속 질문 $turn", other)
+            val next = write(sender, reply, "turn-$turn")
+            assertEquals(next, write(sender, reply, "turn-$turn"))
+            assertEquals(root, next.threadId)
+            current = next.id
+        }
+        val last = write("muse", Reply(current, claim("muse", current), "결론"))
+        val result = inbox("pickle").items.single()
+        assertEquals("result", result.kind)
+        assertEquals(last.id, result.id)
+        write("pickle", Ack(result.id, claim("pickle", result.id)))
+        assertTrue(inbox("muse").items.isEmpty())
+        assertTrue(inbox("pickle").items.isEmpty())
+        assertEquals(14, thread("muse", root).items.size)
     }
 
     @Test
@@ -237,14 +243,11 @@ class MailboxServiceTest : DeliveryFixture() {
     fun inboxCursorSurvivesClaimAndMoreThanOneHundredRequests() {
         db.inTransaction {
             val api = mailbox
-            repeat(26) { group ->
-                val root = api.write("dot", "root-$group", Send("topic", "planning")).id
+            val root = api.write("dot", "root", Send("topic", "planning")).id
+            publish()
+            repeat(104) { index ->
+                api.write("dot", "item-$index", Send(index.toString(), mention = "muse", replyTo = root))
                 publish()
-                repeat(4) { index ->
-                    val text = (4 * group + index).toString()
-                    api.write("dot", "item-$text", Send(text, mention = "muse", replyTo = root))
-                    publish()
-                }
             }
         }
         val first = inbox("muse")
