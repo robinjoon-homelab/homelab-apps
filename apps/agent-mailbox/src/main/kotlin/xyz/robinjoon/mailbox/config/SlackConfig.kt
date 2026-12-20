@@ -73,16 +73,8 @@ internal class SlackConfig(
                 .distinct()
                 .size == agents.size,
         )
-        return SlackWorkspace(team, channels(), clients, SlackCursors(JdbcTemplate(dataSource)), orca, relayChannels())
+        return SlackWorkspace(team, channels(), clients, SlackCursors(JdbcTemplate(dataSource)), orca)
     }
-
-    private fun relayChannels() =
-        environment
-            .getProperty("MAILBOX_RELAY_CHANNELS", "")
-            .split(",")
-            .map(String::trim)
-            .filter(String::isNotEmpty)
-            .toSet()
 
     @Bean
     fun slackPort(workspace: SlackWorkspace): SlackPort = SlackPublisher(workspace)

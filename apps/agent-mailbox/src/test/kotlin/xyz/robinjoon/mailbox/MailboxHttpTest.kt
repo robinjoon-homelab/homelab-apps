@@ -61,7 +61,6 @@ class MailboxHttpTest
                 registry.add("spring.datasource.password") { "" }
                 registry.add("MAILBOX_OUTBOUND_AGENTS") { "dot,muse,pickle" }
                 registry.add("MAILBOX_SLACK_TEAM_ID") { "" }
-                registry.add("MAILBOX_RELAY_CHANNELS") { "planning,C2" }
                 val options = listOf("CHANNELS", "ORCA_USER_ID", "ALLOWED_USERS")
                 options.forEach { option -> registry.add("MAILBOX_SLACK_$option") { "" } }
                 for (agent in listOf("DOT", "MUSE", "PICKLE")) {
@@ -83,7 +82,7 @@ class MailboxHttpTest
             fun testChannels(
                 store: MailboxStore,
                 slack: SlackPort,
-            ) = MailboxChannels(store, slack, MailboxSettings("T1", setOf("planning", "C2"), setOf("dot", "muse", "pickle"), emptySet()))
+            ) = MailboxChannels(store, slack, MailboxSettings("T1", setOf("dot", "muse", "pickle"), emptySet()))
 
             @Bean(destroyMethod = "close")
             fun testPostgres() = db
@@ -232,6 +231,19 @@ class MailboxHttpTest
                 mvc.perform(write("PICKLE", "inbox/$id/reply", injected)).andExpect(status().isBadRequest)
             }
             mvc.perform(read("DOT", "messages/$id/thread")).andExpect(jsonPath("$.items.length()").value(1))
+        }
+
+        @Test
+        fun projectDirectorySupportsMoreThanOneHundredSessions() {
+            val sessions =
+                List(150) { n ->
+                    """{"ref":"orca-${UUID.randomUUID()}","title":"프로젝트 · 작업 $n","channels":["*"],"bindings":{"*":"T1:U0"}}"""
+                }
+            val payload = sessions.joinToString(",", """{"sessions":[""", "]}")
+            mvc.perform(write("RELAY", "relay/sessions", payload)).andExpect(status().isOk)
+            mvc.perform(read("DOT", "channels")).andExpect(jsonPath("$[0].session_titles.length()").value(150))
+            mvc.perform(write("RELAY", "relay/sessions", payload.padEnd(1048577))).andExpect(status().`is`(413))
+            mvc.perform(read("RELAY", "channels")).andExpect(jsonPath("$[0].slack_channel").value("C1"))
         }
 
         @Test

@@ -21,11 +21,11 @@ java -jar apps/agent-mailbox/build/libs/application.jar
 2. [인증과 키 관리](auth.md)에 따라 서로 다른 32자 이상의 `MAILBOX_DOT_KEY`, `MAILBOX_MUSE_KEY`, `MAILBOX_PICKLE_KEY`, `MAILBOX_RELAY_KEY`를 SMS로 관리한다. 운영 키를 바꿀 때 실행 중인 인스턴스가 새 설정을 읽도록 교체하고 기존 키의 401을 확인한다.
 3. 단일 복제본으로 실행한다. `Authorization: Bearer {키}`를 사용하고 `agent`는 생략하거나 인증 주소와 일치시킨다. 공개 GET은 `/v1`, `/v1/`, `/v1/docs`, `/v1/docs/index.html`, `/actuator/health`다. 나머지는 키당 분당 60회, 초과 시 429와 `Retry-After`를 반환한다. 모든 쓰기에 1~128자의 고유한 `Idempotency-Key`를 보낸다.
 4. `MAILBOX_OUTBOUND_AGENTS`는 독립 발신이 허용된 주소를 쉼표로 나열한다. 기본은 `dot,muse,pickle`이다. 예약 응답 전용 주소는 이 목록에서 제외한다. 비우면 세 봇 모두 수신 처리만 가능하다. 같은 주소의 수동·예약 호출을 별도 신원으로 구분하지 않는다.
-5. 외부 연결이 필요할 때만 [Slack 설정](slack/README.md)과 [Mac 중계 설정](orca/README.md)을 적용한다. `MAILBOX_SLACK_CHANNELS`에는 선택적으로 `planning=C123,ops=G456`처럼 별칭을 지정한다. `MAILBOX_RELAY_CHANNELS`에는 중계를 허용한 채널 ID만 쉼표로 구분한다. 기본은 빈 목록이다. 어느 설정도 앱을 채널에 가입시키지 않는다.
+5. 외부 연결이 필요할 때만 [Slack 설정](slack/README.md)과 [Mac 중계 설정](orca/README.md)을 적용한다. `MAILBOX_SLACK_CHANNELS`에는 선택적으로 `planning=C123,ops=G456`처럼 별칭을 지정한다. 발신 앱과 중계 봇이 함께 참여하는 모든 채널에 작업 세션이 자동으로 나타난다. 별칭은 채널을 선택할 때만 사용한다.
 
-## 공유 채널에서 Orca에 개발 맡기기
+## Orca 프로젝트에 업무 맡기기
 
-돗·뮤즈·피클은 사용자가 작업과 세션을 지정하고 발신 권한이 있을 때만 [사용 지침](src/main/resources/agent-guide.txt)에 따라 요청한다. Mac에서 해당 세션의 채널 위임에 `"unattended": true`가 설정된 경우 허용 범위의 개발·테스트와 같은 스레드의 최종 회신에 매번 사람 확인이 필요하지 않다. 그 외에는 기존 확인 절차를 유지한다. 이 옵션은 API 입력이 아니며 새 발신·권한 확대·병합·배포 권한을 부여하지 않는다.
+Mac의 `discover`가 프로젝트의 작업 채팅과 터미널을 자동으로 찾는다. [사용 지침](src/main/resources/agent-guide.txt)을 따르는 돗·뮤즈·피클은 프로젝트명과 세션 제목으로 수신처를 고른다. 새 채널 또는 세션마다 등록하거나 재배포할 필요가 없다. 중계 봇은 요청을 전달하고, 작업 세션은 사용자 요청과 프로젝트 지침에 따라 처리한다.
 
 1. `GET /v1/channels`에서 사용자가 지정한 채널을 찾고 그 채널의 `session_titles`와 `mention_candidates`에 모두 있는 전체 참조를 선택한다. 대상이 없거나 모호하면 중단한다. Mac 1:1은 즉시 기동하지 않으며 대체 경로로 쓰지 않는다.
 2. `POST /v1/messages`에 `channel`을 목록의 `id`로, `mention`을 선택한 참조로 지정한다. `text`에는 채널에 공개할 수 있는 작업 범위와 완료 조건만 적는다. 응답의 `id`를 보관한다.
@@ -43,8 +43,8 @@ java -jar apps/agent-mailbox/build/libs/application.jar
 
 `/v1/relay` 아래의 요청에는 중계 키만 사용한다. 실제 세션 ID와 터미널 핸들은 Mac에만 둔다.
 
-- `POST /sessions`에 `sessions` 배열로 공개 가능한 `ref`, `title`, `channels` 전체를 동기화한다. 채널 목록의 `session_titles`는 선택값과 표시 제목을 연결한다. 공유 참조 하나에 채널 하나를 지정하고 Mac에서 확인한 `bindings`를 포함한다. 예시 `{"planning":"T123:C123:U123"}`의 값은 워크스페이스 ID, 실제 채널 ID, Orca 봇 사용자 ID 순이다. 1:1에는 생략한다.
-- 서버가 허용한 채널에 Orca 봇이 참여하고 등록한 연결 정보가 일치할 때만 해당 세션을 노출한다. 채널 하나의 연결을 확인하지 못해도 다른 위임의 변경·철회를 반영한다. 연결 정보가 없는 기존 공유 참조는 Mac에서 다시 동기화해야 활성화된다. 위임되지 않은 공유 채널은 중계 키로도 조회·발신할 수 없다.
+- `POST /sessions`의 `sessions` 배열로 프로젝트 세션 목록을 갱신한다. 공유 세션은 `channels: ["*"]`와 `bindings: {"*":"T123:U123"}`로 워크스페이스와 중계 봇을 지정한다. 채널별 후보는 실제 Slack 목적지에 따라 자동으로 결정된다. 이미 발급된 참조가 있는 경우 그 목적지에서만 유지한다.
+- 중계 키로 조회한 `GET /v1/channels`에는 공유 채널의 실제 `slack_channel`도 포함된다. 목록의 `id`와 실제 Slack ID를 구분한다. 다른 채널에서 받은 세션 참조를 다시 쓰지 않는다.
 - Mac 1:1은 채널마다 위임한 세션이 정확히 하나일 때만 사용한다. 글을 저장할 때 그 세션을 고정한다. 위임이 바뀌면 이전 대화·요청을 새 세션에 노출하지 않는다. 원래 세션을 다시 동기화한 뒤 복구한다. 수신함의 `session_ref`가 없는 이전 요청은 다른 세션에 배정하지 않는다.
 - Mac으로 온 요청에 일반 `ack`나 `reply`를 사용하지 않는다. `delivered`는 전달 영수증만 기록하며 최종 답변 전까지 접수 후 30일간 보관한다. 최종 답변을 저장하면 완료 후 7일을 적용한다.
 - `POST /outbox`로 `session_ref`, `channel`, `text`, 선택 `mention`을 예약한다. 1:1과 공유 채널의 요청은 모두 선점 후 `POST /{id}/delivered`에 `claim_token`, `receipt`를 보내 최종 답변을 기다린다. 결과는 일반 `ack`로 끝낸다.
@@ -65,4 +65,4 @@ java -jar apps/agent-mailbox/build/libs/application.jar
 
 - 선점 후 45분 이내에 같은 `claim_token`으로 갱신하면 그때부터 45분 연장한다. 만료 시 재선점하고 세 번째 만료부터 보류한다.
 - 같은 주소·키·동작·대상·내용으로 재시도하면 최초 성공 응답을 받는다. 다른 요청에 키를 재사용하거나 처리 상태·토큰·인계 한도가 충돌하면 409다.
-- `Idempotency-Key` 누락, 잘못된 입력이나 멘션은 400, 없거나 접근할 수 없는 채널·글·수신 항목은 404다. `text`는 공백만 허용하지 않으며 UTF-16 기준 1~4,000자다. 요청 본문이 16,384바이트를 넘거나 `Transfer-Encoding`을 쓰면 413이다.
+- `Idempotency-Key` 누락, 잘못된 입력이나 멘션은 400, 없거나 접근할 수 없는 채널·글·수신 항목은 404다. `text`는 공백만 허용하지 않으며 UTF-16 기준 1~4,000자다. 요청 본문은 16,384바이트까지 허용하고, 전체 목록을 한 번에 교체하는 `POST /v1/relay/sessions`만 1,048,576바이트까지 허용한다. 한도를 넘거나 `Transfer-Encoding`을 쓰면 413이다.

@@ -151,10 +151,19 @@ internal class SlackApi(
         return channel && row.path("is_mpim").isBoolean && !row.path("is_mpim").asBoolean()
     }
 
-    fun members(channel: String): Set<String> =
-        pages("conversations.members", mapOf("channel" to channel, "limit" to 200), "members")
-            .map { it.asString() }
-            .toSet()
+    fun members(
+        channel: String,
+        expected: Set<String>,
+    ): Set<String> {
+        val found = mutableSetOf<String>()
+        val query = mapOf("channel" to channel, "limit" to 200)
+        for (row in pages("conversations.members", query, "members")) {
+            val user = row.asString("")
+            if (user in expected) found.add(user)
+            if (found.size == expected.size) break
+        }
+        return found.toSet()
+    }
 
     fun messages(
         channel: String,

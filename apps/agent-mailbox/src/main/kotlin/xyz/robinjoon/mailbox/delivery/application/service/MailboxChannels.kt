@@ -14,7 +14,6 @@ import xyz.robinjoon.mailbox.delivery.domain.letter.agents
 
 data class MailboxSettings(
     val team: String,
-    val relayChannels: Set<String>,
     val senders: Set<String>,
     val users: Set<String>,
 )
@@ -38,15 +37,18 @@ class MailboxChannels(
     }
 
     private fun binding(channel: String): String? {
-        if (channel !in settings.relayChannels || room(channel)?.members?.contains(MAC) != true) return null
+        if (room(channel)?.members?.contains(MAC) != true) return null
         val id = connection(channel) ?: return null
         val user = slack.userId(MAC) ?: return null
         return "${settings.team}:$id:$user"
     }
 
-    private fun grants(channel: String): List<Session> {
-        val expected = binding(channel) ?: return emptyList()
-        return store.sessions().filter { it.channels.singleOrNull() == channel && it.bindings[channel] == expected }
+    private fun grants(
+        channel: String,
+        sessions: List<Session> = store.sessions(),
+    ): Map<String, String> {
+        val destination = binding(channel) ?: return emptyMap()
+        return sessionCandidates(sessions, channel, destination)
     }
 
     fun authorize(
@@ -67,8 +69,9 @@ class MailboxChannels(
     }
 
     fun register(sessions: List<Session>) {
-        require(sessions.size <= 100 && sessions.distinctBy { it.ref }.size == sessions.size)
         sessions.forEach(::validateRegistration)
+        val references = sessions.flatMap { it.bindings.filterKeys(bindingPattern::matches).values + it.ref }
+        require(references.distinct().size == references.size)
         store.register(sessions)
     }
 
@@ -84,8 +87,21 @@ class MailboxChannels(
             return
         }
         val id = requireNotNull(session.channels.singleOrNull())
+        if (id == "*") {
+            validateShared(session)
+            return
+        }
         require(channelPattern.matches(id) && !id.endsWith("-mac"))
         require(session.bindings.keys == setOf(id) && bindingPattern.matches(session.bindings.getValue(id)))
+    }
+
+    private fun validateShared(session: Session) {
+        val bot = requireNotNull(slack.userId(MAC))
+        require(session.bindings["*"] == "${settings.team}:$bot")
+        for ((destination, previous) in session.bindings - "*") {
+            require(bindingPattern.matches(destination) && refPattern.matches(previous))
+            require(destination.startsWith("${settings.team}:") && destination.endsWith(":$bot"))
+        }
     }
 
     fun directSession(channel: String): String? {
@@ -98,22 +114,31 @@ class MailboxChannels(
         channel: String,
     ): Boolean {
         if (DirectChannel.exists(channel)) return directSession(channel) == session
-        return grants(channel).any { it.ref == session }
+        return session in grants(channel)
     }
 
     fun list(agent: String): List<ChannelInfo> {
-        val direct = DirectChannel.available(agent).filter { !it.id.endsWith("-mac") || directSession(it.id) != null }
-        val shared = slack.channels().filter { !DirectChannel.exists(it.id) && participates(agent, it.id) }
-        return shared.map { group(agent, it) } + direct.map { ChannelInfo(it.id, it.name, "direct", it.candidates(agent)) }
+        val sessions = store.sessions()
+        val direct =
+            DirectChannel.available(agent).filter { room ->
+                !room.id.endsWith("-mac") || sessions.count { room.id in it.channels } == 1
+            }
+        val shared = slack.channels().mapNotNull { group(agent, it, sessions) }
+        return shared + direct.map { ChannelInfo(it.id, it.name, "direct", it.candidates(agent)) }
     }
 
     private fun group(
         agent: String,
         room: SlackRoom,
-    ): ChannelInfo {
-        val titles = if (agent == MAC) emptyMap() else grants(room.id).associate { it.ref to it.title }
+        sessions: List<Session>,
+    ): ChannelInfo? {
+        if (agent !in room.members || DirectChannel.exists(room.id) || settings.team.isBlank()) return null
+        val actual = slack.channelId(room.id) ?: return null
+        val references = grants(room.id, sessions)
+        if (agent == MAC && references.isEmpty()) return null
+        val titles = if (agent == MAC) emptyMap() else references
         val candidates = agents.filter { it != agent && it != MAC && it in room.members }
-        return ChannelInfo(room.id, room.name, "group", candidates + titles.keys, titles)
+        return ChannelInfo(room.id, room.name, "group", candidates + titles.keys, titles, actual.takeIf { agent == MAC })
     }
 
     fun target(

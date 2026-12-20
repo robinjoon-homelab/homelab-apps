@@ -48,6 +48,7 @@ data class ChannelInfo(
     val visibility: String,
     val mentionCandidates: List<String>,
     val sessionTitles: Map<String, String> = emptyMap(),
+    val slackChannel: String? = null,
 )
 
 class Entry(

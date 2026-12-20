@@ -78,8 +78,8 @@ internal class SlackPublisher(
     ): Boolean {
         val room = workspace.rooms()[channel] ?: return false
         if (post.agent !in room.members || (post.mention != null && post.mention !in room.members)) return false
-        val members = api.members(channel)
-        if (userId(post.agent) !in members || (target != null && target !in members)) return false
+        val expected = setOfNotNull(userId(post.agent), target)
+        if (api.members(channel, expected) != expected) return false
         return threadExists(api, channel, post.threadTs)
     }
 

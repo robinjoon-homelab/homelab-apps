@@ -51,10 +51,10 @@ class RelayTests(unittest.TestCase):
         self.api.history = []
         self.api.responses = {"/v1/relay/sessions": (200, {}), "/v1/relay/pending": (200, {"items": []})}
         self.sid, self.bot = new(), new()
-        self.cfg = dict(team="T1", orca="U0", channels={"planning": "C1"}, bot="bot:existing",
-                        users={"dot": "U1", "muse": "U2", "pickle": "U3"}, verified=["planning"],
+        self.cfg = dict(team="T1", orca="U0", bot="bot:existing",
+                        users={"dot": "U1", "muse": "U2", "pickle": "U3"},
                         relay_sessions=[self.bot],
-                        grants=[dict(sid=self.sid, kind="chat", channels=["planning", "dot-mac"], public_title="공개")])
+                        grants=[dict(sid=self.sid, kind="chat", channels=["*", "dot-mac"], public_title="공개")])
         self.config = self.home / "config.json"
         self.config.write_text(json.dumps(self.cfg))
         env = patch.dict(os.environ, {"MAILBOX_RELAY_KEY": "x" * 32, "ORCA_AGENT_SESSION_ID": self.bot,
@@ -83,7 +83,9 @@ class RelayTests(unittest.TestCase):
         capture.__enter__()
         self.addCleanup(capture.__exit__, None, None, None)
         self.r.sync()
-        ref = self.api.history[-1][1]["sessions"][0]["ref"]
+        self.rooms = []
+        self.api.responses["/v1/channels"] = (200, self.rooms)
+        ref = self.add_room("planning", "C1")
         self.key, self.post = new(), new()
         self.item = dict(id=self.key, channel="planning", kind="request", session_ref=ref,
                          slack_ts="1000000001.000000", slack_thread_ts="1000000001.000000", slack_user="U2",
@@ -108,10 +110,12 @@ class RelayTests(unittest.TestCase):
 
     def cli(self, *args, body="", record=None):
         self.events.append((args, body))
+        if args[:2] in getattr(self, "lists", {}):
+            return self.lists[args[:2]]
         if args == ("bot", "chats", "--bot", "existing"):
             return self.chats
         if args[:2] == ("agent", "show"):
-            place = dict(orcaSessionId=self.sid, kind="chat", title="비공개 제목", state="working")
+            place = getattr(self, "agent", dict(orcaSessionId=self.sid, kind="chat", title="비공개 제목", state="working"))
             return dict(orcaSessionId=self.sid, kind="chat", places=[place, place])
         if args[:2] == ("slack", "check"):
             if args[2] in self.unavailable:
@@ -143,61 +147,48 @@ class RelayTests(unittest.TestCase):
         self.addCleanup(self.r.db.close)
 
     def add_room(self, channel="C2", cid="C2"):
-        self.cfg["channels"][channel] = cid
-        self.cfg["verified"].append(channel)
-        self.cfg["grants"][0]["channels"].append(channel)
-        self.reload_config()
-        self.r.sync()
-        sessions = self.api.history[-1][1]["sessions"]
-        return next(s["ref"] for s in sessions if s["channels"] == [channel])
+        self.rooms.append(dict(id=channel, name="채널", visibility="group", slack_channel=cid,
+                               mention_candidates=["dot", "muse", "pickle"]))
+        root = next(s["ref"] for s in self.registered()[-1] if s["channels"] == ["*"])
+        return "orca-" + str(uuid.uuid5(uuid.UUID(root[5:]), f"T1:{cid}:U0"))
 
     def registered(self):
         return [data["sessions"] for path, data in self.api.history if path.endswith("/sessions")]
 
-    def test_bindings_pin_verified_destination_and_exclude_direct(self):
+    def test_one_shared_registration_for_all_rooms(self):
         self.add_room("review", "G2")
         entries = {s["channels"][0]: s for s in self.registered()[-1]}
-        self.assertEqual(entries["planning"]["bindings"], {"planning": "T1:C1:U0"})
-        self.assertEqual(entries["review"]["bindings"], {"review": "T1:G2:U0"})
+        self.assertEqual(entries["*"]["bindings"], {"*": "T1:U0"})
         self.assertNotIn("bindings", entries["dot-mac"])
-        self.assertNotEqual(entries["planning"]["ref"], entries["review"]["ref"])
-        self.assertNotIn("T1:C1:U0", self.out.getvalue())
+        self.assertNotIn(entries["*"]["ref"], self.out.getvalue())
+        self.api.responses["/v1/inbox"] = (200, {"items": []})
+        self.r.run("recover", "")
+        self.assertEqual(len(self.registered()), 1)
 
     def test_previous_snapshot_forces_one_registration(self):
         snapshot = self.r.get("grant:snapshot")
-        del snapshot["schema"]
+        snapshot["schema"] = 2
         self.r.save(snapshot)
         self.api.responses["/v1/inbox"] = (200, {"items": []})
         self.r.run("recover", "")
         self.r.run("recover", "")
         self.assertEqual(len(self.registered()), 2)
-        self.assertEqual(self.registered()[-1][0]["bindings"], {"planning": "T1:C1:U0"})
+        self.assertEqual(self.registered()[-1][0]["bindings"], {"*": "T1:U0"})
 
-    def test_failed_slack_checks_allow_other_rooms_revocation_and_direct_recovery(self):
+    def test_direct_recovery_and_revocation_do_not_need_channel_list(self):
         self.private_request()
-        self.add_room("review", "G2")
-        self.add_room("other", "C3")
-        self.add_room("removed", "C4")
-        self.cfg["grants"][0]["channels"].remove("removed")
+        self.cfg["grants"][0]["channels"].remove("*")
         self.reload_config()
-        self.unavailable.add("slack:T1:C1")
-        self.denied.add("slack:T1:G2")
+        self.api.responses["/v1/channels"] = (503, {})
         self.r.run("recover", "")
-        entries = {s["channels"][0]: s for s in self.registered()[-1]}
-        self.assertEqual(set(entries), {"other", "dot-mac"})
-        self.assertEqual(entries["other"]["bindings"], {"other": "T1:C3:U0"})
+        self.assertEqual([s["channels"] for s in self.registered()[-1]], [["dot-mac"]])
         self.assertEqual(self.r.get(self.key)["state"], "waiting")
-        self.unavailable.clear()
-        self.denied.clear()
-        self.r.run("recover", "")
-        self.assertEqual({s["channels"][0] for s in self.registered()[-1]},
-                         {"other", "review", "planning", "dot-mac"})
-        self.assertEqual(len(self.mailbox), 1)
+        self.assertFalse(any(a[0] == "slack" for a, _ in self.events))
 
     def test_registration_failure_stops_recovery_and_preserves_snapshot(self):
         self.private_request()
         old = self.r.get("grant:snapshot")
-        self.cfg["channels"]["planning"] = "C2"
+        self.cfg["grants"][0]["public_title"] = "다른 제목"
         self.reload_config()
         for status in (401, 403, 503):
             self.api.responses["/v1/relay/sessions"] = (status, {})
@@ -226,11 +217,19 @@ class RelayTests(unittest.TestCase):
         self.assertEqual([a[2] for a, _ in self.events if a[1] == "post"], ["slack:T1:C1", "slack:T1:C2"])
 
     def test_old_waiting_request_keeps_original_destination_after_room_added(self):
+        old = "orca-" + new()
+        self.r.save(dict(key=f"grant:{self.sid}:planning", sid=self.sid, channel="planning", ref=old))
+        self.cfg["previous_channels"] = {"planning": "T1:C1:U0"}
+        self.item["session_ref"] = old
+        self.unattended()
+        self.r.sync()
+        registration = self.registered()[-1]
+        self.assertEqual(len(registration), 2)
+        self.assertEqual(registration[0]["bindings"], {"*": "T1:U0", "T1:C1:U0": old})
         self.start_request()
         job = self.r.get(self.key)
-        old_scope = relay.digest([self.cfg[k] for k in ("bot", "team", "orca", "users", "channels")]
-                                 + [relay.endpoint()])
-        self.r.save(job, scope=old_scope, delegation=relay.digest([self.cfg["grants"][0], self.bot]))
+        rule = dict(self.cfg["grants"][0], channels=["planning", "dot-mac"])
+        self.r.save(job, scope=self.r.scope, delegation=relay.digest([rule, self.bot]))
         self.add_room()
         self.read_request()
         answer = self.draft(self.key)
@@ -272,7 +271,7 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(self.r.get(answer)["state"], "done")
 
     def test_slack_dm_is_not_a_channel(self):
-        self.cfg["channels"]["planning"] = "D456"
+        self.rooms[0]["slack_channel"] = "D456"
         self.reload_config()
         with self.assertRaises(relay.Hold):
             self.r.route("planning")
@@ -283,12 +282,12 @@ class RelayTests(unittest.TestCase):
     def test_channel_change_never_redirects_existing_draft(self):
         key = self.draft()
         self.add_room()
-        self.cfg["channels"]["planning"] = "C3"
+        self.rooms[0]["slack_channel"] = "C3"
         self.reload_config()
         with self.assertRaises(relay.Hold):
             self.r.run("deliver", key)
         self.assertFalse(any(path.endswith("/outbox") for path, _ in self.api.history))
-        self.cfg["channels"]["planning"] = "C1"
+        self.rooms[0]["slack_channel"] = "C1"
         self.reload_config()
         self.api.responses["/v1/relay/outbox"] = (200, dict(id=self.post, channel="planning",
                                                           slack_channel="C2", text="<@U2> 최종본"))
@@ -299,12 +298,12 @@ class RelayTests(unittest.TestCase):
     def test_unverified_or_undelegated_room_cannot_replace_selected_channel(self):
         key = self.draft()
         self.add_room()
-        self.cfg["verified"].remove("planning")
+        self.rooms[0]["mention_candidates"] = []
         self.reload_config()
         with self.assertRaises(relay.Hold):
             self.r.run("deliver", key)
-        self.cfg["verified"].append("planning")
-        self.cfg["grants"][0]["channels"].remove("planning")
+        self.rooms[0]["mention_candidates"] = ["muse"]
+        self.cfg["grants"][0]["channels"].remove("*")
         self.reload_config()
         with self.assertRaises(relay.Hold):
             self.r.run("deliver", key)
@@ -316,7 +315,10 @@ class RelayTests(unittest.TestCase):
         self.r.run("recover", "")
         self.mailbox[0]["from_handle"] = self.cfg["bot"]
         job = self.r.get(self.key)
-        self.r.save(job, scope=self.r.scope, delegation=relay.digest([self.cfg["grants"][0], self.bot]))
+        self.cfg["previous_channels"] = {"planning": "T1:C1:U0"}
+        self.reload_config()
+        rule = dict(self.cfg["grants"][0], channels=["planning", "dot-mac"])
+        self.r.save(job, scope=self.r.scope, delegation=relay.digest([rule, self.bot]))
         self.add_room()
         self.events.clear()
         self.read_request()
@@ -331,6 +333,315 @@ class RelayTests(unittest.TestCase):
         self.r.run("deliver", job["key"])
         self.assertEqual(self.r.get(job["key"])["state"], "done")
         self.assertEqual(sum(a[1] == "post" for a, _ in self.events), 1)
+
+    def test_alias_and_id_select_same_room_but_only_joined_apps(self):
+        self.rooms[0]["mention_candidates"] = ["muse"]
+        with patch.dict(os.environ, ORCA_AGENT_SESSION_ID=self.sid):
+            with self.assertRaises(relay.Hold):
+                self.r.draft("planning", "dot", None, "요청")
+            self.r.draft("C1", "muse", None, "요청")
+        job = self.r.get(self.mailbox[-1]["body"].split(":")[1])
+        self.assertEqual((job["channel"], job["ref"]), ("planning", self.item["session_ref"]))
+        self.rooms[0]["mention_candidates"] = ["dot"]
+        with self.assertRaises(relay.Hold):
+            self.r.run("deliver", job["key"])
+        with self.assertRaises(relay.Hold):
+            self.r.run("deliver", self.wake)
+        self.assertFalse(any(path.endswith(("/claim", "/outbox")) for path, _ in self.api.history))
+
+    def test_old_ref_follows_physical_room_only(self):
+        old = "orca-" + new()
+        self.r.save(dict(key=f"grant:{self.sid}:planning", sid=self.sid, channel="planning", ref=old))
+        self.cfg["previous_channels"] = {"planning": "T1:C1:U0"}
+        self.reload_config()
+        self.r.sync()
+        self.rooms[0]["slack_channel"] = "C3"
+        self.add_room("C1", "C1")
+        self.assertEqual(self.r.grant(self.sid, "C1")["ref"], old)
+        self.assertNotEqual(self.r.grant(self.sid, "planning")["ref"], old)
+        self.item.update(session_ref=old, slack_channel="C3")
+        wake = self.wake.replace("C1", "C3")
+        self.read[0]["ref"] = wake
+        with self.assertRaises(relay.Hold):
+            self.r.run("deliver", wake)
+        self.assertNotIn(self.claim, [p for p, _ in self.api.history])
+
+    def test_new_room_can_receive_without_sync_or_approval(self):
+        self.unattended()
+        self.new_room_round_trip()
+
+    def new_room_round_trip(self):
+        ref = self.add_room("C987", "C987")
+        self.item.update(channel="C987", slack_channel="C987", session_ref=ref)
+        wake = self.wake.replace("C1", "C987")
+        self.read[0]["ref"] = wake
+        self.api.responses[self.claim][1]["channel"] = "C987"
+        self.api.responses[f"/v1/relay/{self.key}/finalize"][1].update(channel="C987", slack_channel="C987")
+        with patch.dict(os.environ, ORCA_AGENT_SESSION_ID=self.wake_chat):
+            self.r.run("deliver", wake)
+        self.mailbox[0]["from_handle"] = "orca_session_id:" + self.wake_chat
+        self.read_request()
+        answer = self.draft(self.key)
+        with patch.object(relay, "review") as review:
+            self.r.run("finalize", answer)
+            review.assert_not_called()
+        self.assertEqual(len(self.registered()), 1)
+        self.assertEqual([a[2] for a, _ in self.events if a[1] == "post"], [wake])
+
+    def test_room_lookup_failure_does_not_leak_or_claim(self):
+        self.api.responses["/v1/channels"] = (503, {})
+        with self.assertRaises(relay.Hold):
+            self.r.run("deliver", self.wake)
+        self.assertNotIn(self.claim, [p for p, _ in self.api.history])
+        self.assertFalse(self.mailbox)
+
+    def configure_projects(self):
+        self.cfg.update(discover_projects=True, unattended=True, grants=[])
+        self.reload_config()
+        self.agent = dict(orcaSessionId=self.sid, kind="chat", state="working", title="비공개 제목",
+                          repo="서비스", worktreeId="repo::/local/path", lastAssistantMessage="보내면 안 되는 원문")
+        self.agents = [self.agent]
+        self.lists = {
+            ("agent", "list"): dict(agents=self.agents, truncated=False),
+            ("worktree", "ps"): dict(worktrees=[]),
+            ("worktree", "list"): dict(worktrees=[dict(id="folder:work", repoId="project")]),
+            ("repo", "list"): dict(repos=[dict(id="project", displayName="문서", path="/local/project")]),
+        }
+        self.api.history.clear()
+        self.events.clear()
+
+    def discover(self):
+        with patch.dict(os.environ, clear=True):
+            os.environ.update(MAILBOX_RELAY_KEY="x" * 32, MAILBOX_URL=f"http://127.0.0.1:{self.api.server_port}/v1")
+            self.r.run("discover", "")
+
+    def test_discovery_only_registers_project_metadata(self):
+        self.configure_projects()
+        folder = dict(self.agent, repo=None, worktreeId="folder:work", orcaSessionId=new(), title="편집")
+        self.agents.extend([self.agent.copy(), folder,
+                            dict(self.agent, orcaSessionId=self.bot, title="Home"),
+                            dict(self.agent, orcaSessionId=new(), worktreeId="bot:mailbox", title="봇"),
+                            dict(folder, orcaSessionId=new(), worktreeId="folder:personal", title="개인"),
+                            dict(self.agent, orcaSessionId=new(), botId="other", title="Slack"),
+                            dict(self.agent, orcaSessionId=new(), state="closed", title="종료")])
+        self.discover()
+        changes = self.r.db.total_changes
+        self.discover()
+        self.assertEqual(changes, self.r.db.total_changes)
+        self.assertEqual([p for p, _ in self.api.history], ["/v1/relay/sessions"])
+        self.assertTrue(all(a[:2] in self.lists for a, _ in self.events))
+        entries = self.registered()[0]
+        self.assertEqual({e["title"] for e in entries}, {"서비스 · 비공개 제목", "문서 · 편집"})
+        for secret in (self.sid, folder["orcaSessionId"], "/local/", "보내면 안 되는 원문"):
+            self.assertNotIn(secret, json.dumps(entries, ensure_ascii=False))
+        self.r.run("sessions", "")
+        self.assertEqual(entries, self.registered()[-1])
+
+    def test_project_closure_reappearance_and_duplicate_titles(self):
+        self.configure_projects()
+        self.agents.append(dict(self.agent, orcaSessionId=new()))
+        self.discover()
+        entries = self.registered()[-1]
+        self.assertEqual(len({x["title"] for x in entries}), 2)
+        refs = {x["ref"] for x in entries}
+        self.agents.clear()
+        self.discover()
+        self.assertEqual(self.registered()[-1], [])
+        self.agents.append(dict(self.agent, title="/private/path/" + self.sid))
+        self.discover()
+        entry = self.registered()[-1][0]
+        self.assertIn(entry["ref"], refs)
+        self.assertEqual(entry["title"], "서비스 · 채팅")
+
+    def test_discovery_shortens_display_only_and_respects_hidden_projects(self):
+        self.configure_projects()
+        self.lists["repo", "list"]["repos"].append(dict(id="hidden", displayName="숨김", hiddenAt=100))
+        self.lists["worktree", "list"]["worktrees"].append(dict(id="tree", hiddenAt=100))
+        self.agent["title"] = "가" * 90 + "🔒" * 40
+        self.agents.extend([
+            dict(self.agent, orcaSessionId=new(), title=self.agent["title"] + "둘"),
+            dict(self.agent, orcaSessionId=new(), title="숨길 제목\n다음 줄"),
+            dict(self.agent, orcaSessionId=new(), worktreeId="hidden::/tmp/h", title="숨김 저장소"),
+            dict(self.agent, orcaSessionId=new(), worktreeId="tree", title="숨김 작업 트리"),
+        ])
+        self.discover()
+        labels = [s["title"] for s in self.registered()[-1]]
+        self.assertEqual(len(set(labels)), 3)
+        self.assertIn("서비스 · 채팅", labels)
+        self.assertEqual(sum("… · chat · " in label for label in labels), 2)
+        self.assertTrue(all(len(label.encode("utf-16-le")) <= 256 for label in labels))
+        self.assertEqual(self.r.get(f"grant:{self.sid}:*")["title"], self.agent["title"])
+
+    def test_discover_launch_agent_empty_environment_registers_once(self):
+        self.configure_projects()
+        with patch.dict(os.environ, clear=True), patch.object(relay, "api", return_value={}) as request:
+            self.r.run("discover", "")
+            self.r.run("discover", "")
+            request.assert_called_once()
+            self.assertEqual(request.call_args.args[0], "relay/sessions")
+            self.agent["title"] = "다시 등록"
+            self.r.run("discover", "")
+            self.assertEqual(request.call_count, 2)
+            self.assertEqual(request.call_args.args[1]["sessions"][0]["title"], "서비스 · 다시 등록")
+
+    def test_discovery_terminal_uses_current_tab_and_live_handle(self):
+        self.configure_projects()
+        term = dict(worktreeId="w", tabId="tab", leafId="leaf", connected=True,
+                    writable=True, orphaned=False, handle="term_private")
+        layout = dict(worktreeId="w", root=dict(tabs=[dict(tabId="tab", title="검증")]))
+        self.lists["terminal", "list"] = dict(terminals=[term], visualLayouts=[layout])
+        self.agent.update(kind="terminal", worktreeId="w", paneKey="tab:leaf", title="실행중인 명령")
+        self.discover()
+        self.assertEqual(self.registered()[-1][0]["title"], "서비스 · 검증")
+        term["connected"] = False
+        self.discover()
+        self.assertEqual(self.registered()[-1], [])
+
+    def test_native_folder_from_ps_excludes_bots_and_hidden_repositories(self):
+        self.configure_projects()
+        self.lists["repo", "list"]["repos"].append(dict(id="hidden", hiddenAt=1))
+        for key in ("work", "hidden", "bot", "home"):
+            tree = "folder:native-" + key
+            self.agents.append(dict(self.agent, orcaSessionId=new(), repo=None, worktreeId=tree, title=key))
+            self.lists["worktree", "ps"]["worktrees"].append(
+                dict(worktreeId=tree, workspaceKind="folder-workspace", repo="폴더", repoId=key,
+                     bot="mailbox" if key == "bot" else None, botHome=key == "home", prompt="외부 금지"))
+        self.discover()
+        self.assertEqual({row["title"] for row in self.registered()[-1]}, {"폴더 · work", "서비스 · 비공개 제목"})
+        self.assertNotIn("외부 금지", json.dumps(self.registered(), ensure_ascii=False))
+
+    def test_over_100_sessions_registered_atomically(self):
+        self.configure_projects()
+        self.agents[:] = [dict(self.agent, title=str(i) + "가" * 70, orcaSessionId=new()) for i in range(120)]
+        self.discover()
+        self.assertEqual(len(self.registered()), 1)
+        self.assertEqual(len(self.registered()[0]), 120)
+        self.assertEqual(relay.SESSION_BYTES, 1_048_576)
+        with patch.object(relay, "SESSION_BYTES", 16384), self.assertRaises(relay.DiscoveryHold):
+            self.discover()
+        self.lists["agent", "list"]["truncated"] = True
+        self.agents.clear()
+        with self.assertRaises(relay.DiscoveryHold):
+            self.discover()
+        self.assertEqual(len(self.registered()), 1)
+
+    def test_local_discovery_hold_allows_direct_recovery(self):
+        self.private_request()
+        self.configure_projects()
+        self.cfg["grants"] = [dict(sid=self.sid, kind="chat", channels=["dot-mac"])]
+        self.reload_config()
+        with patch.object(relay, "SESSION_BYTES", 1):
+            self.r.run("recover", "")
+        self.assertFalse(self.registered())
+        self.assertEqual(self.r.get(self.key)["state"], "waiting")
+        self.assertIn("기존 서버 목록", self.out.getvalue())
+
+    def reserve_answer(self, unattended=True):
+        self.configure_projects()
+        self.cfg["unattended"] = unattended
+        self.reload_config()
+        self.discover()
+        self.r.run("deliver", self.wake)
+        self.mailbox[0]["from_handle"] = self.cfg["bot"]
+        if unattended:
+            self.read_request()
+        answer = self.draft(self.key)
+        with patch.object(relay, "review"), patch.object(self.r, "post"):
+            self.r.run("finalize", answer)
+        self.assertEqual(self.r.get(answer)["state"], "reserved")
+        self.api.responses["/v1/inbox"] = (200, {"items": []})
+        return answer
+
+    def test_truncated_list_still_recovers_existing_answer(self):
+        answer = self.reserve_answer()
+        self.agents.clear()
+        self.lists["agent", "list"]["truncated"] = True
+        self.r.run("recover", "")
+        self.assertEqual(self.r.get(answer)["state"], "done")
+        self.assertEqual(len(self.registered()), 1)
+
+    def test_renamed_reserved_answer_uses_current_label_once(self):
+        answer = self.reserve_answer()
+        self.agent["title"] = "새 이름"
+        self.r.run("recover", "")
+        self.r.run("recover", "")
+        self.assertEqual(self.r.get(answer)["state"], "done")
+        self.assertEqual([b for a, b in self.events if a[1] == "post"], ["[서비스 · 새 이름]\n최종본"])
+
+    def test_reserved_answer_disambiguates_duplicate_titles(self):
+        answer = self.reserve_answer()
+        self.agents.append(dict(self.agent, orcaSessionId=new()))
+        self.r.run("recover", "")
+        self.assertIn(" · chat · ", self.r.get(answer)["label"])
+        self.assertEqual(self.r.get(answer)["state"], "done")
+
+    def test_manual_approval_does_not_allow_relabel(self):
+        answer = self.reserve_answer(False)
+        self.agent["title"] = "새 이름"
+        self.r.run("recover", "")
+        self.assertEqual(self.r.get(answer)["state"], "reserved")
+        self.assertFalse(any(a[1] == "post" for a, _ in self.events))
+
+    def test_renaming_cannot_change_reserved_text_or_thread(self):
+        answer = self.reserve_answer()
+        self.agent["title"] = "새 이름"
+        job = self.r.get(answer)
+        for field, value in (("slack_thread_ts", "1000000003.000000"), ("text", "다른 내용"), ("slack_channel", "C999")):
+            with patch.dict(job["reservation"], {field: value}):
+                self.r.save(job)
+                self.r.run("recover", "")
+                self.assertEqual(self.r.get(answer)["state"], "reserved")
+        self.assertFalse(any(a[1] == "post" for a, _ in self.events))
+
+    def test_discovered_session_unattended_and_exited_session_blocked(self):
+        self.configure_projects()
+        self.discover()
+        self.new_room_round_trip()
+        self.agents.clear()
+        with self.assertRaises(relay.Hold):
+            self.draft()
+
+    def test_discovery_adopts_previous_waiting_job_and_reuses_receipt(self):
+        self.start_request()
+        job = self.r.get(self.key)
+        self.r.save(dict(key=f"grant:{self.sid}:planning", sid=self.sid, channel="planning",
+                         ref=job["ref"], delegation=job["delegation"]))
+        self.configure_projects()
+        self.cfg.update(previous_channels={"planning": "T1:C1:U0"})
+        self.reload_config()
+        self.discover()
+        self.read_request()
+        answer = self.draft(self.key)
+        self.r.run("finalize", answer)
+        self.assertEqual(self.r.get(self.key)["state"], "done")
+        self.assertEqual([a[2] for a, _ in self.events if a[1] == "post"], [self.wake])
+
+    def test_discovery_reconciles_previous_post_without_posting(self):
+        job = self.unknown_post()
+        self.r.save(dict(key=f"grant:{self.sid}:planning", sid=self.sid, channel="planning", ref=job["ref"]))
+        self.configure_projects()
+        self.cfg.update(previous_channels={"planning": "T1:C1:U0"})
+        self.reload_config()
+        self.discover()
+        self.r.run("deliver", job["key"])
+        self.assertEqual(self.r.get(job["key"])["state"], "done")
+        self.assertFalse(any(a[1] == "post" for a, _ in self.events))
+
+    def test_discover_retains_prior_room_and_explicit_direct_only(self):
+        self.configure_projects()
+        previous = "orca-" + new()
+        self.r.save(dict(key=f"grant:{self.sid}:planning", sid=self.sid, channel="planning", ref=previous))
+        self.cfg["previous_channels"] = {"planning": "T1:C1:U0"}
+        self.cfg["grants"] = [dict(sid=self.sid, kind="chat", channels=["dot-mac"])]
+        self.reload_config()
+        self.discover()
+        entries = self.registered()[-1]
+        self.assertEqual(entries[0]["bindings"]["T1:C1:U0"], previous)
+        direct = self.r.get(f"grant:{self.sid}:dot-mac")
+        self.assertEqual(entries[1]["ref"], direct["ref"])
+        self.assertIsNone(direct["delegation"])
+        with self.assertRaises(relay.Hold):
+            self.r.grant(self.sid, "muse-mac")
 
     def test_wake_chat_only_receives_slack_and_returns_to_home(self):
         with patch.dict(os.environ, ORCA_AGENT_SESSION_ID=self.wake_chat):

@@ -46,7 +46,7 @@ abstract class DeliveryFixture {
     protected val ref = "orca-${UUID.randomUUID()}"
     protected val session = Session(ref, "작업", listOf("planning"), mapOf("planning" to "T1:C1:U0"))
     protected val direct = Session(ref, "비공개", listOf("pickle-mac"))
-    private val settings = MailboxSettings("T1", setOf("planning", "C2"), setOf("dot", "muse", "pickle"), setOf("U1"))
+    private val settings = MailboxSettings("T1", setOf("dot", "muse", "pickle"), setOf("U1"))
     protected val slack = TestSlack()
 
     protected inner class Server(
