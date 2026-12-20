@@ -3,7 +3,6 @@ package xyz.robinjoon.mailbox.delivery.adapter.outbound.persistence
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.innerJoin
 import org.jetbrains.exposed.v1.core.less
@@ -126,8 +125,6 @@ class PostgresMailboxStore : MailboxStore {
             .map { decode(it[Posts.body]) }
 
     override fun maintenance(now: Long) = Posts.selectAll().where { Posts.maintenance lessEq now }.map { decode(it[Posts.body]) }
-
-    override fun since(time: Long) = Posts.selectAll().where { Posts.created greaterEq time }.map { decode(it[Posts.body]) }
 
     override fun queued(time: Long) =
         Posts

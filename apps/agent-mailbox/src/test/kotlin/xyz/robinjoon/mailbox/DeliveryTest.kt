@@ -197,7 +197,7 @@ class DeliveryTest : DeliveryFixture() {
     }
 
     @Test
-    fun independentPostsShareDailyLimit() {
+    fun independentMentionsContinueAcrossChannelsAndRestartsOnTheSameDay() {
         db.inTransaction {
             val api = Server().api
             repeat(5) {
@@ -205,18 +205,14 @@ class DeliveryTest : DeliveryFixture() {
                 api.write("muse", "a$it", Send("a", "planning", "dot"))
             }
         }
-        assertThrows<IllegalStateException> {
-            db.inTransaction { Server().api.write("dot", "11", Send("extra", "planning", "muse")) }
-        }
-        val tomorrow = Server(Instant.parse("2026-12-20T15:00:00Z"))
         db.inTransaction {
-            tomorrow.api.write("dot", "11", Send("extra", "dot-muse", "muse"))
-            assertEquals(
-                6,
-                tomorrow.api
-                    .inbox("muse", null)
-                    .items.size,
-            )
+            val api = Server(now.plusSeconds(1)).api
+            val followUp = Send("extra", "dot-muse", "muse")
+            val sent = api.write("dot", "11", followUp)
+            assertEquals(sent, api.write("dot", "11", followUp))
+            api.write("muse", "12", Send("extra", "dot-muse", "dot"))
+            assertEquals(6, api.inbox("muse", null).items.size)
+            assertEquals(1, api.inbox("dot", null).items.size)
         }
     }
 }

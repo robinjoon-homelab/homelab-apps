@@ -14,7 +14,6 @@ import xyz.robinjoon.mailbox.delivery.application.port.output.MailboxStore
 import xyz.robinjoon.mailbox.delivery.domain.letter.MAC
 import xyz.robinjoon.mailbox.delivery.domain.letter.agents
 import java.time.Clock
-import java.time.ZoneId
 import java.util.UUID
 
 class MessageDelivery(
@@ -52,7 +51,6 @@ class MessageDelivery(
         if (location != null) rooms.validatePublicText(request.text)
         val post = Post(id, route, author, content, initial(author, location), clock.millis())
         check(rooms.current(post))
-        if (target != null) limit(post, target)
         val saved = if (location == null) notify(post, target) else post
         store.save(saved)
         return saved
@@ -67,32 +65,6 @@ class MessageDelivery(
             author.agent == MAC -> Delivery(Publication.RELAY, location)
             else -> Delivery(Publication.QUEUED, location, clock.millis())
         }
-
-    private fun limit(
-        post: Post,
-        target: Author,
-    ) {
-        val route = post.route
-        if (route.parent != null) {
-            val count =
-                store.thread(route.root).count {
-                    it.route.request == route.request && it.author.agent != "human" && it.content.mention != null
-                }
-            check(count < 4)
-            return
-        }
-        val korea = ZoneId.of("Asia/Seoul")
-        val midnight =
-            clock
-                .instant()
-                .atZone(korea)
-                .toLocalDate()
-                .atStartOfDay(korea)
-                .toInstant()
-                .toEpochMilli()
-        val pair = setOf(post.author.agent, target.agent)
-        check(store.since(midnight).count { it.route.parent == null && pair == setOf(it.author.agent, recipient(it)?.agent) } < 10)
-    }
 
     private fun recipient(post: Post): Author? {
         val target = post.content.mention ?: return null
