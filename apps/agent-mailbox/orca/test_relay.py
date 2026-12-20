@@ -1,0 +1,417 @@
+import contextlib
+import datetime
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+import uuid
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest.mock import patch
+
+import relay
+
+
+def new():
+    return str(uuid.uuid4())
+
+
+class FakeAPI(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        assert self.headers["Authorization"] == "Bearer " + "x" * 32
+        path, query = self.path.split("?")
+        assert query == "agent=mac/inbox"
+        data = {}
+        if self.command == "POST":
+            assert self.headers["Idempotency-Key"]
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.history.append((path, data))
+        code, value = self.server.responses[path]
+        self.send_response(code)
+        self.end_headers()
+        self.wfile.write(json.dumps(value).encode())
+
+    do_POST = do_GET
+
+
+class RelayTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.api = HTTPServer(("127.0.0.1", 0), FakeAPI)
+        threading.Thread(target=self.api.serve_forever, kwargs={"poll_interval": .01}, daemon=True).start()
+        self.addCleanup(self.api.server_close)
+        self.addCleanup(self.api.shutdown)
+        self.api.history = []
+        self.api.responses = {"/v1/relay/sessions": (200, {}), "/v1/relay/pending": (200, {"items": []})}
+        self.sid, self.bot = new(), new()
+        self.cfg = dict(team="T1", orca="U0", channels={"planning": "C1"}, bot="bot:existing",
+                        users={"dot": "U1", "muse": "U2", "pickle": "U3"}, verified=["planning"],
+                        relay_sessions=[self.bot],
+                        grants=[dict(sid=self.sid, kind="chat", channels=["planning", "dot-mac"], public_title="공개")])
+        self.config = self.home / "config.json"
+        self.config.write_text(json.dumps(self.cfg))
+        env = patch.dict(os.environ, {"MAILBOX_RELAY_KEY": "x" * 32, "ORCA_AGENT_SESSION_ID": self.bot,
+                                     "MAILBOX_URL": f"http://127.0.0.1:{self.api.server_port}/v1"})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("ORCA_TERMINAL_HANDLE", None)
+        self.r = relay.Relay(self.home)
+        self.addCleanup(self.r.db.close)
+        self.wake_chat = new()
+        self.chats = {"bot": "existing", "chats": [
+            {"id": self.bot, "home": True, "homeOf": "owner", "closed": False, "self": False},
+            {"id": self.wake_chat, "home": False, "closed": False, "self": True},
+        ]}
+        self.events = []
+        self.read = []
+        self.mailbox = []
+        self.handle = "orca_session_id:" + self.sid
+        mock = patch.object(relay, "cli", side_effect=self.cli)
+        mock.start()
+        self.addCleanup(mock.stop)
+        self.out = io.StringIO()
+        capture = contextlib.redirect_stdout(self.out)
+        capture.__enter__()
+        self.addCleanup(capture.__exit__, None, None, None)
+        self.r.sync()
+        ref = self.api.history[-1][1]["sessions"][0]["ref"]
+        self.key, self.post = new(), new()
+        self.item = dict(id=self.key, channel="planning", kind="request", session_ref=ref,
+                         slack_ts="1000000001.000000", slack_thread_ts="1000000001.000000", slack_user="U2",
+                         slack_channel="C1", text="비공개 원문", thread_id=self.key, **{"from": "muse"})
+        self.wake = "slack:T1:C1:1000000001.000000"
+        self.read.append(dict(ref=self.wake, text="<@U0|중계>", app=True))
+        self.confirm = f"/v1/relay/{self.key}/delivered"
+        self.published = f"/v1/relay/{self.post}/published"
+        self.claim = f"/v1/inbox/{self.key}/claim"
+        self.api.responses.update({
+            "/v1/inbox": (200, {"items": [self.item]}),
+            self.claim: (200, dict(id=self.key, channel="planning", claim_token="secret",
+                                   expires_at=(datetime.datetime.now(datetime.timezone.utc)
+                                               + datetime.timedelta(minutes=45)).isoformat())),
+            self.confirm: (200, {}),
+            "/v1/relay/pending": (200, {"items": [self.item]}),
+            f"/v1/relay/{self.key}/finalize": (200, dict(id=self.post, channel="planning",
+                                                       slack_channel="C1", slack_thread_ts="1000000001.000000",
+                                                       text="최종본")),
+            self.published: (200, {}),
+        })
+
+    def cli(self, *args, body="", record=None):
+        self.events.append((args, body))
+        if args == ("bot", "chats", "--bot", "existing"):
+            return self.chats
+        if args[:2] == ("agent", "show"):
+            place = dict(orcaSessionId=self.sid, kind="chat", title="비공개 제목", state="working")
+            return dict(orcaSessionId=self.sid, kind="chat", places=[place, place])
+        if args[:2] == ("slack", "check"):
+            return dict(target={"ref": args[2]}, access=dict(member=True, canRead=True, canPost=True))
+        if args[:2] == ("slack", "read"):
+            return dict(messages=self.read)
+        if args[:2] == ("slack", "post"):
+            proof = args[2] + ":1000000002.000000"
+            self.read.append(dict(ref=proof, text=body, app=True))
+            return dict(target={"ref": proof})
+        if args[:2] == ("orchestration", "inbox"):
+            return dict(messages=self.mailbox)
+        if args[1] == "request-show":
+            return dict(state="absent")
+        assert args[1] in ("reply", "send")
+        message = dict(id=new(), thread_id="thread", body=body, from_handle=self.handle, type="question")
+        self.mailbox.append(message)
+        return dict(message=message)
+
+    def draft(self, parent=None, text="최종본"):
+        with patch.dict(os.environ, ORCA_AGENT_SESSION_ID=self.sid):
+            self.r.draft("planning", None if parent else "muse", parent, text)
+        return self.mailbox[-1]["body"].split(":")[1]
+
+    def test_wake_chat_only_receives_slack_and_returns_to_home(self):
+        with patch.dict(os.environ, ORCA_AGENT_SESSION_ID=self.wake_chat):
+            self.r.run("deliver", self.wake)
+            self.assertEqual(self.r.get(self.key)["sender"], self.wake_chat)
+            self.assertEqual(len(self.mailbox), 1)
+            ref = self.draft(self.key)
+            command = next(a for a, b in self.events if b == "mailbox:" + ref)
+            self.assertEqual(command[:5], ("orchestration", "send", "--to", "bot:existing", "--chat"))
+            self.assertEqual(command[5], self.bot)
+            self.assertEqual(command[command.index("--thread-id") + 1], self.r.get(self.key)["thread"])
+            for action, value in (("sessions", ""), ("recover", ""), ("finalize", ref),
+                                  ("deliver", ref), ("finalize", self.wake)):
+                with self.subTest(action=action), self.assertRaises(relay.Hold):
+                    self.r.run(action, value)
+            self.assertFalse(any(a[1] == "post" for a, _ in self.events))
+        with patch.dict(self.mailbox[-1], thread_id="wrong"), self.assertRaises(relay.Hold):
+            self.r.run("finalize", ref)
+        with patch.object(relay, "review") as review:
+            self.r.run("finalize", ref)
+        review.assert_called_once()
+        self.assertEqual(self.r.get(self.key)["state"], "done")
+
+    def test_wake_chat_rejects_bad_identity_before_api(self):
+        owner, current = self.chats["chats"]
+        before = list(self.api.history)
+        with patch.dict(os.environ, ORCA_AGENT_SESSION_ID=self.wake_chat):
+            for target, key, value in ((self.chats, "bot", "another"), (current, "self", False),
+                                        (current, "self", 1), (current, "id", new()), (current, "closed", True),
+                                        (owner, "id", new()), (owner, "self", True), (owner, "closed", True)):
+                with self.subTest(key=key), patch.dict(target, {key: value}), self.assertRaises(relay.Hold):
+                    self.r.run("deliver", self.wake)
+        self.assertEqual(before, self.api.history)
+        self.assertFalse(self.mailbox)
+
+    def test_wake_chat_requires_matching_slack_message(self):
+        with patch.dict(os.environ, ORCA_AGENT_SESSION_ID=self.wake_chat), self.assertRaises(relay.Hold):
+            self.r.run("deliver", self.wake.replace("T1", "T2"))
+        self.assertNotIn(self.claim, [p for p, _ in self.api.history])
+        self.assertFalse(self.mailbox)
+
+    def test_home_recovery_updates_only_changed_delegations(self):
+        self.api.responses["/v1/inbox"] = (200, {"items": []})
+        self.r.run("recover", "")
+        self.cfg["grants"][0]["public_title"] = "변경"
+        self.config.write_text(json.dumps(self.cfg))
+        updated = relay.Relay(self.home)
+        self.addCleanup(updated.db.close)
+        updated.run("recover", "")
+        updated.run("recover", "")
+        entries = [body["sessions"] for path, body in self.api.history if path.endswith("/sessions")]
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(entries[-1][0]["title"], "변경")
+        self.assertEqual(entries[0][0]["ref"], entries[-1][0]["ref"])
+        self.assertFalse(self.mailbox)
+
+    def test_final_and_receipt_recovery(self):
+        self.api.responses[self.confirm] = (503, {})
+        with self.assertRaises(relay.Hold):
+            self.r.run("deliver", self.wake)
+        self.api.responses[self.confirm] = (200, {})
+        self.r.run("recover", "")
+        self.assertEqual(len(self.mailbox), 1)
+        self.assertEqual(self.r.get(self.key)["state"], "waiting")
+        ref = self.draft(self.key)
+        self.api.responses[self.published] = (503, {})
+        with patch.object(relay, "review") as review, self.assertRaises(relay.Hold):
+            self.r.run("finalize", ref)
+        review.assert_called_once()
+        self.api.responses[self.published] = (200, {})
+        self.r.run("recover", "")
+        self.r.run("finalize", ref)
+        self.assertEqual(self.r.get(self.key)["state"], "done")
+        self.assertEqual([a[2] for a, _ in self.events if a[1] == "post"], [self.wake])
+        for hidden in ("비공개", "최종본", self.sid, "secret"):
+            self.assertNotIn(hidden, self.out.getvalue())
+            self.assertNotIn(hidden, self.mailbox[0]["body"])
+
+    def test_reject_mismatches_before_claim(self):
+        for key, value in [("slack_user", "U3"), ("slack_channel", "C2"), ("session_ref", "wrong")]:
+            with self.subTest(key=key), self.assertRaises(relay.Hold):
+                self.r.receive({**self.item, key: value})
+        self.read[0]["text"] = "@Orca"
+        with self.assertRaises(relay.Hold):
+            self.r.run("deliver", self.wake)
+        self.assertNotIn(self.claim, [p for p, _ in self.api.history])
+
+    def test_wrong_owner_and_cancel(self):
+        self.r.run("deliver", self.wake)
+        ref = self.draft(self.key)
+        self.mailbox[-1]["from_handle"] = "other"
+        with self.assertRaises(relay.Hold):
+            self.r.run("finalize", ref)
+        self.mailbox[-1]["from_handle"] = self.handle
+        with patch.object(relay, "review", side_effect=relay.Hold), self.assertRaises(relay.Hold):
+            self.r.run("finalize", ref)
+        self.assertFalse(any(a[1] == "post" for a, _ in self.events))
+
+    def test_result_replies_only_to_original_mail(self):
+        ref = self.draft()
+        self.api.responses["/v1/relay/outbox"] = (200, dict(id=self.post, channel="planning",
+                                                          slack_channel="C1", text="<@U2> 최종본"))
+        self.r.run("deliver", ref)
+        self.item.update(kind="result", reply_to=self.post)
+        self.api.responses[f"/v1/inbox/{self.key}/ack"] = (200, {})
+        self.r.run("deliver", self.wake)
+        reply = next(a for a, _ in self.events if a[1] == "reply")
+        self.assertEqual(reply[3], self.mailbox[0]["id"])
+        self.assertEqual(self.r.get(self.key)["state"], "done")
+
+    def test_unconfirmed_mail_never_repeats(self):
+        self.r.run("deliver", self.wake)
+        self.r.save(self.r.get(self.key), state="mail_unknown", request="lost")
+        self.r.run("recover", "")
+        self.assertEqual(len(self.mailbox), 1)
+
+    def test_unknown_post_never_repeats(self):
+        ref = self.draft()
+        self.api.responses["/v1/relay/outbox"] = (200, dict(id=self.post, channel="planning",
+                                                          slack_channel="C1", text="<@U2> 최종본"))
+        self.read = []
+        with patch.object(self.r, "reconcile", side_effect=relay.Hold), self.assertRaises(relay.Hold):
+            self.r.run("deliver", ref)
+        self.read.clear()
+        self.r.run("recover", "")
+        self.assertEqual(self.r.get(ref)["state"], "post_unknown")
+        self.assertEqual(sum(a[1] == "post" for a, _ in self.events), 1)
+
+    def test_terminal_tab_title(self):
+        place = dict(orcaSessionId=self.sid, kind="terminal", state="done", worktreeId="w", paneKey="tab:leaf")
+        term = dict(tabId="tab", leafId="leaf", handle="term_test", title="실행 명령", worktreeId="w",
+                    connected=True, writable=True, orphaned=False)
+        layout = dict(worktreeId="w", root=dict(tabs=[dict(tabId="tab", title="탭")]))
+        with patch.object(relay, "cli", side_effect=[dict(place, places=[place]),
+                                                    dict(terminals=[term], visualLayouts=[layout])]):
+            found = relay.locate(self.sid)
+        self.assertEqual((found["title"], found["target"]), ("탭", "term_test"))
+
+    def private_request(self):
+        sessions = next(data["sessions"] for path, data in self.api.history if path.endswith("/sessions"))
+        private = next(entry for entry in sessions if entry["channels"] == ["dot-mac"])
+        self.assertEqual(private["title"], "비공개")
+        self.assertNotIn(private["ref"], self.out.getvalue())
+        self.events.clear()
+        self.item.update(channel="dot-mac", session_ref=private["ref"], **{"from": "dot"})
+        for field in list(self.item):
+            if field.startswith("slack_"):
+                del self.item[field]
+        self.api.responses[self.claim][1]["channel"] = "dot-mac"
+        self.api.responses[f"/v1/relay/{self.key}/finalize"] = (
+            200, dict(id=self.post, channel="dot-mac", status="LOCAL", text="최종본")
+        )
+
+    def test_private_recovery_skips_slack(self):
+        self.private_request()
+        self.r.run("recover", "")
+        self.assertEqual(self.r.get(self.key)["state"], "waiting")
+        self.assertIn((self.confirm, dict(claim_token="secret", receipt=self.mailbox[0]["id"])), self.api.history)
+        ref = self.draft(self.key)
+        with patch.object(relay, "review") as review:
+            self.r.run("finalize", ref)
+            self.r.run("finalize", ref)
+        review.assert_called_once()
+        self.assertEqual(self.r.get(self.key)["state"], "done")
+        answers = [body for path, body in self.api.history if path.endswith("/finalize")]
+        self.assertEqual(answers, [dict(session_ref=self.item["session_ref"], text="최종본")])
+        self.assertFalse(any(a[0] == "slack" for a, _ in self.events))
+        self.assertFalse(any(p.endswith("/ack") for p, _ in self.api.history))
+
+    def test_private_reassignment_before_first_read(self):
+        self.private_request()
+        self.sid = new()
+        self.cfg["grants"][0]["sid"] = self.sid
+        self.config.write_text(json.dumps(self.cfg))
+        other = relay.Relay(self.home)
+        self.addCleanup(other.db.close)
+        other.sync()
+        other.run("recover", "")
+        self.assertFalse(self.mailbox)
+        self.assertNotIn(self.claim, [p for p, _ in self.api.history])
+
+    def test_missing_private_ref_and_legacy_record_are_held(self):
+        self.private_request()
+        del self.item["session_ref"]
+        self.r.run("recover", "")
+        self.assertNotIn(self.claim, [p for p, _ in self.api.history])
+        grant = self.r.grant(self.sid, "dot-mac")
+        self.r.new(self.key, grant, state="claimed", item=self.item)
+        with self.assertRaises(relay.Hold):
+            self.r.resume(self.r.get(self.key))
+        self.assertFalse(self.mailbox)
+
+    def test_paused_grant_and_mock_server(self):
+        self.cfg["grants"][0]["paused"] = True
+        self.config.write_text(json.dumps(self.cfg))
+        with self.assertRaises(relay.Hold):
+            self.r.run("deliver", self.wake)
+        self.api.responses["/v1/relay/pending"] = (404, {})
+        with self.assertRaises(relay.Hold):
+            self.r.run("recover", "")
+        self.assertFalse(self.mailbox)
+
+    def test_server_cannot_replace_approved_body(self):
+        self.r.run("deliver", self.wake)
+        ref = self.draft(self.key)
+        self.api.responses[f"/v1/relay/{self.key}/finalize"][1]["text"] = "교체"
+        with patch.object(relay, "review"), self.assertRaises(relay.Hold):
+            self.r.run("finalize", ref)
+        self.assertFalse(any(a[1] == "post" for a, _ in self.events))
+
+    def test_duplicate_wake_and_changed_final(self):
+        self.r.run("deliver", self.wake)
+        self.r.run("deliver", self.wake)
+        self.assertEqual(len(self.mailbox), 1)
+        first = self.draft(self.key)
+        second = self.draft(self.key, "다른 답")
+        with patch.object(relay, "review"):
+            self.r.run("finalize", first)
+            with self.assertRaises(relay.Hold):
+                self.r.run("finalize", second)
+        self.assertEqual(sum(a[1] == "post" for a, _ in self.events), 1)
+
+
+class CLITests(unittest.TestCase):
+    def test_stdin_only_and_secret_removed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "orca"
+            fake.write_text("""#!/usr/bin/python3
+import os, sys, json
+assert 'MAILBOX_RELAY_KEY' not in os.environ
+assert '원문' not in str(sys.argv)
+assert sys.stdin.read() == '원문'
+print(json.dumps({'ok': True, 'result': {'accepted': True}}))
+""")
+            fake.chmod(0o700)
+            with patch.dict(os.environ, ORCA_CLI_COMMAND=str(fake), MAILBOX_RELAY_KEY="x" * 32):
+                result = relay.cli("slack", "post", "slack:T1:C1", "--text-file", "-", body="원문")
+            self.assertTrue(result["accepted"])
+
+
+class CredentialsTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        home = Path(temp.name)
+        self.key = home / "relay.key"
+        self.key.write_text("z" * 32 + "\n")
+        self.key.chmod(0o600)
+        for mock in (patch.object(relay, "HOME", home), patch.dict(os.environ, clear=True)):
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def test_file_key_always_uses_live_https(self):
+        for url in ("http://127.0.0.1:8080/v1", "https://example.invalid/v1"):
+            with patch.dict(os.environ, MAILBOX_URL=url), patch("http.client.HTTPSConnection") as https, \
+                    patch("http.client.HTTPConnection") as http:
+                response = https.return_value.getresponse.return_value
+                response.status = 200
+                response.read.return_value = b'{}'
+                relay.api("relay/pending")
+                http.assert_not_called()
+                https.assert_called_once_with("agent-mailbox.homelab.robinjoon.xyz", None, timeout=15)
+                args = https.return_value.request.call_args.args
+                self.assertEqual(args[1], "/v1/relay/pending?agent=mac/inbox")
+                self.assertEqual(args[3]["Authorization"], "Bearer " + "z" * 32)
+
+    def test_env_key_precedes_file(self):
+        self.key.unlink()
+        with patch.dict(os.environ, MAILBOX_RELAY_KEY="e" * 32, MAILBOX_URL="http://127.0.0.1/v1"):
+            self.assertEqual(relay.credentials(), ("http://127.0.0.1/v1", "e" * 32))
+
+    def test_reject_wrong_permissions_owner_and_symlink(self):
+        for mode in (0o400, 0o640, 0o644, 0o700):
+            self.key.chmod(mode)
+            with self.assertRaises(relay.Hold):
+                relay.credentials()
+        self.key.chmod(0o600)
+        with patch("os.getuid", return_value=-1), self.assertRaises(relay.Hold):
+            relay.credentials()
+        target = self.key.rename(self.key.with_name("other"))
+        self.key.symlink_to(target)
+        with self.assertRaises(OSError):
+            relay.credentials()

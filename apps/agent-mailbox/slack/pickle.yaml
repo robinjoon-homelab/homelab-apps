@@ -1,0 +1,23 @@
+display_information:
+  name: 피클
+  description: 피클의 우편함에서 협업 채널의 직접 멘션을 받고 같은 스레드에 답합니다.
+features:
+  bot_user:
+    display_name: pickle
+    always_online: false
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read
+      - channels:read
+      - channels:history
+      - groups:read
+      - groups:history
+      - chat:write
+settings:
+  event_subscriptions:
+    bot_events:
+      - app_mention
+  socket_mode_enabled: true
+  org_deploy_enabled: false
+  token_rotation_enabled: false
