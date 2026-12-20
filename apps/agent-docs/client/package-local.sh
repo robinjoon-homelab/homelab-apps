@@ -24,8 +24,8 @@ app="$output/app/Agent Docs.app"
 dmg="$output/dmg/Agent Docs-arm64.dmg"
 icon=$(plutil -extract CFBundleIconFile raw "$app/Contents/Info.plist")
 cmp desktopApp/src/main/icons/AgentDocs.icns "$app/Contents/Resources/$icon"
-lipo -verify_arch arm64 "$app/Contents/MacOS/Agent Docs"
-lipo -verify_arch arm64 "$app/Contents/runtime/Contents/Home/lib/server/libjvm.dylib"
+lipo "$app/Contents/MacOS/Agent Docs" -verify_arch arm64
+lipo "$app/Contents/runtime/Contents/Home/lib/server/libjvm.dylib" -verify_arch arm64
 codesign --force --deep --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
 
