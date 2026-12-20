@@ -12,7 +12,7 @@ import sys
 from urllib.parse import unquote, urlsplit
 
 
-OPTIONAL_MODULES = {"thymeleaf-kit", "postgres-test-support", "h2-test-support", "admin-login"}
+OPTIONAL_MODULES = {"thymeleaf-kit", "postgres-test-support", "h2-test-support", "admin-login", "ai-client"}
 CAPABILITIES = OPTIONAL_MODULES | {"react-vite", "kotlin-cli"}
 SAMPLE = "samples/architecture/"
 SHARED_BY_ALL = {"architecture-tests", "quality-rules", "server-versions", "design-tokens", "design-systems"}
@@ -258,6 +258,12 @@ def verification_plan(event, base, head, merge):
         check_projects(apps, tree)
         scopes, sample, build_logic = selected_scopes(apps, paths)
         row = {"mode": mode, "sha": revision, "sample": sample, "buildLogic": build_logic}
+        # 아직 소비 앱이 없어도 라이브러리 자체와 빌드 입력을 검증한다.
+        ai_inputs = ("platform/ai-client/", "platform/server-versions/", "platform/quality-rules/")
+        if build_logic or any(path.startswith(ai_inputs) for path in paths or ()):
+            build = "platform/ai-client/build.gradle.kts"
+            if (subprocess.check_output(["git", "ls-tree", revision, "--", build]) if tree else Path(build).is_file()):
+                row["aiClient"] = True
         if inherited and any("architecture-tests" in app["capabilities"] for app in apps.values()):
             # The historical tree predates the independent sample and the workflow tests.
             row.update(legacy=True, sample=False)

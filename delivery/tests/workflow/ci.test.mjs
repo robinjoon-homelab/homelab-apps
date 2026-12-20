@@ -64,6 +64,14 @@ test("an app-only push can verify and release while the sample and TestKit steps
     assert.equal(deploy.concurrency["cancel-in-progress"], false);
 });
 
+test("AI 라이브러리만 검증할 때 앱 이미지와 예제를 빌드하지 않는다", () => {
+    const needs = { select: selection([{ ...revision, aiClient: true }], [], []) };
+    const [matrix] = rows(checks, needs);
+    assert.equal(enabled("ai-client", matrix), true);
+    assert.equal(enabled("sample", matrix), false);
+    assert.deepEqual(rows(verify, needs), []);
+});
+
 test("a sample-only push has no image or release and retains read-only permissions", () => {
     const needs = { select: selection([{ ...revision, sample: true }], [], []) };
     const [matrix] = rows(checks, needs);

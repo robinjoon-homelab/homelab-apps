@@ -37,7 +37,7 @@ PR 소스 검증은 병합 기준점과 소스 커밋 사이의 변경 경로를
 
 `main` push는 위 검증에 하네스의 마지막 반영 이후 배포해야 하는 앱의 전체 빌드와 이미지 검사를 추가한다. 공통 경로와 안내 문서에도 [운영 대상 선정](release.md#대상-선정)을 적용한다. 수동 `operation=rebuild`는 지정한 활성 앱만 전체 빌드한다.
 
-`select --plan`에서 `targets`는 앱·CLI 검증 목록이다. `revisions`에는 소스와 병합 트리별 SHA 및 예제(`sample`)·빌드 도구(`buildLogic`) 검사 여부가 들어간다. 모든 트리에서 `checks` 작업을 실행해 예제 단계가 생략돼도 앱 검증과 릴리스가 진행되게 한다. 선택된 검사가 하나라도 실패하면 릴리스하지 않는다.
+`select --plan`에서 `targets`는 앱·CLI 검증 목록이다. `revisions`에는 소스와 병합 트리별 SHA 및 예제(`sample`)·빌드 도구(`buildLogic`) 검사 여부가 들어간다. 전체 검증과 `ai-client`·`server-versions`·`quality-rules` 변경 시 해당 트리에 AI 모듈이 있으면 `aiClient`를 켜 소비 앱이 없어도 모듈을 검사한다. 선택된 검사가 하나라도 실패하면 릴리스하지 않는다.
 
 선택·검증 작업은 `contents: read` 권한을 쓴다. 로컬 이미지에는 빌드한 커밋 SHA, 앱 ID, 실행 ID와 시도를 기록한다. Docker 빌드는 앱별 `main-<id>` 캐시를 읽고 `main`의 push·수동 실행에서만 갱신한다. 보고서 이름에는 검증 모드(`source` 또는 `merge`)와 커밋 SHA가 들어가며 앱 보고서에는 앱 ID도 포함한다. 검증 보고서와 API 문서는 7일 보관한다.
 
@@ -81,7 +81,34 @@ bash delivery/verify-runtime-image.sh "$APP:local" "apps/$APP/build/libs/applica
 - `thymeleaf-kit`은 공통 정적 자원·템플릿과 UI 검사에 사용한다. 블로그·수집 플랫폼·독립 예제가 선택한다.
 - `postgres-test-support`는 PostgreSQL 전용 SQL을 검증한다. `h2-test-support`는 H2와 Flyway로 어댑터 테스트를 준비한다.
 - `admin-login`은 블로그와 수집 플랫폼의 공통 로그인 동작을 연결한다. 두 앱은 `loginTestContracts` 산출물을 `testImplementation`으로만 추가한다. 각 앱이 시계·잠금 상태·보안 체인을 따로 만든다.
+- `ai-client`는 [텍스트 생성 클라이언트](#ai-클라이언트)를 연결한다. 선택하지 않은 앱에는 모델 SDK가 추가되지 않는다.
 - `react-vite`는 `frontend/`의 고정 lockfile과 `pnpm check`를 사용해 `dist/`를 만들고 `bootJar`의 정적 자산으로 포함한다.
 - `kotlin-cli`는 독립 `cli` 하위 프로젝트를 등록하고 앱의 `check`에서 CLI `check`를 실행한다. CLI의 `check`에는 단위 테스트와 설치본 실행이 포함된다.
 
 Agent Docs는 `react-vite`·`kotlin-cli`·`h2-test-support`를 선택한다. [React 빌드](../apps/agent-docs/docs/frontend-architecture.md#명령) · [CLI 독립 설치](../apps/agent-docs/cli/README.md)
+
+### AI 클라이언트
+
+1. [앱 등록부](../delivery/apps.json)에서 필요한 서버의 `capabilities`에 `ai-client`를 넣고 해당 앱의 런타임·테스트 잠금을 Gradle로 갱신한다. 앱별 Spring AI 스타터는 추가하지 않는다.
+2. [의존 경계](architecture.md#공통-ai-클라이언트)에 따라 앱 설정에서 `LLM_API_KEY`를 받아 `AiClient.gateway(apiKey)`를 한 번 조립한다. 벤더 키 대신 앱의 가상 키를 사용한다. 주소는 `https://llm.internal:18443/v1`로 고정하고 하네스의 JVM 프록시와 신뢰 저장소를 유지한다.
+3. 출력 어댑터에서 다음과 같이 요청하고 결과의 `text`, 응답 모델 `model`, `inputTokens`와 `outputTokens`를 필요한 업무 타입으로 변환한다.
+
+```kotlin
+val result = client.generate(
+    AiRequest(
+        model = AiPresets.research,
+        prompt = question,
+        options = AiOptions(effort = ReasoningEffort.HIGH, maxOutputTokens = 2048),
+    ),
+)
+```
+
+`fast`·`smart`는 Claude로 전환될 수 있어 Claude 직접 지정과 함께 Chat Completions를 사용한다. `research`는 Responses로 보내며 웹 검색은 `webSearch = true`로 명시할 때만 요청한다. 직접 지정한 OpenAI 텍스트 모델은 Responses를 우선한다. Chat 전용 모델이나 `stopSequence`를 쓴 호환 모델은 Chat Completions를 사용한다. 목록 밖 모델은 `openai/<ID>`·`anthropic/<ID>`로 지정한다. 실제 지원 옵션과 권한은 모델별로 확인한다.
+
+알려진 경로 충돌이나 잘못된 입력은 전송 전에 `IllegalArgumentException`으로 거절한다. `fast`·`smart`만 HTTP 429 또는 5xx에 같은 프리셋으로 한 번 더 요청한다. 직접 지정과 `research`는 재시도하지 않는다. 게이트웨이 오류와 미완료·빈 응답은 `AiException`으로 처리한다. 입력 원문과 키를 기록하지 않는다.
+
+제한 시간은 시도당 Chat Completions 60초, Responses 180초다. 필요한 요청에만 `AiOptions(timeout = Duration.ofMinutes(5))`처럼 지정한다. 프리셋 재시도는 새 시도이며 클라이언트 시간 초과만으로는 다시 보내지 않는다. 시간 초과가 벤더 작업 중단이나 과금 취소를 보장하지 않는다.
+
+오류는 메시지 대신 `AiException.reason`으로 분기한다. `TIMEOUT`은 시간 초과, `HTTP`는 `statusCode`가 있는 실패다. 잘린 응답(`TRUNCATED`)과 필터링된 응답(`FILTERED`)을 정상 텍스트로 쓰지 않는다. 앱 테스트는 `AiClient { throw AiException(AiFailure.HTTP, 429) }`처럼 대체할 수 있다.
+
+`./gradlew :platform:ai-client:build`로 모의 서버에서 경로·인증 헤더·본문·재시도·제한 시간·오류를 검증한다. 테스트에서는 운영 주소와 실제 키를 사용하지 않는다.
