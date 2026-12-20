@@ -5,8 +5,7 @@ import xyz.robinjoon.agentdocs.access.domain.user.UserId
 import java.time.Instant
 import java.util.UUID
 
-// Who invited which GitHub login to which space, and when. The space is a workspace space id kept by value, as
-// connection grants keep theirs; none of this changes after the invitation.
+// 초대 당시의 스페이스 ID와 GitHub 로그인은 멤버십 변경 뒤에도 유지한다.
 data class SpaceInvitation(
     val spaceId: UUID,
     val login: GitHubLogin,

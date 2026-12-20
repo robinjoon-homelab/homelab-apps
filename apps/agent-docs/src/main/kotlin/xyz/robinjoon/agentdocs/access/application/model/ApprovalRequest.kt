@@ -1,11 +1,10 @@
 package xyz.robinjoon.agentdocs.access.application.model
 
-import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionScope
+import xyz.robinjoon.agentdocs.access.domain.account.AccountGrant
 import java.util.UUID
 
 data class ApprovalRequest(
-    val spaces: Set<UUID>,
-    val scope: ConnectionScope,
+    val accountId: UUID?,
+    val grant: AccountGrant,
     val lifetimeDays: Int,
-    val manageGlobalLibrary: Boolean = false,
 )

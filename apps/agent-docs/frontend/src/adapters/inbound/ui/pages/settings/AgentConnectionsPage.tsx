@@ -1,16 +1,16 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import type { Connection, ConnectionScope, IssuedToken } from '../../../../../domain/connection/connection';
+import type { Connection, AgentAccount, IssuedToken } from '../../../../../domain/connection/connection';
 import {
   CONNECTION_KIND_LABEL,
   DEFAULT_EXPIRY_DAYS,
   expiryState,
   GRANT_ERROR_TEXT,
-  grantedSpaceNames,
+  accountFor,
+  EMPTY_GRANT,
   mcpSetupCommands,
-  SCOPE_LABEL,
 } from '../../../../../domain/connection/connection';
-import type { Space } from '../../../../../domain/space/space';
+
 import { daysUntil, formatDate } from '../../../../../domain/shared/time';
 import { useServices } from '../../../../../config/ServicesContext';
 import { CopyButton } from '../../common/CopyButton';
@@ -22,8 +22,8 @@ import { useToast } from '../../common/Toast';
 import { useLoad } from '../../hooks/useLoad';
 import { useNow } from '../../hooks/useNow';
 import { usePageTitle } from '../../hooks/usePageTitle';
-import { GlobalLibraryGrant } from '../../common/GlobalLibraryGrant';
-import { ScopePicker, SpaceCheckboxes } from './ConnectionGrantFields';
+
+import { GrantFields, GrantSummary } from './ConnectionGrantFields';
 import { RegrantDialog } from './ConnectionRegrantDialog';
 import './settings.css';
 
@@ -49,7 +49,10 @@ function SetupGuide() {
           ))}
         </li>
         <li>
-          <p>로그인하면 브라우저에 연결 승인 화면이 열립니다. 허용할 스페이스와 권한을 고르세요.</p>
+          <p>
+            로그인하면 브라우저에 연결 승인 화면이 열립니다. 같은 에이전트의 모든 세션이 계정 권한을
+            공유합니다.
+          </p>
           {setup.login.map((command) => (
             <CommandLine key={command} command={command} />
           ))}
@@ -78,19 +81,15 @@ function ExpiryCell({ connection, now }: { connection: Connection; now: Date }) 
 
 function ConnectionRow({
   connection,
-  spaces,
+  account,
   now,
-  onRegrant,
   onRevoke,
 }: {
   connection: Connection;
-  /** All spaces, for turning the granted space ids into names; null while loading. */
-  spaces: readonly Space[] | null;
+  account: AgentAccount | undefined;
   now: Date;
-  onRegrant: () => void;
   onRevoke: () => void;
 }) {
-  const names = spaces === null ? null : grantedSpaceNames(connection, spaces);
   const inactive = connection.revokedAt !== null || expiryState(connection.expiresAt, now) === 'expired';
   return (
     <tr className={inactive ? 'connection-inactive' : undefined}>
@@ -99,12 +98,11 @@ function ConnectionRow({
         {connection.clientHost === null ? null : <div className="faint small">{connection.clientHost}</div>}
       </td>
       <td data-label="종류">{CONNECTION_KIND_LABEL[connection.kind]}</td>
-      <td data-label="허용 범위">
-        <span title={names?.join(', ')}>
-          스페이스 {connection.spaceIds.length}개 · {SCOPE_LABEL[connection.scope]}
-          {connection.manageGlobalLibrary && ' · 전역 라이브러리 관리'}
-        </span>
-        {names === null || names.length === 0 ? null : <div className="faint small">{names.join(', ')}</div>}
+      <td data-label="계정">
+        {account?.name ?? '—'}
+        <div className="small faint" style={{ overflowWrap: 'anywhere' }}>
+          {connection.id}
+        </div>
       </td>
       <td data-label="생성">{formatDate(connection.createdAt)}</td>
       <td data-label="마지막 사용">
@@ -118,9 +116,6 @@ function ConnectionRow({
         <ExpiryCell connection={connection} now={now} />
       </td>
       <td className="connection-actions">
-        <button type="button" className="btn btn-small" disabled={inactive} onClick={onRegrant}>
-          범위 변경
-        </button>
         <button
           type="button"
           className="btn btn-small btn-danger"
@@ -173,8 +168,8 @@ function RevokeDialog({
       }
     >
       <p>
-        ‘{connection.name}’ 연결을 취소하면 이 {connection.kind === 'script' ? '토큰' : '에이전트'}은(는) 더
-        이상 문서에 접근할 수 없습니다. 되돌릴 수 없습니다.
+        ‘{connection.name}’의 이 연결만 취소합니다. 다른 세션과 계정 권한은 유지됩니다. 취소는 되돌릴 수
+        없습니다.
       </p>
       {error === null ? null : <p className="field-error">{errorMessage(error)}</p>}
     </Dialog>
@@ -185,9 +180,7 @@ function IssueTokenDialog({ onClose, onIssued }: { onClose: () => void; onIssued
   const services = useServices();
   const spaces = useLoad('token-spaces', () => services.spaces.list());
   const [name, setName] = useState('');
-  const [spaceIds, setSpaceIds] = useState<readonly string[]>([]);
-  const [scope, setScope] = useState<ConnectionScope>('read');
-  const [manageGlobalLibrary, setManageGlobalLibrary] = useState(false);
+  const [grant, setGrant] = useState(EMPTY_GRANT);
   const [days, setDays] = useState(String(DEFAULT_EXPIRY_DAYS));
   const [errors, setErrors] = useState<readonly string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -199,10 +192,8 @@ function IssueTokenDialog({ onClose, onIssued }: { onClose: () => void; onIssued
     try {
       const result = await services.connections.issueScriptToken({
         name,
-        spaceIds,
-        scope,
+        permissions: grant,
         expiresInDays: Number(days),
-        manageGlobalLibrary,
       });
       if (!result.ok) {
         setErrors(result.error.map((error) => GRANT_ERROR_TEXT[error]));
@@ -243,8 +234,7 @@ function IssueTokenDialog({ onClose, onIssued }: { onClose: () => void; onIssued
           <CopyButton text={issued.token} label="토큰 복사" done="토큰을 복사했습니다" />
         </div>
         <p className="faint small">
-          ‘{issued.connection.name}’ · 스페이스 {issued.connection.spaceIds.length}개 ·{' '}
-          {SCOPE_LABEL[issued.connection.scope]} · {formatDate(issued.connection.expiresAt)} 만료
+          ‘{issued.connection.name}’ · {formatDate(issued.connection.expiresAt)} 만료
         </p>
       </Dialog>
     );
@@ -284,19 +274,11 @@ function IssueTokenDialog({ onClose, onIssued }: { onClose: () => void; onIssued
             onChange={(event) => setName(event.target.value)}
           />
         </div>
-        <fieldset className="field plain-fieldset">
-          <legend className="field-label">허용할 스페이스</legend>
-          {spaces.state === 'loading' ? <span className="faint small">불러오는 중…</span> : null}
-          {spaces.state === 'error' ? <ErrorBox error={spaces.error} onRetry={spaces.reload} /> : null}
-          {spaces.state === 'ready' ? (
-            <SpaceCheckboxes spaces={spaces.data} selected={spaceIds} onChange={setSpaceIds} />
-          ) : null}
-        </fieldset>
-        <div className="field">
-          <span className="field-label">권한</span>
-          <ScopePicker value={scope} onChange={setScope} />
-        </div>
-        <GlobalLibraryGrant checked={manageGlobalLibrary} onChange={setManageGlobalLibrary} />
+        <p>스크립트마다 별도 에이전트 계정을 만듭니다.</p>
+        {spaces.state === 'ready' ? (
+          <GrantFields value={grant} onChange={setGrant} spaces={spaces.data} />
+        ) : null}
+        {spaces.state === 'error' ? <ErrorBox error={spaces.error} onRetry={spaces.reload} /> : null}
         <div className="field">
           <label htmlFor="token-days">만료 (일)</label>
           <input
@@ -326,9 +308,9 @@ export function AgentConnectionsPage() {
   const now = useNow();
   const [params] = useSearchParams();
   const connections = useLoad('connections', () => services.connections.list());
-  // Connections carry space ids only; names come from the space list.
   const spaces = useLoad('connections:spaces', () => services.spaces.list());
-  const [regranting, setRegranting] = useState<Connection | null>(null);
+  const accounts = useLoad('accounts', () => services.connections.accounts());
+  const [regranting, setRegranting] = useState<AgentAccount | null>(null);
   const [revoking, setRevoking] = useState<Connection | null>(null);
   const [issuing, setIssuing] = useState(false);
   usePageTitle('에이전트 연결');
@@ -350,6 +332,28 @@ export function AgentConnectionsPage() {
       )}
 
       <SetupGuide />
+      <section className="section">
+        <h2 className="section-title">에이전트 계정</h2>
+        {accounts.state === 'loading' ? <Loading /> : null}
+        {accounts.state === 'error' ? <ErrorBox error={accounts.error} onRetry={accounts.reload} /> : null}
+        {spaces.state === 'error' ? <ErrorBox error={spaces.error} onRetry={spaces.reload} /> : null}
+        {accounts.state === 'ready' && spaces.state === 'ready'
+          ? accounts.data.map((a) => (
+              <div key={a.id} className="card list-row">
+                <div className="row-main">
+                  <strong>{a.name}</strong>
+                  <GrantSummary account={a} spaces={spaces.data} />
+                  <div className="small faint" style={{ overflowWrap: 'anywhere' }}>
+                    {a.clients.join(', ')}
+                  </div>
+                </div>
+                <button type="button" className="btn btn-small" onClick={() => setRegranting(a)}>
+                  계정 권한 변경
+                </button>
+              </div>
+            ))
+          : null}
+      </section>
 
       <section className="section">
         <h2 className="section-title">연결</h2>
@@ -369,7 +373,7 @@ export function AgentConnectionsPage() {
                 <tr>
                   <th>이름 / 클라이언트</th>
                   <th>종류</th>
-                  <th>허용 범위</th>
+                  <th>계정</th>
                   <th>생성</th>
                   <th>마지막 사용</th>
                   <th>만료</th>
@@ -381,9 +385,9 @@ export function AgentConnectionsPage() {
                   <ConnectionRow
                     key={connection.id}
                     connection={connection}
-                    spaces={spaces.state === 'ready' ? spaces.data : null}
+                    account={accounts.state === 'ready' ? accountFor(accounts.data, connection) : undefined}
                     now={now}
-                    onRegrant={() => setRegranting(connection)}
+
                     onRevoke={() => setRevoking(connection)}
                   />
                 ))}
@@ -399,7 +403,8 @@ export function AgentConnectionsPage() {
           onClose={() => setRegranting(null)}
           onSaved={() => {
             setRegranting(null);
-            toast('허용 범위를 바꿨습니다');
+            toast('계정 권한을 바꿨습니다');
+            accounts.reload();
             connections.reload();
           }}
         />
@@ -415,7 +420,15 @@ export function AgentConnectionsPage() {
           }}
         />
       )}
-      {issuing ? <IssueTokenDialog onClose={() => setIssuing(false)} onIssued={connections.reload} /> : null}
+      {issuing ? (
+        <IssueTokenDialog
+          onClose={() => setIssuing(false)}
+          onIssued={() => {
+            accounts.reload();
+            connections.reload();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

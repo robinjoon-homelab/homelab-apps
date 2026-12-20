@@ -34,7 +34,7 @@ adocs import-folder ./notes --tool obsidian --space my-project --json
 adocs logout
 ```
 
-`--host https://HOST`는 `ADOCS_HOST`보다 우선한다. HTTP·userinfo·경로·query·fragment가 있는 호스트는 거부한다. 로그인은 공개 클라이언트 `https://HOST/oauth/clients/adocs`, PKCE S256, state와 issuer 검증, `https://HOST/mcp` resource, `127.0.0.1` 임의 포트 콜백을 사용한다. 기존 승인 화면에서 범위와 스페이스를 선택한다. 브라우저를 열지 못하면 stderr에 승인 주소를 표시하므로 직접 연다. 이 주소는 공유하거나 로그로 수집하지 않는다. 승인 대기는 180초다.
+`--host https://HOST`는 `ADOCS_HOST`보다 우선한다. HTTP·userinfo·경로·query·fragment가 있는 호스트는 거부한다. 로그인은 공개 클라이언트 `https://HOST/oauth/clients/adocs`, PKCE S256, state와 issuer 검증, `https://HOST/mcp` resource, `127.0.0.1` 임의 포트 콜백을 사용한다. 처음 승인할 때 adocs 계정에 공간별 권한을 설정한다. 같은 사용자의 이후 adocs 로그인은 그 계정 권한을 공유한다. 연결마다 만료와 회수는 독립적이다. 브라우저를 열지 못하면 stderr에 승인 주소를 표시하므로 직접 연다. 이 주소는 공유하거나 로그로 수집하지 않는다. 승인 대기는 180초다.
 
 자격 파일은 `${XDG_CONFIG_HOME:-$HOME/.config}/adocs/<origin SHA-256>/credentials.json`에 0600으로 저장한다. 디렉터리는 0700이며 파일을 원자 교체한다. refresh는 호스트별 파일 잠금 안에서 최신 파일을 다시 읽고 수행한다. 로컬 logout은 자격 파일만 제거한다. 서버의 연결 회수는 연결 설정에서 수행한다. OAuth 대신 기존 스크립트 토큰을 `ADOCS_TOKEN`으로 제공할 수 있으며 환경값은 파일에 저장하지 않는다. 토큰을 명령행 인자에 넣지 않는다.
 

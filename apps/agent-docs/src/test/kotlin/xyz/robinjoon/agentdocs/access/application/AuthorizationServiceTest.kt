@@ -23,13 +23,16 @@ import xyz.robinjoon.agentdocs.access.application.model.PkceParameters
 import xyz.robinjoon.agentdocs.access.application.model.TargetParameters
 import xyz.robinjoon.agentdocs.access.application.port.input.AuthorizationRequestNotFoundException
 import xyz.robinjoon.agentdocs.access.application.port.input.OwnerOnlyException
+import xyz.robinjoon.agentdocs.access.application.port.output.AgentAccountRepository
 import xyz.robinjoon.agentdocs.access.application.port.output.AuthorizationRequestRepository
 import xyz.robinjoon.agentdocs.access.application.port.output.ClientMetadataSource
 import xyz.robinjoon.agentdocs.access.application.port.output.OAuthClientRepository
 import xyz.robinjoon.agentdocs.access.application.port.output.SecretSource
 import xyz.robinjoon.agentdocs.access.application.service.AccessJournal
+import xyz.robinjoon.agentdocs.access.application.service.AgentAccounts
 import xyz.robinjoon.agentdocs.access.application.service.AuthorizationService
 import xyz.robinjoon.agentdocs.access.application.service.ClientDirectory
+import xyz.robinjoon.agentdocs.access.domain.account.AccountGrant
 import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationAsk
 import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationDecision
 import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationRequest
@@ -46,10 +49,13 @@ class AuthorizationServiceTest {
     private val secrets = mockk<SecretSource>()
     private val activity = mockk<ActivityReporter>()
     private val directory = ClientDirectory(clients, documents, secrets, clock)
-    private val service = AuthorizationService(requests, clients, directory, secrets, AccessJournal(activity, clock), settings)
+    private val accounts = mockk<AgentAccountRepository>(relaxUnitFun = true)
+    private val service =
+        AuthorizationService(requests, directory, secrets, AccessJournal(activity, clock), AgentAccounts(accounts), settings)
     private val challenge = "MpKhuRql5U_ItQvQquj4AyZQ-hTxEsV8TScgj9SGVsY"
 
     init {
+        every { accounts.find(any(), any()) } returns null
         every { documents.fetch(CLAUDE_CODE) } returns
             ClientMetadataDocument(CLAUDE_CODE, "Claude Code", listOf("http://localhost/callback"), "none")
         every { clients.find(CLAUDE_CODE) } returns claudeCode
@@ -91,11 +97,17 @@ class AuthorizationServiceTest {
         every { requests.update(any()) } answers { firstArg() }
         every { secrets.next() } returns "secret"
 
-        val location = service.approve(owner, pending.id, ApprovalRequest(setOf(space), ConnectionScope.EDIT, 90))
+        val location =
+            service.approve(
+                owner,
+                pending.id,
+                ApprovalRequest(null, AccountGrant(mapOf(space to ConnectionScope.EDIT), false), 90),
+            )
 
         assertThat(location).isEqualTo("http://localhost:50111/callback?code=adt_c_secret&state=xyz&iss=https%3A%2F%2Fdocs.example.com")
-        assertThatThrownBy { service.approve(agentCaller, pending.id, ApprovalRequest(setOf(space), ConnectionScope.EDIT, 90)) }
-            .isInstanceOf(OwnerOnlyException::class.java)
+        assertThatThrownBy {
+            service.approve(agentCaller, pending.id, ApprovalRequest(null, AccountGrant(mapOf(space to ConnectionScope.EDIT), false), 90))
+        }.isInstanceOf(OwnerOnlyException::class.java)
     }
 
     @Test

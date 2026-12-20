@@ -153,12 +153,10 @@ function SpaceHome({ space }: { space: Space }) {
           actions={
             <>
               {newDocument}
-              {me.owner ? (
-                <Link className="btn" to="/settings/agents">
-                  <Icon name="agent" size={14} />
-                  에이전트 연결
-                </Link>
-              ) : null}
+              <Link className="btn" to="/settings/agents">
+                <Icon name="agent" size={14} />
+                에이전트 연결
+              </Link>
             </>
           }
         >

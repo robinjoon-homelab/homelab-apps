@@ -40,27 +40,13 @@ export function App() {
             <Routes>
               <Route path="/login" element={<LoginPage />} />
               <Route element={<RequireSession />}>
-                <Route
-                  path="/oauth/authorize"
-                  element={
-                    <RequireOwner>
-                      <ConnectionApprovalPage />
-                    </RequireOwner>
-                  }
-                />
+                <Route path="/oauth/authorize" element={<ConnectionApprovalPage />} />
                 <Route path="/m" element={<MobileMemoRoute />} />
                 <Route element={<AppShell />}>
                   <Route index element={<HomeRoute />} />
                   <Route path="/inbox" element={<InboxPage />} />
                   <Route path="/search" element={<SearchPage />} />
-                  <Route
-                    path="/settings/agents"
-                    element={
-                      <RequireOwner>
-                        <AgentConnectionsPage />
-                      </RequireOwner>
-                    }
-                  />
+                  <Route path="/settings/agents" element={<AgentConnectionsPage />} />
                   <Route
                     path="/settings/data"
                     element={

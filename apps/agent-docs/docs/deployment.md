@@ -4,6 +4,8 @@
 
 ## 컨테이너와 DB 계약
 
+V37 배포 전 [에이전트 계정 이관과 구버전 호환 조건](ddd-architecture.md#업무-규칙)을 확인한다.
+
 - 공용 [Dockerfile](../../../delivery/Dockerfile)은 `apps/agent-docs/build/libs/application.jar`를 Linux amd64 이미지로 만든다. 포트는 8080이고 UID/GID는 10001이다. [런타임 신뢰 검증](../../../delivery/security/README.md)을 적용한다.
 - `prod`는 PostgreSQL `agent_docs`를 사용한다. 접속 값은 `shared-db-app` Secret에서 가져온다. 앱과 namespace 이름은 `agent-docs`, 공개 주소는 `https://agent-docs.homelab.robinjoon.xyz`다.
 - GitHub OAuth 설정은 `agent-docs-runtime` Secret의 `GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET`에서 읽는다. 첨부는 `storage-system`의 JuiceFS S3 Gateway에 있는 `agent-docs` 버킷에 저장한다. Reflector가 앱 namespace로 복제한 `juicefs-gateway-auth`의 `access-key`·`secret-key`를 쓴다.

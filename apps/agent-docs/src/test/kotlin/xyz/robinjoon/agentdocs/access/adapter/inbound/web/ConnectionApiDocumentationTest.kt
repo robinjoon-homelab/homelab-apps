@@ -15,12 +15,13 @@ import org.springframework.restdocs.payload.PayloadDocumentation.requestFields
 import org.springframework.restdocs.payload.PayloadDocumentation.responseFields
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
-import xyz.robinjoon.agentdocs.access.application.model.GrantChange
 import xyz.robinjoon.agentdocs.access.application.model.IssuedToken
 import xyz.robinjoon.agentdocs.access.application.model.ScriptTokenRequest
 import xyz.robinjoon.agentdocs.access.application.port.input.ConnectionUseCase
 import xyz.robinjoon.agentdocs.access.application.port.input.OwnerOnlyException
 import xyz.robinjoon.agentdocs.access.domain.TokenHash
+import xyz.robinjoon.agentdocs.access.domain.account.AccountGrant
+import xyz.robinjoon.agentdocs.access.domain.account.AgentAccount
 import xyz.robinjoon.agentdocs.access.domain.connection.ClientRef
 import xyz.robinjoon.agentdocs.access.domain.connection.Connection
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionId
@@ -30,7 +31,6 @@ import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionScope
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionState
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionTerm
 import xyz.robinjoon.agentdocs.access.domain.connection.Credentials
-import xyz.robinjoon.agentdocs.access.domain.connection.Grant
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
 import xyz.robinjoon.agentdocs.application.model.Caller
 import xyz.robinjoon.agentdocs.application.model.CallerAgent
@@ -79,7 +79,7 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
     }
 
     @Test
-    fun `the owner lists connections with their granted spaces and scope`() {
+    fun `a person lists individual connections`() {
         every { connections.list(ownerCaller) } returns listOf(connection)
 
         mockMvc
@@ -92,7 +92,12 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
     @Test
     fun `a script token is shown only in the response that issues it`() {
         val script = connection(ConnectionKind.SCRIPT, ClientRef(null, "backup script", null))
-        every { connections.issue(ownerCaller, ScriptTokenRequest("backup script", setOf(space), ConnectionScope.READ, 30)) } returns
+        every {
+            connections.issue(
+                ownerCaller,
+                ScriptTokenRequest("backup script", AccountGrant(mapOf(space to ConnectionScope.READ), false), 30),
+            )
+        } returns
             IssuedToken(script, "adt_s_secret")
 
         mockMvc
@@ -100,7 +105,9 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
                 post("/api/connections")
                     .principal(owner)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"name":"backup script","spaceIds":["$space"],"scope":"read","expiresInDays":30}"""),
+                    .content(
+                        """{"name":"backup script","permissions":{"spaces":{"$space":"read"},"manageGlobalLibrary":false},"expiresInDays":30}""",
+                    ),
             ).andExpect(status().isCreated)
             .andExpect(jsonPath("$.token").value("adt_s_secret"))
             .andDo(
@@ -108,10 +115,14 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
                     "connections-issue",
                     requestFields(
                         fieldWithPath("name").description("이름"),
-                        fieldWithPath("spaceIds").description("허용할 스페이스"),
-                        fieldWithPath("scope").description("read, comment, edit"),
+                        org.springframework.restdocs.payload.PayloadDocumentation
+                            .subsectionWithPath(
+                                "permissions.spaces",
+                            ).description("새 계정의 공간별 권한"),
                         fieldWithPath("expiresInDays").description("1~365일"),
-                        fieldWithPath("manageGlobalLibrary").type(JsonFieldType.BOOLEAN).optional().description("전역 라이브러리 관리 위임"),
+                        fieldWithPath(
+                            "permissions.manageGlobalLibrary",
+                        ).type(JsonFieldType.BOOLEAN).optional().description("전역 라이브러리 관리 위임"),
                     ),
                     responseFields(*connectionFields("connection."), fieldWithPath("token").description("토큰 원문. 다시 보여주지 않는다")),
                 ),
@@ -120,26 +131,23 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `narrowing and revoking apply from the connection's next request`() {
-        every { connections.regrant(ownerCaller, connection.id, GrantChange(emptySet(), null)) } returns
-            connection.regrant(Grant.of(emptySet(), ConnectionScope.EDIT))
+        every { connections.change(ownerCaller, connection.id.value, AccountGrant(emptyMap(), false)) } returns Unit
         every { connections.revoke(ownerCaller, connection.id) } returns requireNotNull(connection.revoke(at))
 
         mockMvc
             .perform(
                 patch(
-                    "/api/connections/{id}",
+                    "/api/connections/accounts/{id}",
                     connection.id.value,
-                ).principal(owner).contentType(MediaType.APPLICATION_JSON).content("""{"spaceIds":[]}"""),
+                ).principal(owner).contentType(MediaType.APPLICATION_JSON).content("""{"spaces":{},"manageGlobalLibrary":false}"""),
             ).andExpect(status().isOk)
             .andDo(
                 documented(
                     "connections-regrant",
                     requestFields(
-                        fieldWithPath("spaceIds").optional().description("새 허용 스페이스"),
-                        fieldWithPath("scope").optional().type(JsonFieldType.STRING).description("새 범위"),
-                        fieldWithPath("manageGlobalLibrary").type(JsonFieldType.BOOLEAN).optional().description("전역 관리 위임 변경"),
+                        fieldWithPath("spaces").description("공간별 권한 전체"),
+                        fieldWithPath("manageGlobalLibrary").description("전역 관리 위임"),
                     ),
-                    responseFields(*connectionFields("")),
                 ),
             )
         mockMvc
@@ -147,6 +155,34 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
                 delete("/api/connections/{id}", connection.id.value).principal(owner),
             ).andExpect(status().isNoContent)
             .andDo(documented("connections-revoke"))
+    }
+
+    @Test
+    fun `a person lists their agent accounts and effective permissions`() {
+        val id = connection.id.value
+        val grant = AccountGrant(mapOf(space to ConnectionScope.READ), true)
+        every { connections.accounts(ownerCaller) } returns
+            listOf(
+                AgentAccount(id, connection.owner.userId, "Claude", setOf("adc_one"), grant),
+            )
+        mockMvc
+            .perform(get("/api/connections/accounts").principal(owner))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$[0].spaces.$space").value("read"))
+            .andDo(
+                documented(
+                    "agent-accounts",
+                    responseFields(
+                        fieldWithPath("[].id").description("에이전트 계정 ID"),
+                        fieldWithPath("[].name").description("표시 이름"),
+                        fieldWithPath("[].clients").description("등록 ID 또는 script:연결 ID"),
+                        org.springframework.restdocs.payload.PayloadDocumentation
+                            .subsectionWithPath("[].spaces")
+                            .description("현재 유효한 공간별 권한"),
+                        fieldWithPath("[].manageGlobalLibrary").description("현재 유효한 전역 관리 위임"),
+                    ),
+                ),
+            )
     }
 
     @Test
@@ -168,7 +204,6 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
         return Connection.restore(
             ConnectionId(UUID.fromString("22222222-2222-4222-8222-222222222222")),
             ConnectionOwner(UserId(userId), kind, client),
-            Grant.of(setOf(space), ConnectionScope.EDIT),
             ConnectionState(term, credentials),
         )
     }
@@ -180,9 +215,6 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
             fieldWithPath("${prefix}name").description("클라이언트 이름 또는 스크립트 이름"),
             fieldWithPath("${prefix}clientId").type(JsonFieldType.STRING).optional().description("OAuth client_id"),
             fieldWithPath("${prefix}clientHost").type(JsonFieldType.STRING).optional().description("client_id의 호스트"),
-            fieldWithPath("${prefix}spaceIds").description("허용 스페이스 ID. 이름은 /api/spaces와 합쳐 보여준다"),
-            fieldWithPath("${prefix}scope").description("read, comment, edit"),
-            fieldWithPath("${prefix}manageGlobalLibrary").description("전역 라이브러리 관리 위임 여부"),
             fieldWithPath("${prefix}createdAt").description("만든 시각"),
             fieldWithPath("${prefix}lastUsedAt").type(JsonFieldType.STRING).optional().description("마지막 사용 시각. 1분 단위"),
             fieldWithPath("${prefix}expiresAt").description("만료 시각"),

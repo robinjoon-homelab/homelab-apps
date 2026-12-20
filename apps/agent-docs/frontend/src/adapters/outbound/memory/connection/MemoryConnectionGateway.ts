@@ -1,11 +1,12 @@
 import type {
   ConnectionGateway,
-  ConnectionPatch,
   OAuthRequestGateway,
 } from '../../../../application/connection/ports/ConnectionGateway';
 import { ApiError } from '../../../../application/shared/ports/errors';
 import type {
   Approval,
+  AgentAccount,
+  Permissions,
   Connection,
   IssuedToken,
   OAuthRequest,
@@ -35,33 +36,30 @@ export class MemoryConnectionGateway implements ConnectionGateway {
         name: request.name,
         clientId: null,
         clientHost: null,
-        spaceIds: [...request.spaceIds],
-        scope: request.scope,
-        manageGlobalLibrary: request.manageGlobalLibrary ?? false,
         createdAt: this.store.now(),
         lastUsedAt: null,
         expiresAt: new Date(Date.now() + request.expiresInDays * DAY).toISOString(),
         revokedAt: null,
       };
+      this.store.accounts.push({
+        id: connection.id,
+        name: connection.name,
+        clients: ['script:' + connection.id],
+        ...request.permissions,
+      });
       this.store.connections.push(connection);
       return { connection, token: `adt_fake_${connection.id}_${Math.random().toString(36).slice(2, 10)}` };
     });
   }
 
-  update(connectionId: string, patch: ConnectionPatch): Promise<Connection> {
+  accounts(): Promise<AgentAccount[]> {
+    return respond(() => this.store.accounts);
+  }
+  update(id: string, grant: Permissions): Promise<void> {
     return respond(() => {
-      const current = this.find(connectionId);
-      const updated: Connection = {
-        ...current,
-        scope: patch.scope ?? current.scope,
-        spaceIds: patch.spaceIds === undefined ? current.spaceIds : [...patch.spaceIds],
-        manageGlobalLibrary: patch.manageGlobalLibrary ?? current.manageGlobalLibrary,
-      };
-      this.store.connections = this.store.connections.map((c) => (c.id === connectionId ? updated : c));
-      return updated;
+      this.store.accounts = this.store.accounts.map((a) => (a.id === id ? { ...a, ...grant } : a));
     });
   }
-
   revoke(connectionId: string): Promise<void> {
     return respond(() => {
       const revokedAt = this.store.now();
@@ -93,15 +91,25 @@ export class MemoryOAuthRequestGateway implements OAuthRequestGateway {
   approve(requestId: string, approval: Approval): Promise<string> {
     return respond(() => {
       const request = this.find(requestId);
+      if (approval.accountId) {
+        this.store.accounts = this.store.accounts.map((a) =>
+          a.id === approval.accountId
+            ? { ...a, clients: [...new Set([...a.clients, request.client.id])] }
+            : a,
+        );
+      } else
+        this.store.accounts.push({
+          id: this.store.nextId('account'),
+          name: request.client.name,
+          clients: [request.client.id],
+          ...approval.permissions,
+        });
       this.store.connections.push({
         id: this.store.nextId('conn'),
         kind: 'agent',
         name: request.client.name,
         clientId: request.client.id,
         clientHost: request.client.host,
-        spaceIds: [...approval.spaceIds],
-        scope: approval.scope,
-        manageGlobalLibrary: approval.manageGlobalLibrary ?? false,
         createdAt: this.store.now(),
         lastUsedAt: null,
         expiresAt: new Date(Date.now() + approval.expiresInDays * DAY).toISOString(),

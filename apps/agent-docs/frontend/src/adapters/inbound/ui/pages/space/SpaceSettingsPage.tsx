@@ -5,7 +5,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import {
   CONNECTION_KIND_LABEL,
   SCOPE_LABEL,
-  allowsSpace,
+  accountFor,
   expiryState,
 } from '../../../../../domain/connection/connection';
 import type { Space, SpaceDraft, SpaceLink, SpaceLinkKind } from '../../../../../domain/space/space';
@@ -183,14 +183,19 @@ function SpaceForm({ space, onSaved }: { space: Space; onSaved: (space: Space) =
 function ConnectionsSection({ space }: { space: Space }) {
   const services = useServices();
   const now = useNow();
+  const accounts = useLoad('space-settings:accounts', () => services.connections.accounts());
   const connections = useLoad('space-settings:connections', () => services.connections.list());
 
-  if (connections.state === 'loading') return <Loading />;
+  if (accounts.state === 'error') return <ErrorBox error={accounts.error} onRetry={accounts.reload} />;
+  if (accounts.state === 'loading' || connections.state === 'loading') return <Loading />;
   if (connections.state === 'error')
     return <ErrorBox error={connections.error} onRetry={connections.reload} />;
-  const allowed = connections.data.filter(
-    (connection) => connection.revokedAt === null && allowsSpace(connection, space.id),
-  );
+  const allowed = connections.data.flatMap((connection) => {
+    const scope = accountFor(accounts.data, connection)?.spaces[space.id];
+    return scope && connection.revokedAt === null && new Date(connection.expiresAt) > now
+      ? [{ ...connection, scope }]
+      : [];
+  });
   return (
     <>
       {allowed.length === 0 ? (

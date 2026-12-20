@@ -59,7 +59,6 @@ class ConnectionTest {
             Connection.issue(
                 ConnectionId(UUID.randomUUID()),
                 owner,
-                Grant.of(emptySet(), ConnectionScope.READ),
                 ConnectionState(tooLong, credentials()),
             )
         }.isInstanceOf(InvalidAccessException::class.java)
@@ -73,7 +72,6 @@ class ConnectionTest {
         Connection.issue(
             ConnectionId(UUID.randomUUID()),
             owner,
-            Grant.of(setOf(UUID.randomUUID()), ConnectionScope.COMMENT),
             ConnectionState(term, Credentials(TokenHash.of("access"), accessExpiresAt, TokenHash.of("refresh"))),
         )
 }

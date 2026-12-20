@@ -200,7 +200,7 @@ class ThreadService(
             }
 
             ThreadStatus.RESOLVED -> {
-                val onlyOwn = !access.actor.isAgent && !access.allows(thread.location.spaceId, Permission.EDIT)
+                val onlyOwn = !access.allows(thread.location.spaceId, Permission.EDIT)
                 thread.resolve(access.actor, now, onlyOwn)
             }
         }

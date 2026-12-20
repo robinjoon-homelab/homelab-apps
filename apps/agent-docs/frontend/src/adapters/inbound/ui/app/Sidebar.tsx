@@ -533,12 +533,10 @@ export function Sidebar({
             스페이스 설정
           </NavLink>
         )}
-        {me.owner ? (
-          <NavLink className={navClass} to="/settings/agents">
-            <Icon name="agent" />
-            에이전트 연결
-          </NavLink>
-        ) : null}
+        <NavLink className={navClass} to="/settings/agents">
+          <Icon name="agent" />
+          에이전트 연결
+        </NavLink>
         {me.owner ? (
           <NavLink className={navClass} to="/settings/data">
             <Icon name="folder" />

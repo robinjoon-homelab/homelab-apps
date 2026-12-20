@@ -11,7 +11,6 @@ import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationRequestI
 import xyz.robinjoon.agentdocs.access.domain.authorization.CodeExchange
 import xyz.robinjoon.agentdocs.access.domain.authorization.PkceChallenge
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionScope
-import xyz.robinjoon.agentdocs.access.domain.connection.Grant
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
 import java.time.Duration
@@ -40,7 +39,7 @@ class ExposedAuthorizationRequestRepositoryTest {
             )
         val request = AuthorizationRequest.start(AuthorizationRequestId(UUID.randomUUID()), ask, at)
         val approval =
-            Approval(userId, Grant.of(setOf(UUID.randomUUID()), ConnectionScope.EDIT), Duration.ofDays(30), TokenHash.of("code"))
+            Approval(userId, Duration.ofDays(30), TokenHash.of("code"))
         database.inTransaction { requests.add(request) }
 
         val approved = database.inTransaction { requests.update(request.approve(approval, at.plusSeconds(10))) }
