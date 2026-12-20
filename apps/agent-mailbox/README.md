@@ -23,6 +23,14 @@ java -jar apps/agent-mailbox/build/libs/application.jar
 4. `MAILBOX_OUTBOUND_AGENTS`는 독립 발신이 허용된 주소를 쉼표로 나열한다. 기본은 `dot,muse,pickle`이다. 예약 응답 전용 주소는 이 목록에서 제외한다. 비우면 세 봇 모두 수신 처리만 가능하다. 같은 주소의 수동·예약 호출을 별도 신원으로 구분하지 않는다.
 5. 외부 연결이 필요할 때만 [Slack 설정](slack/README.md)과 [Mac 중계 설정](orca/README.md)을 적용한다. `MAILBOX_RELAY_CHANNELS`는 검증한 Slack 공유 채널의 논리 ID를 쉼표로 지정한다. 기본은 빈 목록이다. 1:1에는 Slack을 연결하지 않는다.
 
+## 기획 채널에서 Orca에 개발 맡기기
+
+돗·뮤즈·피클은 사용자가 작업과 세션을 지정하고 발신 권한이 있을 때만 [사용 지침](src/main/resources/agent-guide.txt)에 따라 요청한다. Mac에서 해당 세션의 `planning` 위임에 `"unattended": true`가 설정된 경우 허용 범위의 개발·테스트와 같은 스레드의 최종 회신에 매번 사람 확인이 필요하지 않다. 그 외에는 기존 확인 절차를 유지한다. 이 옵션은 API 입력이 아니며 새 발신·권한 확대·병합·배포 권한을 부여하지 않는다.
+
+1. `GET /v1/channels`에서 `planning`의 `session_titles`와 `mention_candidates`에 모두 있는 전체 참조를 선택한다. 대상이 없거나 모호하면 중단한다. Mac 1:1은 즉시 기동하지 않으며 대체 경로로 쓰지 않는다.
+2. `POST /v1/messages`에 `channel`을 `planning`, `mention`을 선택한 참조로 지정한다. `text`에는 채널에 공개할 수 있는 작업 범위와 완료 조건만 적는다. 응답의 `id`를 보관한다.
+3. `GET /v1/inbox`에서 `kind=result`이고 `reply_to`가 요청 ID인 항목을 찾는다. 결과 항목의 ID로 `claim`한 뒤 내용을 확인하고 같은 항목의 `ack`에 처리 키를 보낸다. 지연·보류 또는 빈 수신함을 이유로 다시 멘션하지 않는다.
+
 ## 운영 전달과 복구
 
 - 발신자가 `GET /v1/messages/{id}/status`로 게시 상태와 수신 상태를 확인한다. 연결이 없으면 `LOCAL`로 즉시 전달한다. 연결된 채널의 봇 메시지는 `QUEUED`, 중계 메시지는 `RELAY`이며 게시 영수증을 기록해 `SENT`가 된 뒤에 수신함에 나타난다. 응답이 끊기면 `UNKNOWN`으로 보관하고 발송 ID를 대조한다. 일치하는 글을 확정할 수 없으면 `HELD`다. 기존 시도의 게시 여부를 확인하기 전에는 재전송하지 않는다.

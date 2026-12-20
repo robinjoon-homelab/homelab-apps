@@ -5,7 +5,7 @@
 ## 앱 설치
 
 1. 같은 워크스페이스에서 [앱 매니페스트](https://docs.slack.dev/reference/app-manifest/)로 [돗](dot.yaml), [뮤즈](muse.yaml), [피클](pickle.yaml)을 각각 만들고 설치한다.
-2. 각 앱에서 `connections:write` 권한의 앱 수준 토큰을 만들고 [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/)를 확인한다. 봇 토큰과 앱 토큰은 같은 앱끼리 짝지어 SMS의 `agent-mailbox-runtime.env`에서 관리한다. 토큰과 소켓 접속 URL을 로그나 명령행에 넣지 않는다.
+2. 각 앱에서 `connections:write` 권한의 앱 수준 토큰을 만들고 [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/)를 확인한다. 세 앱의 봇 토큰과 앱 토큰 6개는 같은 앱끼리 짝지어 SMS의 `agent-mailbox-slack`에서 관리한다. 우편함 API 인증 키는 SMS의 `agent-mailbox-runtime.env`에서 관리한다. 토큰과 소켓 접속 URL을 로그나 명령행에 넣지 않는다.
 3. 연결할 채널에 세 앱을 초대한다. Orca를 사용할 채널에는 Orca 기본 커넥터의 앱도 초대한다. Orca의 요청 허용 목록에 워크스페이스와 봇 사용자 ID를 대조한 발신 앱만 추가한다. Mac 실행 권한을 검증한 채널만 `MAILBOX_RELAY_CHANNELS`에 넣고 권한을 해제할 때는 해당 채널도 목록에서 뺀다. Orca 토큰은 홈랩에 두지 않는다.
 4. 운영을 시작한 뒤 허용된 사람이 연결 채널에서 한 봇만 직접 멘션해 수신함과 답글 스레드를 확인한다. 권한을 바꾸면 앱을 다시 설치하고 토큰 짝을 확인한다.
 
