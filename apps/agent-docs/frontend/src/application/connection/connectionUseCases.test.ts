@@ -1,3 +1,4 @@
+import { accountFor } from '../../domain/connection/connection';
 import { describe, expect, it } from 'vitest';
 import type { Connection } from '../../domain/connection/connection';
 import type { Clock } from '../shared/ports/Clock';
@@ -13,8 +14,7 @@ function connection(overrides: Partial<Connection>): Connection {
     name: 'Claude Code',
     clientId: 'client',
     clientHost: 'claude.ai',
-    spaceIds: [],
-    scope: 'edit',
+
     createdAt: '2026-10-01T00:00:00Z',
     lastUsedAt: null,
     expiresAt: '2027-01-01T00:00:00Z',
@@ -47,13 +47,54 @@ describe('connection use cases', () => {
       approve: () => Promise.resolve('https://claude.ai/callback?code=x'),
     } as unknown as OAuthRequestGateway;
     const useCases = createConnectionUseCases({} as ConnectionGateway, requests, clock);
-    expect(await useCases.approve('r1', { spaceIds: [], scope: 'read', expiresInDays: 90 })).toEqual({
+    expect(
+      await useCases.approve('r1', {
+        permissions: { spaces: {}, manageGlobalLibrary: false },
+        expiresInDays: 90,
+      }),
+    ).toEqual({
       ok: false,
       error: ['no_spaces'],
     });
-    expect(await useCases.approve('r1', { spaceIds: ['s1'], scope: 'read', expiresInDays: 90 })).toEqual({
+    expect(
+      await useCases.approve('r1', {
+        permissions: { spaces: { s1: 'read' }, manageGlobalLibrary: false },
+        expiresInDays: 90,
+      }),
+    ).toEqual({
       ok: true,
       value: 'https://claude.ai/callback?code=x',
     });
   });
+});
+
+it('keeps two Claude sessions and two Codex sessions under two independent accounts', () => {
+  const accounts = [
+    {
+      id: 'one',
+      name: 'Claude',
+      clients: ['claude'],
+      spaces: { plan: 'edit', dev: 'read' },
+      manageGlobalLibrary: false,
+    },
+    {
+      id: 'two',
+      name: 'Codex',
+      clients: ['adc_x', 'adc_y'],
+      spaces: { plan: 'comment' },
+      manageGlobalLibrary: true,
+    },
+  ] as const;
+  const sessions = ['claude', 'claude', 'adc_x', 'adc_y'].map((clientId, i) =>
+    connection({ id: String(i), clientId }),
+  );
+  const resolved = sessions.map((session) => accountFor(accounts, session));
+  expect(resolved.map((a) => a?.id)).toEqual(['one', 'one', 'two', 'two']);
+  expect(resolved.map((a) => a?.spaces)).toEqual([
+    accounts[0].spaces,
+    accounts[0].spaces,
+    accounts[1].spaces,
+    accounts[1].spaces,
+  ]);
+  expect(accountFor(accounts, connection({ clientId: 'unknown', name: 'Claude' }))).toBeUndefined();
 });

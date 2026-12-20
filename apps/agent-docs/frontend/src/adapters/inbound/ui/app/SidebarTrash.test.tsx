@@ -78,7 +78,7 @@ function setup({
   add(team, 'child', 'guide/setup', '설치');
   add(team, 'leaf', 'memo', '메모');
   add(other, 'other', 'other', '다른 문서');
-  const fakeServices = fakeServicesOf(store, 'UTC');
+  const fakeServices = fakeServicesOf(store);
   const services: Services = {
     ...fakeServices,
     assets: { ...fakeServices.assets, ...assets },

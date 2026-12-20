@@ -71,6 +71,13 @@ config/                              빈 조립·기술 설정
 
 코어의 직접 I/O는 금지한다. 대상은 `java.io`, `java.sql`, `javax.sql`, `java.net`, `java.nio.file`, `java.nio.channels`, `java.rmi`, `java.util.prefs`, `kotlin.io`와 `Process`·`ProcessBuilder`·`ProcessHandle`·`Runtime`이다. 예외는 순수 계약 `java.io.Serializable`과 주소 값 `java.net.URI`뿐이다. 파일·네트워크·DB·외부 프로세스는 출력 포트로 요청한다.
 
+### 공통 AI 클라이언트
+
+- 앱의 `config`에서 `homelab.ai.AiClient.gateway(apiKey)`를 빈으로 조립한다. 실제 요청과 응답 변환은 해당 BC의 출력 어댑터에서만 수행한다. [모듈 선택과 사용법](verification.md#ai-클라이언트)을 따른다.
+- `homelab.ai`의 공개 클라이언트·요청·응답·옵션·예외 타입을 출력 어댑터와 `config` 밖에서 참조하지 않는다. 포트에는 업무 모델만 노출한다. 도메인·서비스·입력 어댑터는 벤더와 API 형식을 알 필요가 없다.
+- 앱에서 `homelab.ai.internal`, Spring AI, OpenAI SDK로 직접 우회하지 않는다. 기존 MCP 서버 조립에 쓰는 `WebMvcStatelessServerTransport`와 그 `Builder`만 `config`에서 예외로 허용한다.
+- `:platform:ai-client`는 다른 앱·CLI·예제·업무 라이브러리의 코드와 테스트를 참조하지 않는다. 프로젝트 의존은 버전 플랫폼과 품질 검사 도구만 허용한다. 앱별 모델 선택과 프롬프트는 공통 모듈에 넣지 않는다.
+
 ### 역할과 위치
 
 - 컨트롤러와 합성 컨트롤러 애너테이션은 입력 어댑터의 `*Controller`, `@Configuration`은 `config`의 `*Config`에 둔다. 시작 클래스의 `@SpringBootApplication`은 예외다.

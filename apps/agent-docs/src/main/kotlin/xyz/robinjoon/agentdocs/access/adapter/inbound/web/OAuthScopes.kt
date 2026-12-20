@@ -1,7 +1,6 @@
 package xyz.robinjoon.agentdocs.access.adapter.inbound.web
 
-// The scopes a connection can hold, from least to most. Clients request them all and the person picks one on the
-// approval screen, so the metadata and the 401 challenge name the same set.
+// OAuth는 지원하는 범위를 알린다. 실제 권한은 요청마다 공간별로 확인한다.
 internal object OAuthScopes {
     val all = listOf("read", "comment", "edit")
 }

@@ -18,7 +18,7 @@ afterEach(() => {
 
 const me = { userId: 'u', login: 'robin', name: 'Robin', avatarUrl: '', owner: true };
 const store = new MemoryStore(me);
-const services = fakeServicesOf(store, 'UTC');
+const services = fakeServicesOf(store);
 
 const ownComments = ['edit-1', 'edit-2'].map((id) => ({
   id,

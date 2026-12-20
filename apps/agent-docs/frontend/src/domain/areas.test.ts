@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { human } from '../test-support/fixtures';
 import { activityHref } from './activity/activity';
-import type { Connection } from './connection/connection';
+
 import { grantedSpaceNames, validateApproval, validateScriptToken } from './connection/connection';
 import { highlightSnippet } from './search/search';
 import { loginHref } from './session/me';
@@ -72,31 +72,25 @@ describe('pickableSpaces', () => {
 
 describe('connection grants', () => {
   it('requires at least one space and a sane expiry', () => {
-    expect(validateApproval({ spaceIds: [], scope: 'read', expiresInDays: 0 })).toEqual([
-      'no_spaces',
-      'expiry_invalid',
-    ]);
-    expect(validateScriptToken({ name: ' ', spaceIds: ['s'], scope: 'edit', expiresInDays: 90 })).toEqual([
-      'name_required',
-    ]);
+    expect(
+      validateApproval({ permissions: { spaces: {}, manageGlobalLibrary: false }, expiresInDays: 0 }),
+    ).toEqual(['no_spaces', 'expiry_invalid']);
+    expect(
+      validateScriptToken({
+        name: ' ',
+        permissions: { spaces: { s1: 'edit' }, manageGlobalLibrary: false },
+        expiresInDays: 90,
+      }),
+    ).toEqual(['name_required']);
   });
 });
 
 describe('grantedSpaceNames', () => {
   it('joins granted space ids with the space list and marks ids it cannot resolve', () => {
-    const connection: Connection = {
-      id: 'c1',
-      kind: 'script',
-      name: 'ci',
-      clientId: null,
-      clientHost: null,
-      spaceIds: ['s2', 'gone', 's1'],
-      scope: 'read',
-      createdAt: '2026-10-01T00:00:00Z',
-      lastUsedAt: null,
-      expiresAt: '2027-01-01T00:00:00Z',
-      revokedAt: null,
-    };
+    const connection = {
+      spaces: { s2: 'read', gone: 'read', s1: 'read' },
+      manageGlobalLibrary: false,
+    } as const;
     const spaces = [
       { id: 's1', name: 'Team' },
       { id: 's2', name: '개인' },

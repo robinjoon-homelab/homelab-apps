@@ -48,7 +48,6 @@ class TokenService(
             } catch (exception: AuthorizationFailedException) {
                 throw OAuthException(exception.error, exception.message.orEmpty(), cause = exception)
             }
-        val delegator = policy.requireOwner(approval.userId)
         requests.update(exchanged)
         val client = clients.find(clientId) ?: throw OAuthException("invalid_client", "unknown client_id", OAuthException.UNAUTHORIZED)
         val owner = ConnectionOwner(approval.userId, ConnectionKind.AGENT, ClientRef(client.clientId, client.metadata.name, client.host))
@@ -57,11 +56,11 @@ class TokenService(
         // A code exchange creates at most one connection. Reuse its request ID so the approval log also identifies it.
         val connection =
             connections.add(
-                Connection.issue(ConnectionId(request.id.value), owner, approval.grant, ConnectionState(term, credentials)),
+                Connection.issue(ConnectionId(request.id.value), owner, ConnectionState(term, credentials)),
             )
-        val caller = Callers.agent(connection, delegator.account.login)
+        val caller = policy.caller(connection)
         journal.recordConnection(caller, "connection.issued", "OAuth 연결 발급: ${client.host ?: client.metadata.name}", connection.id.value)
-        return tokens.withScopeOf(connection, now)
+        return tokens.withScopeOf(connection, now, caller.scope.name.lowercase())
     }
 
     @Transactional
@@ -72,13 +71,13 @@ class TokenService(
         val connection =
             connections.findByRefreshHashForUpdate(TokenHash.of(token))?.takeIf { it.isActiveAt(now) }
                 ?: throw OAuthException("invalid_grant", "the refresh token is unknown, already used, or its connection ended")
-        policy.requireOwner(connection.owner.userId)
+        val caller = policy.caller(connection)
         if (grant.clientId != null && grant.clientId != connection.owner.client.clientId) {
             throw OAuthException("invalid_grant", "the refresh token was issued to another client")
         }
         val (tokens, credentials) = issueTokens(now)
         val rotated = connections.update(connection.rotate(credentials, now))
-        return tokens.withScopeOf(rotated, now)
+        return tokens.withScopeOf(rotated, now, caller.scope.name.lowercase())
     }
 
     private fun codeExchange(
@@ -110,8 +109,8 @@ class TokenService(
         fun withScopeOf(
             connection: Connection,
             now: Instant,
-        ): TokenSet =
-            TokenSet(access, refresh, Duration.between(now, connection.credentials.accessExpiresAt).seconds, connection.grant.scope.wire)
+            scope: String,
+        ): TokenSet = TokenSet(access, refresh, Duration.between(now, connection.credentials.accessExpiresAt).seconds, scope)
     }
 
     private companion object {

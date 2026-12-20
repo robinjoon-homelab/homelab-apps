@@ -4,25 +4,6 @@ import xyz.robinjoon.mailbox.domain.AggregateRoot
 import java.time.Instant
 import java.util.UUID
 
-class Message(
-    val channel: String,
-    val from: String,
-    val text: String,
-    val mention: String?,
-    parent: Message?,
-) {
-    val id: UUID = UUID.randomUUID()
-    val replyTo = parent?.id
-    val threadId: UUID = parent?.threadId ?: id
-
-    init {
-        val room = Channel.access(from, channel)
-        require(parent == null || parent.channel == channel)
-        require(mention == null || mention in room.candidates(from))
-        require(text.isNotBlank() && text.length <= 4000)
-    }
-}
-
 data class Lease(
     val claimToken: UUID,
     val expiresAt: Instant,
@@ -35,7 +16,7 @@ class Letter private constructor(
     val kind: String,
     val state: State,
     val lease: Lease? = null,
-    private val expirations: Int = 0,
+    val expirations: Int = 0,
 ) {
     fun expire(now: Instant): Letter {
         if (lease == null || now < lease.expiresAt) return this
@@ -84,6 +65,18 @@ class Letter private constructor(
     }
 
     companion object {
+        fun restore(
+            kind: String,
+            state: State,
+            lease: Lease?,
+            expirations: Int,
+        ): Letter {
+            require(kind == "request" || kind == "result")
+            require((state == State.CLAIMED) == (lease != null))
+            require(expirations in 0..3)
+            return Letter(kind, state, lease, expirations)
+        }
+
         fun request() = Letter("request", State.PENDING)
 
         fun result() = Letter("result", State.PENDING)

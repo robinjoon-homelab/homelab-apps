@@ -13,14 +13,12 @@ const document: NavigationDocument = {
 };
 
 function fixture(visible: readonly NavigationDocument[]) {
-  const state: MemoryNavigationState = { visits: new Map(), favorites: new Map(), preferences: new Map() };
+  const state: MemoryNavigationState = { visits: new Map(), favorites: new Map() };
   const gateway = new MemoryNavigationGateway(state, {
     userId: () => 'user',
     visible: () => visible,
     backlinks: () => [],
-    writeMemo: () => Promise.resolve('memo'),
     now: () => 123,
-    timeZone: 'Asia/Seoul',
   });
   return { state, gateway };
 }

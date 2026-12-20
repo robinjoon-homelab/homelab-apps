@@ -33,7 +33,7 @@ class ApiExceptionHandlerTest {
             .andExpect(jsonPath("$.title").value("Method Not Allowed"))
             .andExpect(jsonPath("$.status").value(405))
             .andExpect(jsonPath("$.detail").value("Method 'DELETE' is not supported."))
-            .andExpect(jsonPath("$.instance").value("/admin/adapters/data"))
+            .andExpect(jsonPath("$.instance").doesNotHaveJsonPath())
     }
 
     @Test
@@ -44,6 +44,6 @@ class ApiExceptionHandlerTest {
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.detail").value("보낸 설정의 형식과 필수값을 확인하세요."))
             .andExpect(jsonPath("$.status").value(400))
-            .andExpect(jsonPath("$.instance").value("/admin/adapters/data"))
+            .andExpect(jsonPath("$.instance").doesNotHaveJsonPath())
     }
 }

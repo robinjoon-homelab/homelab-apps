@@ -9,7 +9,7 @@ import java.util.UUID
 interface MailboxUseCase {
     fun write(
         agent: String,
-        key: String?,
+        key: String,
         command: Write,
     ): Receipt
 

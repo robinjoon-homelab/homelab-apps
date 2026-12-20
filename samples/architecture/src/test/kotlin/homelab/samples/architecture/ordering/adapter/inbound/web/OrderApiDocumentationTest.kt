@@ -101,7 +101,7 @@ class OrderApiDocumentationTest : RestDocsWebTest() {
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.title").value("Invalid order"))
-            .andExpect(jsonPath("$.instance").value("/api/orders"))
+            .andExpect(jsonPath("$.instance").doesNotHaveJsonPath())
             .andDo(documented("orders-invalid", responseFields(*problemFields())))
         place(linesBody("   " to 1))
             .andExpect(status().isBadRequest)

@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
 
 private const val MAX_BODY_BYTES = 16L * 1024
+private const val MAX_DIRECTORY_BYTES = 1024L * 1024
 private const val MAX_DRAIN_BYTES = 64L * 1024
 
 @Component
@@ -18,7 +19,10 @@ class RequestSizeFilter : OncePerRequestFilter() {
     ) {
         val length = request.contentLengthLong
         val transferEncoded = request.getHeader("Transfer-Encoding") != null
-        if (transferEncoded || length > MAX_BODY_BYTES) {
+        // 여러 프로젝트의 목록은 한 요청으로 교체해 일부만 노출되는 것을 막는다.
+        val directory = request.method == "POST" && request.requestURI == "/v1/relay/sessions"
+        val limit = if (directory) MAX_DIRECTORY_BYTES else MAX_BODY_BYTES
+        if (transferEncoded || length > limit) {
             // Drain small fixed uploads so a connection reset does not hide the 413.
             if (!transferEncoded && length <= MAX_DRAIN_BYTES) {
                 request.inputStream.skipNBytes(length)

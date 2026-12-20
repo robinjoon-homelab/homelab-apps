@@ -476,6 +476,22 @@ export function seededStore(): MemoryStore {
       at: ago(5 * 60 * 60 * 1000),
     },
   ];
+  store.accounts = [
+    {
+      id: 'a',
+      name: 'Claude Code',
+      clients: ['https://claude.ai/oauth/claude-code-client-metadata'],
+      spaces: { 'space-agent': 'edit' },
+      manageGlobalLibrary: false,
+    },
+    {
+      id: 'b',
+      name: 'CI 문서 동기화',
+      clients: ['script:conn-ci'],
+      spaces: { 'space-agent': 'comment', 'space-life': 'comment' },
+      manageGlobalLibrary: false,
+    },
+  ];
   store.connections = [
     {
       id: 'conn-claude',
@@ -483,8 +499,7 @@ export function seededStore(): MemoryStore {
       name: 'Claude Code',
       clientId: 'https://claude.ai/oauth/claude-code-client-metadata',
       clientHost: 'claude.ai',
-      spaceIds: ['space-agent'],
-      scope: 'edit',
+
       createdAt: ago(10 * DAY),
       lastUsedAt: ago(2 * 60 * 1000),
       expiresAt: inDays(80),
@@ -496,8 +511,7 @@ export function seededStore(): MemoryStore {
       name: 'CI 문서 동기화',
       clientId: null,
       clientHost: null,
-      spaceIds: ['space-agent', 'space-life'],
-      scope: 'comment',
+
       createdAt: ago(87 * DAY),
       lastUsedAt: ago(DAY),
       expiresAt: inDays(3),

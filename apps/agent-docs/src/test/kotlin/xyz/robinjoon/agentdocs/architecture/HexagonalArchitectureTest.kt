@@ -24,6 +24,7 @@ class HexagonalArchitectureTest :
                 "access" to
                     setOf(
                         "user.User",
+                        "account.AgentAccount",
                         "connection.Connection",
                         "client.OAuthClient",
                         "authorization.AuthorizationRequest",

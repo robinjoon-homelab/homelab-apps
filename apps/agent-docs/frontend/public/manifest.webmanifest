@@ -2,7 +2,7 @@
   "name": "Agent Docs",
   "short_name": "Agent Docs",
   "lang": "ko",
-  "start_url": "/m",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#faf9f6",

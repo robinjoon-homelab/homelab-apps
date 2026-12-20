@@ -59,7 +59,7 @@ function setup(view: string, overrides: Partial<LifecycleGateway> = {}) {
     ...overrides,
   };
   render(
-    <ServicesProvider services={{ ...fakeServicesOf(store, 'UTC'), lifecycle }}>
+    <ServicesProvider services={{ ...fakeServicesOf(store), lifecycle }}>
       <SessionProvider session={{ me, inboxVersion: 0, refreshInbox: () => undefined }}>
         <MemoryRouter initialEntries={[`/s/editorial/lifecycles?${view}`]}>
           <Routes>

@@ -12,21 +12,21 @@ it('keeps owner-only screens out of member routes', () => {
     <MemoryRouter>
       <SessionProvider session={session}>
         <RequireOwner>
-          <p>멤버 관리 및 연결 승인</p>
+          <p>멤버 관리</p>
         </RequireOwner>
       </SessionProvider>
     </MemoryRouter>,
   );
-  expect(screen.queryByText('멤버 관리 및 연결 승인')).toBeNull();
+  expect(screen.queryByText('멤버 관리')).toBeNull();
   expect(screen.getByRole('heading').textContent).toBe('찾을 수 없습니다');
   view.rerender(
     <MemoryRouter>
       <SessionProvider session={{ ...session, me: { ...me, owner: true } }}>
         <RequireOwner>
-          <p>멤버 관리 및 연결 승인</p>
+          <p>멤버 관리</p>
         </RequireOwner>
       </SessionProvider>
     </MemoryRouter>,
   );
-  expect(screen.getByText('멤버 관리 및 연결 승인')).toBeDefined();
+  expect(screen.getByText('멤버 관리')).toBeDefined();
 });

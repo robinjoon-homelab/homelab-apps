@@ -11,11 +11,9 @@ import xyz.robinjoon.agentdocs.access.domain.connection.Connection
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionId
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionKind
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionOwner
-import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionScope
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionState
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionTerm
 import xyz.robinjoon.agentdocs.access.domain.connection.Credentials
-import xyz.robinjoon.agentdocs.access.domain.connection.Grant
 import xyz.robinjoon.agentdocs.access.domain.membership.MembershipState
 import xyz.robinjoon.agentdocs.access.domain.membership.SpaceInvitation
 import xyz.robinjoon.agentdocs.access.domain.membership.SpaceMembership
@@ -68,7 +66,6 @@ object AccessFixtures {
         return Connection.restore(
             ConnectionId(UUID.randomUUID()),
             owner,
-            Grant.of(setOf(space), ConnectionScope.EDIT),
             ConnectionState(term, credentials),
         )
     }

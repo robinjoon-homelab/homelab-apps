@@ -1,18 +1,18 @@
 import type { ReactNode } from 'react';
 import { useState } from 'react';
-import { GlobalLibraryGrant } from '../../common/GlobalLibraryGrant';
+import { GrantFields, GrantSummary } from '../settings/ConnectionGrantFields';
 import { useSearchParams } from 'react-router';
 import { isNotVisible } from '../../../../../application/shared/ports/errors';
-import type { ConnectionScope, OAuthRequest } from '../../../../../domain/connection/connection';
+import type { AgentAccount, OAuthRequest } from '../../../../../domain/connection/connection';
 import {
-  CONNECTION_SCOPES,
+  EMPTY_GRANT,
   DEFAULT_EXPIRY_DAYS,
   GRANT_ERROR_TEXT,
   requestingClientLabel,
   SCOPE_LABEL,
 } from '../../../../../domain/connection/connection';
 import type { Space } from '../../../../../domain/space/space';
-import { pickableSpaces } from '../../../../../domain/space/space';
+
 import { useServices } from '../../../../../config/ServicesContext';
 import { ErrorBox, errorMessage, Loading } from '../../common/States';
 import { useLoad } from '../../hooks/useLoad';
@@ -43,11 +43,20 @@ function Unavailable({ message }: { message: string }) {
   );
 }
 
-function ApprovalForm({ request, spaces }: { request: OAuthRequest; spaces: readonly Space[] }) {
+function ApprovalForm({
+  request,
+  spaces,
+  accounts,
+}: {
+  accounts: readonly AgentAccount[];
+  request: OAuthRequest;
+  spaces: readonly Space[];
+}) {
   const services = useServices();
-  const [spaceIds, setSpaceIds] = useState<readonly string[]>([]);
-  const [scope, setScope] = useState<ConnectionScope>(request.requestedScope ?? 'read');
-  const [manageGlobalLibrary, setManageGlobalLibrary] = useState(false);
+  const known = accounts.find((a) => a.clients.includes(request.client.id));
+  const [selected, setSelected] = useState('');
+  const account = known ?? accounts.find((a) => a.id === selected);
+  const [grant, setGrant] = useState(EMPTY_GRANT);
   const [days, setDays] = useState(String(DEFAULT_EXPIRY_DAYS));
   const [errors, setErrors] = useState<readonly string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -69,10 +78,9 @@ function ApprovalForm({ request, spaces }: { request: OAuthRequest; spaces: read
   const approve = (): Promise<void> =>
     finish(async () => {
       const result = await services.connections.approve(request.id, {
-        spaceIds,
-        scope,
+        accountId: account?.id,
+        permissions: account ? EMPTY_GRANT : grant,
         expiresInDays: Number(days),
-        manageGlobalLibrary,
       });
       if (result.ok) return result.value;
       setErrors(result.error.map((error) => GRANT_ERROR_TEXT[error]));
@@ -89,6 +97,11 @@ function ApprovalForm({ request, spaces }: { request: OAuthRequest; spaces: read
         <strong>{request.client.name === '' ? requestingClientLabel(request) : request.client.name}</strong>
         이(가) Agent Docs 문서에 접근하려고 합니다.
       </p>
+      {request.client.host !== null ? (
+        <p className="small muted" style={{ overflowWrap: 'anywhere' }}>
+          클라이언트 ID · {request.client.id}
+        </p>
+      ) : null}
       {request.client.host === null ? (
         <p className="small muted">
           호스트로 확인할 수 없는 직접 등록 클라이언트입니다. 클라이언트 ID: <code>{request.client.id}</code>
@@ -118,45 +131,33 @@ function ApprovalForm({ request, spaces }: { request: OAuthRequest; spaces: read
           void approve();
         }}
       >
-        <fieldset className="field approval-fieldset">
-          <legend className="field-label">허용할 스페이스</legend>
-          {spaces.length === 0 ? (
-            <p className="faint small">스페이스가 없습니다. 먼저 스페이스를 만드세요.</p>
-          ) : null}
-          <div className="approval-spaces">
-            {pickableSpaces(spaces, spaceIds).map((space) => (
-              <label key={space.id} className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={spaceIds.includes(space.id)}
-                  onChange={(event) =>
-                    setSpaceIds((current) =>
-                      event.target.checked ? [...current, space.id] : current.filter((id) => id !== space.id),
-                    )
-                  }
-                />
-                {space.name}
-                <span className="faint small">/{space.slug}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <GlobalLibraryGrant checked={manageGlobalLibrary} onChange={setManageGlobalLibrary} />
-        <div className="field">
-          <span className="field-label">권한</span>
-          <div className="segmented" role="group" aria-label="권한">
-            {CONNECTION_SCOPES.map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={scope === value}
-                onClick={() => setScope(value)}
-              >
-                {SCOPE_LABEL[value]}
-              </button>
-            ))}
-          </div>
-        </div>
+        <p className="small">
+          직접 시작한 요청인지 확인하세요. 문서 내용이 모델 제공자에게 전달될 수 있습니다.
+        </p>
+        {!known && request.client.kind === 'registered' ? (
+          <label className="field">
+            에이전트 계정
+            <select className="input" value={selected} onChange={(e) => setSelected(e.target.value)}>
+              <option value="">새 계정 만들기</option>
+              {accounts
+                .filter((a) => !a.clients.some((c) => c.startsWith('script:')))
+                .map((a) => (
+                  <option value={a.id} key={a.id}>
+                    {a.name} · {a.clients.join(', ')}
+                  </option>
+                ))}
+            </select>
+            이름만으로 신원을 확인할 수 없습니다. 같은 에이전트일 때만 기존 계정을 선택하세요.
+          </label>
+        ) : null}
+        {account ? (
+          <>
+            <strong>{account.name} · 모든 세션이 아래 권한을 공유합니다.</strong>
+            <GrantSummary account={account} spaces={spaces} />
+          </>
+        ) : (
+          <GrantFields spaces={spaces} value={grant} onChange={setGrant} />
+        )}
         <div className="field">
           <label htmlFor="approval-days">만료 (일)</label>
           <input
@@ -196,6 +197,7 @@ export function ConnectionApprovalPage() {
   const request = useLoad(`oauth-request:${requestId}`, () =>
     requestId === '' ? Promise.resolve(null) : services.connections.getRequest(requestId),
   );
+  const accounts = useLoad('approval-accounts', () => services.connections.accounts());
   const spaces = useLoad('approval-spaces', () => services.spaces.list());
   usePageTitle('에이전트 연결 승인');
 
@@ -216,10 +218,12 @@ export function ConnectionApprovalPage() {
       </Frame>
     );
   }
-  if (request.state === 'loading' || spaces.state === 'loading') return <Loading />;
+  if (accounts.state === 'error') return <ErrorBox error={accounts.error} onRetry={accounts.reload} />;
+  if (accounts.state === 'loading' || request.state === 'loading' || spaces.state === 'loading')
+    return <Loading />;
   if (request.data === null) return <Unavailable message="연결 요청을 찾을 수 없습니다." />;
   if (new Date(request.data.expiresAt).getTime() <= now.getTime()) {
     return <Unavailable message="연결 요청이 만료되었습니다." />;
   }
-  return <ApprovalForm request={request.data} spaces={spaces.data} />;
+  return <ApprovalForm accounts={accounts.data} request={request.data} spaces={spaces.data} />;
 }

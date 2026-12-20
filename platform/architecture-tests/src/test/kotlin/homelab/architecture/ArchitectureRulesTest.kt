@@ -22,6 +22,44 @@ class ArchitectureRulesTest {
         }
 
     @TestFactory
+    fun `AI references stay behind the public client boundary`(): List<DynamicTest> =
+        listOf(
+            "FixtureApplication" to "homelab.ai.AiClient",
+            "domain.AiDomain" to "homelab.ai.AiOptions",
+            "application.model.AiModel" to "homelab.ai.AiResponse",
+            "application.port.input.AiInputPort" to "homelab.ai.AiRequest",
+            "application.port.output.AiOutputPort" to "homelab.ai.AiResponse",
+            "application.service.AiService" to "homelab.ai.AiClient",
+            "adapter.inbound.web.DirectMcp" to "WebMvcStatelessServerTransport",
+            "adapter.inbound.web.AiEndpoint" to "homelab.ai.AiOptions",
+            "adapter.outbound.chat.InternalAdapter" to "homelab.ai.internal.SpringAiClient",
+            "config.InternalConfig" to "homelab.ai.internal.SpringAiClient",
+            "adapter.outbound.chat.OpenAiAdapter" to "com.openai.client.OpenAIClient",
+            "config.DirectChatConfig" to "org.springframework.ai.chat.client.ChatClient",
+        ).map { (origin, dependency) ->
+            DynamicTest.dynamicTest(origin) {
+                val name = "$FIXTURES.bad.$origin"
+                val target = badClasses.that(DescribedPredicate.describe(name) { it.name == name })
+                assertThat(target).hasSize(1)
+                val result = badRules.all().evaluateInstalled(badRules.isolatedAi, target)
+                assertThat(result.failureReport.details.joinToString("\n")).contains(name, dependency)
+            }
+        }
+
+    @Test
+    fun `allowed adapter and config fixtures exercise public AI types and MCP transport`() {
+        val dependencies = goodClasses.associate { it.name to it.directDependenciesFromSelf.map { edge -> edge.targetClass.name } }
+        assertThat(dependencies.getValue("$FIXTURES.good.adapter.outbound.chat.ChatAdapter"))
+            .contains("homelab.ai.AiClient", "homelab.ai.AiRequest", "homelab.ai.AiResponse", "homelab.ai.AiOptions")
+        assertThat(dependencies.getValue("$FIXTURES.good.config.ChatConfig"))
+            .contains(
+                "homelab.ai.AiClient",
+                "homelab.ai.AiOptions",
+                "org.springframework.ai.mcp.server.webmvc.transport.WebMvcStatelessServerTransport",
+            )
+    }
+
+    @TestFactory
     fun `adapters cannot declare or inherit transactions`(): List<DynamicTest> =
         listOf(
             "ClassTransactional",

@@ -12,7 +12,6 @@ import xyz.robinjoon.agentdocs.access.application.port.input.AuthorizationReques
 import xyz.robinjoon.agentdocs.access.application.port.input.AuthorizationUseCase
 import xyz.robinjoon.agentdocs.access.application.port.input.OwnerOnlyException
 import xyz.robinjoon.agentdocs.access.application.port.output.AuthorizationRequestRepository
-import xyz.robinjoon.agentdocs.access.application.port.output.OAuthClientRepository
 import xyz.robinjoon.agentdocs.access.application.port.output.SecretSource
 import xyz.robinjoon.agentdocs.access.domain.authorization.Approval
 import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationAsk
@@ -21,7 +20,6 @@ import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationRequestI
 import xyz.robinjoon.agentdocs.access.domain.authorization.PkceChallenge
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionScope
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionTerm
-import xyz.robinjoon.agentdocs.access.domain.connection.Grant
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
 import xyz.robinjoon.agentdocs.application.model.Caller
 import java.util.UUID
@@ -29,10 +27,10 @@ import java.util.UUID
 @Transactional(readOnly = true)
 class AuthorizationService(
     private val requests: AuthorizationRequestRepository,
-    private val clients: OAuthClientRepository,
     private val directory: ClientDirectory,
     private val secrets: SecretSource,
     private val journal: AccessJournal,
+    private val accounts: AgentAccounts,
     private val settings: AccessSettings,
 ) : AuthorizationUseCase {
     // Problems found before the redirect URI is trusted are shown on an error page; later ones go back to the client.
@@ -52,7 +50,7 @@ class AuthorizationService(
     ): AuthorizationView {
         // A read-only transaction cannot lock rows on PostgreSQL, and the screen decides nothing.
         val request = pending(caller, id, requests::findById)
-        val client = clients.find(request.ask.clientId) ?: throw AuthorizationRequestNotFoundException(id)
+        val client = directory.find(request.ask.clientId) ?: throw AuthorizationRequestNotFoundException(id)
         return AuthorizationView(request, client)
     }
 
@@ -65,16 +63,16 @@ class AuthorizationService(
         val request = pending(caller, id, requests::findByIdForUpdate)
         val (code, hash) = Tokens.next(secrets, Tokens.CODE)
         val lifetime = ConnectionTerm.lifetimeOf(approval.lifetimeDays)
-        val grant = Grant.of(approval.spaces, approval.scope, approval.manageGlobalLibrary)
+        val client = directory.find(request.ask.clientId) ?: throw AuthorizationRequestNotFoundException(id)
+        accounts.connect(caller, client.clientId, client.metadata.name, approval)
         val approved =
             requests.update(
-                request.approve(Approval(UserId(caller.userId), grant, lifetime, hash), journal.now()),
+                request.approve(Approval(UserId(caller.userId), lifetime, hash), journal.now()),
             )
-        val client = clients.find(request.ask.clientId)
         journal.recordConnection(
             caller,
             "connection.approved",
-            "연결 승인: ${client?.host ?: client?.metadata?.name ?: request.ask.clientId}",
+            "연결 승인: ${client.host ?: client.metadata.name}",
             id.value,
         )
         return OAuthRedirects.build(
@@ -92,7 +90,7 @@ class AuthorizationService(
         val denied = requests.update(request.deny(journal.now()))
         return OAuthRedirects.build(
             denied.ask.redirectUri,
-            errorParameters("access_denied" to "the owner denied the connection", denied.ask.state),
+            errorParameters("access_denied" to "the user denied the connection", denied.ask.state),
         )
     }
 
@@ -129,7 +127,7 @@ class AuthorizationService(
         id: AuthorizationRequestId,
         find: (AuthorizationRequestId) -> AuthorizationRequest?,
     ): AuthorizationRequest {
-        if (!caller.owner || caller.agent != null) throw OwnerOnlyException("approving a connection")
+        if (caller.agent != null) throw OwnerOnlyException("approving a connection")
         return find(id)?.takeIf { it.isOpenAt(journal.now()) } ?: throw AuthorizationRequestNotFoundException(id)
     }
 

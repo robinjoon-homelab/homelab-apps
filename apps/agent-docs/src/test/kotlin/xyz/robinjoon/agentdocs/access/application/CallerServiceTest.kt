@@ -9,14 +9,18 @@ import xyz.robinjoon.agentdocs.access.application.AccessFixtures.connection
 import xyz.robinjoon.agentdocs.access.application.AccessFixtures.now
 import xyz.robinjoon.agentdocs.access.application.AccessFixtures.ownerId
 import xyz.robinjoon.agentdocs.access.application.AccessFixtures.space
+import xyz.robinjoon.agentdocs.access.application.port.output.AgentAccountRepository
 import xyz.robinjoon.agentdocs.access.application.port.output.ConnectionRepository
+import xyz.robinjoon.agentdocs.access.application.port.output.SpaceMembershipRepository
 import xyz.robinjoon.agentdocs.access.application.port.output.UserRepository
+import xyz.robinjoon.agentdocs.access.application.service.AgentAccess
 import xyz.robinjoon.agentdocs.access.application.service.CallerService
 import xyz.robinjoon.agentdocs.access.domain.TokenHash
+import xyz.robinjoon.agentdocs.access.domain.account.AccountGrant
+import xyz.robinjoon.agentdocs.access.domain.account.AgentAccount
 import xyz.robinjoon.agentdocs.access.domain.connection.Connection
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionId
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionScope
-import xyz.robinjoon.agentdocs.access.domain.connection.Grant
 import xyz.robinjoon.agentdocs.access.domain.user.Allowlist
 import xyz.robinjoon.agentdocs.access.domain.user.GitHubAccount
 import xyz.robinjoon.agentdocs.access.domain.user.User
@@ -29,8 +33,21 @@ import java.util.UUID
 
 class CallerServiceTest {
     private val connections = mockk<ConnectionRepository>()
+    private val accounts = mockk<AgentAccountRepository>()
+    private val memberships = mockk<SpaceMembershipRepository>()
     private val users = mockk<UserRepository>()
-    private val service = CallerService(connections, users, clock, Allowlist("robinjoon", emptySet()))
+
+    private fun access(allowlist: Allowlist) = AgentAccess(accounts, users, memberships, allowlist)
+
+    private fun account(grant: AccountGrant) =
+        AgentAccount(UUID.randomUUID(), UserId(ownerId), "Claude", setOf(AccessFixtures.CLAUDE_CODE), grant)
+
+    init {
+        every { accounts.find(UserId(ownerId), any()) } returns account(AccountGrant(mapOf(space to ConnectionScope.EDIT), false))
+        every { memberships.findActiveByMember(UserId(ownerId)) } returns emptyList()
+    }
+
+    private val service = CallerService(connections, access(Allowlist("robinjoon", emptySet())), clock)
     private val user = User.restore(UserId(ownerId), GitHubAccount(42, "robinjoon"), UserProfile(null, null), now)
 
     @Test
@@ -44,32 +61,43 @@ class CallerServiceTest {
                         .ClientRef(id, "adocs", "docs.example.com"),
             )
         val cli =
-            Connection.restore(existing.id, owner, existing.grant, existing.state)
+            Connection.restore(existing.id, owner, existing.state)
         every { connections.findByAccessHash(TokenHash.of("adt_a_cli")) } returns cli
         every { users.findById(UserId(ownerId)) } returns user
         every { connections.recordUse(any(), any()) } returns Unit
-        val configured = CallerService(connections, users, clock, Allowlist("robinjoon", emptySet()), id)
+        val configured = CallerService(connections, access(Allowlist("robinjoon", emptySet())), clock, id)
         val foreign =
-            CallerService(connections, users, clock, Allowlist("robinjoon", emptySet()), "https://other.example/oauth/clients/adocs")
+            CallerService(connections, access(Allowlist("robinjoon", emptySet())), clock, "https://other.example/oauth/clients/adocs")
         assertThat(configured.callerFor("adt_a_cli")?.agent?.cli).isTrue()
         assertThat(foreign.callerFor("adt_a_cli")?.agent?.cli).isFalse()
     }
 
     @Test
-    fun `old connections cannot authenticate access script or upload after owner removal or demotion`() {
+    fun `access script and upload respect current membership after demotion or removal`() {
         val active = connection("adt_a_token", "adt_r_token")
         every { connections.findByAccessHash(TokenHash.of("adt_a_token")) } returns active
         every { connections.findByAccessHash(TokenHash.of("adt_s_token")) } returns active
         every { connections.findById(active.id) } returns active
         every { users.findById(UserId(ownerId)) } returns user
-        val removed = CallerService(connections, users, clock, Allowlist("new-owner", emptySet()))
-        val demoted = CallerService(connections, users, clock, Allowlist("new-owner", setOf("robinjoon")))
+        val removed = CallerService(connections, access(Allowlist("new-owner", emptySet())), clock)
+        val demoted = CallerService(connections, access(Allowlist("new-owner", setOf("robinjoon"))), clock)
 
-        for (changed in listOf(removed, demoted)) {
-            assertThat(changed.callerFor("adt_a_token")).isNull()
-            assertThat(changed.callerFor("adt_s_token")).isNull()
-            assertThat(changed.callerForUpload(UploadToken.of(active.id.value, "secret"))).isNull()
-        }
+        every { connections.recordUse(any(), any()) } returns Unit
+        assertThat(demoted.callerFor("adt_a_token")?.spaces).isEmpty()
+        val joined =
+            AccessFixtures.membership(
+                space,
+                "robinjoon",
+                xyz.robinjoon.agentdocs.access.domain.membership.SpaceRole.COMMENTER,
+                ownerId,
+            )
+        every { memberships.findActiveByMember(UserId(ownerId)) } returns listOf(joined)
+        assertThat(demoted.callerFor("adt_s_token")?.spaces).isEqualTo(mapOf(space to CallerScope.COMMENT))
+        assertThat(demoted.callerForUpload(UploadToken.of(active.id.value, "secret"))?.scope).isEqualTo(CallerScope.COMMENT)
+        every { memberships.findActiveByMember(UserId(ownerId)) } returns emptyList()
+        assertThat(removed.callerFor("adt_a_token")).isNull()
+        assertThat(removed.callerFor("adt_s_token")).isNull()
+        assertThat(removed.callerForUpload(UploadToken.of(active.id.value, "secret"))).isNull()
     }
 
     @Test
@@ -115,10 +143,9 @@ class CallerServiceTest {
     @Test
     fun `both token types pick up a reduced grant and revocation on the next request`() {
         val token = "adt_a_agent"
-        val active = connection(token, null).regrant(Grant.of(setOf(space, AccessFixtures.otherSpace), ConnectionScope.EDIT, true))
+        val active = connection(token, null)
         val upload = UploadToken.of(active.id.value, "secret")
-        val narrowed = active.regrant(Grant.of(setOf(space), ConnectionScope.COMMENT))
-        val revoked = requireNotNull(narrowed.revoke(now))
+        val revoked = requireNotNull(active.revoke(now))
         every { users.findById(UserId(ownerId)) } returns user
         every { connections.recordUse(any(), any()) } returns Unit
 
@@ -130,11 +157,14 @@ class CallerServiceTest {
             return caller
         }
 
+        val initialGrant = AccountGrant(mapOf(space to ConnectionScope.EDIT, AccessFixtures.otherSpace to ConnectionScope.EDIT), true)
+        every { accounts.find(UserId(ownerId), any()) } returns account(initialGrant)
         val initial = requireNotNull(currentCaller(active))
         assertThat(initial.agent?.manageGlobalLibrary).isTrue()
         assertThat(initial.spaces).containsOnlyKeys(space, AccessFixtures.otherSpace)
         assertThat(initial.scope).isEqualTo(CallerScope.EDIT)
-        val reduced = requireNotNull(currentCaller(narrowed))
+        every { accounts.find(UserId(ownerId), any()) } returns account(AccountGrant(mapOf(space to ConnectionScope.COMMENT), false))
+        val reduced = requireNotNull(currentCaller(active))
         assertThat(reduced.agent?.manageGlobalLibrary).isFalse()
         assertThat(reduced.spaces).containsExactlyEntriesOf(mapOf(space to CallerScope.COMMENT))
         assertThat(reduced.scope).isEqualTo(CallerScope.COMMENT)
@@ -151,6 +181,42 @@ class CallerServiceTest {
         assertThat(service.callerForUpload(UploadToken.of(revoked.id.value, "secret"))).isNull()
         assertThat(service.callerForUpload(UploadToken.of(unknown, "secret"))).isNull()
         assertThat(service.callerForUpload("adt_a_token")).isNull()
+    }
+
+    @Test
+    fun `Claude and Codex have two sessions each and narrowing only changes Claude on both sessions`() {
+        val claude = AccessFixtures.CLAUDE_CODE
+        val codex = "https://chatgpt.com/codex"
+        val clients = listOf(claude, claude, codex, codex)
+        val sessions =
+            clients.mapIndexed { index, key ->
+                val c = connection("adt_a_$index", null)
+                val owner = c.owner.copy(client = c.owner.client.copy(clientId = key))
+                val session = Connection.restore(c.id, owner, c.state)
+                every { connections.findByAccessHash(session.credentials.accessHash) } returns session
+                session
+            }
+        every { users.findById(UserId(ownerId)) } returns user
+        every { connections.recordUse(any(), any()) } returns Unit
+        val mixed = mapOf(space to ConnectionScope.EDIT, AccessFixtures.otherSpace to ConnectionScope.READ)
+        every { accounts.find(UserId(ownerId), claude) } returns
+            AgentAccount(UUID.randomUUID(), UserId(ownerId), "Claude", setOf(claude), AccountGrant(mixed, true))
+        every { accounts.find(UserId(ownerId), codex) } returns account(AccountGrant(mapOf(space to ConnectionScope.COMMENT), false))
+
+        fun callers() = sessions.indices.map { requireNotNull(service.callerFor("adt_a_$it")) }
+        val before = callers()
+        assertThat(before.map { it.agent?.connectionId }).isEqualTo(sessions.map { it.id.value })
+        assertThat(before.take(2).map { it.spaces }).containsOnly(
+            mapOf(
+                space to CallerScope.EDIT,
+                AccessFixtures.otherSpace to CallerScope.READ,
+            ),
+        )
+        assertThat(before.drop(2).map { it.spaces }).containsOnly(mapOf(space to CallerScope.COMMENT))
+        every { accounts.find(UserId(ownerId), claude) } returns account(AccountGrant(mapOf(space to ConnectionScope.READ), false))
+        val after = callers()
+        assertThat(after.take(2).map { it.spaces }).containsOnly(mapOf(space to CallerScope.READ))
+        assertThat(after.drop(2)).isEqualTo(before.drop(2))
     }
 
     @Test

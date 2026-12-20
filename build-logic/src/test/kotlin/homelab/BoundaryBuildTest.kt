@@ -41,6 +41,8 @@ class BoundaryBuildTest {
             dependencyResolutionManagement { repositories { maven { url = uri('maven') } } }
             homelab {
                 platform('server-versions', Role.VERSIONS)
+                platform('ai-client', Role.LIBRARY)
+                platform('admin-login', Role.LIBRARY)
                 platform('quality-rules', Role.RULES)
                 platform('architecture-tests', Role.TEST_SUPPORT)
                 platform('thymeleaf-kit', Role.UI)
@@ -53,6 +55,9 @@ class BoundaryBuildTest {
             write("$module/build.gradle.kts", """plugins { id("homelab.spring-app") }""")
         }
         write("apps/one/cli/build.gradle.kts", """plugins { id("homelab.quality"); application }""")
+        for (name in listOf("ai-client", "admin-login")) {
+            write("platform/$name/build.gradle.kts", """plugins { id("homelab.quality"); `java-library` }""")
+        }
         write("platform/quality-rules/build.gradle.kts", """plugins { id("homelab.kotlin") }""")
         for (name in listOf("architecture-tests", "thymeleaf-kit")) {
             write("platform/$name/build.gradle.kts", """plugins { id("homelab.test-support") }""")
@@ -86,8 +91,32 @@ class BoundaryBuildTest {
         assertTrue("uiCheck" in ui.output)
     }
 
+    @Test
+    fun `the AI library uses the version platform and only reaches opted in servers`() {
+        val registration = root.resolve("delivery/apps.json")
+        registration.writeText(registration.readText().replace("thymeleaf-kit", "thymeleaf-kit\",\"ai-client"))
+        append("platform/ai-client", """dependencies { implementation(platform(project(":platform:server-versions"))) }""")
+        addGraphProbe("apps/one")
+        addGraphProbe("apps/two")
+        addGraphProbe("platform/ai-client")
+        val library = runner(":platform:ai-client:inspectGraph").build()
+        assertTrue("MAIN :platform:server-versions" in library.output.lines(), library.output)
+        val enabled = runner(":apps:one:inspectGraph").build()
+        assertTrue("MAIN :platform:ai-client" in enabled.output.lines(), enabled.output)
+        val disabled = runner(":apps:two:inspectGraph").build()
+        assertFalse("MAIN :platform:ai-client" in disabled.output.lines(), disabled.output)
+    }
+
     @ParameterizedTest
     @CsvSource(
+        "platform/ai-client, implementation, apps/one",
+        "platform/ai-client, testImplementation, samples/architecture",
+        "platform/ai-client, runtimeOnly, apps/one/cli",
+        "platform/ai-client, api, platform/admin-login",
+        "platform/ai-client, testImplementation, platform/architecture-tests",
+        "platform/ai-client, implementation, platform/quality-rules",
+        "apps/two, implementation, platform/ai-client",
+        "apps/one/cli, implementation, platform/ai-client",
         "apps/one, implementation, apps/two",
         "apps/one, testImplementation, apps/two",
         "apps/one, detektPlugins, apps/two",
@@ -289,7 +318,6 @@ class BoundaryBuildTest {
     private fun contractFixture(): File {
         val manifest = root.resolve("delivery/apps.json")
         manifest.writeText(manifest.readText().replace("\"kotlin-cli\"", "\"kotlin-cli\",\"admin-login\""))
-        root.resolve("settings.gradle").appendText("homelab.platform('admin-login', Role.LIBRARY)\n")
         write("gradle.properties", "kotlin.stdlib.default.dependency=false")
         write(
             "platform/admin-login/build.gradle.kts",

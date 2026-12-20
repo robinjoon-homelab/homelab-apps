@@ -54,7 +54,7 @@ describe('TemplateEditor', () => {
     const store = seededStore();
     const space = store.spaces[0];
     if (!space) throw new Error('테스트 스페이스가 필요합니다.');
-    const fake = fakeServicesOf(store, 'UTC');
+    const fake = fakeServicesOf(store);
     const services = {
       ...fake,
       templates: {
@@ -84,7 +84,7 @@ describe('TemplateEditor', () => {
     const store = seededStore();
     const space = store.spaces[0];
     if (space === undefined) throw new Error('테스트 스페이스가 필요합니다.');
-    const fake = fakeServicesOf(store, 'Asia/Seoul');
+    const fake = fakeServicesOf(store);
     const latest = { ...source, version: 2, blocks: [paragraph('para', '다른 곳에서 저장한 원문')] };
     const services = {
       ...fake,

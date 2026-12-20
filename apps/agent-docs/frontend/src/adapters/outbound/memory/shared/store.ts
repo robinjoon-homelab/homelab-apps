@@ -2,7 +2,7 @@ import { canEdit, type Permission } from '../../../../domain/space/permission';
 import type { Membership } from '../../../../domain/membership/membership';
 import type { Activity } from '../../../../domain/activity/activity';
 import type { Asset } from '../../../../domain/asset/asset';
-import type { Connection, OAuthRequest } from '../../../../domain/connection/connection';
+import type { AgentAccount, Connection, OAuthRequest } from '../../../../domain/connection/connection';
 import type {
   AgentDocument,
   DocumentMeta,
@@ -64,6 +64,7 @@ export class MemoryStore {
   reactionAuthors = new Map<string, string>();
   inbox: InboxItem[] = [];
   activity: Activity[] = [];
+  accounts: AgentAccount[] = [];
   connections: Connection[] = [];
   oauthRequests = new Map<string, OAuthRequest>();
   assets = new Map<string, { readonly asset: Asset; readonly url: string }>();

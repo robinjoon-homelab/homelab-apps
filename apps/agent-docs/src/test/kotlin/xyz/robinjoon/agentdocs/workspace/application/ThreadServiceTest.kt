@@ -172,6 +172,11 @@ class ThreadServiceTest {
         assertThatThrownBy { service.change(context(memberAccess(mapOf(otherSpaceId to Permission.EDIT))), threadId, resolve) }
             .isInstanceOf(ThreadNotFoundException::class.java)
 
+        val foreign = Actor.agent(member.userId, member.login, requireNotNull(agentAccess.actor.agent))
+        every { threads.findByIdForUpdate(threadId) } returns thread(foreign)
+        assertThatThrownBy { service.change(context(agentAccess(Permission.COMMENT, setOf(spaceId))), threadId, resolve) }
+            .isInstanceOf(ThreadActionException::class.java)
+            .hasMessage("a commenter can resolve only a thread they opened")
         every { threads.findByIdForUpdate(threadId) } returns thread(member)
         assertThat(service.change(context(commenter), threadId, resolve).thread.status).isEqualTo(ThreadStatus.RESOLVED)
     }

@@ -23,6 +23,8 @@ class ClientDirectory(
     private val clock: Clock,
     private val issuer: String? = null,
 ) {
+    fun find(clientId: String): OAuthClient? = clients.find(clientId)
+
     fun resolve(clientId: String): OAuthClient {
         if (!clientId.startsWith("https://")) {
             return clients.find(clientId)?.takeIf { it.kind == ClientKind.REGISTERED }

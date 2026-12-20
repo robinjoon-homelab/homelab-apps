@@ -1,7 +1,7 @@
 package xyz.robinjoon.agentdocs.access.application.service
 
+import xyz.robinjoon.agentdocs.access.domain.account.AccountGrant
 import xyz.robinjoon.agentdocs.access.domain.connection.Connection
-import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionScope
 import xyz.robinjoon.agentdocs.access.domain.membership.SpaceMembership
 import xyz.robinjoon.agentdocs.access.domain.membership.SpaceRole
 import xyz.robinjoon.agentdocs.access.domain.user.User
@@ -27,14 +27,11 @@ internal object Callers {
     fun agent(
         connection: Connection,
         login: String,
+        grant: AccountGrant,
         cliClientId: String? = null,
     ): Caller {
-        val scope =
-            when (connection.grant.scope) {
-                ConnectionScope.READ -> CallerScope.READ
-                ConnectionScope.COMMENT -> CallerScope.COMMENT
-                ConnectionScope.EDIT -> CallerScope.EDIT
-            }
+        val spaces = grant.spaces.mapValues { CallerScope.valueOf(it.value.name) }
+        val scope = spaces.values.maxOrNull() ?: CallerScope.READ
         // A client's own name is self-declared and anyone can claim it, so records show it with the client_id host when
         // there is one: "Claude Code (claude.ai)".
         val client = connection.owner.client
@@ -44,9 +41,9 @@ internal object Callers {
                 connection.id.value,
                 label.take(MAX_LABEL_LENGTH),
                 cliClientId != null && client.clientId == cliClientId,
-                connection.grant.manageGlobalLibrary,
+                grant.manageGlobalLibrary,
             )
-        return Caller(connection.owner.userId.value, login, false, agent, connection.grant.spaces.associateWith { scope }, scope)
+        return Caller(connection.owner.userId.value, login, false, agent, spaces, scope)
     }
 
     private fun scopeOf(role: SpaceRole): CallerScope =

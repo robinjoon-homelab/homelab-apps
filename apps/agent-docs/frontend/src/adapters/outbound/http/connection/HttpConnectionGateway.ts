@@ -1,10 +1,11 @@
 import type {
   ConnectionGateway,
-  ConnectionPatch,
   OAuthRequestGateway,
 } from '../../../../application/connection/ports/ConnectionGateway';
 import type {
   Approval,
+  AgentAccount,
+  Permissions,
   Connection,
   ConnectionScope,
   IssuedToken,
@@ -24,9 +25,6 @@ export function toConnection(value: unknown): Connection {
     name: strOr(source, 'name', ''),
     clientId: optStr(source, 'clientId'),
     clientHost: optStr(source, 'clientHost'),
-    spaceIds: strings(source, 'spaceIds'),
-    manageGlobalLibrary: source.manageGlobalLibrary === true,
-    scope: oneOf(source, 'scope', CONNECTION_SCOPES),
     createdAt: str(source, 'createdAt'),
     lastUsedAt: optStr(source, 'lastUsedAt'),
     expiresAt: str(source, 'expiresAt'),
@@ -71,10 +69,24 @@ export class HttpConnectionGateway implements ConnectionGateway {
     return { connection: toConnection(source.connection), token: str(source, 'token') };
   }
 
-  async update(connectionId: string, patch: ConnectionPatch): Promise<Connection> {
-    return toConnection(await this.http.patch(`/api/connections/${segment(connectionId)}`, patch));
+  async accounts(): Promise<AgentAccount[]> {
+    return list(await this.http.get('/api/connections/accounts'), (value) => {
+      const account = obj(value, 'account');
+      const spaces = obj(account.spaces, 'spaces');
+      return {
+        id: str(account, 'id'),
+        name: str(account, 'name'),
+        clients: strings(account, 'clients'),
+        manageGlobalLibrary: account.manageGlobalLibrary === true,
+        spaces: Object.fromEntries(
+          Object.keys(spaces).map((id) => [id, oneOf(spaces, id, CONNECTION_SCOPES)]),
+        ),
+      };
+    });
   }
-
+  async update(id: string, grant: Permissions): Promise<void> {
+    await this.http.patch(`/api/connections/accounts/${segment(id)}`, grant);
+  }
   async revoke(connectionId: string): Promise<void> {
     await this.http.delete(`/api/connections/${segment(connectionId)}`);
   }

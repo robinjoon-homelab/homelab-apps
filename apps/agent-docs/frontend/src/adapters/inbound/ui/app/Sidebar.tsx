@@ -514,10 +514,6 @@ export function Sidebar({
           인박스
           <UnreadCount />
         </NavLink>
-        <NavLink className={navClass} to="/m">
-          <Icon name="doc" />
-          빠른 메모
-        </NavLink>
         {currentSlug === null ? null : (
           <SpaceNavigation
             editable={editable}
@@ -533,12 +529,10 @@ export function Sidebar({
             스페이스 설정
           </NavLink>
         )}
-        {me.owner ? (
-          <NavLink className={navClass} to="/settings/agents">
-            <Icon name="agent" />
-            에이전트 연결
-          </NavLink>
-        ) : null}
+        <NavLink className={navClass} to="/settings/agents">
+          <Icon name="agent" />
+          에이전트 연결
+        </NavLink>
         {me.owner ? (
           <NavLink className={navClass} to="/settings/data">
             <Icon name="folder" />

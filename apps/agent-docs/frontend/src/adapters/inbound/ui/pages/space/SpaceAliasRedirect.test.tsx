@@ -51,7 +51,7 @@ function setup(initialUrl: string, owner: boolean, permission: Permission = owne
     },
   ];
   store.slugAliases.set('old-space', 'canonical-space');
-  const services = fakeServicesOf(store, 'UTC');
+  const services = fakeServicesOf(store);
 
   render(
     <ServicesProvider services={services}>

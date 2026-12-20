@@ -14,11 +14,9 @@ import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationDecision
 import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationRequest
 import xyz.robinjoon.agentdocs.access.domain.authorization.AuthorizationRequestId
 import xyz.robinjoon.agentdocs.access.domain.authorization.PkceChallenge
-import xyz.robinjoon.agentdocs.access.domain.connection.Grant
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
 import java.time.Duration
 import java.time.ZoneOffset
-import java.util.UUID
 
 // The approval is kept after the exchange too, so a used code still names the code hash and cannot be reused.
 class ExposedAuthorizationRequestRepository : AuthorizationRequestRepository {
@@ -67,9 +65,6 @@ class ExposedAuthorizationRequestRepository : AuthorizationRequestRepository {
         statement[AuthorizationRequestsTable.expiresAt] = request.expiresAt.atOffset(ZoneOffset.UTC)
         if (approval != null) {
             statement[AuthorizationRequestsTable.approverId] = approval.userId.value
-            statement[AuthorizationRequestsTable.grantedScope] = approval.grant.scope
-            statement[AuthorizationRequestsTable.manageGlobalLibrary] = approval.grant.manageGlobalLibrary
-            statement[AuthorizationRequestsTable.grantedSpaces] = approval.grant.spaces.joinToString(" ")
             statement[AuthorizationRequestsTable.lifetimeSeconds] = approval.lifetime.seconds
             statement[AuthorizationRequestsTable.codeHash] = approval.codeHash.value
         }
@@ -108,22 +103,12 @@ class ExposedAuthorizationRequestRepository : AuthorizationRequestRepository {
         )
     }
 
-    private fun approvalOf(row: ResultRow): Approval {
-        val spaces =
-            requireNotNull(
-                row[AuthorizationRequestsTable.grantedSpaces],
-            ).split(' ').filter(String::isNotEmpty).map(UUID::fromString)
-        return Approval(
+    private fun approvalOf(row: ResultRow): Approval =
+        Approval(
             UserId(requireNotNull(row[AuthorizationRequestsTable.approverId])),
-            Grant.of(
-                spaces.toSet(),
-                requireNotNull(row[AuthorizationRequestsTable.grantedScope]),
-                row[AuthorizationRequestsTable.manageGlobalLibrary],
-            ),
             Duration.ofSeconds(requireNotNull(row[AuthorizationRequestsTable.lifetimeSeconds])),
             TokenHash(requireNotNull(row[AuthorizationRequestsTable.codeHash])),
         )
-    }
 
     private companion object {
         const val PENDING = "PENDING"
