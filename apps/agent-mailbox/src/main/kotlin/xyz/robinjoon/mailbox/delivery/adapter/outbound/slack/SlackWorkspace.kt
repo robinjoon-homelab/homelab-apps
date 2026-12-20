@@ -2,12 +2,14 @@ package xyz.robinjoon.mailbox.delivery.adapter.outbound.slack
 
 import tools.jackson.databind.JsonNode
 import xyz.robinjoon.mailbox.delivery.application.port.output.SlackCursorStore
+import xyz.robinjoon.mailbox.delivery.application.port.output.SlackRoom
 import xyz.robinjoon.mailbox.delivery.domain.letter.MAC
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 
 internal class SlackWorkspace(
     val team: String,
-    val channels: Map<String, String>,
+    aliases: Map<String, String>,
     val clients: Map<String, SlackApi>,
     val cursors: SlackCursorStore?,
     orca: String?,
@@ -24,24 +26,76 @@ internal class SlackWorkspace(
         require(users.values.distinct().size == users.size)
     }
 
-    @Volatile private var relayAvailable = relayChannels.isEmpty()
+    private val names = aliases.entries.associate { it.value to it.key }
 
-    fun userId(agent: String): String? = if (agent == MAC && !relayAvailable) null else users[agent]
+    private class Snapshot(
+        val rooms: Map<String, SlackRoom>,
+        val started: Long,
+        val checked: Map<String, String>,
+    )
 
-    fun refreshRelay() {
-        val orca = users[MAC] ?: return
-        if (relayChannels.isEmpty()) return
-        relayAvailable =
-            try {
-                val (agent, api) = clients.entries.first()
-                relayChannels.all { room ->
-                    val channel = channels[room] ?: return@all false
-                    api.members(channel).containsAll(listOf(orca, users.getValue(agent)))
+    private val initial = nowTs()
+
+    @Volatile private var snapshot = Snapshot(emptyMap(), System.nanoTime(), emptyMap())
+
+    fun rooms(): Map<String, SlackRoom> {
+        val current = snapshot
+        if (System.nanoTime() - current.started > TimeUnit.SECONDS.toNanos(180)) return emptyMap()
+        return current.rooms
+    }
+
+    fun channelId(logical: String) = rooms().entries.singleOrNull { it.value.id == logical }?.key
+
+    @Synchronized
+    fun refresh() {
+        val checked = snapshot.checked.toMutableMap()
+        val started = System.nanoTime()
+        val since = nowTs()
+        val listings =
+            clients.mapValues { (agent, api) ->
+                try {
+                    val listing = api.rooms()
+                    checked[agent] = since
+                    listing
+                } catch (failure: SlackFailure) {
+                    reportSlackFailure("채널 조회", failure)
+                    emptyMap()
                 }
+            }
+        val discovered =
+            listings.values.flatMap { it.keys }.distinct().associateWith { channel ->
+                val agents = listings.filterValues { channel in it }.keys
+                val name = listings.getValue(agents.first()).getValue(channel)
+                val members = if (orcaPresent(channel, agents)) agents + MAC else agents.toSet()
+                SlackRoom(names[channel] ?: channel, name, members)
+            }
+        initialize(discovered)
+        snapshot = Snapshot(discovered, started, checked)
+    }
+
+    private fun orcaPresent(
+        channel: String,
+        agents: Set<String>,
+    ): Boolean {
+        if ((names[channel] ?: channel) !in relayChannels) return false
+        val orca = users[MAC] ?: return false
+        return agents.any { agent ->
+            try {
+                val members = clients.getValue(agent).members(channel)
+                users.getValue(agent) in members && orca in members
             } catch (failure: SlackFailure) {
-                if (failure.waitSeconds != null) return
+                reportSlackFailure("참여자 조회", failure)
                 false
             }
+        }
+    }
+
+    private fun initialize(discovered: Map<String, SlackRoom>) {
+        val previous = rooms()
+        for ((channel, room) in discovered) {
+            val added = room.members - previous[channel]?.members.orEmpty() - MAC
+            for (agent in added) cursors?.track(scope(agent, channel), "", snapshot.checked[agent] ?: initial)
+        }
     }
 
     fun scope(
@@ -54,12 +108,7 @@ internal class SlackWorkspace(
         thread: String,
         since: String,
     ) {
-        clients.keys.forEach { cursors?.track(scope(it, channel), thread, since) }
-    }
-
-    fun initialize() {
-        val now = nowTs()
-        channels.values.forEach { track(it, "", now) }
+        (rooms()[channel]?.members.orEmpty() - MAC).forEach { cursors?.track(scope(it, channel), thread, since) }
     }
 
     fun nowTs(): String {
@@ -82,8 +131,19 @@ internal class SlackRecovery(
         if (frame.path("type").asString("") != "events_api" || event.path("type").asString("") != "app_mention") return true
         if (payload.path("team_id").asString("") != workspace.team) return true
         val channel = event.path("channel").asString("")
-        if (channel !in workspace.channels.values) return true
+        if (!channel.matches(Regex("[CG][A-Z0-9]{1,63}"))) return true
+        if (channel !in channels()) return receiveNewChannel(channel, event)
         if (!participates(channel)) return true
+        return deliver(channel, event)
+    }
+
+    private fun receiveNewChannel(
+        channel: String,
+        event: JsonNode,
+    ): Boolean {
+        if (!participates(channel)) return true
+        workspace.refresh()
+        if (channel !in channels()) return false
         return deliver(channel, event)
     }
 
@@ -94,10 +154,9 @@ internal class SlackRecovery(
         event: JsonNode,
     ): Boolean {
         if (event.path("channel").asString(channel) != channel) return true
-        val logical =
-            workspace.channels.entries
-                .single { it.value == channel }
-                .key
+        val room = workspace.rooms()[channel] ?: return false
+        if (agent !in room.members) return false
+        val logical = room.id
         val accepted = receive(agent, logical, event) ?: return true
         if (!accepted) return false
         val ts = event.path("ts").asString()
@@ -105,9 +164,11 @@ internal class SlackRecovery(
         return true
     }
 
+    fun channels(): Set<String> = workspace.rooms().filterValues { agent in it.members }.keys
+
     fun recover(until: String = workspace.nowTs()) {
         val failures = mutableListOf<SlackFailure>()
-        workspace.channels.values.forEach { channel ->
+        channels().forEach { channel ->
             try {
                 failures.addAll(recoverChannel(channel, until))
             } catch (failure: SlackFailure) {

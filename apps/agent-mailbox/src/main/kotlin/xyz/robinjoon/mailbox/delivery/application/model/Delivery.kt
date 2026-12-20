@@ -119,6 +119,7 @@ data class Session(
     val ref: String,
     val title: String,
     val channels: List<String>,
+    val bindings: Map<String, String> = emptyMap(),
 )
 
 sealed interface RelayWrite

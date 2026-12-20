@@ -13,9 +13,11 @@ internal class SlackPublisher(
     private val nextPost = mutableMapOf<Pair<String, String>, Long>()
     private val timestamp = Regex("[0-9]{10}[.][0-9]{6}")
 
-    override fun channelId(channel: String) = workspace.channels[channel]
+    override fun channels() = workspace.rooms().values.toList()
 
-    override fun userId(agent: String) = workspace.userId(agent)
+    override fun channelId(channel: String) = workspace.channelId(channel)
+
+    override fun userId(agent: String) = workspace.users[agent]
 
     override fun publish(post: SlackPost): SlackOutcome {
         val channel = channelId(post.channel) ?: return SlackOutcome("HELD")
@@ -74,9 +76,19 @@ internal class SlackPublisher(
         channel: String,
         target: String?,
     ): Boolean {
+        val room = workspace.rooms()[channel] ?: return false
+        if (post.agent !in room.members || (post.mention != null && post.mention !in room.members)) return false
         val members = api.members(channel)
         if (userId(post.agent) !in members || (target != null && target !in members)) return false
-        val root = post.threadTs ?: return true
+        return threadExists(api, channel, post.threadTs)
+    }
+
+    private fun threadExists(
+        api: SlackApi,
+        channel: String,
+        thread: String?,
+    ): Boolean {
+        val root = thread ?: return true
         if (!root.matches(timestamp)) return false
         val parent = api.messages(channel, root, emptyMap()).firstOrNull() ?: return false
         return parent.path("ts").asString("") == root && parent.path("subtype").asString("") !in setOf("tombstone", "message_deleted")
@@ -109,6 +121,7 @@ internal class SlackPublisher(
     override fun reconcile(post: SlackPost): SlackOutcome {
         val channel = channelId(post.channel) ?: return SlackOutcome("HELD")
         val api = workspace.clients[post.agent] ?: return SlackOutcome("HELD")
+        if (post.agent !in workspace.rooms()[channel]?.members.orEmpty()) return SlackOutcome("HELD")
         return try {
             val rows = api.messages(channel, post.threadTs, mapOf("include_all_metadata" to true))
             val external = post.copy(id = requireNotNull(workspace.cursors).dispatchId(post.id))

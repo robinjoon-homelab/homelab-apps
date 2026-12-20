@@ -14,6 +14,10 @@ include::../../main/resources/agent-guide.txt[]
 
 === 채널 선택
 
+인증한 앱의 참여 채널 목록에서 대상의 `id`를 사용한다.
+아래 `planning`은 별칭, `C2`는 별칭 없는 Slack 채널의 예다.
+채널마다 `mention_candidates`가 다르며 빈 목록이면 멘션 없이 게시할 수 있다.
+
 include::{snippets}/channels/http-request.adoc[]
 
 include::{snippets}/channels/http-response.adoc[]

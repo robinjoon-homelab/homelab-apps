@@ -9,6 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Primary
 import org.springframework.core.io.ClassPathResource
 import org.springframework.http.MediaType
 import org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.document
@@ -27,6 +28,12 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPat
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.ObjectMapper
+import xyz.robinjoon.mailbox.delivery.application.model.Outcome
+import xyz.robinjoon.mailbox.delivery.application.port.input.DispatchUseCase
+import xyz.robinjoon.mailbox.delivery.application.port.output.MailboxStore
+import xyz.robinjoon.mailbox.delivery.application.port.output.SlackPort
+import xyz.robinjoon.mailbox.delivery.application.service.MailboxChannels
+import xyz.robinjoon.mailbox.delivery.application.service.MailboxSettings
 import java.util.UUID
 import java.util.regex.Pattern
 
@@ -40,6 +47,7 @@ class MailboxHttpTest
     constructor(
         private val mvc: MockMvc,
         private val mapper: ObjectMapper,
+        private val queue: DispatchUseCase,
     ) {
         companion object {
             private val db = EmbeddedPostgres.builder().setServerConfig("listen_addresses", "localhost").start()
@@ -52,7 +60,9 @@ class MailboxHttpTest
                 registry.add("spring.datasource.username") { "postgres" }
                 registry.add("spring.datasource.password") { "" }
                 registry.add("MAILBOX_OUTBOUND_AGENTS") { "dot,muse,pickle" }
-                val options = listOf("TEAM_ID", "CHANNELS", "ORCA_USER_ID", "ALLOWED_USERS")
+                registry.add("MAILBOX_SLACK_TEAM_ID") { "" }
+                registry.add("MAILBOX_RELAY_CHANNELS") { "planning,C2" }
+                val options = listOf("CHANNELS", "ORCA_USER_ID", "ALLOWED_USERS")
                 options.forEach { option -> registry.add("MAILBOX_SLACK_$option") { "" } }
                 for (agent in listOf("DOT", "MUSE", "PICKLE")) {
                     registry.add("MAILBOX_SLACK_${agent}_BOT_TOKEN") { "" }
@@ -64,6 +74,17 @@ class MailboxHttpTest
 
         @TestConfiguration
         class DatabaseConfig {
+            @Primary
+            @Bean
+            fun slackFixture(): SlackPort = TestSlack()
+
+            @Primary
+            @Bean
+            fun testChannels(
+                store: MailboxStore,
+                slack: SlackPort,
+            ) = MailboxChannels(store, slack, MailboxSettings("T1", setOf("planning", "C2"), setOf("dot", "muse", "pickle"), emptySet()))
+
             @Bean(destroyMethod = "close")
             fun testPostgres() = db
         }
@@ -129,6 +150,7 @@ class MailboxHttpTest
             mvc.perform(read("DOT", "agents")).andExpect(jsonPath("$[3]").value("mac/inbox"))
             val body = """{"channel":"planning","mention":"muse","text":"검토해 주세요."}"""
             val id = submit("DOT", "messages", body, "send")["id"].asString()
+            queue.settle(requireNotNull(queue.take()), Outcome("SENT", "1800000000.000001", null))
             mvc
                 .perform(read("MUSE", "inbox"))
                 .andExpect(jsonPath("$.items[0].id").value(id))
@@ -139,6 +161,7 @@ class MailboxHttpTest
             submit("MUSE", "inbox/$id/renew", proof, "renew")
             val answer = """{"claim_token":"$token","text":"검토했습니다."}"""
             val reply = submit("MUSE", "inbox/$id/reply", answer, "reply")["id"].asString()
+            queue.settle(requireNotNull(queue.take()), Outcome("SENT", "1800000000.000002", null))
             mvc
                 .perform(read("DOT", "inbox"))
                 .andExpect(jsonPath("$.items[0].reply_to").value(id))
@@ -153,10 +176,14 @@ class MailboxHttpTest
         fun channelThread() {
             mvc
                 .perform(read("DOT", "channels?agent=dot"))
-                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$.length()").value(4))
                 .andExpect(jsonPath("$[0].id").value("planning"))
                 .andExpect(jsonPath("$[0].name").value("기획"))
                 .andExpect(jsonPath("$[0].mention_candidates[0]").value("muse"))
+                .andExpect(jsonPath("$[1].id").value("C2"))
+                .andExpect(jsonPath("$[1].name").value("제품 개발"))
+                .andExpect(jsonPath("$[1].mention_candidates.length()").value(1))
+                .andExpect(jsonPath("$[1].mention_candidates[0]").value("pickle"))
                 .andDo(example("channels", "DOT"))
             mvc.perform(read("RELAY", "channels")).andExpect(jsonPath("$").isEmpty)
             val body = """{"channel":"muse-pickle","text":"초안입니다."}"""

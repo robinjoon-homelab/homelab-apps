@@ -85,7 +85,7 @@ internal class SlackApi(
                 .newBuilder()
                 .timeout(Duration.ofSeconds(12))
                 .header("Authorization", "Bearer $token")
-        if (method.startsWith("conversations.")) {
+        if (method.startsWith("conversations.") || method == "users.conversations") {
             val params =
                 fields.entries.joinToString("&") { (key, value) ->
                     "$key=" + URLEncoder.encode(value.toString(), Charsets.UTF_8)
@@ -129,6 +129,26 @@ internal class SlackApi(
         if (cursor.isEmpty() && page.path("has_more").asBoolean(false)) throw SlackFailure("incomplete")
         if (cursor in seen) throw SlackFailure("incomplete")
         return cursor
+    }
+
+    fun rooms(): Map<String, String> {
+        val query = mapOf("types" to "public_channel,private_channel", "exclude_archived" to true, "limit" to 200)
+        return pages("users.conversations", query, "channels")
+            .filter(::activeChannel)
+            .associate { it.path("id").asString() to it.path("name").asString() }
+    }
+
+    private fun activeChannel(row: JsonNode): Boolean {
+        if (row.path("is_archived").asBoolean(false) || row.path("is_member").asBoolean(true).not()) return false
+        if (row.path("is_im").asBoolean(false) || row.path("is_mpim").asBoolean(false)) return false
+        val id = row.path("id").asString("")
+        if (id.startsWith("G") && !privateChannel(row)) return false
+        return id.matches(Regex("[CG][A-Z0-9]{1,63}")) && row.path("name").asString("").isNotBlank()
+    }
+
+    private fun privateChannel(row: JsonNode): Boolean {
+        val channel = row.path("is_channel").asBoolean(false) || row.path("is_group").asBoolean(false)
+        return channel && row.path("is_mpim").isBoolean && !row.path("is_mpim").asBoolean()
     }
 
     fun members(channel: String): Set<String> =

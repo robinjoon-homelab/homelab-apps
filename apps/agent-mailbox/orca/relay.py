@@ -21,6 +21,7 @@ HOME = Path.home() / "Library/Application Support/agent-mailbox"
 SERVER_URL = "https://agent-mailbox.homelab.robinjoon.xyz/v1"
 CLI = "/Applications/Orca.app/Contents/Resources/bin/orca"
 TS = r"[0-9]{10}\.[0-9]{6}"
+SLACK_CHANNEL = r"[CG][A-Z0-9]{1,63}"
 AGENTS = {"dot", "muse", "pickle"}
 
 
@@ -63,7 +64,7 @@ def proof_shape(proof):
             return "empty"
         if re.fullmatch(TS, value):
             return "ts"
-        if re.fullmatch("[TC][A-Z0-9]+", value):
+        if re.fullmatch("[TCG][A-Z0-9]+", value):
             return value[0]
         return "opaque"
     if not proof:
@@ -229,8 +230,25 @@ class Relay:
         self.db = sqlite3.connect(home / "relay.sqlite", isolation_level=None)
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.execute("CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, data TEXT NOT NULL)")
-        self.scope = digest([self.config[k] for k in ("bot", "team", "orca", "users", "channels")]
-                            + [endpoint()])
+        self.scope = self.scope_for(self.config["channels"])
+
+    def scope_for(self, channels):
+        return digest([self.config[k] for k in ("bot", "team", "orca", "users")] + [channels, endpoint()])
+
+    def channel_scope(self, channel):
+        if channel.endswith("-mac"):
+            return self.scope_for({})
+        require(channel in self.config["verified"] and channel in self.config["channels"])
+        return self.scope_for({channel: self.config["channels"][channel]})
+
+    def matches_scope(self, job):
+        channel = job["channel"]
+        if job["scope"] in (self.channel_scope(channel), self.scope):
+            return True
+        # 공유 채널 하나만 등록했을 때 저장한 1:1 기록도 그 당시의 전체 설정을 담고 있다.
+        return channel.endswith("-mac") and any(
+            job["scope"] == self.scope_for({key: value}) for key, value in self.config["channels"].items()
+        )
 
     def get(self, key):
         row = self.db.execute("SELECT data FROM records WHERE id=?", (key,)).fetchone()
@@ -251,7 +269,7 @@ class Relay:
         sid = caller()
         home = self.home_chat()
         if sid != home:
-            require(wake and re.fullmatch(rf"slack:T[A-Z0-9]+:C[A-Z0-9]+:(?:{TS}(?::{TS})?|:{TS})", wake))
+            require(wake and re.fullmatch(rf"slack:T[A-Z0-9]+:{SLACK_CHANNEL}:(?:{TS}(?::{TS})?|:{TS})", wake))
             bot = self.config["bot"]
             require(re.fullmatch(r"bot:[\w-]+", bot))
             result = cli("bot", "chats", "--bot", bot[4:])
@@ -270,11 +288,12 @@ class Relay:
             require(channel[:-4] in AGENTS)
             return None
         c = self.config
+        require(re.fullmatch(r"[a-z][a-z0-9_-]{0,63}|" + SLACK_CHANNEL, channel))
         require(channel in c["verified"] and re.fullmatch("T[A-Z0-9]+", c["team"]))
         require(set(c["users"]) == AGENTS and len(set(c["users"].values()) | {c["orca"]}) == 4)
         require(all(re.fullmatch("U[A-Z0-9]+", u) for u in [*c["users"].values(), c["orca"]]))
         cid = c["channels"][channel]
-        require(re.fullmatch("C[A-Z0-9]+", cid))
+        require(re.fullmatch(SLACK_CHANNEL, cid))
         ref = f"slack:{c['team']}:{cid}"
         check = cli("slack", "check", ref)
         require(check["target"]["ref"] == ref)
@@ -286,6 +305,7 @@ class Relay:
         rule = one(r for r in self.config["grants"] if r["sid"] == sid and channel in r["channels"])
         require(not rule.get("paused") and sid not in self.config["relay_sessions"])
         if channel.endswith("-mac"):
+            require(channel[:-4] in AGENTS)
             require(sum(channel in r["channels"] for r in self.config["grants"]) == 1)
         current = locate(sid)
         require(current["kind"] == rule["kind"])
@@ -300,7 +320,9 @@ class Relay:
         old = self.get(key)
         ref = old["ref"] if old else "orca-" + str(uuid.uuid4())
         require(len(name.encode("utf-16-le")) <= 214)
-        delegation = digest([rule, self.home_chat()]) if rule.get("unattended") is True else None
+        delegation = None
+        if rule.get("unattended") is True:
+            delegation = digest([dict(rule, channels=[channel]), self.home_chat()])
         return self.save(dict(key=key, ref=ref, channel=channel, name=name, delegation=delegation, **current))
 
     def sync(self, auto=False):
@@ -317,39 +339,58 @@ class Relay:
                 except Exception:
                     print("후보 제외")
         visible = [(ref, g["channel"], g["name"]) for ref, g in grants.items()]
-        snapshot = dict(key="grant:snapshot", fingerprint=digest([self.scope, self.config["verified"], visible]))
+        snapshot = dict(key="grant:snapshot", schema=2,
+                        fingerprint=digest([self.scope, self.config["verified"], visible]))
         if auto and self.get(snapshot["key"]) == snapshot:
             return
         sessions = []
-        excluded = False
+        bindings = {}
         for ref, g in grants.items():
-            try:
-                self.route(g["channel"])
-            except Exception:
-                excluded = True
-                print("후보 제외")
+            channel = g["channel"]
+            if channel.endswith("-mac"):
+                sessions.append(dict(ref=ref, title=g["name"], channels=[channel]))
                 continue
-            if g["channel"].endswith("-mac"):
-                sessions.append(dict(ref=ref, title=g["name"], channels=[g["channel"]]))
+            # 같은 채널의 여러 세션은 한 번 확인한 참여 상태를 공유한다.
+            if channel not in bindings:
+                try:
+                    place = self.route(channel)
+                    bindings[channel] = place.removeprefix("slack:") + ":" + self.config["orca"]
+                except Exception:
+                    bindings[channel] = None
+                    print("후보 제외")
+            if bindings[channel] is None:
                 continue
             title = g["name"]
             if sum(x["name"] == title and x["channel"] == g["channel"] for x in grants.values()) > 1:
                 title += f" · {g['kind']} · {ref[-6:]}"
-            sessions.append(dict(ref=ref, title=title, channels=[g["channel"]]))
+            sessions.append(dict(ref=ref, title=title, channels=[channel],
+                                 bindings={channel: bindings[channel]}))
         require(json.loads((self.home / "config.json").read_text()) == self.config)
         api("relay/sessions", {"sessions": sessions})
         for entry in sessions:
             self.save(dict(key="grant:published:" + entry["ref"], label=entry["title"]))
-        if excluded:
+        if None in bindings.values():
             snapshot["fingerprint"] = None
         self.save(snapshot)
         if auto:
             return
-        public = [entry for entry in sessions if not entry["channels"][0].endswith("-mac")]
+        public = [{k: entry[k] for k in ("ref", "title", "channels")} for entry in sessions if "bindings" in entry]
         print(json.dumps(public, ensure_ascii=False))
 
+    def matches_previous_delegation(self, job):
+        # 단일 공유 채널을 쓰던 기록에는 같은 규칙의 1:1 채널도 함께 들어 있다.
+        rule = one(r for r in self.config["grants"]
+                   if r["sid"] == job["sid"] and job["channel"] in r["channels"])
+        previous = []
+        for channel in rule["channels"]:
+            cid = self.config["channels"].get(channel)
+            if channel.endswith("-mac") or (cid and self.scope_for({channel: cid}) == job["scope"]):
+                previous.append(channel)
+        return any(digest([dict(rule, channels=channels), self.home_chat()]) == job["delegation"]
+                   for channels in (rule["channels"], previous) if job["channel"] in channels)
+
     def check(self, job):
-        require(job["scope"] == self.scope)
+        require(self.matches_scope(job))
         grant = self.grant(job["sid"], job["channel"])
         require(grant["ref"] == job["ref"] and grant["kind"] == job["kind"])
         if "item" in job:
@@ -357,7 +398,9 @@ class Relay:
             require(item.get("session_ref") == job["ref"] and item["id"] == job["key"])
             require(item["channel"] == job["channel"] and digest(item["text"]) == job["hash"])
             if job.get("delegation"):
-                require(grant["delegation"] == job["delegation"] and item["kind"] == "request")
+                require(grant["delegation"] and item["kind"] == "request")
+                if grant["delegation"] != job["delegation"]:
+                    require(self.matches_previous_delegation(job))
                 require(item["from"] in AGENTS and digest(item) == job["original_hash"])
                 if job["channel"].endswith("-mac"):
                     require(job["channel"] == item["from"] + "-mac" and not item.get("slack_channel"))
@@ -368,7 +411,7 @@ class Relay:
         return grant
 
     def new(self, key, g, **fields):
-        return self.save(dict(key=key, scope=self.scope, created=time.time(),
+        return self.save(dict(key=key, scope=self.channel_scope(g["channel"]), created=time.time(),
                               **{k: g[k] for k in ("sid", "ref", "kind", "channel")}, **fields))
 
     def mail(self, job, *args, body):
@@ -622,6 +665,10 @@ class Relay:
             self.check(original)
             require(job["path"] == f"relay/{job['parent']}/finalize")
             require(original["final"] == job["key"] and original["approved"] == digest(job["payload"]))
+        else:
+            require(job["path"] == "relay/outbox" and job["payload"]["channel"] == job["channel"])
+            require(job["payload"].get("mention") == job["mention"])
+        require(job["payload"]["session_ref"] == job["ref"])
         result = api(job["path"], job["payload"], job["key"])
         uid(result["id"])
         require(result["channel"] == job["channel"])

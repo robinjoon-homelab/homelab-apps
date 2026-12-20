@@ -13,6 +13,7 @@ import xyz.robinjoon.mailbox.delivery.adapter.outbound.slack.SlackSockets
 import xyz.robinjoon.mailbox.delivery.adapter.outbound.slack.SlackWorkspace
 import xyz.robinjoon.mailbox.delivery.application.port.input.SlackInbox
 import xyz.robinjoon.mailbox.delivery.application.port.output.SlackPort
+import xyz.robinjoon.mailbox.delivery.domain.letter.DirectChannel
 import java.net.http.HttpClient
 import java.time.Duration
 import javax.sql.DataSource
@@ -29,10 +30,20 @@ internal class SlackConfig(
 
     private fun users() = setting("ALLOWED_USERS").split(",").map(String::trim).toSet()
 
-    private fun channels(): Map<String, String> {
-        val binding = setting("CHANNELS")
-        require(binding.matches(Regex("planning=C[A-Z0-9]+")))
-        return mapOf("planning" to binding.substringAfter("="))
+    internal fun channels(): Map<String, String> {
+        val setting = setting("CHANNELS")
+        if (setting.isEmpty()) return emptyMap()
+        val bindings = setting.split(",").map(String::trim)
+        val aliases = bindings.associate { it.substringBefore("=") to it.substringAfter("=") }
+        require(aliases.size == bindings.size && aliases.values.toSet().size == bindings.size)
+        require(aliases.keys.all(::validAlias))
+        require(aliases.values.all { it.matches(Regex("[CG][A-Z0-9]{1,63}")) })
+        return aliases
+    }
+
+    private fun validAlias(alias: String): Boolean {
+        if (!alias.matches(Regex("[a-z][a-z0-9_-]{0,63}")) || alias.endsWith("-mac")) return false
+        return !DirectChannel.exists(alias)
     }
 
     @Bean

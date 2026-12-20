@@ -7,9 +7,9 @@ import xyz.robinjoon.mailbox.delivery.application.model.Session
 import xyz.robinjoon.mailbox.delivery.application.model.SlackLocation
 import xyz.robinjoon.mailbox.delivery.application.port.output.MailboxStore
 import xyz.robinjoon.mailbox.delivery.application.port.output.SlackPort
-import xyz.robinjoon.mailbox.delivery.domain.letter.Channel
+import xyz.robinjoon.mailbox.delivery.application.port.output.SlackRoom
+import xyz.robinjoon.mailbox.delivery.domain.letter.DirectChannel
 import xyz.robinjoon.mailbox.delivery.domain.letter.MAC
-import xyz.robinjoon.mailbox.delivery.domain.letter.PLANNING
 import xyz.robinjoon.mailbox.delivery.domain.letter.agents
 
 data class MailboxSettings(
@@ -24,35 +24,72 @@ class MailboxChannels(
     private val slack: SlackPort,
     val settings: MailboxSettings,
 ) {
+    private val bindingPattern = Regex("T[A-Z0-9]+:[CG][A-Z0-9]{1,63}:U[A-Z0-9]+")
+    private val channelPattern = Regex("[a-z][a-z0-9_-]{0,63}|[CG][A-Z0-9]{1,63}")
     private val refPattern = Regex("orca-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
     private val sensitive = Regex("orca_session_id:|xox[baprs]-|xapp-|Bearer +[A-Za-z0-9._~-]+", RegexOption.IGNORE_CASE)
 
-    fun connection(channel: String): String? = if (channel == PLANNING) slack.channelId(channel) else null
+    // Slack 어댑터가 갱신한 목록만 읽는다. 트랜잭션 안에서 원격 조회를 하지 않는다.
+    private fun room(id: String) = slack.channels().singleOrNull { it.id == id && !DirectChannel.exists(id) }
 
-    private fun delegated(channel: String) = channel in settings.relayChannels && connection(channel) != null && slack.userId(MAC) != null
+    fun connection(channel: String): String? {
+        if (settings.team.isBlank() || room(channel) == null) return null
+        return slack.channelId(channel)
+    }
+
+    private fun binding(channel: String): String? {
+        if (channel !in settings.relayChannels || room(channel)?.members?.contains(MAC) != true) return null
+        val id = connection(channel) ?: return null
+        val user = slack.userId(MAC) ?: return null
+        return "${settings.team}:$id:$user"
+    }
+
+    private fun grants(channel: String): List<Session> {
+        val expected = binding(channel) ?: return emptyList()
+        return store.sessions().filter { it.channels.singleOrNull() == channel && it.bindings[channel] == expected }
+    }
 
     fun authorize(
         agent: String,
         channel: String,
     ) {
-        if (agent == MAC && delegated(channel)) return
-        Channel.access(agent, channel)
+        if (!participates(agent, channel)) throw NoSuchElementException()
+    }
+
+    fun participates(
+        agent: String,
+        channel: String,
+    ): Boolean {
+        if (DirectChannel.exists(channel)) return DirectChannel.available(agent).any { it.id == channel }
+        val current = room(channel) ?: return false
+        if (agent !in current.members || connection(channel) == null) return false
+        return agent != MAC || grants(channel).isNotEmpty()
     }
 
     fun register(sessions: List<Session>) {
         require(sessions.size <= 100 && sessions.distinctBy { it.ref }.size == sessions.size)
-        for (session in sessions) {
-            require(refPattern.matches(session.ref))
-            require(session.title.isNotBlank() && session.title.length <= 128)
-            require(!sensitive.containsMatchIn(session.title) && session.title.none { it.isISOControl() || it in "<>&/" })
-            require(session.channels.isNotEmpty())
-            for (channel in session.channels) authorize(MAC, channel)
-        }
+        sessions.forEach(::validateRegistration)
         store.register(sessions)
     }
 
+    private fun validateRegistration(session: Session) {
+        require(refPattern.matches(session.ref))
+        require(session.title.isNotBlank() && session.title.length <= 128)
+        require(!sensitive.containsMatchIn(session.title) && session.title.none { it.isISOControl() || it in "<>&/" })
+        require(session.channels.isNotEmpty())
+        // 동기화 때 채널 목록이 일시적으로 비어도 다른 위임의 변경·철회를 반영한다.
+        if (session.channels.all(DirectChannel::exists)) {
+            require(session.bindings.isEmpty())
+            session.channels.forEach { DirectChannel.access(MAC, it) }
+            return
+        }
+        val id = requireNotNull(session.channels.singleOrNull())
+        require(channelPattern.matches(id) && !id.endsWith("-mac"))
+        require(session.bindings.keys == setOf(id) && bindingPattern.matches(session.bindings.getValue(id)))
+    }
+
     fun directSession(channel: String): String? {
-        if (!channel.endsWith("-mac")) return null
+        if (!DirectChannel.exists(channel) || !channel.endsWith("-mac")) return null
         return store.sessions().singleOrNull { channel in it.channels }?.ref
     }
 
@@ -60,27 +97,23 @@ class MailboxChannels(
         session: String,
         channel: String,
     ): Boolean {
-        if (channel != PLANNING) return directSession(channel) == session
-        if (!delegated(channel)) return false
-        return store.sessions().any { it.ref == session && channel in it.channels }
+        if (DirectChannel.exists(channel)) return directSession(channel) == session
+        return grants(channel).any { it.ref == session }
     }
 
     fun list(agent: String): List<ChannelInfo> {
-        val direct = Channel.available(agent)
-        val rooms = if (agent == MAC) direct + Channel.available("dot").filter { delegated(it.id) } else direct
-        return rooms.filter { !it.id.endsWith("-mac") || directSession(it.id) != null }.map { room ->
-            val titles = titles(agent, room.id)
-            val candidates = if (agent == MAC && room.id == PLANNING) agents - MAC else room.candidates(agent)
-            ChannelInfo(room.id, room.name, room.visibility, candidates + titles.keys, titles)
-        }
+        val direct = DirectChannel.available(agent).filter { !it.id.endsWith("-mac") || directSession(it.id) != null }
+        val shared = slack.channels().filter { !DirectChannel.exists(it.id) && participates(agent, it.id) }
+        return shared.map { group(agent, it) } + direct.map { ChannelInfo(it.id, it.name, "direct", it.candidates(agent)) }
     }
 
-    private fun titles(
+    private fun group(
         agent: String,
-        channel: String,
-    ): Map<String, String> {
-        if (agent == MAC || !delegated(channel)) return emptyMap()
-        return store.sessions().filter { channel in it.channels }.associate { it.ref to it.title }
+        room: SlackRoom,
+    ): ChannelInfo {
+        val titles = if (agent == MAC) emptyMap() else grants(room.id).associate { it.ref to it.title }
+        val candidates = agents.filter { it != agent && it != MAC && it in room.members }
+        return ChannelInfo(room.id, room.name, "group", candidates + titles.keys, titles)
     }
 
     fun target(
@@ -89,8 +122,8 @@ class MailboxChannels(
         value: String?,
     ): Author? {
         if (value == null) return null
-        val room = list(agent).firstOrNull { it.id == channel } ?: throw NoSuchElementException()
-        require(value in room.mentionCandidates)
+        val selected = list(agent).firstOrNull { it.id == channel } ?: throw NoSuchElementException()
+        require(value in selected.mentionCandidates)
         if (value == MAC) return Author(MAC, requireNotNull(directSession(channel)))
         return if (value in agents) Author(value) else Author(MAC, value)
     }
@@ -100,30 +133,47 @@ class MailboxChannels(
         channel: String,
         parent: Post?,
     ): SlackLocation? {
-        val bound = connection(channel)
         val original = parent?.delivery?.slack
-        if (parent != null) {
-            check(bound == original?.channel && (original == null || original.team == settings.team))
-            check(original == null || original.thread != null)
+        if (DirectChannel.exists(channel)) {
+            check(original == null)
+            return null
         }
-        if (bound == null) return null
-        check(settings.team.isNotBlank())
-        val sender = checkNotNull(slack.userId(author.agent))
-        return SlackLocation(settings.team, bound, sender, original?.thread)
+        val bound = checkNotNull(connection(channel))
+        if (parent != null) {
+            check(original != null && original.channel == bound && original.team == settings.team)
+            check(original.thread != null)
+        }
+        return SlackLocation(settings.team, bound, checkNotNull(slack.userId(author.agent)), original?.thread)
+    }
+
+    fun readable(
+        agent: String,
+        post: Post,
+    ): Boolean = participates(agent, post.route.channel) && current(post)
+
+    fun matchesLocation(post: Post): Boolean {
+        val id = post.route.channel
+        val location = post.delivery.slack
+        if (DirectChannel.exists(id)) return location == null
+        return location != null && location.team == settings.team && connection(id) == location.channel
     }
 
     fun current(post: Post): Boolean {
-        val room = post.route.channel
-        if (!Channel.exists(room)) return false
-        if (room.endsWith("-mac")) {
-            val pinned = post.route.directSession ?: return false
-            if (pinned != directSession(room)) return false
-        }
+        val id = post.route.channel
         val location = post.delivery.slack
-        if (location != null && (location.team != settings.team || connection(room) != location.channel)) return false
+        if (!matchesLocation(post)) return false
+        if (id.endsWith("-mac") && (post.route.directSession == null || post.route.directSession != directSession(id))) return false
+        if (location != null && post.author.agent != "human" && slack.userId(post.author.agent) != location.user) return false
         val sessions = listOfNotNull(post.author.session, post.content.resultFor?.session, post.content.mention?.takeIf { it !in agents })
-        if (!sessions.all { enabled(it, room) }) return false
-        return location == null || post.author.agent == "human" || slack.userId(post.author.agent) == location.user
+        return sessions.all { enabled(it, id) }
+    }
+
+    fun availableForDispatch(post: Post): Boolean {
+        val id = post.route.channel
+        val members = room(id)?.members ?: return false
+        val mention = post.content.mention?.let { if (it in agents) it else MAC }
+        val required = listOfNotNull(post.author.agent, mention, post.content.resultFor?.agent)
+        return connection(id) != null && members.containsAll(required)
     }
 
     fun validatePublicText(text: String) {

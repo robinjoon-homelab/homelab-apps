@@ -27,8 +27,7 @@ class MessageDelivery(
         id: UUID,
     ): Post {
         val post = store.post(id) ?: throw NoSuchElementException()
-        rooms.authorize(agent, post.route.channel)
-        if (!post.published() || !rooms.current(post)) throw NoSuchElementException()
+        if (!post.published() || !rooms.readable(agent, post)) throw NoSuchElementException()
         return post
     }
 
@@ -45,6 +44,7 @@ class MessageDelivery(
         if (channel.endsWith("-mac")) require(direct != null && (parent == null || parent.route.directSession == direct))
         val target = rooms.target(author.agent, channel, request.mention)
         val result = parent?.author?.takeIf { answering && it.agent in agents }
+        if (result != null) rooms.authorize(result.agent, channel)
         val id = UUID.randomUUID()
         val route = Route(channel, parent?.route?.root ?: id, parent?.id, parent?.route?.request ?: id, direct)
         val content = Content(request.text, request.mention, result)
@@ -137,15 +137,17 @@ class MessageDelivery(
     fun receive(event: SlackIncoming): Boolean {
         val channel = rooms.connection(event.channel) ?: return false
         if (event.recipient !in agents || event.recipient == MAC || event.user !in rooms.settings.users) return false
+        if (!rooms.participates(event.recipient, event.channel)) return false
         if (event.text.isBlank() || event.text.length > 4000) return true
         val team = rooms.settings.team
         if (!store.recordExternal("$team:$channel:${event.ts}")) return true
         val id = UUID.randomUUID()
         val parent =
-            store.external("$team:$channel:${event.threadTs}") ?: store.channel(event.channel).firstOrNull {
-                val slack = it.delivery.slack
-                slack?.team == team && slack.channel == channel && slack.thread == event.threadTs
-            }
+            store.external("$team:$channel:${event.threadTs}")?.takeIf { it.route.channel == event.channel }
+                ?: store.channel(event.channel).firstOrNull {
+                    val slack = it.delivery.slack
+                    slack?.team == team && slack.channel == channel && slack.thread == event.threadTs
+                }
         val location = SlackLocation(team, channel, event.user, event.threadTs, event.ts)
         val route = Route(event.channel, parent?.route?.root ?: id, parent?.id, id)
         val delivery = Delivery(Publication.SENT, location, posted = clock.millis())
