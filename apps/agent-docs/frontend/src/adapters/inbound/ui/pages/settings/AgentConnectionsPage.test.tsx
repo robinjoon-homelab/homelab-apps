@@ -56,7 +56,7 @@ function show(mode: 'settings' | 'existing' | 'new') {
     });
   render(
     <MemoryRouter initialEntries={['/oauth/authorize?request=demo']}>
-      <ServicesProvider services={fakeServicesOf(store, 'UTC')}>
+      <ServicesProvider services={fakeServicesOf(store)}>
         <SessionProvider session={{ me: store.me, inboxVersion: 0, refreshInbox: () => {} }}>
           <ToastProvider>
             {mode === 'settings' ? <AgentConnectionsPage /> : <ConnectionApprovalPage />}

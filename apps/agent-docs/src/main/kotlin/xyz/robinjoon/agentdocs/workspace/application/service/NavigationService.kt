@@ -1,7 +1,6 @@
 package xyz.robinjoon.agentdocs.workspace.application.service
 
 import org.springframework.transaction.annotation.Transactional
-import xyz.robinjoon.agentdocs.workspace.application.model.MobileMemoTarget
 import xyz.robinjoon.agentdocs.workspace.application.model.NavigationDocument
 import xyz.robinjoon.agentdocs.workspace.application.model.NavigationPage
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationRecord
@@ -10,7 +9,6 @@ import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.LegacyOperationException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.NavigationUseCase
-import xyz.robinjoon.agentdocs.workspace.application.port.input.SpaceNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
 import xyz.robinjoon.agentdocs.workspace.application.port.output.NavigationCatalog
 import xyz.robinjoon.agentdocs.workspace.application.port.output.PersonalDocumentStore
@@ -18,8 +16,6 @@ import xyz.robinjoon.agentdocs.workspace.application.port.output.SpaceRepository
 import xyz.robinjoon.agentdocs.workspace.domain.Access
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
-import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
-import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
 
 @Transactional(readOnly = true)
 class NavigationService(
@@ -29,17 +25,6 @@ class NavigationService(
     private val spaces: SpaceRepository,
     private val journal: WriteJournal,
 ) : NavigationUseCase {
-    override fun mobileTarget(
-        access: Access,
-        space: String,
-        path: String,
-    ): MobileMemoTarget? {
-        val slug = SpaceSlug(space)
-        val target = spaces.findBySlug(slug)?.takeIf { access.sees(it.id) } ?: throw SpaceNotFoundException(slug)
-        val document = documents.findByPath(target.id, DocumentPath(path))?.takeUnless { it.isTrashed } ?: return null
-        return MobileMemoTarget(document.id, document.version, document.blocks)
-    }
-
     override fun isFavorite(
         access: Access,
         id: DocumentId,

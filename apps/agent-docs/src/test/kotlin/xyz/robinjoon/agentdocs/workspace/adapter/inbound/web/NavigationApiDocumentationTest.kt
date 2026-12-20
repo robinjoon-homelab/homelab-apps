@@ -110,27 +110,6 @@ class NavigationApiDocumentationTest : RestDocsWebTest() {
     }
 
     @Test
-    fun `mobile target reads an exact path without title search`() {
-        every { navigation.mobileTarget(ownerAccess, "notes", "일기/2026-11-16") } returns
-            xyz.robinjoon.agentdocs.workspace.application.model
-                .MobileMemoTarget(id, 7, emptyList())
-        mvc
-            .perform(get("/api/navigation/mobile-target").param("space", "notes").param("path", "일기/2026-11-16").principal(owner))
-            .andExpect(status().isOk)
-            .andExpect(jsonPath("$.version").value(7))
-            .andDo(
-                documented(
-                    "navigation-mobile-target",
-                    responseFields(
-                        fieldWithPath("id").description("정확한 경로의 문서 ID"),
-                        fieldWithPath("version").description("현재 내용 버전"),
-                        subsectionWithPath("blocks").description("현재 블록. 기존 ID를 유지하고 차분 삽입한다"),
-                    ),
-                ),
-            )
-    }
-
-    @Test
     fun `favorite status does not depend on list pagination`() {
         every { navigation.isFavorite(ownerAccess, id) } returns true
         mvc

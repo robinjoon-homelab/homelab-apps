@@ -109,7 +109,7 @@ describe('NewDocumentDialog', () => {
       title: '모바일 화면',
       space: { id: 'space-agent', slug: 'agent-docs', name: 'Agent Docs' },
     });
-    renderDialog(fakeServicesOf(store, 'Asia/Seoul'), created);
+    renderDialog(fakeServicesOf(store), created);
     expect(screen.queryByText(/기본 테마/)).toBeNull();
     fireEvent.change(screen.getByLabelText('문서 유형'), { target: { value: 'flow' } });
     expect(screen.getByText(/기본 테마/).textContent).toContain('M-01');
@@ -146,7 +146,7 @@ describe('NewDocumentDialog', () => {
   });
 
   it('keeps the lifecycle through preview and template changes, then opens the created document', async () => {
-    const fake = fakeServicesOf(seededStore(), 'Asia/Seoul');
+    const fake = fakeServicesOf(seededStore());
     const created = document({ id: 'created', title: '제목 없는 문서' });
     const services = {
       ...fake,
@@ -211,7 +211,7 @@ describe('NewDocumentDialog', () => {
   });
 
   it('offers a true empty choice when only the library has a built in definition', async () => {
-    const fake = fakeServicesOf(seededStore(), 'Asia/Seoul');
+    const fake = fakeServicesOf(seededStore());
     const created = document({ id: 'created', title: '제목 없는 문서' });
     renderDialog(
       {
@@ -233,7 +233,7 @@ describe('NewDocumentDialog', () => {
   });
 
   it('requires an explicit selection of a new template version after creation conflicts', async () => {
-    const fake = fakeServicesOf(seededStore(), 'Asia/Seoul');
+    const fake = fakeServicesOf(seededStore());
     const latest = { ...template, version: template.version + 1, blocks: [paragraph('p', '새 판본의 본문')] };
     const created = document({ id: 'created', title: '새 기록 양식' });
     const services: Services = {

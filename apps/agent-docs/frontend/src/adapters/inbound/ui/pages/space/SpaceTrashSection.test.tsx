@@ -71,7 +71,7 @@ function setupTrash({ owner }: { owner: boolean }) {
   addTrashed('doc-child-sep', 'guides/faq', '자주 묻는 질문', '2026-10-01T09:00:00Z');
   addTrashed('doc-sibling', 'guides-extra', '별도 문서', '2026-10-10T09:00:00Z');
 
-  const services = fakeServicesOf(store, 'UTC');
+  const services = fakeServicesOf(store);
   return { store, services, me };
 }
 

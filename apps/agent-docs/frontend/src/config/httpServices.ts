@@ -23,27 +23,6 @@ import { HttpWebhookGateway } from '../adapters/outbound/http/webhook/HttpWebhoo
 import type { Services } from './services';
 import { assembleServices, systemClock } from './services';
 
-/**
- * Browser storage for per-user conveniences such as the quick memo's last choices. Blocked or unavailable
- * storage (private windows, disabled site data) reads as empty and drops writes instead of breaking the page.
- */
-const browserStorage = {
-  getItem(key: string): string | null {
-    try {
-      return window.localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  },
-  setItem(key: string, value: string): void {
-    try {
-      window.localStorage.setItem(key, value);
-    } catch {
-      // The choice is simply not remembered.
-    }
-  },
-};
-
 export function createHttpServices(): Services {
   const fetch: FetchLike = (input, init) => window.fetch(input, init);
   const http = new HttpClient({ fetch, cookies: () => document.cookie });
@@ -64,11 +43,7 @@ export function createHttpServices(): Services {
       activity: new HttpActivityGateway(http),
       connections: new HttpConnectionGateway(http),
       oauthRequests: new HttpOAuthRequestGateway(http),
-      navigation: new HttpNavigationGateway(
-        http,
-        browserStorage,
-        Intl.DateTimeFormat().resolvedOptions().timeZone,
-      ),
+      navigation: new HttpNavigationGateway(http),
       statistics: new HttpStatisticsGateway(http),
       portability: new HttpPortabilityGateway(http, fetch),
       webhooks: new HttpWebhookGateway(http),

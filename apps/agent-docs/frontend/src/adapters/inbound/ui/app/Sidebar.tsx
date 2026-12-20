@@ -514,10 +514,6 @@ export function Sidebar({
           인박스
           <UnreadCount />
         </NavLink>
-        <NavLink className={navClass} to="/m">
-          <Icon name="doc" />
-          빠른 메모
-        </NavLink>
         {currentSlug === null ? null : (
           <SpaceNavigation
             editable={editable}

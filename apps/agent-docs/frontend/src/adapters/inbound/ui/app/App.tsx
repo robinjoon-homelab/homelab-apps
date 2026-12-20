@@ -1,6 +1,6 @@
 import { SpacePermissionsProvider } from './SpacePermissionsContext';
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { Loading, NotFound } from '../common/States';
 import { ToastProvider } from '../common/Toast';
 import { DocumentRedirect } from '../pages/document/DocumentRedirect';
@@ -15,7 +15,7 @@ import { SpaceSettingsPage } from '../pages/space/SpaceSettingsPage';
 import { SpaceTrashPage } from '../pages/space/SpaceTrashPage';
 import { AppShell } from './AppShell';
 import { RequireSession } from './RequireSession';
-import { DataRoute, HomeRoute, MobileMemoRoute, RequireOwner } from './ServiceRoutes';
+import { DataRoute, HomeRoute, RequireOwner } from './ServiceRoutes';
 
 // The editor (Tiptap/ProseMirror) and the diff view are the heaviest screens; load them on demand.
 const DocumentPage = lazy(() =>
@@ -41,7 +41,7 @@ export function App() {
               <Route path="/login" element={<LoginPage />} />
               <Route element={<RequireSession />}>
                 <Route path="/oauth/authorize" element={<ConnectionApprovalPage />} />
-                <Route path="/m" element={<MobileMemoRoute />} />
+                <Route path="/m" element={<Navigate to="/" replace />} />
                 <Route element={<AppShell />}>
                   <Route index element={<HomeRoute />} />
                   <Route path="/inbox" element={<InboxPage />} />

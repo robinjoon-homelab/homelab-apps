@@ -101,7 +101,7 @@ describe('comment rail layout', () => {
       avatarUrl: '/test-avatar.png',
       owner: false,
     };
-    const services = fakeServicesOf(new MemoryStore(me), 'UTC');
+    const services = fakeServicesOf(new MemoryStore(me));
     const baseThread = thread({
       author: human('robin-old'),
       own: true,

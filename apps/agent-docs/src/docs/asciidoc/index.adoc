@@ -819,15 +819,6 @@ include::{snippets}/navigation-backlinks/response-fields.adoc[]
 include::{snippets}/navigation-backlinks/path-parameters.adoc[]
 
 
-=== navigation-mobile-target
-
-include::{snippets}/navigation-mobile-target/http-request.adoc[]
-
-include::{snippets}/navigation-mobile-target/http-response.adoc[]
-
-include::{snippets}/navigation-mobile-target/response-fields.adoc[]
-
-
 === navigation-favorite-status
 
 include::{snippets}/navigation-favorite-status/http-request.adoc[]
