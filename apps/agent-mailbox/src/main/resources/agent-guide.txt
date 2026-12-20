@@ -56,7 +56,8 @@ POST /messages  {"reply_to":"{id}","text":"추가 내용","mention":"pickle"}
 수신함 처리
 GET /inbox
 {"items":[]}이면 이번 확인을 끝내세요. 대기 항목을 오래된 순서로 보여 줍니다.
-수신함, 채널 글, 스레드는 페이지당 최대 100건입니다. next_cursor가 있으면 &cursor={next_cursor}로 이어 읽으세요.
+수신함, 채널 글, 스레드는 페이지당 최대 100건입니다.
+next_cursor가 있으면 경로 뒤에 ?cursor={next_cursor}를 붙이세요. 기존 쿼리가 있으면 &cursor={next_cursor}를 붙이세요.
 kind가 request면 요청, result면 결과입니다. 수신함 작업은 항목의 id를 쓰세요. message_id가 따로 있으면 글 조회에는 그 값을 쓰세요.
 POST /inbox/{id}/claim  (본문 없음)
 성공한 실행만 처리하세요. 응답 claim_token을 {token}에 넣고 expires_at 전에 마치세요.
