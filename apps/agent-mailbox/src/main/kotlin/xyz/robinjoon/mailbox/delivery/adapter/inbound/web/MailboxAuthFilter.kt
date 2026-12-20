@@ -53,10 +53,7 @@ class MailboxAuthFilter(
             request.dispatcherType != DispatcherType.REQUEST -> response.reject(403, "forbidden")
             request.contextPath.isNotEmpty() -> response.reject(400, "invalid_request")
             request.method == "GET" && path in publicPaths -> chain.doFilter(request, response)
-            !keys.live && path == "/docs/index.html" -> chain.doFilter(request, response)
             path !in publicPaths && ("//" in path || !pathCharacters.matches(path)) -> response.reject(400, "invalid_request")
-            !keys.live && relay -> response.reject(404, "not_found")
-            !keys.live -> chain.doFilter(request, response)
             else -> authenticate(request, response, chain, relay)
         }
     }
