@@ -1,6 +1,5 @@
 package xyz.robinjoon.mailbox.config
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.env.Environment
@@ -19,7 +18,6 @@ import java.time.Duration
 import javax.sql.DataSource
 
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(name = ["MAILBOX_MODE"], havingValue = "live")
 internal class SlackConfig(
     private val environment: Environment,
 ) {
@@ -32,11 +30,9 @@ internal class SlackConfig(
     private fun users() = setting("ALLOWED_USERS").split(",").map(String::trim).toSet()
 
     private fun channels(): Map<String, String> {
-        val bindings = setting("CHANNELS").split(",").map(String::trim)
-        val result = bindings.associate { it.substringBefore("=") to it.substringAfter("=") }
-        require(result.keys.all { it in setOf("planning", "sandbox") } && result.size == bindings.size)
-        require(result.values.all { it.matches(Regex("C[A-Z0-9]+")) } && result.values.distinct().size == result.size)
-        return result
+        val binding = setting("CHANNELS")
+        require(binding.matches(Regex("planning=C[A-Z0-9]+")))
+        return mapOf("planning" to binding.substringAfter("="))
     }
 
     @Bean
