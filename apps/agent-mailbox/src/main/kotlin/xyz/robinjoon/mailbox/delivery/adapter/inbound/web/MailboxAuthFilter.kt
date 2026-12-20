@@ -12,7 +12,8 @@ import xyz.robinjoon.mailbox.delivery.domain.letter.MAC
 import java.util.Collections
 import java.util.UUID
 
-private val publicPaths = setOf("/v1", "/v1/", "/v1/docs", "/v1/docs/index.html", "/actuator/health")
+private val publicPaths = setOf("/v1/docs/index.html", "/actuator/health")
+private val retiredPaths = setOf("/v1", "/v1/", "/v1/docs", "/docs/index.html")
 private val pathCharacters = Regex("/[a-zA-Z0-9_/-]+")
 private val logger = LoggerFactory.getLogger(MailboxAuthFilter::class.java)
 private val actions =
@@ -53,6 +54,7 @@ class MailboxAuthFilter(
             request.dispatcherType != DispatcherType.REQUEST -> response.reject(403, "forbidden")
             request.contextPath.isNotEmpty() -> response.reject(400, "invalid_request")
             request.method == "GET" && path in publicPaths -> chain.doFilter(request, response)
+            request.method == "GET" && path in retiredPaths -> response.reject(404, "not_found")
             path !in publicPaths && ("//" in path || !pathCharacters.matches(path)) -> response.reject(400, "invalid_request")
             else -> authenticate(request, response, chain, relay)
         }
