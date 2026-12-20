@@ -1,5 +1,6 @@
 package xyz.robinjoon.mailbox.delivery.domain.letter
 
+const val PLANNING = "planning"
 const val MAC = "mac/inbox"
 private val bots = listOf("dot", "muse", "pickle")
 val agents = bots + MAC
@@ -19,8 +20,7 @@ class Channel private constructor(
     companion object {
         private val channels =
             listOf(
-                Channel("sandbox", "sandbox", bots),
-                Channel("planning", "기획", bots),
+                Channel(PLANNING, "기획", bots),
                 direct("dot", "muse"),
                 direct("dot", "pickle"),
                 direct("muse", "pickle"),
@@ -33,6 +33,8 @@ class Channel private constructor(
             first: String,
             second: String,
         ) = Channel("$first-${second.substringBefore('/')}", "$first · $second", listOf(first, second))
+
+        fun exists(id: String) = channels.any { it.id == id }
 
         fun available(agent: String): List<Channel> {
             require(agent in agents)

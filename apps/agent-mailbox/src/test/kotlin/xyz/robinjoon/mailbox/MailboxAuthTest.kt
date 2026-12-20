@@ -25,9 +25,8 @@ import xyz.robinjoon.mailbox.delivery.adapter.inbound.web.RequestSizeFilter
 private val dot = "d".repeat(32)
 private val relay = "r".repeat(32)
 
-private fun live() =
+private fun credentials() =
     MockEnvironment()
-        .withProperty("MAILBOX_MODE", "live")
         .withProperty("MAILBOX_DOT_KEY", dot)
         .withProperty("MAILBOX_MUSE_KEY", "m".repeat(32))
         .withProperty("MAILBOX_PICKLE_KEY", "p".repeat(32))
@@ -49,23 +48,32 @@ class MailboxAuthTest {
             .addFilters<StandaloneMockMvcBuilder>(requireNotNull(MailboxAuthConfig().mailboxAuth(env).filter), RequestSizeFilter())
             .build()
 
-    private val mvc = client(live())
+    private val mvc = client(credentials())
 
     @Test
     fun invalidConfigurationStopsStartup() {
         val bad =
             listOf(
-                MockEnvironment().withProperty("MAILBOX_MODE", "live"),
-                MockEnvironment().withProperty("MAILBOX_MODE", "test"),
-                MockEnvironment().withProperty("mailbox.mode", "live"),
-                MockEnvironment().withProperty("MAILBOX_SLACK_DOT_APP_TOKEN", "test"),
-                live().withProperty("MAILBOX_MODE", "mock"),
-                live().withProperty("MAILBOX_RELAY_KEY", dot),
-                live().withProperty("MAILBOX_DOT_KEY", "d".repeat(31)),
-                live().withProperty("MAILBOX_PICKLE_KEY", " ".repeat(32)),
-                live().withProperty("mailbox.mode", "mock"),
+                MockEnvironment(),
+                credentials().withProperty("MAILBOX_MUSE_KEY", ""),
+                credentials().withProperty("MAILBOX_RELAY_KEY", dot),
+                credentials().withProperty("MAILBOX_DOT_KEY", "d".repeat(31)),
+                credentials().withProperty("MAILBOX_PICKLE_KEY", " ".repeat(32)),
             )
         for (env in bad) assertThrows(IllegalArgumentException::class.java) { MailboxAuthConfig().mailboxAuth(env) }
+    }
+
+    @Test
+    fun legacySettingsCannotDisableAuthentication() {
+        for (setting in listOf("MAILBOX_MODE", "mailbox.mode")) {
+            val missing = MockEnvironment().withProperty(setting, "mock")
+            assertThrows(IllegalArgumentException::class.java) { MailboxAuthConfig().mailboxAuth(missing) }
+            val client = client(credentials().withProperty(setting, "mock"))
+            client.perform(get("/v1/inbox?agent=muse")).andExpect(status().isUnauthorized)
+            client.perform(post("/v1/messages?agent=dot")).andExpect(status().isUnauthorized)
+            client.perform(get("/v1/relay/pending")).andExpect(status().isUnauthorized)
+            client.perform(get("/v1/inbox").header("Authorization", "Bearer $dot")).andExpect(content().string("dot"))
+        }
     }
 
     @Test
@@ -82,7 +90,7 @@ class MailboxAuthTest {
 
     @Test
     fun registrationPrecedesRequestBodyFiltersAndRejectsOtherDispatches() {
-        val registration = MailboxAuthConfig().mailboxAuth(live())
+        val registration = MailboxAuthConfig().mailboxAuth(credentials())
         assertEquals(Int.MIN_VALUE + 1, registration.order)
         for (dispatch in DispatcherType.entries.filter { it != DispatcherType.REQUEST }) {
             val forwarded = get("/v1/docs").with { it.apply { dispatcherType = dispatch } }
@@ -111,18 +119,15 @@ class MailboxAuthTest {
     }
 
     @Test
-    fun relayRequiresLiveMacIdentityAndCanonicalPath() {
-        val mock = client(MockEnvironment())
+    fun relayRequiresMacIdentityAndCanonicalPath() {
         val path = "/v1/relay/pending"
-        mock.perform(get("/v1/inbox?agent=muse")).andExpect(content().string("muse"))
-        mock.perform(get(path).header("Authorization", "Bearer $relay")).andExpect(status().isNotFound)
+        mvc.perform(get(path)).andExpect(status().isUnauthorized)
         mvc.perform(get(path).header("Authorization", "Bearer $dot")).andExpect(status().isForbidden)
         mvc.perform(get(path).header("Authorization", "Bearer $relay")).andExpect(content().string("mac/inbox"))
         mvc.perform(get("/v1/inbox?agent=dot").header("Authorization", "Bearer $relay")).andExpect(status().isForbidden)
         for (alias in listOf("/v1//relay", "/v1/relay;foo", "/v1/%72elay", "/v1/docs/../relay", "/v1/relay%2Fpending")) {
             val raw = get(path).with { it.apply { requestURI = alias } }.header("Authorization", "Bearer $dot")
             mvc.perform(raw).andExpect(status().isBadRequest)
-            mock.perform(raw).andExpect(status().isBadRequest)
         }
         val error = get(path).with { it.apply { dispatcherType = DispatcherType.ERROR } }
         mvc.perform(error).andExpect(status().isForbidden)

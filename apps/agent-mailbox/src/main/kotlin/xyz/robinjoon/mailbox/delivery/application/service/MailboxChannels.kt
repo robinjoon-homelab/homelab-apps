@@ -9,25 +9,25 @@ import xyz.robinjoon.mailbox.delivery.application.port.output.MailboxStore
 import xyz.robinjoon.mailbox.delivery.application.port.output.SlackPort
 import xyz.robinjoon.mailbox.delivery.domain.letter.Channel
 import xyz.robinjoon.mailbox.delivery.domain.letter.MAC
+import xyz.robinjoon.mailbox.delivery.domain.letter.PLANNING
 import xyz.robinjoon.mailbox.delivery.domain.letter.agents
 
-data class LiveSettings(
+data class MailboxSettings(
     val team: String,
     val relayChannels: Set<String>,
     val senders: Set<String>,
     val users: Set<String>,
 )
 
-class LiveChannels(
+class MailboxChannels(
     private val store: MailboxStore,
     private val slack: SlackPort,
-    val settings: LiveSettings,
+    val settings: MailboxSettings,
 ) {
     private val refPattern = Regex("orca-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
     private val sensitive = Regex("orca_session_id:|xox[baprs]-|xapp-|Bearer +[A-Za-z0-9._~-]+", RegexOption.IGNORE_CASE)
-    private val shared = setOf("planning", "sandbox")
 
-    fun connection(channel: String): String? = if (channel in shared) slack.channelId(channel) else null
+    fun connection(channel: String): String? = if (channel == PLANNING) slack.channelId(channel) else null
 
     private fun delegated(channel: String) = channel in settings.relayChannels && connection(channel) != null && slack.userId(MAC) != null
 
@@ -60,7 +60,7 @@ class LiveChannels(
         session: String,
         channel: String,
     ): Boolean {
-        if (channel !in shared) return directSession(channel) == session
+        if (channel != PLANNING) return directSession(channel) == session
         if (!delegated(channel)) return false
         return store.sessions().any { it.ref == session && channel in it.channels }
     }
@@ -70,7 +70,7 @@ class LiveChannels(
         val rooms = if (agent == MAC) direct + Channel.available("dot").filter { delegated(it.id) } else direct
         return rooms.filter { !it.id.endsWith("-mac") || directSession(it.id) != null }.map { room ->
             val titles = titles(agent, room.id)
-            val candidates = if (agent == MAC && room.id in shared) agents - MAC else room.candidates(agent)
+            val candidates = if (agent == MAC && room.id == PLANNING) agents - MAC else room.candidates(agent)
             ChannelInfo(room.id, room.name, room.visibility, candidates + titles.keys, titles)
         }
     }
@@ -114,6 +114,7 @@ class LiveChannels(
 
     fun current(post: Post): Boolean {
         val room = post.route.channel
+        if (!Channel.exists(room)) return false
         if (room.endsWith("-mac")) {
             val pinned = post.route.directSession ?: return false
             if (pinned != directSession(room)) return false

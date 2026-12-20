@@ -12,37 +12,7 @@ internal class MailboxAuthKeys(
     environment: Environment,
 ) {
     private val keys = identities.mapKeys { "MAILBOX_${it.key}_KEY" }
-    private val mode = environment.getProperty("MAILBOX_MODE", "mock")
-
-    init {
-        require(environment.getProperty("mailbox.mode", mode) == mode) { "운영 모드 설정이 서로 다릅니다." }
-    }
-
-    val live =
-        when (mode) {
-            "mock" -> {
-                require(keys.keys.none(environment::containsProperty) && !hasRuntimeSecrets(environment)) {
-                    "mock 모드에서는 운영 자격 증명을 설정할 수 없습니다."
-                }
-                false
-            }
-
-            "live" -> {
-                true
-            }
-
-            else -> {
-                throw IllegalArgumentException("MAILBOX_MODE는 mock 또는 live여야 합니다.")
-            }
-        }
-    private val credentials = if (live) load(environment) else emptyMap()
-
-    private fun hasRuntimeSecrets(environment: Environment): Boolean =
-        environment.containsProperty("SPRING_DATASOURCE_PASSWORD") ||
-            identities.keys.any { name ->
-                environment.containsProperty("MAILBOX_SLACK_${name}_BOT_TOKEN") ||
-                    environment.containsProperty("MAILBOX_SLACK_${name}_APP_TOKEN")
-            }
+    private val credentials = load(environment)
 
     private fun load(environment: Environment): Map<String, ByteArray> {
         val values =

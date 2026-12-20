@@ -257,7 +257,7 @@ class SlackAdapterTest {
                     else -> """{"ok":true,"messages":[]}"""
                 }
             }
-        val channels = mapOf("planning" to "C1", "sandbox" to "C2")
+        val channels = mapOf("planning" to "C1", "second-channel" to "C2")
         val workspace = SlackWorkspace("T1", channels, local.clients, cursors, "UORCA")
         val handler = recovery(workspace)
         val until = "1700000010.000000"
@@ -270,11 +270,11 @@ class SlackAdapterTest {
         assertEquals("missing_scope", assertThrows<SlackFailure> { handler.recover(until) }.reason)
         assertEquals(mapOf("" to until, root to root, reply to until), cursors.positions(first))
         assertEquals(until, cursors.positions(second)[""])
-        assertEquals("sandbox", letters.single().channel)
+        assertEquals("second-channel", letters.single().channel)
         retry = true
         handler.recover(until)
         assertEquals(until, cursors.positions(first)[root])
-        assertEquals(setOf("planning", "sandbox"), letters.map { it.channel }.toSet())
+        assertEquals(setOf("planning", "second-channel"), letters.map { it.channel }.toSet())
     }
 
     @Test
@@ -285,7 +285,7 @@ class SlackAdapterTest {
                 val channel = if ("channel=C1" in it.requestURI.query) "C1" else "C2"
                 """{"ok":true,"messages":[${event().replace("C1", channel)}]}"""
             }
-        val channels = mapOf("planning" to "C1", "sandbox" to "C2")
+        val channels = mapOf("planning" to "C1", "second-channel" to "C2")
         val workspace = SlackWorkspace("T1", channels, local.clients, cursors, "UORCA")
         val handler = recovery(workspace)
         val until = "1700000010.000000"
@@ -296,11 +296,11 @@ class SlackAdapterTest {
         assertEquals("channel_not_found", assertThrows<SlackFailure> { handler.recover(until) }.reason)
         assertEquals(root, cursors.positions(first)[""])
         assertEquals(until, cursors.positions(second)[""])
-        assertEquals("sandbox", letters.single().channel)
+        assertEquals("second-channel", letters.single().channel)
         deniedChannel = "C2"
         handler.recover(until)
         assertEquals(until, cursors.positions(first)[""])
-        assertEquals(setOf("planning", "sandbox"), letters.map { it.channel }.toSet())
+        assertEquals(setOf("planning", "second-channel"), letters.map { it.channel }.toSet())
     }
 
     @Test

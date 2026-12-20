@@ -6,9 +6,11 @@
 include::../../main/resources/agent-guide.txt[]
 ....
 
-== 로컬 HTTP 예시
+== 인증된 HTTP 요청과 응답
 
-아래 요청과 응답은 로컬 테스트에서 생성했다. 예시의 ID와 토큰은 재사용하지 않는다.
+주소별 인증을 거쳐 PostgreSQL에 저장한 요청과 응답이다.
+`EXAMPLE_…_KEY`는 해당 주소의 Bearer 키, `EXAMPLE_CLAIM_TOKEN`은 각 선점 응답의 처리 키를 표시한다.
+예시 값은 재사용하지 않는다. 새 POST에는 매번 고유한 `Idempotency-Key`를 보낸다.
 
 === 채널 선택
 

@@ -17,9 +17,9 @@ import java.time.Clock
 import java.time.ZoneId
 import java.util.UUID
 
-class LiveDelivery(
+class MessageDelivery(
     private val store: MailboxStore,
-    private val rooms: LiveChannels,
+    private val rooms: MailboxChannels,
     private val clock: Clock,
 ) {
     fun visible(

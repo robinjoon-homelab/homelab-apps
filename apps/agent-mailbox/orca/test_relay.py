@@ -246,7 +246,7 @@ class RelayTests(unittest.TestCase):
         with self.assertRaises(relay.Hold):
             self.draft(self.key)
         for field, value in (("from", "dot"), ("text", "교체"), ("kind", "result"),
-                             ("thread_id", new()), ("channel", "sandbox"), ("session_ref", "other")):
+                             ("thread_id", new()), ("channel", "muse-mac"), ("session_ref", "other")):
             with patch.dict(self.item, {field: value}), self.assertRaises(relay.Hold):
                 self.read_request()
         job = self.r.get(self.key)
@@ -467,7 +467,7 @@ class RelayTests(unittest.TestCase):
         self.assertFalse(self.mailbox)
         self.assertNotIn(self.claim, [p for p, _ in self.api.history])
 
-    def test_missing_private_ref_and_legacy_record_are_held(self):
+    def test_private_request_without_session_ref_is_held_before_claim_and_on_resume(self):
         self.private_request()
         del self.item["session_ref"]
         self.r.run("recover", "")
@@ -478,15 +478,21 @@ class RelayTests(unittest.TestCase):
             self.r.resume(self.r.get(self.key))
         self.assertFalse(self.mailbox)
 
-    def test_paused_grant_and_mock_server(self):
+    def test_paused_grant_blocks_delivery(self):
         self.cfg["grants"][0]["paused"] = True
         self.config.write_text(json.dumps(self.cfg))
         with self.assertRaises(relay.Hold):
             self.r.run("deliver", self.wake)
-        self.api.responses["/v1/relay/pending"] = (404, {})
-        with self.assertRaises(relay.Hold):
-            self.r.run("recover", "")
         self.assertFalse(self.mailbox)
+
+    def test_recovery_requires_authenticated_relay_access(self):
+        for status in (401, 403, 404, 503):
+            self.api.history.clear()
+            self.api.responses["/v1/relay/pending"] = (status, {})
+            with self.subTest(status=status), self.assertRaises(relay.Hold):
+                self.r.run("recover", "")
+            self.assertEqual(self.api.history, [("/v1/relay/pending", {})])
+            self.assertFalse(self.mailbox)
 
     def test_server_cannot_replace_approved_body(self):
         self.r.run("deliver", self.wake)
@@ -538,7 +544,7 @@ class CredentialsTests(unittest.TestCase):
             mock.start()
             self.addCleanup(mock.stop)
 
-    def test_file_key_always_uses_live_https(self):
+    def test_file_key_always_uses_pinned_https(self):
         for url in ("http://127.0.0.1:8080/v1", "https://example.invalid/v1"):
             with patch.dict(os.environ, MAILBOX_URL=url), patch("http.client.HTTPSConnection") as https, \
                     patch("http.client.HTTPConnection") as http:

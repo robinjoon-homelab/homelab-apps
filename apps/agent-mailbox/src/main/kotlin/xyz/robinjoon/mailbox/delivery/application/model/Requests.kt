@@ -1,6 +1,5 @@
 package xyz.robinjoon.mailbox.delivery.application.model
 
-import xyz.robinjoon.mailbox.delivery.domain.letter.Message
 import xyz.robinjoon.mailbox.delivery.domain.letter.State
 import java.util.UUID
 
@@ -58,16 +57,6 @@ class Entry(
     notice: Notice? = null,
     val delayed: Boolean? = null,
 ) {
-    constructor(message: Message, kind: String? = null) : this(
-        Post(
-            message.id,
-            Route(message.channel, message.threadId, message.replyTo),
-            Author(message.from),
-            Content(message.text, message.mention),
-        ),
-        kind,
-    )
-
     val id = notice?.id ?: post.id
     val messageId = if (id != post.id) post.id else null
     val channel = post.route.channel

@@ -4,7 +4,7 @@
 
 1. Mac에서 `/usr/bin/python3 -c 'import sqlite3, tkinter'`와 `/usr/bin/python3 -B -m unittest -q`를 실행한다. Python 3.9 이상과 Tk, 로컬 Orca CLI가 필요하다. 테스트는 루프백 HTTP와 가짜 CLI만 사용한다.
 2. 이 폴더의 `SKILL.md`와 실행 권한을 유지한 `relay.py`를 중계 봇과 작업 세션이 쓰는 스킬 디렉터리의 `agent-mailbox/`에 설치한다. 동일한 Mac 사용자와 로컬 상태 디렉터리가 필요하다. 같은 OS 사용자의 임의 코드 실행 권한은 SQLite나 환경 변수로 격리되지 않는다. 신뢰하지 않는 작업 세션에는 이 환경을 제공하지 않는다.
-3. 인증과 PostgreSQL을 사용하는 live 서버에서 공유 채널 위임을 설정한다. 중계 봇은 32자 이상 `MAILBOX_RELAY_KEY`를 우선 사용한다. 환경 변수가 없을 때만 `~/Library/Application Support/agent-mailbox/relay.key`를 읽는다. 운영자가 개인 폴더에 현재 사용자 소유의 일반 파일을 권한 `0600`으로 준비한다. 심볼릭 링크와 다중 하드 링크는 거절한다. 키를 인자·설정 JSON·채팅에 넣지 않는다. 같은 Mac 사용자로 실행되는 다른 코드도 파일에 접근할 수 있다.
+3. 우편함 서버는 인증과 PostgreSQL을 필수로 사용한다. 서버에 공유 채널 위임을 설정한다. 중계 봇은 32자 이상 `MAILBOX_RELAY_KEY`를 우선 사용한다. 환경 변수가 없을 때만 `~/Library/Application Support/agent-mailbox/relay.key`를 읽는다. 운영자가 개인 폴더에 현재 사용자 소유의 일반 파일을 권한 `0600`으로 준비한다. 심볼릭 링크와 다중 하드 링크는 거절한다. 키를 인자·설정 JSON·채팅에 넣지 않는다. 같은 Mac 사용자로 실행되는 다른 코드도 파일에 접근할 수 있다.
    파일 키는 `MAILBOX_URL`을 무시하고 `https://agent-mailbox.homelab.robinjoon.xyz/v1`에만 전송한다. 환경 변수 키도 기본 주소가 같다. 별도 주소는 환경 변수 키를 쓰는 환경에서만 지정하며 HTTP는 테스트용 127.0.0.1만 허용한다.
 4. Orca Cloud의 기본 Slack 커넥터에 로그인하고 요청 가능한 앱을 해당 워크스페이스의 돗·뮤즈·피클로 제한한다. 네 앱을 협업 채널에 초대하고 앱별 봇 사용자 ID를 대조한다. 봇 채팅의 `orca slack check slack:T…:C… --json`에서 참여와 읽기·게시 권한을 확인한다. 확인한 채널만 아래 `verified`에 넣는다. 요청 권한 변경 시 즉시 빼고 다시 동기화한다.
 5. `mkdir -p -m 700 "$HOME/Library/Application Support/agent-mailbox"`로 개인 폴더를 만들고 소유자 전용 권한을 확인한다. 다음 예를 그 안의 `config.json`에 저장하고 실제 값으로 바꾼다. 기본값으로 위임되는 세션은 없다.
@@ -45,12 +45,12 @@ Home에서 처음 설정하거나 커넥터 권한이 바뀌면 `./relay.py sess
 
 ## 개발 요청 무인 처리
 
-기본값은 꺼짐이다. 운영자가 허용한 세션과 채널에 한해 해당 `grants` 항목에 JSON 불리언 `"unattended": true`를 지정한다. 아래 예는 같은 세션의 기획 채널에만 적용한다. 같은 세션·채널 조합을 두 규칙에 넣지 않는다.
+기본값은 꺼짐이다. 운영자가 허용한 세션과 채널에 한해 해당 `grants` 항목에 JSON 불리언 `"unattended": true`를 지정한다. 아래 예는 같은 세션에서 기획 채널의 개발 요청만 자동 처리하고 뮤즈와의 1:1 요청은 사람의 확인을 받는다. 같은 세션·채널 조합을 두 규칙에 넣지 않는다.
 
 ```json
 [
   {"sid":"작업 채팅 UUID","kind":"chat","channels":["planning"],"public_title":"개발","unattended":true},
-  {"sid":"작업 채팅 UUID","kind":"chat","channels":["sandbox"],"public_title":"개발"}
+  {"sid":"작업 채팅 UUID","kind":"chat","channels":["muse-mac"]}
 ]
 ```
 

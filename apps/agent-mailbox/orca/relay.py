@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 import uuid
 
 HOME = Path.home() / "Library/Application Support/agent-mailbox"
-LIVE_URL = "https://agent-mailbox.homelab.robinjoon.xyz/v1"
+SERVER_URL = "https://agent-mailbox.homelab.robinjoon.xyz/v1"
 CLI = "/Applications/Orca.app/Contents/Resources/bin/orca"
 TS = r"[0-9]{10}\.[0-9]{6}"
 AGENTS = {"dot", "muse", "pickle"}
@@ -99,8 +99,8 @@ def cli(*args, body="", record=None):
 
 def endpoint():
     if "MAILBOX_RELAY_KEY" not in os.environ:
-        return LIVE_URL
-    return os.getenv("MAILBOX_URL", LIVE_URL)
+        return SERVER_URL
+    return os.getenv("MAILBOX_URL", SERVER_URL)
 
 
 def credentials():
@@ -114,7 +114,7 @@ def credentials():
         require(stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1)
         token = stream.read().decode("ascii").rstrip("\r\n")
         require(token.isprintable() and not any(c.isspace() for c in token))
-        return LIVE_URL, token
+        return SERVER_URL, token
 
 
 def api(path, data=None, key=None):
@@ -262,7 +262,7 @@ class Relay:
             current = one(c for c in chats if c["self"] is True)
             require(current["id"] == sid and current["closed"] is False and current["home"] is False)
             require(all(r["sid"] != sid for r in self.config["grants"]))
-        # 일반 수신함과 달리 이 경로는 인증된 운영 릴레이에서만 열린다.
+        # 중계 권한을 확인한 뒤에만 로컬 복구와 세션 동기화를 시작한다.
         require(isinstance(api("relay/pending")["items"], list))
 
     def route(self, channel):
