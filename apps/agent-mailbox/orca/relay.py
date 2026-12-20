@@ -44,6 +44,33 @@ def uid(value):
     return value
 
 
+def message_refs(base, thread, ts):
+    if thread and thread != ts:
+        return {f"{base}:{thread}:{ts}"}
+    return {f"{base}::{ts}", f"{base}:{ts}", f"{base}:{ts}:{ts}"}
+
+
+def receipt_ts(base, thread, proof):
+    ts = proof.split(":")[-1]
+    require(re.fullmatch(TS, ts) and proof in message_refs(base, thread, ts))
+    require(not thread or thread != ts)
+    return ts
+
+
+def proof_shape(proof):
+    def field(value):
+        if not value:
+            return "empty"
+        if re.fullmatch(TS, value):
+            return "ts"
+        if re.fullmatch("[TC][A-Z0-9]+", value):
+            return value[0]
+        return "opaque"
+    if not proof:
+        return "missing"
+    return ":".join(field(x) for x in proof.split(":"))
+
+
 def expires(lease):
     instant = re.sub(r"(\.\d{6})\d+", r"\1", lease["expires_at"])
     return dt.datetime.fromisoformat(instant.replace("Z", "+00:00")).timestamp()
@@ -224,7 +251,7 @@ class Relay:
         sid = caller()
         home = self.home_chat()
         if sid != home:
-            require(wake and re.fullmatch(rf"slack:T[A-Z0-9]+:C[A-Z0-9]+:{TS}(?::{TS})?", wake))
+            require(wake and re.fullmatch(rf"slack:T[A-Z0-9]+:C[A-Z0-9]+:(?:{TS}(?::{TS})?|:{TS})", wake))
             bot = self.config["bot"]
             require(re.fullmatch(r"bot:[\w-]+", bot))
             result = cli("bot", "chats", "--bot", bot[4:])
@@ -403,14 +430,12 @@ class Relay:
         ref = self.route(channel)
         if ref:
             ts = item["slack_ts"]
-            thread = item["slack_thread_ts"] or ts
+            thread = item.get("slack_thread_ts") or ts
             require(re.fullmatch(TS, ts) and re.fullmatch(TS, thread))
             require(item["slack_channel"] == self.config["channels"][channel])
             require(item["slack_user"] == self.config["users"][sender])
             expected = f"{ref}:{thread}"
-            refs = {expected + ":" + ts}
-            if thread == ts:
-                refs.add(expected)
+            refs = message_refs(ref, thread, ts)
             require(not wake or wake in refs)
             messages = cli("slack", "read", expected, "--limit", "100")["messages"]
             message = one(m for m in messages if m["ref"] in refs)
@@ -549,6 +574,7 @@ class Relay:
         self.post(job)
 
     def post(self, job):
+        require(job["state"] == "reserved")
         result = job["reservation"]
         g = self.check(job)
         place = self.route(job["channel"])
@@ -581,17 +607,34 @@ class Relay:
 
     def reconcile(self, job):
         self.check(job)
-        place = job["place"]
+        require(job["state"] == "post_unknown" and job.get("proof"))
+        result = job["reservation"]
+        channel = self.config["channels"][job["channel"]]
+        base = f"slack:{self.config['team']}:{channel}"
+        thread = result.get("slack_thread_ts")
+        require(result["slack_channel"] == channel and (not thread or re.fullmatch(TS, thread)))
+        place = base + (":" + thread if thread else "")
+        require(place == job["place"])
         proof = job["proof"]
-        thread = job["reservation"].get("slack_thread_ts")
-        match = re.fullmatch(re.escape(place) + ":(" + TS + ")(?::(" + TS + "))?", proof)
-        require(match and (not match[2] or (not thread and match[1] == match[2])))
-        messages = cli("slack", "read", place, "--limit", "100")["messages"]
-        message = one(m for m in messages if m["ref"] == proof)
+        if re.fullmatch(TS, proof.split(":")[-1]):
+            ts = receipt_ts(base, thread, proof)
+            read = cli("slack", "read", place, "--limit", "100")
+        else:
+            # 임시 참조는 커넥터가 실제 메시지 참조로 해석한 경우에만 인정한다.
+            require(re.fullmatch(r"slack:[a-zA-Z0-9_:%.-]+", proof))
+            if re.match(r"slack:T[A-Z0-9]+:", proof):
+                require(proof.startswith(place + ":"))
+                suffix = proof[len(place) + 1:]
+                require(re.fullmatch(r"[A-Za-z0-9_%.-]+", suffix if thread else suffix.removeprefix(":")))
+            read = cli("slack", "read", proof, "--limit", "100")
+            ts = receipt_ts(base, thread, read["target"]["ref"])
+        refs = message_refs(base, thread, ts)
+        message = one(m for m in read["messages"] if m["ref"] in refs)
         require(message["app"] is True and message.get("userId", self.config["orca"]) == self.config["orca"])
         normalized = re.sub(r"<@(U[A-Z0-9]+)\|[^>]*>", r"<@\1>", message["text"])
-        require(digest(normalized) == job["post_hash"])
-        self.save(job, state="posted", ts=match[1])
+        require(digest(normalized) == job["post_hash"] or
+                (normalized.endswith("\n") and digest(normalized[:-1]) == job["post_hash"]))
+        self.save(job, state="posted", ts=ts)
         self.publish_receipt(job)
 
     def publish_receipt(self, job):
@@ -684,16 +727,31 @@ class Relay:
                 print("보류", item["from"] if item["from"] in AGENTS else "?", uid(item["id"]))
 
 
+def inspect_proof(home, ref):
+    config = json.loads((home / "config.json").read_text())
+    require(caller() == uid(one(config["relay_sessions"])))
+    db = sqlite3.connect((home / "relay.sqlite").as_uri() + "?mode=ro", uri=True)
+    try:
+        for key, data in db.execute("SELECT id,data FROM records WHERE id NOT LIKE 'grant:%'"):
+            job = json.loads(data)
+            if job["state"] == "post_unknown" and (not ref or ref == key):
+                print(uid(key), proof_shape(job.get("proof")), "답글" if job["parent"] else "원글")
+    finally:
+        db.close()
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["sessions", "deliver", "finalize", "recover", "draft", "answer", "view"])
+    parser.add_argument("action", choices=["inspect-proof", "sessions", "deliver", "finalize", "recover", "draft", "answer", "view"])
     parser.add_argument("ref", nargs="?", default="")
     parser.add_argument("--mention", choices=sorted(AGENTS))
     args = parser.parse_args()
     require(not args.mention or args.action == "draft")
     require(not HOME.is_symlink())
     require(HOME.stat().st_uid == os.getuid() and HOME.stat().st_mode & 0o077 == 0)
+    if args.action == "inspect-proof":
+        return inspect_proof(HOME, args.ref)
     with (HOME / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         relay = Relay(HOME)

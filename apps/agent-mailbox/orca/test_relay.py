@@ -114,7 +114,7 @@ class RelayTests(unittest.TestCase):
         if args[:2] == ("slack", "check"):
             return dict(target={"ref": args[2]}, access=dict(member=True, canRead=True, canPost=True))
         if args[:2] == ("slack", "read"):
-            return dict(messages=self.read)
+            return dict(messages=self.read, target={"ref": getattr(self, "resolved", args[2])})
         if args[:2] == ("slack", "post"):
             proof = args[2] + ":1000000002.000000"
             self.read.append(dict(ref=proof, text=body, app=True))
@@ -247,6 +247,61 @@ class RelayTests(unittest.TestCase):
         self.r.save(self.r.get(self.key), state="mail_unknown", request="lost")
         self.r.run("recover", "")
         self.assertEqual(len(self.mailbox), 1)
+
+    def test_double_colon_wake(self):
+        self.read[0]["ref"] = self.wake.replace(":100", "::100")
+        with patch.dict(os.environ, ORCA_AGENT_SESSION_ID=self.wake_chat):
+            self.r.run("deliver", self.read[0]["ref"])
+        self.assertEqual(self.r.get(self.key)["state"], "waiting")
+
+    def unknown_post(self):
+        ref = self.draft()
+        self.api.responses["/v1/relay/outbox"] = (200, dict(id=self.post, channel="planning",
+                                                          slack_channel="C1", text="<@U2> 최종본"))
+        self.read.clear()
+        with patch.object(self.r, "reconcile", side_effect=relay.Hold), self.assertRaises(relay.Hold):
+            self.r.run("deliver", ref)
+        self.read[0]["ref"] = "slack:T1:C1::1000000002.000000"
+        self.read[0]["text"] += "\n"
+        self.read[0]["author"] = "중계"
+        return self.r.get(ref)
+
+    def test_root_proof_alias_and_trailing_newline(self):
+        job = self.unknown_post()
+        self.r.resume(job)
+        self.assertEqual(job["ts"], "1000000002.000000")
+        self.assertEqual(job["state"], "done")
+        self.assertEqual(sum(a[1] == "post" for a, _ in self.events), 1)
+
+    def test_unrelated_or_ambiguous_proof_stays_unknown(self):
+        job = self.unknown_post()
+        original = self.read[0]
+        for wrong in [dict(app=False), dict(userId="U3"), dict(text="다름"),
+                      dict(ref="slack:T1:C2::1000000002.000000"), dict(ref="slack:T1:C1::1000000003.000000"),
+                      dict(ref="slack:T1:C1:1000000001.000000:1000000002.000000")]:
+            with patch.dict(original, wrong), self.assertRaises(relay.Hold):
+                self.r.resume(job)
+        self.read.append(dict(original, ref=job["proof"]))
+        with self.assertRaises(relay.Hold):
+            self.r.resume(job)
+        self.assertEqual(job["state"], "post_unknown")
+        self.assertEqual(sum(a[1] == "post" for a, _ in self.events), 1)
+
+    def test_temporary_receipt_requires_direct_resolution(self):
+        job = self.unknown_post()
+        self.r.save(job, proof="slack:T1:C1::queued-123")
+        with self.assertRaises(relay.Hold):
+            self.r.resume(job)
+        relay.inspect_proof(self.home, job["key"])
+        self.assertNotIn("queued-123", self.out.getvalue())
+        self.assertIn("empty:opaque", self.out.getvalue())
+        with patch.dict(os.environ, ORCA_AGENT_SESSION_ID=self.sid), self.assertRaises(relay.Hold):
+            relay.inspect_proof(self.home, "")
+        self.resolved = self.read[0]["ref"]
+        self.r.resume(job)
+        self.assertEqual(job["state"], "done")
+        self.assertEqual(sum(a[1] == "post" for a, _ in self.events), 1)
+        self.assertEqual(self.events[-1][0][2], job["proof"])
 
     def test_unknown_post_never_repeats(self):
         ref = self.draft()
