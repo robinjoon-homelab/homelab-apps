@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Orca 우편함. 표준 출력에는 참조와 상태만 기록한다."""
 import argparse
+from collections import Counter
 import datetime as dt
 import fcntl
 import hashlib
@@ -23,10 +24,15 @@ CLI = "/Applications/Orca.app/Contents/Resources/bin/orca"
 TS = r"[0-9]{10}\.[0-9]{6}"
 SLACK_CHANNEL = r"[CG][A-Z0-9]{1,63}"
 AGENTS = {"dot", "muse", "pickle"}
+SESSION_BYTES = 1_048_576
 
 
 class Hold(Exception):
     pass
+
+
+class DiscoveryHold(Hold):
+    """목록 교체만 중단하고 검증 가능한 개별 건은 계속 처리한다."""
 
 
 def require(condition):
@@ -203,30 +209,55 @@ def project_label(project, title, kind):
     return label if len(encoded) <= 214 else encoded[:212].decode("utf-16-le", "ignore") + "…"
 
 
-def project_sessions(excluded):
+def workspace_page(command):
+    result = cli("worktree", command)
+    if result.get("truncated") and result.get("totalCount"):
+        result = cli("worktree", command, "--limit", str(result["totalCount"]))
+    return result
+
+
+def project_sessions(excluded, previous):
     agents = cli("agent", "list")
-    trees = cli("worktree", "list")
+    trees = workspace_page("list")
+    active = workspace_page("ps")
     repos = cli("repo", "list")
-    if trees.get("truncated") and trees.get("totalCount"):
-        trees = cli("worktree", "list", "--limit", str(trees["totalCount"]))
-    require(not any(page.get("truncated") for page in (agents, trees, repos)))
+    incomplete = any(page.get("truncated") for page in (agents, trees, active, repos))
+    places = {w["worktreeId"]: w for w in active["worktrees"]}
+    rows = list(agents["agents"])
+    if agents.get("truncated"):
+        # 목록에서 밀린 기존 대화는 실제 세션을 다시 확인한 경우에만 복구한다.
+        missing = previous() - {r.get("orcaSessionId") for r in rows} - excluded
+        for sid in missing:
+            try:
+                shown = cli("agent", "show", "orca_session_id:" + uid(sid))
+                if shown["orcaSessionId"] == sid:
+                    rows.extend(r for r in shown["places"] if r.get("orcaSessionId") == sid)
+            except (Hold, KeyError, ValueError, OSError, subprocess.TimeoutExpired):
+                continue
     projects = {r["id"]: r for r in repos["repos"]}
     worktrees = {w["id"]: w for w in trees["worktrees"]}
     folders = {r["path"]: r for r in projects.values() if r.get("path") and r.get("kind") == "folder"}
     grouped = {}
-    for row in agents["agents"]:
+    for row in rows:
         sid = row.get("orcaSessionId")
         tree_id = row.get("worktreeId") or ""
         if not sid or sid in excluded or tree_id.startswith(("bot:", "person:", "slack:")):
             continue
         tree = worktrees.get(tree_id, {})
-        repo = projects.get(tree.get("repoId") or tree_id.split("::")[0]) or folders.get(tree.get("path"), {})
+        workspace = places.get(tree_id, {})
+        if workspace.get("bot") or workspace.get("botHome"):
+            continue
+        repo_id = workspace.get("repoId") or tree.get("repoId") or tree_id.split("::")[0]
+        repo = projects.get(repo_id) or folders.get(tree.get("path"), {})
         if any(x.get("botId") or x.get("hiddenAt") is not None or x.get("hidden") or x.get("isHidden")
-               for x in (row, tree, repo)):
+               for x in (row, tree, workspace, repo)):
             continue
-        if "/.orca/bots/" in tree_id or any("/.orca/bots/" in str(x.get("path", "")) for x in (tree, repo)):
+        if "/.orca/bots/" in tree_id or any("/.orca/bots/" in str(x.get("path", "")) for x in (tree, workspace, repo)):
             continue
-        project = row.get("repo") or (repo.get("displayName") if tree else None)
+        native = workspace.get("workspaceKind") == "folder-workspace"
+        project = row.get("repo") or (workspace.get("repo") if native else None)
+        if not project and (native or tree):
+            project = repo.get("displayName")
         if not isinstance(project, str) or not project or row.get("kind") not in ("chat", "terminal"):
             continue
         if row.get("state") not in ("working", "waiting", "blocked", "done"):
@@ -235,7 +266,7 @@ def project_sessions(excluded):
     layout = None
     if any(r["kind"] == "terminal" for rows in grouped.values() for _, r in rows):
         layout = cli("terminal", "list", "--include-visual-layouts")
-        require(not layout.get("truncated"))
+        incomplete = incomplete or bool(layout.get("truncated"))
     sessions = {}
     for sid, rows in sorted(grouped.items()):
         try:
@@ -247,7 +278,7 @@ def project_sessions(excluded):
             continue
         current["name"] = project_label(project, current["title"], kind)
         sessions[sid] = current
-    return sessions
+    return sessions, incomplete
 
 
 def caller():
@@ -404,9 +435,15 @@ class Relay:
         previous = self.bindings(grant["sid"]).get(binding)
         return previous or "orca-" + str(uuid.uuid5(uuid.UUID(grant["ref"][5:]), binding))
 
-    def project_list(self):
+    def project_list(self, metadata_only=False):
         if self.projects is None:
-            self.projects = project_sessions(set(self.config["relay_sessions"]))
+            def previous():
+                if metadata_only:
+                    return set()
+                return {j["sid"] for j in self.jobs()
+                        if j.get("state") != "done" and not j["channel"].endswith("-mac")}
+
+            self.projects, self.incomplete = project_sessions(set(self.config["relay_sessions"]), previous)
         return self.projects
 
     def automatic(self, channel):
@@ -471,7 +508,10 @@ class Relay:
             self.bot()
         grants = {}
         if self.automatic("*"):
-            for sid in self.project_list():
+            projects = self.project_list(metadata_only=discover)
+            if self.incomplete:
+                raise DiscoveryHold("목록 조회가 잘려 기존 서버 목록을 유지했습니다.")
+            for sid in projects:
                 g = self.grant(sid, "*", registering=True)
                 grants[g["ref"]] = g
         for rule in self.config.get("grants", []):
@@ -485,19 +525,20 @@ class Relay:
                 except Exception:
                     print("후보 제외")
         sessions = []
+        names = Counter(g["name"] for g in grants.values() if g["channel"] == "*")
         for ref, g in grants.items():
             title = g["name"]
             entry = dict(ref=ref, title=title, channels=[g["channel"]])
             if g["channel"] == "*":
                 entry["bindings"] = self.bindings(g["sid"])
-                if sum(x["name"] == title and x["channel"] == "*" for x in grants.values()) > 1:
+                if names[title] > 1:
                     entry["title"] += f" · {g['kind']} · {ref[-6:]}"
             if len(entry["title"].encode("utf-16-le")) > 256:
                 raise Hold("title_limit")
             sessions.append(entry)
         payload = {"sessions": sessions}
-        if len(sessions) > 100 or len(json.dumps(payload, ensure_ascii=False).encode()) > 16384:
-            raise Hold("registration_limit")
+        if len(json.dumps(payload, ensure_ascii=False).encode()) > SESSION_BYTES:
+            raise DiscoveryHold("등록 요청이 1,048,576바이트를 넘어 기존 서버 목록을 유지했습니다.")
         snapshot = dict(key="grant:snapshot", schema=4, fingerprint=digest([self.scope, sessions]))
         if auto and self.get(snapshot["key"]) == snapshot:
             return
@@ -844,12 +885,18 @@ class Relay:
             return self.done(job)
         if job["mention"]:
             require(job["mention"] in self.room(job["channel"])["mention_candidates"])
-        require(job["label"] == self.get("grant:published:" + g["shared"])["label"])
-        require(job["label"] in (g["name"], f"{g['name']} · {g['kind']} · {g['shared'][-6:]}"))
+        label = self.get("grant:published:" + g["shared"])["label"]
+        require(label in (g["name"], f"{g['name']} · {g['kind']} · {g['shared'][-6:]}"))
+        if job["label"] != label:
+            require(job["parent"])
+            require(original.get("delegation") and original.get("started"))
+            require(original.get("answer") == job["key"] and original["ref"] == g["ref"])
+            require(original["sid"] == g["sid"] and original["channel"] == g["channel"])
+            require(job["payload"] == dict(session_ref=g["ref"], text=job["text"]))
+            require(result["channel"] == job["channel"] and not job["mention"])
         require(result["slack_channel"] == self.channel_id(job["channel"]))
         if job["parent"]:
-            original = self.get(job["parent"])
-            thread = original["item"]["slack_thread_ts"] or original["item"]["slack_ts"]
+            thread = original["item"].get("slack_thread_ts") or original["item"]["slack_ts"]
             require(result["slack_thread_ts"] == thread and re.fullmatch(TS, thread))
             place += ":" + thread
         else:
@@ -858,12 +905,12 @@ class Relay:
         if job["mention"]:
             expected = f"<@{self.config['users'][job['mention']]}> " + expected
         require(result["text"] == expected and digest(job["text"]) == job["hash"])
-        text = f"[{job['label']}]\n" + expected
+        text = f"[{label}]\n" + expected
         require(text.strip() and job["sid"] not in text)
         tags = re.findall(r"<@([^>]+)>", text)
         require(tags == ([self.config["users"][job["mention"]]] if job["mention"] else []))
         require("<!" not in text)
-        self.save(job, state="post_unknown", place=place, post_hash=digest(text))
+        self.save(job, state="post_unknown", place=place, post_hash=digest(text), label=label)
         proof = cli("slack", "post", place, "--text-file", "-", body=text)
         self.save(job, proof=proof["target"]["ref"])
         self.reconcile(job)
@@ -965,7 +1012,10 @@ class Relay:
                 return self.reserve(job)
             return self.resume(job)
         require(action == "recover")
-        self.sync(auto=True)
+        try:
+            self.sync(auto=True)
+        except DiscoveryHold as error:
+            print(error)
         for j in self.jobs():
             finished = j.get("completed")
             age = time.time() - (finished or j["created"])
@@ -1036,8 +1086,10 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except DiscoveryHold as error:
+        sys.exit(str(error))
     except Hold as error:
-        if error.args and error.args[0] in ("registration_limit", "title_limit"):
+        if error.args and error.args[0] == "title_limit":
             sys.exit("세션 등록 한도 초과. 기존 서버 목록을 유지했습니다.")
         sys.exit("보류. 권한·연결·영수증을 확인하세요. 새 발신 건을 만들지 마세요.")
     except Exception:

@@ -115,7 +115,7 @@ class RelayTests(unittest.TestCase):
         if args == ("bot", "chats", "--bot", "existing"):
             return self.chats
         if args[:2] == ("agent", "show"):
-            place = dict(orcaSessionId=self.sid, kind="chat", title="비공개 제목", state="working")
+            place = getattr(self, "agent", dict(orcaSessionId=self.sid, kind="chat", title="비공개 제목", state="working"))
             return dict(orcaSessionId=self.sid, kind="chat", places=[place, place])
         if args[:2] == ("slack", "check"):
             if args[2] in self.unavailable:
@@ -403,6 +403,7 @@ class RelayTests(unittest.TestCase):
         self.agents = [self.agent]
         self.lists = {
             ("agent", "list"): dict(agents=self.agents, truncated=False),
+            ("worktree", "ps"): dict(worktrees=[]),
             ("worktree", "list"): dict(worktrees=[dict(id="folder:work", repoId="project")]),
             ("repo", "list"): dict(repos=[dict(id="project", displayName="문서", path="/local/project")]),
         }
@@ -496,19 +497,101 @@ class RelayTests(unittest.TestCase):
         self.discover()
         self.assertEqual(self.registered()[-1], [])
 
-    def test_discovery_never_replaces_with_truncated_or_oversized_list(self):
+    def test_native_folder_from_ps_excludes_bots_and_hidden_repositories(self):
         self.configure_projects()
+        self.lists["repo", "list"]["repos"].append(dict(id="hidden", hiddenAt=1))
+        for key in ("work", "hidden", "bot", "home"):
+            tree = "folder:native-" + key
+            self.agents.append(dict(self.agent, orcaSessionId=new(), repo=None, worktreeId=tree, title=key))
+            self.lists["worktree", "ps"]["worktrees"].append(
+                dict(worktreeId=tree, workspaceKind="folder-workspace", repo="폴더", repoId=key,
+                     bot="mailbox" if key == "bot" else None, botHome=key == "home", prompt="외부 금지"))
         self.discover()
-        for count, width in ((101, 1), (90, 70)):
-            self.agents[:] = [dict(self.agent, title=str(i) + "가" * width, orcaSessionId=new())
-                              for i in range(count)]
-            with self.assertRaises(relay.Hold):
-                self.discover()
+        self.assertEqual({row["title"] for row in self.registered()[-1]}, {"폴더 · work", "서비스 · 비공개 제목"})
+        self.assertNotIn("외부 금지", json.dumps(self.registered(), ensure_ascii=False))
+
+    def test_over_100_sessions_registered_atomically(self):
+        self.configure_projects()
+        self.agents[:] = [dict(self.agent, title=str(i) + "가" * 70, orcaSessionId=new()) for i in range(120)]
+        self.discover()
+        self.assertEqual(len(self.registered()), 1)
+        self.assertEqual(len(self.registered()[0]), 120)
+        self.assertEqual(relay.SESSION_BYTES, 1_048_576)
+        with patch.object(relay, "SESSION_BYTES", 16384), self.assertRaises(relay.DiscoveryHold):
+            self.discover()
         self.lists["agent", "list"]["truncated"] = True
         self.agents.clear()
-        with self.assertRaises(relay.Hold):
+        with self.assertRaises(relay.DiscoveryHold):
             self.discover()
         self.assertEqual(len(self.registered()), 1)
+
+    def test_local_discovery_hold_allows_direct_recovery(self):
+        self.private_request()
+        self.configure_projects()
+        self.cfg["grants"] = [dict(sid=self.sid, kind="chat", channels=["dot-mac"])]
+        self.reload_config()
+        with patch.object(relay, "SESSION_BYTES", 1):
+            self.r.run("recover", "")
+        self.assertFalse(self.registered())
+        self.assertEqual(self.r.get(self.key)["state"], "waiting")
+        self.assertIn("기존 서버 목록", self.out.getvalue())
+
+    def reserve_answer(self, unattended=True):
+        self.configure_projects()
+        self.cfg["unattended"] = unattended
+        self.reload_config()
+        self.discover()
+        self.r.run("deliver", self.wake)
+        self.mailbox[0]["from_handle"] = self.cfg["bot"]
+        if unattended:
+            self.read_request()
+        answer = self.draft(self.key)
+        with patch.object(relay, "review"), patch.object(self.r, "post"):
+            self.r.run("finalize", answer)
+        self.assertEqual(self.r.get(answer)["state"], "reserved")
+        self.api.responses["/v1/inbox"] = (200, {"items": []})
+        return answer
+
+    def test_truncated_list_still_recovers_existing_answer(self):
+        answer = self.reserve_answer()
+        self.agents.clear()
+        self.lists["agent", "list"]["truncated"] = True
+        self.r.run("recover", "")
+        self.assertEqual(self.r.get(answer)["state"], "done")
+        self.assertEqual(len(self.registered()), 1)
+
+    def test_renamed_reserved_answer_uses_current_label_once(self):
+        answer = self.reserve_answer()
+        self.agent["title"] = "새 이름"
+        self.r.run("recover", "")
+        self.r.run("recover", "")
+        self.assertEqual(self.r.get(answer)["state"], "done")
+        self.assertEqual([b for a, b in self.events if a[1] == "post"], ["[서비스 · 새 이름]\n최종본"])
+
+    def test_reserved_answer_disambiguates_duplicate_titles(self):
+        answer = self.reserve_answer()
+        self.agents.append(dict(self.agent, orcaSessionId=new()))
+        self.r.run("recover", "")
+        self.assertIn(" · chat · ", self.r.get(answer)["label"])
+        self.assertEqual(self.r.get(answer)["state"], "done")
+
+    def test_manual_approval_does_not_allow_relabel(self):
+        answer = self.reserve_answer(False)
+        self.agent["title"] = "새 이름"
+        self.r.run("recover", "")
+        self.assertEqual(self.r.get(answer)["state"], "reserved")
+        self.assertFalse(any(a[1] == "post" for a, _ in self.events))
+
+    def test_renaming_cannot_change_reserved_text_or_thread(self):
+        answer = self.reserve_answer()
+        self.agent["title"] = "새 이름"
+        job = self.r.get(answer)
+        for field, value in (("slack_thread_ts", "1000000003.000000"), ("text", "다른 내용"), ("slack_channel", "C999")):
+            with patch.dict(job["reservation"], {field: value}):
+                self.r.save(job)
+                self.r.run("recover", "")
+                self.assertEqual(self.r.get(answer)["state"], "reserved")
+        self.assertFalse(any(a[1] == "post" for a, _ in self.events))
 
     def test_discovered_session_unattended_and_exited_session_blocked(self):
         self.configure_projects()
