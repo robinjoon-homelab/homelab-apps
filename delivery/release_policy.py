@@ -133,6 +133,7 @@ def add_releases(plan, environment, read_tag, latest_main, read_run):
             targets = {app: targets[app] for app in requested}
             for checks in plan["revisions"]:
                 checks.update(sample=False, buildLogic=False)
+                checks.pop("aiClient", None)
         for app, operation in requested.items():
             if not current_registration(app, candidate, latest, operation):
                 continue

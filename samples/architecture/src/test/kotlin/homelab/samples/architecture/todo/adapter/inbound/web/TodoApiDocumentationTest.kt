@@ -120,7 +120,7 @@ class TodoApiDocumentationTest : RestDocsWebTest() {
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.status").value(400))
-            .andExpect(jsonPath("$.instance").value("/api/todos"))
+            .andExpect(jsonPath("$.instance").doesNotHaveJsonPath())
             .andDo(documented("todos-invalid-title", responseFields(*problemFields())))
     }
 
@@ -168,7 +168,7 @@ class TodoApiDocumentationTest : RestDocsWebTest() {
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.status").value(404))
             .andExpect(jsonPath("$.title").value("Todo not found"))
-            .andExpect(jsonPath("$.instance").value("/api/todos/$missingId"))
+            .andExpect(jsonPath("$.instance").doesNotHaveJsonPath())
             .andDo(documented("todos-not-found", todoIdParameter(), responseFields(*problemFields())))
     }
 

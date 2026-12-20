@@ -118,7 +118,7 @@ class OfferApiDocumentationTest : RestDocsWebTest() {
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.title").value("Invalid offer"))
-            .andExpect(jsonPath("$.instance").value("/api/offers"))
+            .andExpect(jsonPath("$.instance").doesNotHaveJsonPath())
             .andDo(documented("offers-invalid", responseFields(*problemFields())))
 
         listOf("""{"sku":null}""", "{}", "{").forEach { request ->

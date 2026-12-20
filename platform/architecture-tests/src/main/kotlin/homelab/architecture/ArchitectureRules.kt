@@ -170,6 +170,9 @@ internal class ArchitectureRules(
             .that(inLayer(ArchitectureLayer.INBOUND))
             .should(dependencies("call input ports with matching feature and role paths", ::hasInboundPortRole))
 
+    val isolatedAi: ArchRule =
+        classes().should(dependencies("use only the public AI client API from outbound adapters or config", ::allowsAiDependency))
+
     val isolatedExposed: ArchRule =
         classes().should(
             dependencies(
@@ -218,6 +221,7 @@ internal class ArchitectureRules(
             repositoryRoles,
             inputPortImplementations,
             inboundPortRoles,
+            isolatedAi,
             isolatedExposed,
             acyclicPackages,
         ).map { it.allowEmptyShould(true) }
@@ -250,6 +254,18 @@ internal class ArchitectureRules(
         val target = location(dependency.targetClass) ?: return true
         return target.layer != ArchitectureLayer.INPUT_PORT || !dependency.targetClass.isInterface ||
             location(dependency.originClass)?.matchesPort(target) == true
+    }
+
+    private fun allowsAiDependency(dependency: Dependency): Boolean {
+        val target = dependency.targetClass
+        val packageName = target.packageName
+        if (packageName == "homelab.ai") {
+            return inLayer(dependency.originClass, ArchitectureLayer.OUTBOUND, ArchitectureLayer.CONFIG)
+        }
+        if (target.name == MCP_TRANSPORT || target.name == "${MCP_TRANSPORT}\$Builder") {
+            return inLayer(dependency.originClass, ArchitectureLayer.CONFIG)
+        }
+        return aiPackages.none { packageName == it || packageName.startsWith("$it.") }
     }
 
     private fun allowsPersistenceDependency(dependency: Dependency): Boolean {
@@ -342,6 +358,8 @@ internal class ArchitectureRules(
     private val bootstrapTypes: Set<String> get() = setOf("$root.$applicationClass", "$root.${applicationClass}Kt")
 
     private companion object {
+        const val MCP_TRANSPORT = "org.springframework.ai.mcp.server.webmvc.transport.WebMvcStatelessServerTransport"
+        val aiPackages = listOf("homelab.ai", "org.springframework.ai", "com.openai")
         const val CONTROLLER = "org.springframework.stereotype.Controller"
         const val CONFIGURATION = "org.springframework.context.annotation.Configuration"
         const val SPRING_BOOT_APPLICATION = "org.springframework.boot.autoconfigure.SpringBootApplication"

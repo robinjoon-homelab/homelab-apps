@@ -47,7 +47,7 @@ class ScrapingRoutesTest
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.title").value("Not Found"))
-                .andExpect(jsonPath("$.instance").value(path))
+                .andExpect(jsonPath("$.instance").doesNotHaveJsonPath())
         }
 
         @TestConfiguration(proxyBeanMethods = false)

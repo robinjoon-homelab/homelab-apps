@@ -138,6 +138,21 @@ class CiTests(GitFixture):
                 self.assertEqual(plan["revisions"], [checks(head, sample=sample, build_logic=build_logic)])
                 base = head
 
+    def test_ai_client_verification_is_independent_of_registered_consumers(self):
+        self.write("platform/ai-client/build.gradle.kts", "")
+        base = self.commit()
+        self.write("platform/ai-client/Client.kt", "client")
+        head = self.commit()
+        plan = self.verification(base, head)
+        self.assertEqual(plan, {"revisions": [{**checks(head), "aiClient": True}], "targets": []})
+        self.apps[SCRAPER]["capabilities"].append("ai-client")
+        self.write("delivery/apps.json", json.dumps(self.apps))
+        base = self.commit()
+        self.assertTrue(self.verification(head, base)["revisions"][0]["aiClient"])
+        self.write("platform/ai-client/Client.kt", "changed")
+        plan = self.verification(base, self.commit())
+        self.assertEqual([row["app"] for row in plan["targets"]], [SCRAPER])
+
     def test_optional_module_consumers_are_recomputed_at_each_revision(self):
         self.register_agent_docs()
         self.apps[BLOG]["capabilities"].append("h2-test-support")

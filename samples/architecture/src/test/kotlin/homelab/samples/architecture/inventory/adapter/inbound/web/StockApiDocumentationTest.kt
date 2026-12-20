@@ -98,7 +98,7 @@ class StockApiDocumentationTest : RestDocsWebTest() {
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.status").value(400))
             .andExpect(jsonPath("$.title").value("Invalid stock request"))
-            .andExpect(jsonPath("$.instance").value("/api/inventory/items"))
+            .andExpect(jsonPath("$.instance").doesNotHaveJsonPath())
             .andDo(documented("inventory-items-invalid", responseFields(*problemFields())))
     }
 
@@ -155,7 +155,7 @@ class StockApiDocumentationTest : RestDocsWebTest() {
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.status").value(404))
             .andExpect(jsonPath("$.title").value("Stock item not found"))
-            .andExpect(jsonPath("$.instance").value("/api/inventory/items/KB-404"))
+            .andExpect(jsonPath("$.instance").doesNotHaveJsonPath())
             .andDo(documented("inventory-items-not-found", skuParameter(), responseFields(*problemFields())))
     }
 
