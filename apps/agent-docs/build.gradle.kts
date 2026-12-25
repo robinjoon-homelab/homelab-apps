@@ -21,6 +21,7 @@ springBoot {
 }
 
 dependencies {
+    runtimeOnly("io.micrometer:micrometer-registry-prometheus")
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-client")
     implementation(libs.aws.s3) {
         // S3AssetStore uses the synchronous S3Client with the Apache HTTP transport.
@@ -40,4 +41,12 @@ tasks.named<VerifyClasspath>("verifyRuntimeClasspath") {
     requiredModules.add(libs.mcp.core.map { "${it.module}:${it.versionConstraint.strictVersion}" })
     requiredModules.add(libs.mcp.jackson.map { "${it.module}:${it.versionConstraint.strictVersion}" })
     forbiddenModules.add("software.amazon.awssdk:netty-nio-client")
+}
+
+// 관리 컨텍스트 설정도 일반 앱 리소스와 같은 클래스 경로에 둔다.
+tasks.named<Jar>("bootJar") {
+    exclude("META-INF/spring/*.imports")
+    from("src/main/resources/META-INF/spring") {
+        into("BOOT-INF/classes/META-INF/spring")
+    }
 }

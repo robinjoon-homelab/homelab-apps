@@ -53,6 +53,10 @@ server:
     enabled: true
 
 management:
+  prometheus:
+    metrics:
+      export:
+        enabled: false
   endpoints:
     web:
       exposure:
