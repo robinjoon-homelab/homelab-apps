@@ -18,6 +18,7 @@ APP_NAME=scraping-platform REGISTRY_HOST=registry.homelab.robinjoon.xyz \
 ## 컨테이너와 DB 계약
 
 - `apps/scraping-platform/build/libs/application.jar`, JRE 25, 컨테이너 포트 **8080**, 비루트 UID/GID `10001`, `linux/amd64`를 유지한다.
+- `prod`의 내부 관리 포트 `9091`에서는 Alloy의 `GET /actuator/prometheus`만 인증 없이 허용한다. 이 포트를 Ingress에 연결하지 않는다.
 - `prod`에서 PostgreSQL을 사용하고 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`를 설정한다. H2로 대체하지 않는다.
 - 앱 JVM에 힙·OOM 옵션을 임의로 추가하거나 하네스 메모리 제한을 바꾸지 않는다.
 - Kubernetes 프로브 연결을 보고할 때는 실제 워크로드 설정을 확인한다.

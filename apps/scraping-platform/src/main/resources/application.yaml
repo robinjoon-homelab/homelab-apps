@@ -41,6 +41,10 @@ server:
         same-site: lax
 
 management:
+  prometheus:
+    metrics:
+      export:
+        enabled: false
   endpoints:
     web:
       exposure:

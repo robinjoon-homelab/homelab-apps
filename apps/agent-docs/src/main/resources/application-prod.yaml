@@ -6,6 +6,16 @@ spring:
     driver-class-name: org.postgresql.Driver
 
 management:
+  server:
+    port: 9091
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  prometheus:
+    metrics:
+      export:
+        enabled: true
   endpoint:
     health:
       group:

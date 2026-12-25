@@ -10,6 +10,7 @@ V37 배포 전 [에이전트 계정 이관과 구버전 호환 조건](ddd-archi
 - `prod`는 PostgreSQL `agent_docs`를 사용한다. 접속 값은 `shared-db-app` Secret에서 가져온다. 앱과 namespace 이름은 `agent-docs`, 공개 주소는 `https://agent-docs.homelab.robinjoon.xyz`다.
 - GitHub OAuth 설정은 `agent-docs-runtime` Secret의 `GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET`에서 읽는다. 첨부는 `storage-system`의 JuiceFS S3 Gateway에 있는 `agent-docs` 버킷에 저장한다. Reflector가 앱 namespace로 복제한 `juicefs-gateway-auth`의 `access-key`·`secret-key`를 쓴다.
 - [최초 워크로드 설정](../deploy/bootstrap.json)은 기존 DB·도메인·Secret 참조와 S3 설정을 기록한다. 자동 배포는 기존 하네스의 이미지 태그만 갱신한다.
+- `prod`의 내부 관리 포트 `9091`에서는 Alloy의 `GET /actuator/prometheus`만 인증 없이 허용한다. 이 포트를 Ingress에 연결하지 않는다.
 - 운영 지표는 소유자로 로그인한 브라우저에서 `/actuator/metrics`로 확인한다. `agentdocs.writes`는 활동 종류·행위자별 쓰기 수, `agentdocs.mcp.calls`는 도구·결과별 호출 수와 시간, `http.server.requests`는 REST 응답 시간과 상태 코드다. MCP의 `conflict`는 충돌 거절을 뜻한다.
 
 ## 배포 확인

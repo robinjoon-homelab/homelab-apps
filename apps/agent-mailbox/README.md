@@ -17,6 +17,8 @@ java -jar apps/agent-mailbox/build/libs/application.jar
 
 ## 운영 설정
 
+Kubernetes를 감지하면 별도 프로필 없이 내부 관리 포트 `9091`에서는 Alloy의 `GET /actuator/prometheus`만 인증 없이 허용한다. 이 포트를 Ingress에 연결하지 않는다.
+
 1. 전용 PostgreSQL DB에 표준 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`를 연결한다. 시작 시 Flyway로 스키마를 적용한다. DB 초기화에 실패하면 서버가 시작되지 않는다.
 2. [인증과 키 관리](auth.md)에 따라 서로 다른 32자 이상의 `MAILBOX_DOT_KEY`, `MAILBOX_MUSE_KEY`, `MAILBOX_PICKLE_KEY`, `MAILBOX_RELAY_KEY`를 SMS로 관리한다. 운영 키를 바꿀 때 실행 중인 인스턴스가 새 설정을 읽도록 교체하고 기존 키의 401을 확인한다.
 3. 단일 복제본으로 실행한다. 호출 한도는 프로세스에서 집계하므로 재시작하면 초기화된다.
