@@ -122,6 +122,10 @@ blog:
         current: true
 
 management:
+  prometheus:
+    metrics:
+      export:
+        enabled: false
   endpoint:
     health:
       probes:
