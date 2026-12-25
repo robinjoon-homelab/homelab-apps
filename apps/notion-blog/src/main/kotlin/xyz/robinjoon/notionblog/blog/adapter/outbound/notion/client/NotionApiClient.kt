@@ -18,16 +18,15 @@ internal class NotionApiClient(
     baseUrl: String,
     token: String,
     requestTimeout: Duration,
-    collectionTimeout: Duration,
+    private val collectionTimeout: Duration,
+    gate: NotionRequestGate = NotionRequestGate(),
 ) {
-    private val transport = NotionHttpTransport(baseUrl, token, requestTimeout)
-    private val collectionTimeoutNanos: Long
+    private val transport = NotionHttpTransport(baseUrl, token, requestTimeout, collectionTimeout, gate)
     private val failureTranslator = NotionFailureTranslator()
     private val responseParser = NotionResponseParser()
 
     init {
         require(collectionTimeout.isPositive) { "Notion collection timeout must be positive" }
-        collectionTimeoutNanos = collectionTimeout.toNanos()
     }
 
     fun fetchPage(
@@ -182,8 +181,7 @@ internal class NotionApiClient(
         allowPartial: Boolean = false,
     ): List<NotionBlockEnvelope> {
         require(blockId.isNotBlank()) { "Notion block ID must not be blank" }
-        val startedAt = System.nanoTime()
-        return collectPages(startedAt) { cursor -> fetchBlockChildrenPage(blockId, cursor, allowPartial) }
+        return collectPages { cursor -> fetchBlockChildrenPage(blockId, cursor, allowPartial) }
     }
 
     fun fetchBlockChildrenPage(
@@ -205,8 +203,7 @@ internal class NotionApiClient(
 
     fun fetchSettingsRows(dataSourceId: String): List<NotionSettingsRowResponse> {
         require(dataSourceId.isNotBlank()) { "Notion settings data source ID must not be blank" }
-        val startedAt = System.nanoTime()
-        return collectPages(startedAt) { cursor ->
+        return collectPages { cursor ->
             val requestBody =
                 buildMap<String, Any> {
                     put(PAGE_SIZE_PARAMETER, PAGE_SIZE)
@@ -217,24 +214,22 @@ internal class NotionApiClient(
         }
     }
 
-    private fun <T> collectPages(
-        startedAt: Long,
-        fetch: (String?) -> NotionPaginationResponse<T>,
-    ): List<T> {
-        val results = mutableListOf<T>()
-        var cursor: String? = null
-        do {
-            checkCollectionDeadline(startedAt)
-            val page = fetch(cursor)
-            checkCollectionDeadline(startedAt)
-            results += page.results
-            cursor = page.nextCursor
-        } while (cursor != null)
-        return results
-    }
+    private fun <T> collectPages(fetch: (String?) -> NotionPaginationResponse<T>): List<T> =
+        NotionCollectionDeadline.collect(collectionTimeout) {
+            val results = mutableListOf<T>()
+            var cursor: String? = null
+            do {
+                checkCollectionDeadline()
+                val page = fetch(cursor)
+                checkCollectionDeadline()
+                results += page.results
+                cursor = page.nextCursor
+            } while (cursor != null)
+            results
+        }
 
-    private fun checkCollectionDeadline(startedAt: Long) {
-        if (System.nanoTime() - startedAt >= collectionTimeoutNanos) {
+    private fun checkCollectionDeadline() {
+        if (NotionCollectionDeadline.remaining() <= 0) {
             throw failureTranslator.collectionDeadlineExceeded()
         }
     }

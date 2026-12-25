@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
-import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.client.NotionApiClient
 import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.source.CollectedPost
 import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.source.NotionPostSource
 import xyz.robinjoon.notionblog.blog.application.port.output.source.SourceConfigurationException
@@ -247,7 +246,7 @@ class NotionDefaultDatabaseViewTest {
     private fun source() =
         NotionPostSource(
             sourceId,
-            NotionApiClient(server.url("/v1").toString().trimEnd('/'), "test-token", Duration.ofSeconds(1), Duration.ofSeconds(5)),
+            server.databaseClient(),
             maxDepth = 8,
             maxBlockCount = 100,
             collectionTimeout = Duration.ofSeconds(5),
