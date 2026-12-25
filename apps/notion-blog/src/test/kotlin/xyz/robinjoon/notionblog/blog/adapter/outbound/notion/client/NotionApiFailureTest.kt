@@ -37,7 +37,7 @@ class NotionApiFailureTest {
     @ParameterizedTest
     @ValueSource(ints = [400, 401, 403, 404, 429, 503])
     fun `retains the HTTP failure cause behind a safe source message`(statusCode: Int) {
-        server.enqueue(MockResponse().setResponseCode(statusCode).setBody("private-response-body"))
+        server.enqueue(MockResponse().setResponseCode(statusCode).setHeader("Retry-After", "60").setBody("private-response-body"))
 
         assertThatThrownBy { client().fetchPage("private-page") }
             .isInstanceOf(SourceException::class.java)

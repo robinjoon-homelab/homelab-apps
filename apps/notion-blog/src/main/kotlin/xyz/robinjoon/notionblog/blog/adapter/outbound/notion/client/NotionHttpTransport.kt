@@ -19,8 +19,11 @@ import java.util.Locale
 internal class NotionHttpTransport(
     baseUrl: String,
     token: String,
-    requestTimeout: Duration,
+    private val requestTimeout: Duration,
+    private val collectionTimeout: Duration,
+    private val gate: NotionRequestGate,
 ) {
+    private val requestFactory: JdkClientHttpRequestFactory
     private val restClient: RestClient
     private val failureTranslator = NotionFailureTranslator()
 
@@ -34,10 +37,7 @@ internal class NotionHttpTransport(
                 .newBuilder()
                 .connectTimeout(requestTimeout)
                 .build()
-        val requestFactory =
-            JdkClientHttpRequestFactory(httpClient).apply {
-                setReadTimeout(requestTimeout)
-            }
+        requestFactory = JdkClientHttpRequestFactory(httpClient)
         restClient =
             RestClient
                 .builder()
@@ -100,7 +100,13 @@ internal class NotionHttpTransport(
 
     private fun execute(request: () -> JsonNode?): JsonNode =
         try {
-            request() ?: throw failureTranslator.invalidResponse()
+            gate.execute(collectionTimeout) { remaining ->
+                requestFactory.setReadTimeout(minOf(requestTimeout, remaining))
+                request() ?: throw failureTranslator.invalidResponse()
+            }
+        } catch (exception: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw failureTranslator.requestFailure(ResourceAccessException("Notion request interrupted", java.io.IOException(exception)))
         } catch (exception: RestClientResponseException) {
             throw failureTranslator.httpFailure(exception.statusCode.value(), exception)
         } catch (exception: ResourceAccessException) {

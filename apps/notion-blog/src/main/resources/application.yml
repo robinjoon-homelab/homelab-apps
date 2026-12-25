@@ -46,7 +46,7 @@ blog:
   public-base-url: ${BLOG_PUBLIC_BASE_URL:https://blog.homelab.robinjoon.xyz}
   synchronization:
     enabled: ${BLOG_SYNCHRONIZATION_ENABLED:true}
-    interval-ms: ${BLOG_SYNCHRONIZATION_INTERVAL_MS:60000}
+    interval-ms: ${BLOG_SYNCHRONIZATION_INTERVAL_MS:300000}
     due-batch-size: ${BLOG_SYNCHRONIZATION_DUE_BATCH_SIZE:100}
     success-interval: ${BLOG_SYNCHRONIZATION_SUCCESS_INTERVAL:5m}
     initial-failure-delay: ${BLOG_SYNCHRONIZATION_INITIAL_FAILURE_DELAY:5s}

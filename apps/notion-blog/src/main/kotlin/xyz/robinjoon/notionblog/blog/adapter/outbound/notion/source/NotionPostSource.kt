@@ -4,6 +4,7 @@ import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.NotionDatabaseRevis
 import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.NotionInlineDatabaseReader
 import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.NotionMeetingNotesSections
 import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.client.NotionApiClient
+import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.client.NotionCollectionDeadline
 import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.dto.NotionBlockEnvelope
 import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.dto.NotionPageResponse
 import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.mapping.NotionBlockMapper
@@ -59,7 +60,9 @@ internal class NotionPostSource(
         val startedAt = nanoTime()
         return try {
             val requestedReference = reference.copy(externalId = NotionIdNormalizer.normalize(reference.externalId))
-            Collection(requestedReference, startedAt, allowPartial).fetch(beforeBody)
+            NotionCollectionDeadline.collect(collectionTimeout) {
+                Collection(requestedReference, startedAt, allowPartial).fetch(beforeBody)
+            }
         } catch (exception: NotionBlockMappingException) {
             throw SourceMappingException(
                 "Notion block could not be mapped",

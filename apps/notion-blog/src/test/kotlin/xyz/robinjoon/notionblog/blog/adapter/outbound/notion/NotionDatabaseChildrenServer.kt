@@ -19,6 +19,7 @@ import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.NotionDatabaseChild
 import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.NotionDatabaseChildrenPayloads.view
 import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.NotionDatabaseChildrenPayloads.viewsList
 import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.client.NotionApiClient
+import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.client.NotionRequestGate
 import xyz.robinjoon.notionblog.blog.adapter.outbound.notion.source.NotionPostSource
 import java.time.Duration
 
@@ -71,10 +72,16 @@ internal class NotionDatabaseChildrenServer {
         nanoTime: () -> Long = { 0L },
     ) = NotionPostSource(
         sourceId,
-        NotionApiClient(server.url("/v1").toString().trimEnd('/'), "test-token", Duration.ofSeconds(1), Duration.ofSeconds(5)),
+        server.databaseClient(),
         maxDepth = maxDepth,
         maxBlockCount = maxBlockCount,
         collectionTimeout = Duration.ofSeconds(5),
         nanoTime = nanoTime,
     )
+}
+
+internal fun MockWebServer.databaseClient(): NotionApiClient {
+    var now = 0L
+    val gate = NotionRequestGate({ now }) { now += it }
+    return NotionApiClient(url("/v1").toString().trimEnd('/'), "test-token", Duration.ofSeconds(1), Duration.ofSeconds(5), gate)
 }

@@ -31,7 +31,7 @@ data class BlogProperties(
         @Suppress("LongParameterList")
         constructor(
             val enabled: Boolean = true,
-            val intervalMs: Long = 60_000,
+            val intervalMs: Long = 300_000,
             val dueBatchSize: Int = 100,
             val successInterval: Duration = Duration.ofMinutes(5),
             val initialFailureDelay: Duration = Duration.ofSeconds(5),

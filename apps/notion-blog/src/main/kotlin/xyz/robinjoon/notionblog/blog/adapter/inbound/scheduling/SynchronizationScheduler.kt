@@ -28,7 +28,7 @@ class SynchronizationScheduler(
         require(dueBatchSize > 0) { "due batch size must be positive" }
     }
 
-    @Scheduled(fixedDelayString = "\${blog.synchronization.interval-ms:60000}")
+    @Scheduled(fixedDelayString = "\${blog.synchronization.interval-ms:300000}")
     fun synchronizeDue() {
         if (!running.compareAndSet(false, true)) {
             return
