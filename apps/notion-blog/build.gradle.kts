@@ -23,10 +23,12 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-restclient")
     implementation(libs.exposed.json)
+    runtimeOnly("io.micrometer:micrometer-registry-prometheus")
     runtimeOnly(libs.katex)
 
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.assertj:assertj-core")
+    testImplementation(libs.embedded.postgres)
     testImplementation(libs.mockwebserver)
     testImplementation(project(path = ":platform:admin-login", configuration = "loginTestContracts"))
 }

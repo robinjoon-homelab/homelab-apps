@@ -22,6 +22,7 @@ APP_NAME=notion-blog REGISTRY_HOST=registry.homelab.robinjoon.xyz \
 - `NOTION_TOKEN`, `NOTION_SETTINGS_DATA_SOURCE_ID`, `ADMIN_PASSWORD`는 Secret 참조로 주입한다. 값은 저장소·이미지·로그에 넣지 않는다. 글 데이터 소스(`NOTION_POSTS_*`), 관리자 계정 아이디(`ADMIN_USERNAME`), 파일 한도(`BLOG_MEDIA_*`)는 [개발 지침](development.md#실행-환경)의 이름으로 하네스에서 설정한다. [최초 생성 설정](../deploy/bootstrap.json)은 최초 생성에만 적용된다.
 - 관리자 아이디·비밀번호 중 하나라도 비면 관리 화면과 `/docs/**`는 [닫힌다](frontend.md#관리자-자격과-닫힘-동작)(`403`). 업로드 파일은 PostgreSQL에 저장되므로 DB 백업과 용량에 포함한다.
 - 앱 JVM에 힙·OOM 옵션을 임의로 추가하거나 하네스 메모리 제한을 바꾸지 않는다.
+- `prod`에서 Alloy는 내부 관리 포트 `9091`의 `GET /actuator/prometheus`를 인증 없이 읽는다. 이 포트를 Ingress에 연결하지 않는다. 서비스 포트 `8080`에서는 기존 `health`와 `info`만 노출한다.
 - liveness는 `/actuator/health/liveness`, readiness는 `/actuator/health/readiness`(애플리케이션 준비 상태와 DB)다. Notion 장애를 readiness에 연결하지 않는다. Kubernetes 프로브 연결을 보고할 때는 실제 워크로드 설정을 확인한다.
 - 스케줄러는 다중 인스턴스 조정을 하지 않는다. 스케줄러를 활성화한 인스턴스는 하나만 둔다.
 - 공개 범위는 [사용 범위](../README.md#사용-범위)를 따른다.
