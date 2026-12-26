@@ -87,13 +87,9 @@ class HistoryBlockTextTest {
         val hide = """{"op":"hide",$guide}"""
         val insert = """{"op":"insert","at":{"parent":{"owner":"login","node":"canvas"},"edge":"last"},"node":${text("alert", "경고", "실패")}}"""
         assertEquals(listOf("경고 / 레이어: 없음 → 텍스트 · 실패", "안내 / 문구: 다시 시도하세요. → 비밀번호를 확인하세요.",
-            "경고 / 넣은 위치: 화면과 같음 → 상위 레이어: 화면, 자리: 맨 뒤", "안내 / 표시: 숨김 → 화면과 같음"),
+            "안내 / 표시: 아니요 → 화면과 같음", "경고 / 넣은 위치: 없음 → 상위 레이어: 화면, 자리: 맨 뒤"),
             lines(state(again, hide), state(again.replace("다시 시도하세요.", "비밀번호를 확인하세요."), insert), others))
-        assertEquals(listOf("화면: L-01 로그인", "화면에서 바꾸는 항목: 2개", "넣은 레이어: 1개"), facts(null, state(again, insert), others))
-
-        val order = detail(state(again, hide), state(hide, again), others).fields.single()
-        assertEquals("상태 변경 순서", order.label)
-        assertNotEquals(order.before, order.after)
+        assertEquals(listOf("화면: L-01 로그인", "화면에서 바꾸는 항목: 1개", "넣은 레이어: 1개"), facts(null, state(again, insert), others))
     }
 
     @Test
@@ -123,11 +119,6 @@ class HistoryBlockTextTest {
             .replace("[]", """[{"when":"누르면","to":"M-02","mode":"page"}]""")
         assertEquals(listOf("종류: 버튼 → 링크", "가로 위치: 10 → 18", "위치 잠금: 아니요 → 예",
             "누르면 1: 없음 → 조건: 누르면, 이동할 곳: M-02, 방식: 페이지 이동"), lines(json(before), json(after)))
-
-        val legacy = json("""{"id":"login","type":"flowScreen","screenId":"L-01","name":"로그인","entry":"첫 화면","frame":null,"desc":"예전 설명"}""")
-        val upgraded = screen(more = ""","entry":"첫 화면","description":"새 설명"""")
-        assertEquals(listOf("종류: 구형 화면 → 화면", "설명: 예전 설명 → 새 설명", "레이어: 없음 → 1개", "원문: $legacy → $upgraded"),
-            lines(legacy, upgraded))
     }
 
     @Test
@@ -151,6 +142,145 @@ class HistoryBlockTextTest {
             assertEquals(listOf(BlockField("", "원문", null, block.toString())), describeBlock(null, block, null, names, names).fields)
         }
         assertEquals(listOf("원문: ${screen()} → ${screen()}"), lines(screen(), screen()), "the server may mark a block whose values are equal")
+    }
+
+    private val guide = """"target":{"owner":"login","node":"guide"}"""
+    private val canvas = """"parent":{"owner":"login","node":"canvas"}"""
+    private val base = listOf(button, screen(text("guide", "안내", "로그인하세요."), text("note", "도움말", "글"),
+        """{"id":"go","kind":"instance","name":"계속","component":"button","inputs":{"p1":"계속"}}"""), state())
+    private fun edits(before: List<String>, after: List<String>) =
+        lines(state(*before.toTypedArray()), state(*after.toTypedArray()), base).also { assertTrue(it.isNotEmpty()) }.filterNot { it.startsWith("원문") }
+
+    private fun leaf(path: String, value: String) = """{"op":"leaf",$guide,"path":"$path","value":$value}"""
+
+    /** What the history tells after the app's own editor made [earlier] and then [later], each a layer, a path and a value. */
+    private fun edited(scope: FlowScope, block: String, earlier: List<Triple<JsonObject, String, String?>>, later: List<Triple<JsonObject, String, String?>>): List<String> {
+        fun FlowBlocks.apply(edits: List<Triple<JsonObject, String, String?>>) =
+            edits.fold(this) { blocks, (target, path, value) -> scope.editNode(blocks, target, path, value?.let(Json::parseToJsonElement)) }
+        val was = base.apply(earlier)
+        val now = was.apply(later)
+        val (before, after) = listOf(was, now).map { side -> side.single { it.flowId == block } }
+        assertNotEquals(before, after)
+        return lines(before, after, now).filterNot { it.startsWith("원문") }
+    }
+
+    @Test
+    fun repeatedEditsOfOneItemAreComparedByTheirLastValue() {
+        val state = FlowScope("login", "failed")
+        val guide = flowTarget("login", "guide")
+        val other = Triple(flowTarget("login", "note"), "text", "\"다른 글\"")
+        fun says(value: String) = Triple(guide, "text", "\"$value\"")
+        assertEquals(listOf("안내 / 문구: 첫 문구 → 둘째 문구"), edited(state, "failed", listOf(says("첫 문구"), other), listOf(says("둘째 문구"))))
+        assertEquals(emptyList(), edited(state, "failed", listOf(says("첫 문구"), other), listOf(says("첫 문구"))), "the last value stayed")
+        assertEquals(listOf("안내 / 크기 · 가로: 고정 100px → 영역 채우기"), edited(state, "failed",
+            listOf(Triple(guide, "size", """{"x":{"mode":"fixed","px":100},"y":{"mode":"hug"}}"""), other), listOf(Triple(guide, "size.x", """{"mode":"fill"}"""))))
+
+        val via = listOf(json("""{"owner":"login","instance":"go","component":"button"}"""))
+        val caption = flowTarget("button", "caption", via)
+        assertEquals(listOf("계속 › 글자 / 문구: 첫 글자 → 둘째 글자"), edited(FlowScope("login"), "login",
+            listOf(Triple(caption, "text", "\"첫 글자\""), Triple(flowTarget("button", "body", via), "visible", "false")), listOf(Triple(caption, "text", "\"둘째 글자\""))))
+
+        val first = """{"op":"leaf",${this.guide},"path":"text","value":"첫 문구"}"""
+        val note = """{"op":"leaf","target":{"owner":"login","node":"note"},"path":"text","value":"다른 글"}"""
+        val mask = """{"op":"mask",${this.guide},"path":"text"}"""
+        assertEquals(listOf("안내 / 문구: 첫 문구 → 값 지움"), edits(listOf(first, note), listOf(first, note, mask)))
+        assertEquals(listOf("안내 / 문구: 값 지움 → 첫 문구"), edits(listOf(mask, note), listOf(mask, note, first)))
+        assertEquals(emptyList(), edits(listOf(first), listOf("""{"op":"set",${this.guide},"fields":{"text":"첫 문구"}}""")), "the same value written another way")
+        assertEquals("화면에서 바꾸는 항목: 2개", facts(null, state(first, note, mask), base)[1], "an item edited twice counts once")
+    }
+
+    @Test
+    fun entriesOfAListAreFollowedByTheirId() {
+        fun fill(id: String, color: String) =
+            """{"op":"detailInsert",$guide,"parents":[],"collection":"fills","at":{"edge":"last"},"item":{"id":"$id","kind":"solid","color":"$color"}}"""
+        fun remove(id: String) = """{"op":"detailRemove",$guide,"parts":[{"collection":"fills","id":"$id"}]}"""
+        fun row(key: String) = """{"op":"itemInsert",$guide,"prop":"items","at":{"edge":"last"},"item":{"itemKey":"$key","fields":{"text":"$key"}}}"""
+        val gone = listOf("안내 / 모양 · 채움 a: 종류: solid, 색: #111 → 없음", "안내 / 모양 · 채움 a · 자리: 맨 뒤 → 없음")
+        assertEquals(gone, edits(listOf(fill("a", "#111"), fill("b", "#111")), listOf(fill("b", "#111"))))
+        assertEquals(gone, edits(listOf(fill("a", "#111")), listOf(fill("a", "#111"), remove("a"))), "it was only ever in this state")
+        assertEquals(listOf("안내 / 모양 · 채움 b: 없음 → 종류: solid, 색: #222", "안내 / 모양 · 채움 b · 자리: 없음 → 맨 뒤") + gone,
+            edits(listOf(fill("a", "#111")), listOf(fill("a", "#111"), fill("b", "#222"), remove("a"))))
+        assertEquals(listOf("안내 / 모양 · 채움 f1: 화면과 같음 → 삭제"), edits(emptyList(), listOf(remove("f1"))))
+        assertEquals(listOf("안내 / 모양: 화면과 같음 → 채움 색: #333, 채움: (종류: solid, 색: #111)"),
+            edits(emptyList(), listOf(leaf("style", """{"fill":"#333"}"""), fill("a", "#111"))), "an entry added to a style that was replaced as a whole")
+        assertEquals(listOf("안내 / 입력값 · items a: itemKey: a, 항목 값: (문구: a) → 없음", "안내 / 입력값 · items a · 자리: 맨 뒤 → 없음"),
+            edits(listOf(row("a"), row("b")), listOf(row("b"))))
+        val paint = """{"op":"detailSet",$guide,"parts":[{"collection":"fills","id":"a"}],"field":"color","value":"#333"}"""
+        assertEquals(listOf("안내 / 모양 · 채움 a · 색: #111 → #333"), edits(listOf(fill("a", "#111")), listOf(fill("a", "#111"), paint)))
+    }
+
+    @Test
+    fun onlyWhereThereIsNoEditTheScreenDecides() {
+        fun move(at: String) = """{"op":"move",$guide,"at":{$canvas,$at}}"""
+        assertEquals(listOf("안내 / 옮긴 위치 · 바로 뒤 레이어: 없음 → 안내", "안내 / 옮긴 위치 · 자리: 맨 뒤 → 없음"),
+            edits(listOf(move(""""edge":"last"""")), listOf(move(""""before":{"owner":"login","node":"guide"}"""))))
+        fun slot(assignment: String) = """{"op":"slot",$guide,"prop":"icon","assignment":$assignment}"""
+        assertEquals(listOf("안내 / 슬롯 icon: (비어 있음) → 기본 내용"), edits(listOf(slot("""{"children":[]}""")), listOf(slot("""{"fallback":true}"""))))
+        fun fills(more: String) = """{"op":"set",$guide,"fields":{"style":{"fills":[{"id":"f1","kind":"solid","color":"#111"$more}]}}}"""
+        assertEquals(listOf("안내 / 모양 · 채움 1 · 불투명도: 없음 → 0.5"), edits(listOf(fills("")), listOf(fills(""","opacity":0.5"""))))
+        fun frame(size: String) = design("""{"id":"failed","kind":"state","screen":"login","name":"실패","changes":[],"frame":$size}""")
+        assertEquals(listOf("기기 틀 · 높이: 화면과 같음 → 900"), lines(frame("""{"width":390}"""), frame("""{"width":390,"height":900}"""), base))
+    }
+
+    @Test
+    fun onlyAnOrderThatChangesTheScreenIsTold() {
+        fun insert(id: String, name: String, at: String = """"edge":"last"""") = """{"op":"insert","at":{$canvas,$at},"node":${text(id, name, "글")}}"""
+        val says = """{"op":"leaf",$guide,"path":"text","value":"문구"}"""
+        val hide = """{"op":"hide",$guide}"""
+        assertEquals(emptyList(), edits(listOf(says, hide), listOf(hide, says)))
+        val layers = listOf(insert("a", "경고"), insert("b", "배너"), insert("c", "배너"))
+        assertEquals(listOf("화면 / 하위 레이어 순서: 경고, 배너 (b), 배너 (c) → 배너 (c), 배너 (b), 경고"), edits(layers, layers.reversed()))
+        val first = insert("d", "머리", """"edge":"first"""")
+        assertEquals(emptyList(), edits(listOf(layers[0], first), listOf(first, layers[0])))
+        assertEquals(listOf("경고 / 문구: 글 → 새 글"), edits(listOf(layers[0]),
+            listOf(layers[0], """{"op":"leaf","target":{"owner":"failed","node":"a"},"path":"text","value":"새 글"}""")), "an edit of an added layer is a part of it")
+    }
+
+    @Test
+    fun aConvertedBlockIsComparedByMeaning() {
+        val legacy = listOf(
+            json("""{"id":"config","type":"flowSettings","frame":"phone","idPrefix":"M","nextScreen":3}"""),
+            json("""{"id":"memo","type":"flowScreen","screenId":"M-01","name":"메모","entry":"첫 화면","frame":"custom","frameW":400,"frameH":700,"desc":"메모를 쓴다."}"""),
+            json("""{"id":"save","type":"flowElement","kind":"button","look":"primary","items":null,"date":null,"label":"저장","value":"저장하기","desc":"메모를 저장한다.",
+                "x":10,"y":20,"w":120,"h":44,"pinned":false,"group":null,"annotated":true,"actions":[{"when":"누르면","to":"M-01","mode":"same"},
+                {"when":"실패하면","to":"M-09","mode":"error"},{"when":"길게 누르면","to":null,"mode":"same"}],"states":["저장 중"]}"""),
+        )
+        fun converted(label: String, height: Int) = listOf(
+            design("""{"id":"config","kind":"settings","modelVersion":4,"frame":"phone","idPrefix":"M","nextScreen":3}"""),
+            design("""{"id":"memo","kind":"screen","code":"M-01","name":"메모","entry":"첫 화면","description":"메모를 쓴다.","frame":{"width":400,"height":$height},
+                "root":{"kind":"box","id":"wire/root","layout":{"mode":"free"},"children":[{"kind":"instance","id":"save","name":"저장","component":"wire:button",
+                "inputs":{"label":"저장","value":"$label","look":"primary"},"position":{"mode":"absolute","x":{"start":10},"y":{"start":20}},
+                "size":{"x":{"mode":"fixed","px":120},"y":{"mode":"fixed","px":44}}}]}}"""),
+            design("""{"id":"save","kind":"annotation","screen":"memo","target":{"owner":"memo","node":"save"},"name":"저장","description":"메모를 저장한다.","enabled":true,
+                "legacyStateNames":["저장 중"],"actions":[{"when":"누르면","to":{"screen":"memo"},"mode":"same"},
+                {"when":"실패하면","to":{"screen":{"unresolvedName":"M-09"}},"mode":"error"},{"when":"길게 누르면","mode":"same"}]}"""),
+        )
+        fun changed(before: FlowBlocks, after: FlowBlocks) = before.indices.map { index ->
+            val fields = describeBlock("modified", after[index], before[index], HistoryNames(before), HistoryNames(after)).fields
+            assertEquals(BlockField("", "원문", before[index].toString(), after[index].toString()), fields.last())
+            fields.dropLast(1).map { "${it.label}: ${it.before} → ${it.after}" }
+        }
+        val same = converted("저장하기", 700)
+        assertEquals(listOf(listOf("블록 종류: 구형 설정 → 설정"), listOf("블록 종류: 구형 화면 → 화면"), listOf("블록 종류: 구형 요소 → 주석")), changed(legacy, same))
+        assertEquals(listOf("블록 종류: 주석 → 구형 요소"), changed(same, legacy)[2])
+        assertEquals(listOf(listOf("블록 종류: 구형 설정 → 설정"), listOf("블록 종류: 구형 화면 → 화면", "틀 높이: 700 → 800"),
+            listOf("블록 종류: 구형 요소 → 주석", "화면 글자: 저장하기 → 보관하기")), changed(legacy, converted("보관하기", 800)))
+    }
+
+    @Test
+    fun aFoldedValueKeepsTheFirstDifferenceInView() {
+        val long = "가나다라마바사아자차".repeat(40)
+        assertEquals("짧은 글", foldedText("짧은 글", "다른 글"))
+        assertEquals(long.take(200) + "…", foldedText(long))
+        assertEquals("1\n2\n3\n4\n5…", foldedText("1\n2\n3\n4\n5\n6"))
+        assertEquals("…" + long.takeLast(60) + "끝", foldedText("${long}끝", "${long}마침"))
+        assertEquals("…" + long.takeLast(60), foldedText(long, "${long}마침"))
+        assertEquals("…끝", foldedText("$long\n끝", "$long\n마침"))
+        assertEquals("…" + long.takeLast(59) + "\n", foldedText("$long\n", "$long\n마침"))
+        assertEquals("처음" + long.take(198) + "…", foldedText("처음$long", "다른$long"), "a difference already in sight")
+        val smile = "😀".repeat(200)
+        assertEquals("…" + "😀".repeat(30) + "a끝", foldedText("${smile}a끝", "${smile}a"))
+        assertEquals("a" + "😀".repeat(99) + "…", foldedText("a$smile"))
     }
 
     /** Every copy of the value with one leaf changed or one field or entry left out. */
@@ -215,9 +345,7 @@ class HistoryBlockTextTest {
         var count = 0
         assertTrue(measureTime { count = detail(before, after).fields.size } < 10.seconds)
         assertEquals(20_000, count)
-        assertEquals(200, clipValue("가".repeat(1_000_000), 0).length)
-        assertEquals(5_000, clipValue("가".repeat(1_000_000), 1).length)
-        assertEquals("1\n2\n3\n4\n5", clipValue("1\n2\n3\n4\n5\n6", 0))
-        assertEquals("짧은 값", clipValue("짧은 값", 0))
+        val long = "가".repeat(1_000_000)
+        assertEquals("…" + "가".repeat(60) + "나", foldedText(long + "나", long))
     }
 }

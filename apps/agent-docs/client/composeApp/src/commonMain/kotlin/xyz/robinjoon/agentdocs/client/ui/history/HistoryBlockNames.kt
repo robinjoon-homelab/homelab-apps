@@ -10,20 +10,52 @@ private val childLists = listOf("children", "operands", "fallback", "template")
 
 /** Fields that hold other layers. They are compared layer by layer, not as values of their parent. */
 internal val layerFields = childLists + listOf("source", "slots")
-private val references = setOf("screen", "state", "component", "to")
+private val referenceFields = setOf("screen", "state", "component", "to")
 
 internal fun isLayer(value: JsonElement?) = value is JsonObject && value["id"].isText() && value.kind in layerKinds
 internal fun JsonElement?.isText() = this is JsonPrimitive && isString
 
+/** The layers slot changes put in place. A later assignment of the same slot replaces the earlier one. */
+private fun assignedLayers(changes: List<JsonObject>) = changes.filter { it.str("op") == "slot" }.associateBy { it["target"] to it.str("prop") }
+    .flatMap { (slot, change) -> change.obj("assignment").rows("children").map { "slots.${slot.second}" to it } }
+
 private fun held(node: JsonObject): List<Pair<String, JsonObject>> =
     listOfNotNull((node["source"] as? JsonObject)?.let { "source" to it }) +
         childLists.flatMap { place -> node.rows(place).map { place to it } } +
-        node.obj("slots").keys.flatMap { prop -> node.obj("slots").rows(prop).map { "slots.$prop" to it } }
+        node.obj("slots").keys.flatMap { prop -> node.obj("slots").rows(prop).map { "slots.$prop" to it } } +
+        assignedLayers(node.rows("overrides"))
 
-/** The layers of a block in drawing order. A screen and a component own one tree, a state the layers it inserts. */
-internal fun blockLayers(design: JsonObject): Map<String, HistoryLayer> {
-    val roots = (design["root"] as? JsonObject)?.let(::listOf)
-        ?: design.rows("changes").filter { it.str("op") == "insert" }.mapNotNull { it["node"] as? JsonObject }
+/**
+ * Splits a state into the layers it adds and the changes it makes to its screen. The editor also records an edit of an
+ * added layer as a change of the state; it belongs to that layer, which has no value on the screen to compare with.
+ */
+internal fun stateParts(state: JsonObject): Pair<List<JsonObject>, List<JsonObject>> {
+    val all = state.rows("changes")
+    val added = all.filter { it.str("op") == "insert" }.mapNotNull { it["node"] as? JsonObject } + assignedLayers(all).map { it.second }
+    val ids = layersFrom(added).keys
+    val (own, changes) = all.partition { change ->
+        val target = change.obj("target")
+        change.str("op") !in setOf("insert", "move", "slot") && target.str("owner") == state.flowId && "via" !in target && target.str("node") in ids
+    }
+    if (own.isEmpty()) return added to changes
+    val edits = settledChanges(own, state.flowId).values.associate { it.target.str("node") to it.edits.values }
+    return added.map { withEdits(it, edits) as JsonObject } to changes
+}
+
+private fun withEdits(value: JsonElement, edits: Map<String, Collection<SettledEdit>>): JsonElement = when (value) {
+    is JsonArray -> JsonArray(value.map { withEdits(it, edits) })
+    is JsonObject -> {
+        val own = if (isLayer(value)) edits[value.flowId].orEmpty() else emptyList()
+        val node = own.fold(value) { node, edit -> editInside(node, edit.path, edit.value) as JsonObject }
+        JsonObject(node.mapValues { withEdits(it.value, edits) })
+    }
+    is JsonPrimitive -> value
+}
+
+/** The layers of a block in drawing order. A screen and a component own one tree, a state the layers it adds. */
+internal fun blockLayers(design: JsonObject) = layersFrom((design["root"] as? JsonObject)?.let(::listOf) ?: stateParts(design).first)
+
+private fun layersFrom(roots: List<JsonObject>): Map<String, HistoryLayer> {
     val layers = linkedMapOf<String, HistoryLayer>()
     val copies = mutableMapOf<String, Int>()
     // 저장된 레이어가 얼마나 깊은지 알 수 없으므로 재귀 대신 할 일 목록을 쓴다.
@@ -52,17 +84,31 @@ internal fun layerName(node: JsonObject): String {
 /** Turns the ids and values of one revision into the words its reader saw at that time. */
 internal class HistoryNames(blocks: FlowBlocks) {
     private val designs = blocks.map { it.design }.filter { it.isNotEmpty() }.associateBy { it.flowId }
-    private val screens = blocks.filter { it.str("type") == "flowScreen" }.associateBy { it.str("screenId") }
+    private val references = mutableMapOf<String, String>()
     private val legacyCodes = mutableMapOf<String, String>()
+    private val elements = mutableMapOf<String, Int>()
     private val layers = mutableMapOf<String, Map<String, HistoryLayer>>()
 
     init {
-        var screen = ""
+        var screen = JsonObject(emptyMap())
         for (block in blocks) {
-            if (block.str("type") == "flowScreen") screen = block.str("screenId")
-            if (block.str("type") in setOf("flowScreen", "flowElement")) legacyCodes[block.flowId] = screen
+            val type = block.str("type")
+            if (type == "flowScreen") {
+                screen = block
+                references[block.str("screenId")] = (block.str("screenId") + " " + block.str("name")).trim()
+            }
+            if (type == "flowElement") elements[screen.flowId] = elements(screen.flowId) + 1
+            if (type == "flowScreen" || type == "flowElement") legacyCodes[block.flowId] = screen.str("screenId")
+        }
+        for (design in designs.values) {
+            val words = (design.str("code") + " " + design.str("name")).trim()
+            for (id in listOf(design.flowId, design.str("code"))) if (id.isNotEmpty() && words.isNotEmpty()) references[id] = words
         }
     }
+
+    /** How many elements follow a legacy screen. */
+    fun elements(screen: String) = elements[screen] ?: 0
+    fun design(id: String) = designs[id]
 
     /** The code of the screen a block is, or belongs to. */
     fun screenCode(block: JsonObject): String {
@@ -70,17 +116,18 @@ internal class HistoryNames(blocks: FlowBlocks) {
         return legacyCodes[block.flowId] ?: (if (design.kind == "screen") design else designs[design.str("screen")])?.str("code").orEmpty()
     }
 
-    private fun reference(id: String) = designs[id]?.let { (it.str("code") + " " + it.str("name")).trim() }
-        ?: screens[id]?.let { (id + " " + it.str("name")).trim() }
-
     fun layer(owner: String, id: String): JsonObject? =
         designs[owner]?.let { design -> layers.getOrPut(owner) { blockLayers(design) }[id]?.node }
 
     fun input(component: String, prop: String) =
         designs[component]?.rows("props")?.firstOrNull { it.flowId == prop }?.str("name", prop) ?: prop
 
-    /** The words for a layer address. An address into a component names the layer of the component. */
-    fun address(address: JsonObject) = address.str("node").let { id -> layer(address.str("owner"), id)?.let(::layerName) ?: id }
+    /** The words for a layer address, starting with the instances and list entries that lead to the layer. */
+    private fun address(address: JsonObject): String {
+        fun name(owner: String, id: String) = layer(owner, id)?.let(::layerName) ?: id
+        return (address.rows("via").map { hop -> hop.str("itemKey").ifEmpty { name(hop.str("owner"), hop.str("instance")) } } +
+            name(address.str("owner"), address.str("node"))).joinToString(" › ")
+    }
 
     /** Text of an object that stands for one value, such as a token. Other objects are compared field by field. */
     fun single(value: JsonObject, path: List<String>): String? = when {
@@ -111,7 +158,7 @@ internal class HistoryNames(blocks: FlowBlocks) {
         is JsonPrimitive -> when {
             !value.isString -> value.booleanOrNull?.let { if (it) "예" else "아니요" } ?: value.content
             value.content.isEmpty() -> EMPTY
-            else -> valueLabel(path, value.content) ?: (if (path.lastOrNull() in references) reference(value.content) else null) ?: value.content
+            else -> valueLabel(path, value.content) ?: (if (path.lastOrNull() in referenceFields) references[value.content] else null) ?: value.content
         }
         is JsonArray -> value.joinToString(if (!nested && value.any { it is JsonObject }) "\n" else ", ") { text(it, path, true) }.ifEmpty { EMPTY }
         is JsonObject -> when {

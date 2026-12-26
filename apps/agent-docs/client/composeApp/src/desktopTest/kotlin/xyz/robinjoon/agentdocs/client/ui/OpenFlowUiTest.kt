@@ -122,6 +122,8 @@ private class FlowServer : AutoCloseable {
 
     /** Change notices wait here, so the open screen does not know yet. */
     @Volatile var notices = true
+    private val told = ConcurrentHashMap<String, Long>()
+    private val read = ConcurrentHashMap<String, Long>()
     private val refreshed = ConcurrentHashMap<String, Long>()
 
     init {
@@ -130,8 +132,8 @@ private class FlowServer : AutoCloseable {
         http.start()
     }
 
-    /** The open screen has read the newest version after the notice for it. */
-    fun caughtUp(document: StoredFlow) = refreshed[document.id] == document.version
+    /** The open screen has read the newest version after the notice for it, so no answer to a notice is on its way. */
+    fun caughtUp(document: StoredFlow) = document.version.let { told[document.id] == it && refreshed[document.id] == it }
 
     private fun HttpExchange.reply(body: String, status: Int = 200) {
         val bytes = body.encodeToByteArray()
@@ -156,7 +158,7 @@ private class FlowServer : AutoCloseable {
             document == null -> exchange.reply("", 204)
             path.endsWith("/events") -> notify(exchange, document)
             path.endsWith("/threads") -> {
-                refreshed[document.id] = document.version
+                read[document.id]?.let { refreshed[document.id] = it }
                 exchange.reply("[]")
             }
             path.endsWith("/finalize") ->
@@ -183,7 +185,10 @@ private class FlowServer : AutoCloseable {
                     sent["tags"]?.let { document.tags = it.jsonArray }
                 }
             }
-            exchange.requestMethod == "GET" -> exchange.reply(document.json().toString())
+            exchange.requestMethod == "GET" -> {
+                read[document.id] = document.version
+                exchange.reply(document.json().toString())
+            }
             else -> exchange.reply("", 204)
         }
     }
@@ -209,10 +214,14 @@ private class FlowServer : AutoCloseable {
     private fun notify(exchange: HttpExchange, document: StoredFlow) {
         exchange.responseHeaders.add("Content-Type", "text/event-stream")
         exchange.sendResponseHeaders(200, 0)
-        var seen = document.version
+        // As the server does, it tells once right after connecting, for what changed before that.
+        var seen = 0L
         while (true) {
             if (notices && document.version != seen) {
                 seen = document.version
+                read.remove(document.id)
+                refreshed.remove(document.id)
+                told[document.id] = seen
                 exchange.responseBody.write("event:invalidate\ndata:{}\n\n".encodeToByteArray())
                 exchange.responseBody.flush()
             }

@@ -113,10 +113,11 @@ private fun BlockFields(fields: List<BlockField>, afterLabel: String) {
         if (field.layer.isNotEmpty() && field.layer != fields.getOrNull(index - 1)?.layer) {
             Text(field.layer.take(300), fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
         }
+        val folded = remember(field) { listOf(foldedText(field.before.orEmpty(), field.after), foldedText(field.after, field.before)) }
         Column {
             Text(field.label.take(300), color = web.muted, fontSize = 12.sp, lineHeight = 19.sp)
-            if (field.before != null) FieldValue("이전", field.before, web.danger)
-            FieldValue(if (field.before != null) afterLabel else null, field.after, web.ok)
+            if (field.before != null) FieldValue("이전", field.before, folded[0], web.danger)
+            FieldValue(if (field.before != null) afterLabel else null, field.after, folded[1], web.ok)
         }
     }
     val rest = fields.size - shown
@@ -124,16 +125,17 @@ private fun BlockFields(fields: List<BlockField>, afterLabel: String) {
 }
 
 @Composable
-private fun FieldValue(side: String?, text: String, color: Color) {
-    var shown by remember(text) { mutableIntStateOf(0) }
-    val clipped = remember(text, shown) { clipValue(text, shown) }
+private fun FieldValue(side: String?, text: String, folded: String, color: Color) {
+    var pieces by remember(text) { mutableIntStateOf(0) }
+    val drawn = if (pieces == 0) folded else text.take(text.boundary(5_000 * pieces))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (side != null) Text(side, color = color, fontSize = 12.sp, lineHeight = 21.sp)
         Column(Modifier.weight(1f)) {
-            Text(clipped, fontSize = 14.sp, lineHeight = 21.sp)
+            Text(drawn, fontSize = 14.sp, lineHeight = 21.sp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (clipped.length < text.length) FieldToggle(if (shown == 0) "▶ 펼치기" else "▼ ${text.length - clipped.length}자 더 보기") { shown++ }
-                if (shown > 0) FieldToggle("▲ 접기") { shown = 0 }
+                if (pieces == 0 && folded != text) FieldToggle("▶ 펼치기") { pieces = 1 }
+                if (pieces > 0 && drawn.length < text.length) FieldToggle("▼ ${text.length - drawn.length}자 더 보기") { pieces++ }
+                if (pieces > 0) FieldToggle("▲ 접기") { pieces = 0 }
             }
         }
     }
@@ -143,8 +145,33 @@ private fun FieldValue(side: String?, text: String, color: Color) {
 private fun FieldToggle(label: String, toggle: () -> Unit) =
     Text(label, Modifier.clickable(onClick = toggle), color = LocalWebColors.current.muted, fontSize = 12.sp, lineHeight = 19.sp)
 
-/** The part of a value to draw after it was opened [times]: a few lines at first, then a bounded piece at a time. */
-internal fun clipValue(text: String, times: Int): String {
-    val part = if (times > 0) text.take(5_000 * times) else text.lineSequence().take(5).joinToString("\n").take(200)
-    return if (part.length < text.length && part.lastOrNull()?.isHighSurrogate() == true) part.dropLast(1) else part
+private const val FOLDED_LENGTH = 200
+private const val FOLDED_LINES = 5
+
+/** How much of the shared text stays in front of the first difference. */
+private const val LEAD = 60
+
+/** Keeps the two halves of one character together. */
+private fun String.boundary(index: Int) = if (getOrNull(index)?.isLowSurrogate() == true) index - 1 else index
+
+private fun window(text: String, start: Int): String {
+    val breaks = generateSequence(text.indexOf('\n', start)) { text.indexOf('\n', it + 1) }.takeWhile { it >= 0 }
+    val end = minOf(breaks.elementAtOrNull(FOLDED_LINES - 1) ?: text.length, start + FOLDED_LENGTH)
+    return text.substring(start, text.boundary(end))
+}
+
+/**
+ * The part of a long text to show while it is folded, or the text itself when it is short. Next to the [other] side of
+ * a comparison it is the part where the two begin to differ; otherwise two different texts could look the same.
+ */
+internal fun foldedText(text: String, other: String? = null): String {
+    val head = window(text, 0)
+    if (head == text) return text
+    val difference = other?.commonPrefixWith(text)?.length ?: 0
+    if (other == null || difference + LEAD <= head.length) return "$head…"
+    // 다른 쪽보다 먼저 끝난 글은 그 줄에 보여 줄 것이 없으므로 마지막 글자들을 대신 보여 준다.
+    val line = (text.lastIndexOf('\n', difference - 1) + 1).takeIf { it < text.length } ?: 0
+    val start = text.boundary(maxOf(line, difference - LEAD))
+    val part = window(text, start)
+    return (if (start == 0) "" else "…") + part + if (start + part.length == text.length) "" else "…"
 }

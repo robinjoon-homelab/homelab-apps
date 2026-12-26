@@ -32,7 +32,9 @@ private fun counted(form: String, fields: JsonObject): List<Pair<String, Int>> {
     val layers = blockLayers(fields).size
     return when (form) {
         "screen" -> listOf("레이어" to layers)
-        "state" -> listOf("화면에서 바꾸는 항목" to fields.rows("changes").size, "넣은 레이어" to layers)
+        // 두 번 고친 항목도 화면과 다른 항목 하나다.
+        "state" -> listOf("화면에서 바꾸는 항목" to settledChanges(stateParts(fields).second, fields.flowId).values
+            .sumOf { target -> target.edits.values.count { !it.added } }, "넣은 레이어" to layers)
         "component" -> listOf("레이어" to layers, "속성" to fields.rows("props").size, "변형" to fields.rows("variants").size)
         "tokens" -> listOf("토큰" to fields.rows("entries").size, "공유 스타일" to fields.rows("styles").size)
         else -> emptyList()
@@ -50,13 +52,12 @@ private fun facts(block: JsonObject, names: HistoryNames): List<BlockField> {
     } + counted(block.form, fields).filter { it.second > 0 }.map { (label, count) -> BlockField("", label, null, "${count}개") }
 }
 
-/** A block that moved to another format keeps its id, so only what both formats can say is compared. */
+/** A converted block keeps its id. It is compared by meaning, and its new format is named once. */
 private fun formatChanges(before: JsonObject, after: JsonObject, was: HistoryNames, now: HistoryNames): List<BlockField> {
-    fun words(block: JsonObject, names: HistoryNames) = title(block, names).let { mapOf("종류" to it.kind, "이름" to it.name) } +
-        facts(block, names).associate { it.label to it.after }
-    val old = words(before, was)
-    val current = words(after, now)
-    return (current.keys + old.keys).map { BlockField("", it, old[it] ?: MISSING, current[it] ?: MISSING) }.filter { it.before != it.after }
+    val format = BlockField("", "블록 종류", title(before, was).kind, title(after, now).kind)
+    val (form, old, new) = sharedFields(FormatSide(before.form, before, before.stored, was), FormatSide(after.form, after, after.stored, now))
+        ?: return listOf(format)
+    return listOf(format) + blockChanges(form, old, new, was, now)
 }
 
 /** Describes a row of the comparison. [was] and [now] name the ids of the earlier and the later revision. */

@@ -49,7 +49,7 @@ private val labels = mapOf(
     "columnGap" to "열 간격", "columns" to "열", "rows" to "행", "x" to "가로", "y" to "세로", "top" to "위", "right" to "오른쪽", "bottom" to "아래",
     "left" to "왼쪽", "start" to "시작", "end" to "끝", "center" to "가운데", "width" to "너비", "height" to "높이", "min" to "최소", "max" to "최대",
     "parent" to "상위 레이어", "before" to "바로 뒤 레이어", "after" to "바로 앞 레이어", "edge" to "자리", "children" to "하위 레이어", "fallback" to "기본 내용",
-    "flowScreen.screenId" to "화면 코드", "flowScreen.desc" to "설명", "flowScreen.frameW" to "틀 너비", "flowScreen.frameH" to "틀 높이",
+    "flowScreen.screenId" to "화면 코드", "flowScreen.desc" to "설명", "flowScreen.frameW" to "틀 너비", "flowScreen.frameH" to "틀 높이", "flowScreen.elements" to "요소 수",
     "flowElement.label" to "이름", "flowElement.value" to "화면 글자", "flowElement.date" to "날짜", "flowElement.look" to "모양",
     "flowElement.x" to "가로 위치", "flowElement.y" to "세로 위치", "flowElement.w" to "너비", "flowElement.h" to "높이", "flowElement.pinned" to "위치 잠금",
     "flowElement.annotated" to "번호와 설명", "flowElement.desc" to "설명", "flowElement.actions" to "누르면", "flowElement.states" to "상태",
@@ -74,6 +74,8 @@ private val values = mapOf(
 /** What leaving a field out means where it takes over something else. */
 private val inherited = mapOf(
     "screen.frame" to "문서 기본값", "flowScreen.frame" to "문서 기본값", "state.frame" to "화면과 같음", "state.entry" to "화면과 같음",
+    // 크기 한쪽만 바꿀 수 있는 틀은 상태의 틀뿐이다.
+    "frame.width" to "화면과 같음", "frame.height" to "화면과 같음",
 )
 
 /** Looks a stored field up by its [path] of names: an entry for the field it is in wins over the plain one. */

@@ -121,7 +121,7 @@ class HistoryScreenTest {
         onNodeWithText("문구").assertExists()
         onNodeWithText("지금").assertExists()
         onNodeWithText("옛 인사").assertExists()
-        onNodeWithText("가".repeat(200)).assertExists()
+        onNodeWithText("가".repeat(200) + "…").assertExists()
         onNodeWithText("▶ 펼치기").performClick()
         onNodeWithText("가".repeat(300)).assertExists()
         onNodeWithText("▲ 접기").performClick()

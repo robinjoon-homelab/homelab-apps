@@ -7,23 +7,9 @@ import xyz.robinjoon.agentdocs.client.editor.flow.*
 internal data class BlockField(val layer: String, val label: String, val before: String?, val after: String)
 
 private val leadingFields = listOf("kind", "code", "name", "entry", "description", "text")
-private val operations = mapOf(
-    "detailSet" to "세부 값", "detailMask" to "세부 값 지움", "detailInsert" to "세부 항목 추가", "detailRemove" to "세부 항목 삭제",
-    "detailMove" to "세부 항목 순서", "itemSet" to "목록 항목 값", "itemInsert" to "목록 항목 추가", "itemRemove" to "목록 항목 삭제",
-    "itemMove" to "목록 항목 순서",
-)
-
-/** The fields of a change that say what it edits. The rest is the edit itself. */
-private val changeIdentity = listOf("op", "target", "path", "prop", "run", "field", "itemKey", "parts", "within", "parents")
-
-private val nothing = JsonObject(emptyMap())
 
 /** [path] holds the stored field names and decides how a value reads; [labels] is what the reader sees. */
-private data class Place(
-    val layer: String, val path: List<String> = emptyList(), val labels: List<String> = emptyList(),
-    /** What leaving the value out means here, such as a state that keeps what its screen shows. */
-    val missing: String? = null,
-) {
+private data class Place(val layer: String, val path: List<String> = emptyList(), val labels: List<String> = emptyList()) {
     fun row(name: String) = copy(labels = labels.dropLast(1) + (labels.lastOrNull().orEmpty() + " " + name).trim())
 }
 
@@ -32,22 +18,6 @@ private fun JsonElement.asRows() = (this as? JsonArray)?.takeIf { rows -> rows.a
 /** Keys that follow a row when the order changes, or null when rows can only be told apart by position. */
 private fun rowKeys(rows: List<JsonObject>) = rows.mapNotNull { row -> listOf("id", "itemKey").firstOrNull { row[it].isText() }?.let(row::str) }
     .takeIf { it.toSet().size == rows.size }
-
-private fun changeKey(change: JsonObject) = buildJsonArray {
-    changeIdentity.forEach { add(change[it] ?: JsonNull) }
-    add(if (change.str("op") == "insert") change.obj("node")["id"] ?: JsonNull else JsonNull)
-}.toString()
-
-/** Gives every change its own key, numbering the ones that would collide. */
-private fun keyed(changes: List<JsonObject>): Map<String, JsonObject> {
-    val copies = mutableMapOf<String, Int>()
-    return changes.associateBy { change ->
-        val key = changeKey(change)
-        val copy = copies.getOrElse(key) { 0 } + 1
-        copies[key] = copy
-        if (copy == 1) key else "$key#$copy"
-    }
-}
 
 /**
  * Every stored difference between two versions of one block, in the words of the editor. The web history compares by
@@ -58,7 +28,7 @@ internal fun blockChanges(form: String, before: JsonObject, after: JsonObject, w
     val apart = setOf("root") + if (form == "state") setOf("changes") else emptySet()
     list.fields(Place("", listOf(form)), JsonObject(before - apart), JsonObject(after - apart))
     list.layers(blockLayers(before), blockLayers(after))
-    if (form == "state") list.overrides("", "상태 변경", "화면과 같음", before.rows("changes"), after.rows("changes"))
+    if (form == "state") list.overrides("", "화면과 같음", after.flowId, stateParts(before).second, stateParts(after).second)
     return list.items
 }
 
@@ -85,9 +55,11 @@ private class ChangeList(private val was: HistoryNames, private val now: History
         val old = before?.asRows()
         val new = after?.asRows()
         if (old != null && new != null) return rows(place, old, new)
-        val missing = place.missing ?: inheritedLabel(place.path)
-        val left = if (before == null && missing != null) missing else was.text(before, place.path)
-        val right = if (after == null && missing != null) missing else now.text(after, place.path)
+        val missing = inheritedLabel(place.path) ?: MISSING
+        pair(place, before, if (before == null) missing else was.text(before, place.path), after, if (after == null) missing else now.text(after, place.path))
+    }
+
+    private fun pair(place: Place, before: JsonElement?, left: String, after: JsonElement?, right: String) {
         // 이름이 같은 두 레이어처럼 다른 값이 같은 말로 읽힐 수 있다. 그때는 저장된 값으로 구별한다.
         if (left == right) put(place, before?.toString() ?: left, after?.toString() ?: right) else put(place, left, right)
     }
@@ -116,70 +88,78 @@ private class ChangeList(private val was: HistoryNames, private val now: History
     }
 
     /** Reports a changed order of the entries both sides hold, leaving out the ends that did not move. */
-    private fun order(place: Place, before: List<String>, after: List<String>, name: (String) -> String) {
+    private fun <K> order(place: Place, before: List<K>, after: List<K>, name: (K) -> String) {
         val common = before.toSet() intersect after.toSet()
         val left = before.filter { it in common }
         val right = after.filter { it in common }
         val first = left.indices.firstOrNull { left[it] != right[it] } ?: return
         val end = left.indices.last { left[it] != right[it] } + 1
-        fun moved(keys: List<String>, word: (String) -> String) = keys.subList(first, end).joinToString(transform = word)
-        val word = if (moved(left, name) == moved(right, name)) { key: String -> key } else name
+        fun moved(keys: List<K>, word: (K) -> String) = keys.subList(first, end).joinToString(transform = word)
+        val word = if (moved(left, name) == moved(right, name)) { key: K -> name(key) + " ($key)" } else name
         put(place.row("순서"), moved(left, word), moved(right, word))
     }
 
     /** Changes a state makes to its screen, or an instance makes to its component. */
-    fun overrides(prefix: String, label: String, missing: String, before: List<JsonObject>, after: List<JsonObject>) {
-        val old = keyed(before)
-        val current = keyed(after)
-        for ((key, change) in current) override(prefix, missing, old[key], change)
-        for ((key, change) in old) if (key !in current) override(prefix, missing, change, null)
-        order(Place(prefix, labels = listOf(label)), old.keys.toList(), current.keys.toList()) { targetName(current.getValue(it), now) }
+    fun overrides(prefix: String, missing: String, owner: String, before: List<JsonObject>, after: List<JsonObject>) {
+        val old = settledChanges(before, owner)
+        val current = settledChanges(after, owner)
+        val name = targetNames(old, current)
+        fun layer(key: JsonElement) = if (prefix.isEmpty()) name(key) else "$prefix › ${name(key)}"
+        for (key in current.keys + old.keys) {
+            val left = old[key]?.edits.orEmpty()
+            val right = current[key]?.edits.orEmpty()
+            val target = (current[key] ?: old.getValue(key)).target
+            // 상태가 넣은 레이어는 화면에 짝이 없고, 그 레이어를 만든 원본을 따른다.
+            val inner = target.rows("via").firstOrNull()?.str("owner") ?: target.str("owner")
+            val fallback = if (owner.isNotEmpty() && inner == owner) "원본과 같음" else missing
+            for (path in right.keys + left.keys) edit(layer(key), target, fallback, left[path], right[path])
+        }
+        positions(prefix, positionLists(old), positionLists(current), name, ::layer)
     }
 
-    private fun targetName(change: JsonObject, names: HistoryNames): String {
-        if (change.str("op") == "insert") return layerName(change.obj("node"))
-        val target = change.obj("target")
-        return names.single(target, listOf("target")) ?: names.address(target)
+    /** The words for each edited layer. A name that two layers share is followed by the layer id. */
+    private fun targetNames(old: Map<JsonElement, SettledTarget>, current: Map<JsonElement, SettledTarget>): (JsonElement) -> String {
+        fun name(target: JsonObject, names: HistoryNames) = names.single(target, listOf("target")).orEmpty()
+        val words = old.mapValues { name(it.value.target, was) } + current.mapValues { name(it.value.target, now) }
+        val shared = words.values.groupingBy { it }.eachCount()
+        return { key ->
+            val word = words[key] ?: key.toString()
+            val id = (key as? JsonObject)?.str("node").orEmpty()
+            if ((shared[word] ?: 0) > 1 && id != word) "$word ($id)" else word
+        }
     }
 
-    private fun override(prefix: String, missing: String, before: JsonObject?, after: JsonObject?) {
-        val change = after ?: before!!
-        val names = if (after == null) was else now
-        val target = targetName(change, names)
-        val place = Place(if (prefix.isEmpty()) target else "$prefix › $target", missing = missing)
-        val op = change.str("op")
-        val prop = change.str("prop")
-        if (op == "set") return fields(place, before?.obj("fields") ?: nothing, after?.obj("fields") ?: nothing)
-        if (op == "run") {
-            val path = listOf("text", "runs")
-            return fields(place.copy(path = path, labels = listOf(fieldLabel(path) + " " + change.str("run"))),
-                before?.obj("fields") ?: nothing, after?.obj("fields") ?: nothing)
+    private fun edit(layer: String, target: JsonObject, missing: String, before: SettledEdit?, after: SettledEdit?) {
+        val edit = (after ?: before)!!
+        val place = editPlace(layer, edit.path, edit.added, target, if (after == null) was else now)
+        val entryPosition = edit.path.last() == POSITION && edit.path.size > 1
+        if (before?.value != null && after?.value != null && !entryPosition) return value(place, before.value, after.value)
+        if (before != null && after != null && before.value == after.value) return
+        val absent = if (edit.added || before?.added == true) MISSING else missing
+        fun words(side: SettledEdit?, names: HistoryNames) = when {
+            side == null -> absent
+            side.value == null -> if (side.removed) "삭제" else "값 지움"
+            entryPosition -> positionText(side.value as? JsonObject ?: JsonObject(emptyMap()))
+            else -> names.text(side.value, place.path)
         }
-        val at = when (op) {
-            "leaf", "mask" -> change.str("path").split('.').let { path ->
-                place.copy(path = path, labels = path.indices.map { fieldLabel(path.take(it + 1)) })
-            }
-            "input" -> {
-                val node = change.obj("target").let { names.layer(it.str("owner"), it.str("node")) }
-                place.copy(path = listOf("inputs", prop), labels = listOf(fieldLabel("inputs"), names.input(node?.str("component").orEmpty(), prop)))
-            }
-            else -> place.copy(path = listOf("at"), labels = listOf(when (op) {
-                "hide" -> fieldLabel("visible")
-                "move" -> "옮긴 위치"
-                "insert" -> "넣은 위치"
-                "slot" -> "슬롯 $prop"
-                else -> operations[op] ?: op
-            }))
+        pair(place, before?.value, words(before, was), after?.value, words(after, now))
+    }
+
+    /** The same positions given in another order can still arrange the layers differently. */
+    private fun positions(prefix: String, before: Map<Any, PositionList>, after: Map<Any, PositionList>,
+        name: (JsonElement) -> String, layer: (JsonElement) -> String) {
+        for ((id, list) in after) {
+            val earlier = before[id]?.positions.orEmpty()
+            val at = earlier.toMap()
+            val same = list.positions.filter { at[it.first] == it.second }
+            val kept = same.mapTo(mutableSetOf()) { it.first }
+            val path = list.path
+            val place = if (path == null) Place(listOf(prefix, now.single(list.target, listOf("parent")).orEmpty()).filter { it.isNotEmpty() }.joinToString(" › "),
+                labels = listOf(fieldLabel("children"))) else editPlace(layer(targetKey(list.target)), path, false, list.target, now)
+            fun arranged(positions: List<Pair<JsonElement, JsonObject>>) =
+                arrangement(positions) { if (path == null) targetKey(it) else JsonPrimitive("#" + (it as? JsonPrimitive)?.content.orEmpty()) }
+            order(place, arranged(earlier.filter { it.first in kept }), arranged(same)) { if (path == null) name(it) else (it as JsonPrimitive).content.drop(1) }
         }
-        fun edit(side: JsonObject?): JsonElement? = if (side == null) null else when (op) {
-            "hide" -> JsonPrimitive("숨김")
-            "mask" -> JsonPrimitive("값 지움")
-            "leaf", "input" -> side["value"]
-            "move", "insert" -> side["at"]
-            "slot" -> side["assignment"]
-            else -> JsonObject(side - setOf("op", "target"))
-        }
-        value(at, edit(before), edit(after))
     }
 
     fun layers(before: Map<String, HistoryLayer>, after: Map<String, HistoryLayer>) {
@@ -215,12 +195,56 @@ private class ChangeList(private val was: HistoryNames, private val now: History
         for (prop in old.keys + new.keys) {
             value(Place(label, listOf("inputs", prop), listOf(fieldLabel("inputs"), now.input(after.node.str("component"), prop))), old[prop], new[prop])
         }
-        overrides(label, "덮어쓴 값", "원본과 같음", before.node.rows("overrides"), after.node.rows("overrides"))
+        overrides(label, "원본과 같음", "", before.node.rows("overrides"), after.node.rows("overrides"))
         fun held(layer: HistoryLayer) = layer.parent?.let { name(it) + holderText(layer.place) } ?: "최상위"
         if (before.parent?.id != after.parent?.id || before.place != after.place) {
             put(Place(label, labels = listOf(fieldLabel("parent"))), held(before), held(after))
         }
     }
+}
+
+private fun editPlace(layer: String, steps: List<String>, added: Boolean, target: JsonObject, names: HistoryNames): Place {
+    val path = mutableListOf<String>()
+    val labels = mutableListOf<String>()
+    for (step in steps) when {
+        step.isEntry() -> labels.add((labels.removeLastOrNull().orEmpty() + " " + step.drop(1)).trim())
+        step == POSITION -> {
+            path += "at"
+            labels += if (labels.isNotEmpty()) fieldLabel("edge") else if (added) "넣은 위치" else "옮긴 위치"
+        }
+        else -> {
+            path += step
+            if (path.size == 2 && path[0] == "slots") labels[0] = "슬롯 $step"
+            else labels += if (path.size == 2 && path[0] == "inputs") {
+                names.input(names.layer(target.str("owner"), target.str("node"))?.str("component").orEmpty(), step)
+            } else fieldLabel(path)
+        }
+    }
+    return Place(layer, path, labels)
+}
+
+private fun positionText(at: JsonObject) = when {
+    "edge" in at -> valueLabel(listOf("edge"), at.str("edge")) ?: MISSING
+    "before" in at -> at.str("before") + " 앞"
+    else -> at.str("after") + " 뒤"
+}
+
+/** The positions given to the layers of one parent, or with a [path] to the entries of one list in [target]. */
+private class PositionList(val target: JsonObject, val path: List<String>?) {
+    val positions = mutableListOf<Pair<JsonElement, JsonObject>>()
+}
+
+private fun positionLists(targets: Map<JsonElement, SettledTarget>): Map<Any, PositionList> {
+    val lists = linkedMapOf<Any, PositionList>()
+    for ((key, settled) in targets) for (edit in settled.edits.values) {
+        val at = edit.value as? JsonObject ?: continue
+        if (edit.path.last() != POSITION) continue
+        if (edit.path.size == 1) lists.getOrPut(targetKey(at["parent"])) { PositionList(at.obj("parent"), null) }.positions += key to at
+        else edit.path.dropLast(2).let { path ->
+            lists.getOrPut(key to path) { PositionList(settled.target, path) }.positions += JsonPrimitive(edit.path[path.size]) to at
+        }
+    }
+    return lists
 }
 
 private fun holderText(place: String) = when {
