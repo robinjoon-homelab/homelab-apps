@@ -2,9 +2,8 @@ import { isDesignObject, type DesignJson, type DesignObject } from '../document/
 import { designAddress, designAddressKey } from './designAddress';
 import { placed } from './designChanges';
 import { asObject, asObjects, asText, editDesignValue } from './designValue';
-import { layerName } from './historyLayers';
-import { historyNames } from './historyNames';
-import { singleValueText } from './historyValue';
+import { layerName } from './historyLayerName';
+import { singleValueText, type HistoryNames } from './historyValue';
 
 /**
  * What is left of all the changes a state or an instance makes to one field. The editor appends a change unless
@@ -40,7 +39,15 @@ const DETAIL_FIELDS: Record<string, readonly string[]> = {
   segments: ['network', 'segments'],
   regions: ['network', 'regions'],
 };
-const UNNAMED = historyNames([]);
+/** Enough to tell a single value from a group of fields, which does not depend on any name. */
+const UNNAMED: HistoryNames = {
+  screenCode: () => '',
+  reference: () => undefined,
+  design: () => undefined,
+  layer: () => undefined,
+  input: (_, prop) => prop,
+  elements: () => [],
+};
 
 export const isEntry = (step: string | undefined): boolean => step?.startsWith('#') === true;
 export const isPosition = (step: string | undefined): boolean => step === POSITION;
@@ -165,7 +172,23 @@ function holder(edits: ReadonlyMap<string, SettledEdit>, path: readonly string[]
   return undefined;
 }
 
-/** The value with the field or entry at `path` replaced, or taken out when there is nothing to put there. */
+function rowAt(value: DesignJson | undefined, step: string): DesignObject | undefined {
+  // A stroke holds its paint directly instead of in a list.
+  const rows = Array.isArray(value) ? asObjects(value) : isDesignObject(value) ? [value] : [];
+  return rows.find((row) => entryId(row) === step);
+}
+
+export function valueAt(value: DesignJson | undefined, path: readonly string[]): DesignJson | undefined {
+  return path.reduce<DesignJson | undefined>(
+    (held, step) => (isEntry(step) ? rowAt(held, step) : asObject(held)[step]),
+    value,
+  );
+}
+
+/**
+ * The value with the field or entry at `path` replaced, or taken out when there is nothing to put there. A list that is
+ * not there yet starts with the entry added to it.
+ */
 export function editInside(
   value: DesignJson | undefined,
   path: readonly string[],
@@ -175,11 +198,10 @@ export function editInside(
   if (step === undefined) return next;
   if (!isEntry(step))
     return editDesignValue(asObject(value), [step], (inner) => editInside(inner, rest, next));
-  // A stroke holds its paint directly instead of in a list.
-  if (!Array.isArray(value))
-    return isDesignObject(value) && entryId(value) === step ? editInside(value, rest, next) : value;
+  if (value === undefined) return rest.length === 0 && isDesignObject(next) ? [next] : undefined;
+  if (!Array.isArray(value)) return rowAt(value, step) === undefined ? value : editInside(value, rest, next);
   const rows = asObjects(value);
-  const row = rows.find((candidate) => entryId(candidate) === step);
+  const row = rowAt(rows, step);
   const others = rows.filter((candidate) => candidate !== row);
   if (rest.length === 0) return isDesignObject(next) ? [...others, next] : others;
   if (row === undefined) return rows;
@@ -187,6 +209,31 @@ export function editInside(
     return rows.map((candidate) => (candidate === row ? asObject(editInside(row, rest, next)) : candidate));
   const moved = placed(others, row, asObject(next), row.id === undefined ? 'itemKey' : 'id');
   return moved === others ? rows : moved;
+}
+
+/** Whether an edit goes through a list entry the layer does not have, so that it draws nothing. */
+function missesEntry(layer: DesignObject, { path, value }: SettledEdit): boolean {
+  let held: DesignJson | undefined = layer;
+  for (const [index, step] of path.entries()) {
+    if (isEntry(step)) {
+      const adds = index === path.length - 1 && isDesignObject(value);
+      held = rowAt(held, step);
+      if (held === undefined) return !adds;
+    } else {
+      // Plain words give way to the list the edit expects, which does change what is drawn.
+      if (held !== undefined && !isDesignObject(held)) return false;
+      held = asObject(held)[step];
+    }
+  }
+  return false;
+}
+
+export function editedLayer(layer: DesignObject, edits: SettledTarget['edits']): DesignObject {
+  return [...edits.values()].reduce(
+    (current, edit) =>
+      missesEntry(current, edit) ? current : asObject(editInside(current, edit.path, edit.value)),
+    layer,
+  );
 }
 
 function settle(edits: Map<string, SettledEdit>, { path, value, action }: Write): void {

@@ -1,20 +1,10 @@
 import type { Block } from '../document/block';
-import type { DesignJson, DesignObject } from '../document/designBlock';
+import type { DesignObject } from '../document/designBlock';
 import { asObjects, asText } from './designValue';
-import { blockLayers, layerName, type HistoryLayer } from './historyLayers';
+import { blockLayers, type HistoryLayer } from './historyLayers';
+import type { HistoryNames } from './historyValue';
 
-/** Resolves the ids of one revision to the words its reader saw at that time. */
-export type HistoryNames = {
-  /** The code of the screen a block is, or belongs to. */
-  readonly screenCode: (block: Block) => string;
-  /** The words for the design id of a block, or the code of a legacy screen. */
-  readonly reference: (id: string) => string | undefined;
-  readonly design: (id: string) => DesignObject | undefined;
-  readonly layer: (owner: string, id: string) => DesignObject | undefined;
-  readonly input: (component: string, prop: string) => string;
-  /** The elements that follow a legacy screen, in drawing order. */
-  readonly elements: (screen: string) => readonly { readonly id: string; readonly name: string }[];
-};
+export type { HistoryNames } from './historyValue';
 
 export function historyNames(blocks: readonly Block[]): HistoryNames {
   const codes = new Map<string, string>();
@@ -62,14 +52,4 @@ export function historyNames(blocks: readonly Block[]): HistoryNames {
       asText(asObjects(designs.get(component)?.props).find(({ id }) => id === prop)?.name) ?? prop,
     elements: (screen) => elements.get(screen) ?? [],
   };
-}
-
-/** The words for a layer address, starting with the instances and list entries that lead to the layer. */
-export function addressName(names: HistoryNames, address: DesignObject): string {
-  const name = (owner: DesignJson | undefined, id: DesignJson | undefined) => {
-    const node = names.layer(asText(owner) ?? '', asText(id) ?? '');
-    return node === undefined ? (asText(id) ?? '') : layerName(node);
-  };
-  const via = asObjects(address.via).map((hop) => asText(hop.itemKey) ?? name(hop.owner, hop.instance));
-  return [...via, name(address.owner, address.node)].join(' › ');
 }
