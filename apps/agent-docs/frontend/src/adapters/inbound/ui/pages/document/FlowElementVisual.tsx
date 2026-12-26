@@ -1,19 +1,18 @@
 import type { FlowElementBlock } from '../../../../../domain/document/block';
 import { FlowIcon } from './FlowIcon';
 import { imageAssetId } from '../../../../../domain/flow/flow';
-import { useServices } from '../../../../../config/ServicesContext';
+import { UNSAVED_IMAGE_TEXT, useDrawnAssetUrl } from './SavedAssetScope';
 
 function FlowImage({ assetId, alt }: { assetId: string; alt: string }) {
-  const { assets } = useServices();
-  return (
-    <img
-      className="flow-drawn-asset"
-      src={assets.contentUrl(assetId)}
-      alt={alt}
-      loading="lazy"
-      draggable={false}
-    />
-  );
+  const url = useDrawnAssetUrl()(assetId);
+  if (!url)
+    return (
+      <div className="flow-drawn-image">
+        <FlowIcon name="image" size={22} />
+        {UNSAVED_IMAGE_TEXT}
+      </div>
+    );
+  return <img className="flow-drawn-asset" src={url} alt={alt} loading="lazy" draggable={false} />;
 }
 export function FlowElementVisual({ element: e }: { element: FlowElementBlock }) {
   switch (e.kind) {

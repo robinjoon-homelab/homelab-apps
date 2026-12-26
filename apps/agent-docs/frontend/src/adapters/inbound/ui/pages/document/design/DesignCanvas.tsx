@@ -1,17 +1,8 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useSyncExternalStore,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { createContext, useContext, useSyncExternalStore, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { UNSAVED_IMAGE_TEXT, useDrawnAssetUrl } from '../SavedAssetScope';
 import { DesignStageContext } from './DesignStageContext';
-import { useServices } from '../../../../../../config/ServicesContext';
 import type {
   DesignJson,
   DesignObject,
@@ -81,8 +72,8 @@ const icons = [
 ] as const;
 function Icon({ node, assetUrl }: { node: DesignObject; assetUrl: CanvasContext['assetUrl'] }) {
   const shape = asObject(node.icon);
-  if (validAssetId(shape.svgAsset))
-    return <img className="design-canvas-media" src={assetUrl(shape.svgAsset)} alt="" draggable={false} />;
+  const svg = validAssetId(shape.svgAsset) ? assetUrl(shape.svgAsset) : '';
+  if (svg) return <img className="design-canvas-media" src={svg} alt="" draggable={false} />;
   if (shape.builtin === 'chevron-down')
     return (
       <svg
@@ -111,11 +102,13 @@ function Icon({ node, assetUrl }: { node: DesignObject; assetUrl: CanvasContext[
 }
 function Media({ node, assetUrl }: { node: DesignObject; assetUrl: CanvasContext['assetUrl'] }) {
   if (!validAssetId(node.asset)) return <span>{asText(node.alt)}</span>;
+  const url = assetUrl(node.asset);
+  if (!url) return <span className="design-canvas-fallback">{UNSAVED_IMAGE_TEXT}</span>;
   const fit = node.fit === 'cover' || node.fit === 'fill' ? node.fit : 'contain';
   return (
     <img
       className="design-canvas-media"
-      src={assetUrl(node.asset)}
+      src={url}
       style={{ objectFit: fit }}
       alt={asText(node.alt) ?? ''}
       draggable={false}
@@ -302,9 +295,7 @@ function Layer({ layer, parentMode, parentTheme, annotation, decorative = false 
   );
 }
 export function DesignCanvas(props: DesignCanvasProps) {
-  const { assets } = useServices();
-  const assetUrl = useCallback((id: string) => assets.contentUrl(id), [assets]);
-  return <DesignCanvasView {...props} assetUrl={assetUrl} />;
+  return <DesignCanvasView {...props} assetUrl={useDrawnAssetUrl()} />;
 }
 export function DesignCanvasView({
   scene: providedScene,
