@@ -152,6 +152,43 @@ class ExposedDocumentAssetStoreTest {
         assertThat(seen).containsExactlyInAnyOrder(shown.id, earlier.id, commented.id)
     }
 
+    @Test
+    fun `a table cell suggestion left on an ordinary document blocks neither moving a screen flow nor reading its images`() {
+        val shown = fixture.asset(fixture.source)
+        val current = fixture.asset(fixture.source)
+        val proposed = fixture.asset(fixture.source)
+        val exclusive = fixture.asset(fixture.source)
+        val moving = fixture.document(fixture.source, "moving", "![첨부](asset:${exclusive.id})")
+        val staying = ordinary("staying", "![지금](asset:${shown.id})")
+        suggestOnCell(staying, "[전](asset:${current.id})", "[후](asset:${proposed.id})")
+
+        val candidates = setOf(shown.id, current.id, proposed.id, exclusive.id)
+        val shared = database.inTransaction { store.sharedOutside(candidates, setOf(moving.id)) }
+        val readable = database.inTransaction { store.references(staying) }
+
+        assertThat(shared).containsExactlyInAnyOrder(shown.id, current.id, proposed.id)
+        assertThat(readable).containsExactlyInAnyOrder(shown.id, current.id, proposed.id)
+    }
+
+    // 표 셀 앵커는 이제 만들 수 없으므로 예전에 저장하던 JSON을 그대로 넣는다.
+    private fun suggestOnCell(
+        document: DocumentId,
+        before: String,
+        after: String,
+    ) {
+        val thread = fixture.comment(document, "수정 제안")
+        val comment = thread.comments.single().id
+        val anchor = """{"kind":"cell","block":"table1","row":"row001","column":"colm01","quote":"전"}"""
+        val suggestion =
+            """{"comment":"$comment","anchor":$anchor,"hash":"abcdef01","before":"$before","after":"$after","decision":null}"""
+        database.inTransaction {
+            ThreadsTable.update({ ThreadsTable.id eq thread.id.value }) {
+                it[anchorKind] = "CELL"
+                it[collaboration] = """{"claim":null,"reactions":[],"suggestions":[$suggestion]}"""
+            }
+        }
+    }
+
     private fun ordinary(
         path: String,
         body: String,

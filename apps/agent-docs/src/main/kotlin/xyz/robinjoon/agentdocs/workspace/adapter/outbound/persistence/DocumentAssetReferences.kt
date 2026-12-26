@@ -74,8 +74,7 @@ internal object DocumentAssetReferences {
         if (ids != null) query.andWhere { ThreadsTable.documentId inList ids.map { it.value } }
         return query.flatMap { row ->
             val document = DocumentId(row[ThreadsTable.documentId])
-            val collaboration = ThreadCollaborationCodec.deserialize(row[ThreadsTable.collaboration])
-            collaboration.suggestions.flatMap { listOf(document to it.basis.before, document to it.basis.after) }
+            ThreadCollaborationCodec.suggestionTexts(row[ThreadsTable.collaboration]).map { document to it }
         }
     }
 }
