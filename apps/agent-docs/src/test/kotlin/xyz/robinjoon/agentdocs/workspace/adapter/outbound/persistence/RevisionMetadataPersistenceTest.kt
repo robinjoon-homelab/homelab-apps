@@ -22,7 +22,7 @@ class RevisionMetadataPersistenceTest {
 
     @Test
     fun `labels change independently while revision content origin and versions remain identical`() {
-        val document = PersistenceFixtures.document(space.id, "one", listOf(PersistenceFixtures.paragraph("block1", "Text")))
+        val document = PersistenceFixtures.document(space.id, "one", listOf(PersistenceFixtures.screen("block1", "Text")))
         val reference = CodeReference("owner/repo", "a".repeat(40), 7)
         val provenance = ImportProvenance("obsidian", "folder/note.md")
         val origin = ChangeOrigin(PersistenceFixtures.agent, ChangeSource.MCP, listOf(reference), provenance)

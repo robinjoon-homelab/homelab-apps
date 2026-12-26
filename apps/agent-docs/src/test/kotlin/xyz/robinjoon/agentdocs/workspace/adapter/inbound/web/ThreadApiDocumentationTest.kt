@@ -25,13 +25,14 @@ import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agent
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agentAccess
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agentActor
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.at
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.body
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.documentId
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.owner
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.ownerAccess
+import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.screen
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.spaceId
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.webContext
 import xyz.robinjoon.agentdocs.workspace.application.model.AnchorRequest
+import xyz.robinjoon.agentdocs.workspace.application.model.SuggestionRequest
 import xyz.robinjoon.agentdocs.workspace.application.model.ThreadChange
 import xyz.robinjoon.agentdocs.workspace.application.model.ThreadContext
 import xyz.robinjoon.agentdocs.workspace.application.model.ThreadQuery
@@ -42,12 +43,15 @@ import xyz.robinjoon.agentdocs.workspace.domain.ActorKind
 import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
 import xyz.robinjoon.agentdocs.workspace.domain.document.ChangeSource
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
+import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
 import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
 import xyz.robinjoon.agentdocs.workspace.domain.thread.Anchor
 import xyz.robinjoon.agentdocs.workspace.domain.thread.AnchorResolution
 import xyz.robinjoon.agentdocs.workspace.domain.thread.Comment
 import xyz.robinjoon.agentdocs.workspace.domain.thread.CommentId
 import xyz.robinjoon.agentdocs.workspace.domain.thread.CommentThread
+import xyz.robinjoon.agentdocs.workspace.domain.thread.Suggestion
+import xyz.robinjoon.agentdocs.workspace.domain.thread.SuggestionBasis
 import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadActionException
 import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadId
 import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadLocation
@@ -61,7 +65,7 @@ class ThreadApiDocumentationTest : RestDocsWebTest() {
     private val suggestionMvc = restDocsMockMvc(SuggestionController(suggestions), WorkspaceExceptionHandler())
     private val threadId = ThreadId(UUID.fromString("66666666-6666-4666-8666-666666666666"))
     private val commentId = CommentId(UUID.fromString("77777777-7777-4777-8777-777777777777"))
-    private val anchor = Anchor.Text(body.id, 5, 8, "30초")
+    private val anchor = Anchor.Text(screen.id, 5, 8, "30초")
     private val thread =
         CommentThread.open(
             threadId,
@@ -105,28 +109,26 @@ class ThreadApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `opening a thread on a text range takes the quote and its offset`() {
-        every { threads.open(webContext, documentId, AnchorRequest.Text(body.id, "30초", 5), "60초로 늘려 줘") } returns view
+        every { threads.open(webContext, documentId, AnchorRequest.Text(screen.id, "30초", 5), "60초로 늘려 줘") } returns view
 
         mockMvc
             .perform(
                 post("/api/documents/{id}/threads", documentId)
                     .principal(owner)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"anchor":{"kind":"text","blockId":"para01","quote":"30초","start":5},"body":"60초로 늘려 줘"}"""),
+                    .content("""{"anchor":{"kind":"text","blockId":"screen01","quote":"30초","start":5},"body":"60초로 늘려 줘"}"""),
             ).andExpect(status().isCreated)
             .andDo(
                 documented(
                     "threads-open",
                     requestFields(
-                        fieldWithPath("anchor.kind").description("text, cell, block, document"),
+                        fieldWithPath("anchor.kind").description("text, block, document"),
                         fieldWithPath("anchor.blockId").optional().description("블록 ID. document에는 없다"),
                         fieldWithPath(
                             "anchor.viewedStateId",
                         ).type(JsonFieldType.STRING).optional().description("디자인 주석을 보고 있던 같은 화면 상태의 저장 블록 ID"),
                         fieldWithPath("anchor.quote").optional().description("text: 블록 plain text에서 고른 글자"),
                         fieldWithPath("anchor.start").optional().description("text: quote의 시작 위치. quote가 한 번만 나오면 생략할 수 있다"),
-                        fieldWithPath("anchor.rowId").optional().type(JsonFieldType.STRING).description("cell: 행 ID"),
-                        fieldWithPath("anchor.columnId").optional().type(JsonFieldType.STRING).description("cell: 열 ID"),
                         fieldWithPath("body").description("댓글 마크다운. @login은 그 사람의 받은편지함으로 간다"),
                         fieldWithPath("opId").optional().type(JsonFieldType.STRING).description("멱등 키"),
                     ),
@@ -138,8 +140,8 @@ class ThreadApiDocumentationTest : RestDocsWebTest() {
     @Test
     fun `a comment on a design annotation carries the viewed state through the request and response`() {
         val state = BlockId("state01")
-        val request = AnchorRequest.Whole(body.id, state)
-        val location = ThreadLocation(spaceId, documentId, Anchor.Whole(body.id, "저장", state), 3)
+        val request = AnchorRequest.Whole(screen.id, state)
+        val location = ThreadLocation(spaceId, documentId, Anchor.Whole(screen.id, "저장", state), 3)
         val opened = CommentThread.open(threadId, location, Comment.write(commentId, ownerAccess.actor, "확인", at), at)
         every { threads.open(webContext, documentId, request, "확인") } returns
             ThreadView(opened, AnchorResolution.Attached(null, null), null)
@@ -148,7 +150,7 @@ class ThreadApiDocumentationTest : RestDocsWebTest() {
                 post("/api/documents/{id}/threads", documentId)
                     .principal(owner)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"anchor":{"kind":"block","blockId":"para01","viewedStateId":"state01"},"body":"확인"}"""),
+                    .content("""{"anchor":{"kind":"block","blockId":"screen01","viewedStateId":"state01"},"body":"확인"}"""),
             ).andExpect(status().isCreated)
             .andExpect(jsonPath("$.anchor.viewedStateId").value("state01"))
             .andDo(
@@ -294,7 +296,7 @@ class ThreadApiDocumentationTest : RestDocsWebTest() {
                 SpaceSlug("agent-docs"),
                 DocumentPath("payments/retry"),
                 "재시도 설계",
-                "<!-- b:para01 h:1a2b3c4d -->\n실패하면…",
+                "<!-- b:screen01 h:1a2b3c4d -->\n실패하면…",
                 null,
                 null,
             )
@@ -380,23 +382,32 @@ class ThreadApiDocumentationTest : RestDocsWebTest() {
     }
 
     @Test
-    fun `a range suggestion receives current and replacement markdown`() {
-        every { suggestions.suggest(webContext, threadId, any()) } returns view
+    fun `a block suggestion receives the current and the replacement description`() {
+        val before = "실패하면 30초 뒤에 다시 시도한다."
+        val after = "실패하면 60초 뒤에 다시 시도한다."
+        val comment = Comment.write(CommentId(UUID.randomUUID()), ownerAccess.actor, "수정 제안", at)
+        val basis = SuggestionBasis(Anchor.Whole(screen.id, screen.plainText()), BlockMarkdown.hash(screen), before, after)
+        val replied = thread.reply(comment, at)
+        val suggested = replied.collaborate(replied.collaboration.suggested(Suggestion(comment.id, basis)), at)
+        every {
+            suggestions.suggest(webContext, threadId, SuggestionRequest(AnchorRequest.Whole(screen.id), null, before, after))
+        } returns view.copy(thread = suggested, written = comment.id)
         suggestionMvc
             .perform(
                 post("/api/threads/{id}/suggestions", threadId)
                     .principal(owner)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"anchor":{"kind":"text","blockId":"para01","quote":"30초","start":5},"before":"30초","after":"60초"}"""),
+                    .content("""{"anchor":{"kind":"block","blockId":"screen01"},"before":"$before","after":"$after"}"""),
             ).andExpect(status().isOk)
+            .andExpect(jsonPath("$.suggestions[0].anchor.kind").value("block"))
             .andDo(
                 documented(
                     "threads-suggest",
                     requestFields(
-                        subsectionWithPath("anchor").description("text/cell/block 범위. document 전체는 불가"),
-                        fieldWithPath("hash").optional().type(JsonFieldType.STRING).description("현재 블록 hash. 생략하면 검증된 현재 범위에서 보관"),
-                        fieldWithPath("before").description("현재 범위 마크다운"),
-                        fieldWithPath("after").description("교체 마크다운. 빈 문자열 허용"),
+                        subsectionWithPath("anchor").description("설명을 바꿀 블록(kind: block). 디자인 주석은 viewedStateId도 받는다"),
+                        fieldWithPath("hash").optional().type(JsonFieldType.STRING).description("현재 블록 hash. 생략하면 현재 블록에서 계산해 보관"),
+                        fieldWithPath("before").description("블록의 현재 설명. 다르면 409"),
+                        fieldWithPath("after").description("바꿀 설명. 빈 문자열 허용"),
                         fieldWithPath("opId").optional().type(JsonFieldType.STRING).description("멱등 키"),
                     ),
                     responseFields(*threadFields("")),
@@ -463,7 +474,7 @@ class ThreadApiDocumentationTest : RestDocsWebTest() {
             fieldWithPath("${prefix}documentId").description("문서 ID"),
             subsectionWithPath(
                 "${prefix}anchor",
-            ).description("앵커. kind와 종류별 필드(blockId, start, end, quote, rowId, columnId, viewedStateId)"),
+            ).description("앵커. kind와 종류별 필드(blockId, start, end, quote, viewedStateId)"),
             fieldWithPath("${prefix}anchoredRevision").description("앵커를 단 리비전"),
             fieldWithPath("${prefix}resolution.state").description("attached 또는 detached. 대상이 사라지면 detached"),
             fieldWithPath("${prefix}resolution.start").type(JsonFieldType.NUMBER).optional().description("지금 문서에서의 시작 위치"),

@@ -9,18 +9,18 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.application.port.output.ActivityReporter
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.context
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.flow
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.now
-import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.owner
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.ownerAccess
-import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.paragraph
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.screen
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.spaceId
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentDraft
-import xyz.robinjoon.agentdocs.workspace.application.model.DocumentLocation
 import xyz.robinjoon.agentdocs.workspace.application.model.HeaderChange
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.application.model.RelatedChange
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
+import xyz.robinjoon.agentdocs.workspace.application.port.output.FlowDesignValidator
 import xyz.robinjoon.agentdocs.workspace.application.port.output.OperationStore
 import xyz.robinjoon.agentdocs.workspace.application.port.output.RevisionCatalog
 import xyz.robinjoon.agentdocs.workspace.application.port.output.SpaceRepository
@@ -33,13 +33,12 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentLifecycle
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentProperties
-import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentStatus
 import xyz.robinjoon.agentdocs.workspace.domain.document.PathTakenException
 import java.time.Instant
 import java.util.UUID
 
-// 상위 문서는 경로로 정해진다. 쓰기는 없는 상위 문서를 채우고 하위 문서를 함께 옮긴다. 포트는 모두 엄격한 목이라
-// 쓰기를 받아 두지 않은 테스트는 무엇이든 쓰는 순간 실패한다.
+// 상위 문서는 경로로 정해진다. 쓰기는 하위 문서를 함께 옮긴다. 포트는 모두 엄격한 목이라 쓰기를 받아 두지 않은
+// 테스트는 무엇이든 쓰는 순간 실패한다.
 class DocumentTreeTest {
     private val documents = mockk<DocumentRepository>()
     private val revisions = mockk<RevisionCatalog>()
@@ -47,8 +46,9 @@ class DocumentTreeTest {
     private val threads = mockk<ThreadRepository>()
     private val activity = mockk<ActivityReporter>()
     private val operations = mockk<OperationStore>()
+    private val designs = mockk<FlowDesignValidator>()
     private val service =
-        DocumentService(documents, revisions, spaces, threads, WriteJournal(activity, operations, WorkspaceFixtures.clock), mockk())
+        DocumentService(documents, revisions, spaces, threads, WriteJournal(activity, operations, WorkspaceFixtures.clock), designs)
 
     init {
         every { activity.record(any()) } just runs
@@ -58,24 +58,20 @@ class DocumentTreeTest {
         every { documents.confirmPending(any(), any()) } answers { firstArg() }
         every { documents.savePending(any(), any()) } answers { firstArg() }
         every { revisions.find(any(), any()) } returns null
+        every { designs.validate(any(), any()) } returns emptyList()
     }
 
     @Test
-    fun `creating under a missing parent creates an empty parent named after its segment`() {
+    fun `creating under a path without documents creates nothing else`() {
         acceptWrites()
         every { spaces.findBySlug(space.slug) } returns space
-        every { documents.findByPath(spaceId, path("기획/결제/재시도")) } returns null
-        every { documents.lockLiveAt(spaceId, listOf(path("기획"), path("기획/결제"))) } returns listOf(live("기획"))
+        every { documents.liveIdsAt(spaceId, listOf(path("기획/결제/재시도"))) } returns emptyMap()
 
-        val draft = DocumentDraft(path("기획/결제/재시도"), "재시도", DocumentProperties.initial, listOf(paragraph("intro1", "Why")))
+        val draft = DocumentDraft(path("기획/결제/재시도"), "재시도", DocumentProperties.initial, flow(screen("intro1", "Why")))
         val written = service.create(context(ownerAccess), space.slug, draft)
 
-        val parent = written.related.single()
-        assertThat(parent.change).isEqualTo(RelatedChange.CREATED)
-        assertThat(parent.document.header.path).isEqualTo(path("기획/결제"))
-        assertThat(parent.document.header.title).isEqualTo("결제")
-        assertThat(parent.document.header.properties.status).isEqualTo(DocumentStatus.DRAFT)
-        assertThat(parent.document.blocks).isEmpty()
+        assertThat(written.document.header.path).isEqualTo(path("기획/결제/재시도"))
+        assertThat(written.related).isEmpty()
     }
 
     @Test
@@ -88,7 +84,6 @@ class DocumentTreeTest {
         every { documents.lockLiveUnder(spaceId, path("payments")) } returns listOf(child, grandchild)
         val landing = listOf("billing/old", "billing/old/retry", "billing/old/retry/backoff").map(::path)
         every { documents.liveIdsAt(spaceId, landing) } returns emptyMap()
-        every { documents.lockLiveAt(spaceId, listOf(path("billing"))) } returns listOf(live("billing"))
 
         val written = service.changeHeader(context(ownerAccess), moving.id, pathChange("billing/old"))
 
@@ -180,60 +175,23 @@ class DocumentTreeTest {
     }
 
     @Test
-    fun `restoring a child brings back its trashed parent and creates a parent that is gone`() {
+    fun `restoring a child brings back its trashed parent and leaves a parent that is gone or whose path is taken`() {
         acceptWrites()
-        val restoring = trashed("a/b/c", now.minusSeconds(60))
-        val parentInTrash = trashed("a/b", now.minusSeconds(600))
+        val restoring = trashed("x/a/b/c", now.minusSeconds(60))
+        val parentInTrash = trashed("x/a/b", now.minusSeconds(600))
         every { documents.findByIdForUpdate(restoring.id) } returns restoring
-        every { documents.lockTrashedTogether(spaceId, path("a/b/c"), now.minusSeconds(60)) } returns emptyList()
-        every { documents.liveIdsAt(spaceId, listOf(path("a/b/c"))) } returns emptyMap()
-        every { documents.lockLiveAt(spaceId, listOf(path("a"), path("a/b"))) } returns emptyList()
-        every { documents.lockLastTrashedAt(spaceId, path("a")) } returns null
-        every { documents.lockLastTrashedAt(spaceId, path("a/b")) } returns parentInTrash
+        every { documents.lockTrashedTogether(spaceId, path("x/a/b/c"), now.minusSeconds(60)) } returns emptyList()
+        every { documents.liveIdsAt(spaceId, listOf(path("x/a/b/c"))) } returns emptyMap()
+        // x에는 일반 문서가 있고, x/a에는 휴지통에도 문서가 없다.
+        every { documents.liveIdsAt(spaceId, listOf(path("x"), path("x/a"), path("x/a/b"))) } returns
+            mapOf(path("x") to DocumentId(UUID.randomUUID()))
+        every { documents.lockLastTrashedAt(spaceId, path("x/a")) } returns null
+        every { documents.lockLastTrashedAt(spaceId, path("x/a/b")) } returns parentInTrash
 
         val written = service.untrash(context(ownerAccess), restoring.id)
 
-        assertThat(written.related.map { it.document.header.path to it.change }).containsExactly(
-            path("a") to RelatedChange.CREATED,
-            path("a/b") to RelatedChange.RESTORED,
-        )
-        assertThat(
-            written.related
-                .last()
-                .document.id,
-        ).isEqualTo(parentInTrash.id)
-    }
-
-    @Test
-    fun `filling in parents gives every folder path without a document an empty one named after it`() {
-        acceptWrites()
-        every { documents.livePaths() } returns
-            listOf(location("기획/기능-정의서"), location("기획/디자인/화면"), location("기획/디자인"), location("메모"))
-        every { documents.lockLiveAt(spaceId, listOf(path("기획"))) } returns emptyList()
-        every { documents.lockLiveUnder(spaceId, path("기획")) } returns listOf(live("기획/기능-정의서"))
-
-        val created = service.fillMissingParents(ownerAccess).single()
-
-        assertThat(created.header.path).isEqualTo(path("기획"))
-        assertThat(created.header.title).isEqualTo("기획")
-        assertThat(created.header.properties.status).isEqualTo(DocumentStatus.DRAFT)
-        assertThat(created.blocks).isEmpty()
-    }
-
-    @Test
-    fun `a folder whose documents went to the trash after the paths were read gets no document`() {
-        every { documents.livePaths() } returns listOf(location("a"), location("a/b/c"))
-        every { documents.lockLiveAt(spaceId, listOf(path("a"), path("a/b"))) } returns emptyList()
-        every { documents.lockLiveUnder(spaceId, path("a/b")) } returns emptyList()
-
-        assertThat(service.fillMissingParents(ownerAccess)).isEmpty()
-    }
-
-    @Test
-    fun `filling in parents again finds nothing to add`() {
-        every { documents.livePaths() } returns listOf(location("기획"), location("기획/기능-정의서"))
-
-        assertThat(service.fillMissingParents(ownerAccess)).isEmpty()
+        val parent = written.related.single()
+        assertThat(parent.document.id to parent.change).isEqualTo(parentInTrash.id to RelatedChange.RESTORED)
     }
 
     private fun acceptWrites() {
@@ -242,8 +200,6 @@ class DocumentTreeTest {
     }
 
     private fun path(value: String) = DocumentPath(value)
-
-    private fun location(value: String) = DocumentLocation(spaceId, path(value))
 
     private fun pathChange(to: String) = HeaderChange(null, path(to), null, null, null, 2)
 
@@ -264,7 +220,7 @@ class DocumentTreeTest {
         Document.restore(
             DocumentId(UUID.nameUUIDFromBytes(value.toByteArray())),
             DocumentHeader(spaceId, path(value), path(value).name, DocumentProperties.initial),
-            emptyList(),
+            flow(screen("page01", "Page")),
             DocumentLifecycle(2, now.minusSeconds(3_600), now.minusSeconds(3_600), trashedAt),
         )
 }

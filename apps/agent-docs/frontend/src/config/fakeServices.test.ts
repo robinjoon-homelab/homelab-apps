@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { simulateAgentEdit } from '../adapters/outbound/memory/document/MemoryDocumentGateway';
+import { SIGN_IN } from '../adapters/outbound/memory/shared/designSeed';
 import { seededStore } from '../adapters/outbound/memory/shared/seed';
-import { emptyEditStatistics } from '../domain/statistics/statistics';
+import { blockPlainText } from '../domain/document/blockText';
 import { fakeServicesOf } from './fakeServices';
 
 function fake() {
@@ -18,50 +19,38 @@ describe('fake services', () => {
     const visible = new Map<string, string>();
     const watch = (id: string) =>
       services.documentEvents.watch(id, () => {
-        const doc = store.document(id);
-        const paragraph = doc.blocks.find((block) => block.type === 'paragraph');
-        visible.set(id, paragraph?.text ?? doc.title);
+        visible.set(id, store.document(id).blocks.map(blockPlainText).join('\n'));
       });
-    const stop = watch('doc-arch');
-    watch('doc-setup');
-    expect(visible.get('doc-arch')).toContain('헥사고날 아키텍처');
-    expect(visible.get('doc-setup')).toBeTruthy();
-    visible.set('doc-setup', '편집 중인 설치 안내');
+    const stop = watch('doc-sign-in');
+    watch('doc-invite');
+    expect(visible.get('doc-sign-in')).toContain('초대를 확인하고 L-02로 이동한다');
+    expect(visible.get('doc-invite')).toBeTruthy();
+    visible.set('doc-invite', '편집 중인 초대 화면');
 
-    simulateAgentEdit(store, 'doc-arch', 'p1archintr', '에이전트가 고친 문장');
+    simulateAgentEdit(store, 'doc-sign-in', SIGN_IN.button, '에이전트가 고친 설명');
     await settled();
-    expect(visible.get('doc-arch')).toBe('에이전트가 고친 문장');
-    expect(visible.get('doc-setup')).toBe('편집 중인 설치 안내');
+    expect(visible.get('doc-sign-in')).toContain('에이전트가 고친 설명');
+    expect(visible.get('doc-invite')).toBe('편집 중인 초대 화면');
 
     stop();
-    visible.delete('doc-arch');
-    simulateAgentEdit(store, 'doc-arch', 'p1archintr', '닫힌 뒤의 수정');
+    visible.delete('doc-sign-in');
+    simulateAgentEdit(store, 'doc-sign-in', SIGN_IN.button, '닫힌 뒤의 수정');
     await settled();
-    expect(visible.has('doc-arch')).toBe(false);
-    expect(visible.get('doc-setup')).toBe('편집 중인 설치 안내');
+    expect(visible.has('doc-sign-in')).toBe(false);
+    expect(visible.get('doc-invite')).toBe('편집 중인 초대 화면');
   });
 
   it('signals the document when one of its threads changes', async () => {
     const { store, services } = fake();
     let reactions: readonly string[] = [];
-    services.documentEvents.watch('doc-arch', () => {
-      reactions = store.findThread('th-cell').reactions?.map((reaction) => reaction.emoji) ?? [];
+    services.documentEvents.watch('doc-sign-in', () => {
+      reactions = store.findThread('th-screen').reactions?.map((reaction) => reaction.emoji) ?? [];
     });
     expect(reactions).not.toContain('👍');
 
-    await services.threads.react('th-cell', '👍', true);
+    await services.threads.react('th-screen', '👍', true);
     await settled();
 
     expect(reactions).toContain('👍');
-  });
-
-  it('keeps unsupported import and export visibly failing and invents no statistics', async () => {
-    const { services } = fake();
-
-    await expect(services.portability.exportZip(null)).rejects.toThrow('서버 연결이 필요합니다');
-    await expect(services.portability.importFolder('personal', 'Markdown', [])).rejects.toThrow(
-      '서버 연결이 필요합니다',
-    );
-    expect(await services.statistics.get('doc-arch')).toEqual(emptyEditStatistics());
   });
 });

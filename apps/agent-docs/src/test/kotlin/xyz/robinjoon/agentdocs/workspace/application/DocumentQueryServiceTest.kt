@@ -11,33 +11,38 @@ import xyz.robinjoon.agentdocs.workspace.adapter.outbound.tokenization.O200kMark
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.agentAccess
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.document
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.documentId
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.flow
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.head
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.now
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.owner
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.ownerAccess
-import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.paragraph
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.revision
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.screen
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.spaceId
+import xyz.robinjoon.agentdocs.workspace.application.model.FlowQuery
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.application.model.MarkdownFormat
 import xyz.robinjoon.agentdocs.workspace.application.model.MarkdownRequest
+import xyz.robinjoon.agentdocs.workspace.application.model.OrdinaryDocument
 import xyz.robinjoon.agentdocs.workspace.application.model.RevisionFilter
 import xyz.robinjoon.agentdocs.workspace.application.model.RevisionSummary
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
+import xyz.robinjoon.agentdocs.workspace.application.port.output.OrdinaryDocumentCatalog
 import xyz.robinjoon.agentdocs.workspace.application.port.output.RevisionCatalog
 import xyz.robinjoon.agentdocs.workspace.application.port.output.SpaceRepository
 import xyz.robinjoon.agentdocs.workspace.application.port.output.ThreadRepository
 import xyz.robinjoon.agentdocs.workspace.application.service.DocumentQueryService
+import xyz.robinjoon.agentdocs.workspace.application.service.MarkdownPages
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
+import xyz.robinjoon.agentdocs.workspace.domain.document.Block
 import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
 import xyz.robinjoon.agentdocs.workspace.domain.document.ChangeSource
-import xyz.robinjoon.agentdocs.workspace.domain.document.CodeBlock
-import xyz.robinjoon.agentdocs.workspace.domain.document.Heading
-import xyz.robinjoon.agentdocs.workspace.domain.document.InlineText
+import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDesignBlock
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.BlockChangeKind
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.ChangeOrigin
+import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.DocumentMarkdown
 import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadId
 import java.util.UUID
@@ -47,20 +52,21 @@ class DocumentQueryServiceTest {
     private val revisions = mockk<RevisionCatalog>()
     private val spaces = mockk<SpaceRepository>()
     private val threads = mockk<ThreadRepository>()
-    private val service = DocumentQueryService(documents, revisions, spaces, threads, O200kMarkdownTokenCounter())
-    private val intro = Heading(BlockId("head01"), 1, InlineText("Intro"))
-    private val details = Heading(BlockId("head02"), 2, InlineText("Details"))
-    private val next = Heading(BlockId("head03"), 1, InlineText("Next"))
-    private val blocks = listOf(intro, paragraph("para01", "a"), details, paragraph("para02", "b"), next, paragraph("para03", "c"))
+    private val ordinary = mockk<OrdinaryDocumentCatalog>()
+    private val service = DocumentQueryService(documents, revisions, spaces, threads, ordinary, MarkdownPages(O200kMarkdownTokenCounter()))
+    private val intro = FlowDesignBlock.parse(BlockId("intro1"), """{"kind":"screen","id":"home","code":"M-01","name":"Intro"}""")
+    private val details = FlowDesignBlock.parse(BlockId("state1"), """{"kind":"state","id":"open","screen":"home","name":"Details"}""")
+    private val next = screen("next01", "Next")
+    private val blocks = listOf(intro, next, details)
 
     @Test
-    fun `a section runs to the next heading of the same or a higher level`() {
+    fun `a section is the screen with the blocks that belong to it`() {
         every { documents.findById(documentId) } returns document(blocks, revision = 2)
         every { spaces.findById(spaceId) } returns space
 
         val chunk = service.markdown(ownerAccess, documentId, MarkdownRequest(MarkdownFormat.PLAIN, intro.id, null, 0))
 
-        assertThat(chunk.text).endsWith("# Intro\n\na\n\n## Details\n\nb\n")
+        assertThat(chunk.text).endsWith("---\n\n" + BlockMarkdown.write(listOf(intro, details), annotated = false) + "\n")
         assertThat(chunk.text).startsWith("---\nid: $documentId\nspace: agent-docs\n")
         assertThat(chunk.text).contains("version: 2\n")
         assertThat(chunk.nextCursor).isNull()
@@ -68,8 +74,8 @@ class DocumentQueryServiceTest {
 
     @Test
     fun `one oversized block yields canonical bytes across token bounded pages`() {
-        val code = CodeBlock(BlockId("long01"), "txt", "漢字🙂\n".repeat(15_000))
-        val long = document(listOf(intro, code, details), revision = 2)
+        val wordy = screen("long01", "Long").let { it.withFields(it.fields + ("description" to "漢字🙂\n".repeat(15_000))) }
+        val long = document(listOf(intro, wordy, next), revision = 2)
         every { documents.findById(documentId) } returns long
         every { spaces.findById(spaceId) } returns space
         val encoding = Encodings.newLazyEncodingRegistry().getEncoding(EncodingType.O200K_BASE)
@@ -81,9 +87,11 @@ class DocumentQueryServiceTest {
 
         assertThat(pages).hasSizeGreaterThan(1)
         assertThat(pages).allSatisfy { assertThat(encoding.countTokensOrdinary(it.text)).isLessThanOrEqualTo(20_000) }
-        assertThat(pages.joinToString("") { it.text }).isEqualTo(DocumentMarkdown.write(long, space.slug, true))
+        assertThat(
+            pages.joinToString("") { it.text },
+        ).isEqualTo(DocumentMarkdown.parts(long, space.slug, true, long.blocks).joinToString(""))
         val outline = service.markdown(ownerAccess, documentId, request.copy(format = MarkdownFormat.OUTLINE))
-        assertThat(outline.text).contains("b:long01", "b:head02")
+        assertThat(outline.text).contains("b:long01", "b:next01")
         assertThat(outline.nextCursor).isNull()
     }
 
@@ -94,14 +102,16 @@ class DocumentQueryServiceTest {
         every { revisions.find(documentId, 1) } returns
             revision(
                 1,
-                listOf(paragraph("para01", "historical")),
+                flow(screen("para01", "historical")),
                 ChangeOrigin(owner, ChangeSource.WEB),
                 now,
             )
 
         val historical = service.markdown(ownerAccess, documentId, MarkdownRequest(MarkdownFormat.PLAIN, null, null, 0, 1))
 
-        assertThat(historical.text).contains("space: agent-docs\n", "version: 1\n").endsWith("\n\nhistorical\n")
+        assertThat(
+            historical.text,
+        ).contains("space: agent-docs\n", "version: 1\n").contains("\"name\":\"historical\"").doesNotContain("Intro")
         assertThat(historical.document.revision).isEqualTo(1)
     }
 
@@ -136,10 +146,14 @@ class DocumentQueryServiceTest {
 
     @Test
     fun `a diff to the current revision lists block changes and a unified diff naming each block`() {
+        val old = screen("para01", "old")
+        val gone = screen("para02", "gone")
+        val new = screen("para01", "new")
+        val added = screen("para03", "added")
         every { documents.findById(documentId) } returns
-            document(listOf(paragraph("para01", "new"), paragraph("para03", "added")), revision = 3)
+            document(listOf(new, added), revision = 3)
         every { revisions.find(documentId, 1) } returns
-            revision(1, listOf(paragraph("para01", "old"), paragraph("para02", "gone")), ChangeOrigin(owner, ChangeSource.WEB), now)
+            revision(1, flow(old, gone), ChangeOrigin(owner, ChangeSource.WEB), now)
 
         val diff = service.diff(ownerAccess, documentId, 1, null)
 
@@ -150,7 +164,8 @@ class DocumentQueryServiceTest {
         )
         assertThat(diff.unified).isEqualTo(
             "--- rev 1\n+++ rev 3\n" +
-                "@@ -1,3 +1,3 @@ b:para01 b:para02 b:para03\n-old\n-\n-gone\n+new\n+\n+added\n",
+                "@@ -5,7 +5,7 @@ b:para01 b:para02 b:para03\n" +
+                lines("-", old) + "-\n" + lines("-", gone) + lines("+", new) + "+\n" + lines("+", added),
         )
     }
 
@@ -178,4 +193,75 @@ class DocumentQueryServiceTest {
             service.revision(agentAccess(Permission.READ, emptySet()), documentId, 1)
         }.isInstanceOf(DocumentNotFoundException::class.java)
     }
+
+    @Test
+    fun `an ordinary document is read only when asked for, from its stored latest markdown`() {
+        val body = "<!-- b:para01 h:11111111 -->\n본문 하나\n\n<!-- b:para02 h:22222222 -->\n본문 둘"
+        val flow = head(document(blocks, revision = 2))
+        val stored = OrdinaryDocument(flow.copy(header = flow.header.copy(type = "doc")), body, "")
+        every { documents.findById(documentId) } returns null
+        every { ordinary.find(documentId) } returns stored
+        every { spaces.findById(spaceId) } returns space
+        val request = MarkdownRequest(MarkdownFormat.ANNOTATED, null, null, 0)
+
+        val annotated = service.markdownOfAny(ownerAccess, documentId, request)
+        val plain = service.markdownOfAny(ownerAccess, documentId, request.copy(format = MarkdownFormat.PLAIN))
+
+        assertThat(
+            annotated.text,
+        ).startsWith("---\nid: $documentId\nspace: agent-docs\n").contains("type: doc\n").endsWith("---\n\n$body\n")
+        assertThat(annotated.document).isEqualTo(stored.head)
+        assertThat(annotated.totalBlocks).isEqualTo(2)
+        assertThat(plain.text).endsWith("---\n\n본문 하나\n\n본문 둘\n")
+        assertThatThrownBy { service.markdown(ownerAccess, documentId, request) }
+            .isInstanceOf(DocumentNotFoundException::class.java)
+        assertThatThrownBy { service.markdownOfAny(agentAccess(Permission.READ, emptySet()), documentId, request) }
+            .isInstanceOf(DocumentNotFoundException::class.java)
+    }
+
+    @Test
+    fun `a long ordinary document continues from the cursor and joins back to the same text`() {
+        val body = "<!-- b:para01 h:11111111 -->\n" + "긴 본문 🙂 ".repeat(20_000)
+        val flow = head(document(blocks, revision = 2))
+        every { documents.findById(documentId) } returns null
+        every { ordinary.find(documentId) } returns OrdinaryDocument(flow.copy(header = flow.header.copy(type = "doc")), body, "")
+        every { spaces.findById(spaceId) } returns space
+        val request = MarkdownRequest(MarkdownFormat.ANNOTATED, null, null, 0)
+
+        val pages =
+            generateSequence(service.markdownOfAny(ownerAccess, documentId, request)) { page ->
+                page.nextCursor?.let { service.markdownOfAny(ownerAccess, documentId, request.copy(cursor = it)) }
+            }.toList()
+
+        assertThat(pages).hasSizeGreaterThan(1)
+        assertThat(pages.joinToString("") { it.text }).endsWith("---\n\n$body\n")
+    }
+
+    @Test
+    fun `an ordinary document refuses earlier revisions and reading by block`() {
+        val flow = head(document(blocks, revision = 2))
+        every { documents.findById(documentId) } returns null
+        every { ordinary.find(documentId) } returns OrdinaryDocument(flow.copy(header = flow.header.copy(type = "doc")), "본문", "")
+        every { spaces.findById(spaceId) } returns space
+        val request = MarkdownRequest(MarkdownFormat.PLAIN, null, null, 0)
+
+        assertThatThrownBy { service.markdownOfAny(ownerAccess, documentId, request.copy(revision = 1)) }
+            .isInstanceOf(InvalidRequestException::class.java)
+            .hasMessage("only the latest content of an ordinary document can be read")
+        listOf(
+            request.copy(format = MarkdownFormat.OUTLINE),
+            request.copy(section = intro.id),
+            request.copy(blocks = listOf(intro.id)),
+            request.copy(format = MarkdownFormat.OUTLINE, flowQuery = FlowQuery(text = "본문")),
+        ).forEach {
+            assertThatThrownBy { service.markdownOfAny(ownerAccess, documentId, it) }
+                .isInstanceOf(InvalidRequestException::class.java)
+                .hasMessage("an ordinary document is read from start to end")
+        }
+    }
+
+    private fun lines(
+        prefix: String,
+        block: Block,
+    ): String = BlockMarkdown.of(block).lines().joinToString("") { "$prefix$it\n" }
 }

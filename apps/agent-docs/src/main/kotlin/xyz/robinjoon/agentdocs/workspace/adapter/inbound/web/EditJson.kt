@@ -4,6 +4,7 @@ import tools.jackson.databind.JsonNode
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.domain.document.Block
 import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
+import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDefaults
 import xyz.robinjoon.agentdocs.workspace.domain.document.edit.BlockPosition
 import xyz.robinjoon.agentdocs.workspace.domain.document.edit.EditOperation
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.MarkdownReader
@@ -11,24 +12,20 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.MarkdownReader
 // Edit operations as agents send them. New content is markdown, read with the same reader as whole documents, so an
 // annotation in it can keep a block id.
 object EditJson {
-    fun operations(
-        node: JsonNode?,
-        type: String = "doc",
-    ): List<EditOperation> {
+    fun operations(node: JsonNode?): List<EditOperation> {
         if (node == null || !node.isArray) throw InvalidRequestException("operations must be an array", "send [{\"op\": \"replace\", ...}]")
-        return node.values().mapIndexed { index, operation -> operation(operation, index, type) }
+        return node.values().mapIndexed { index, operation -> operation(operation, index) }
     }
 
     private fun operation(
         node: JsonNode,
         index: Int,
-        type: String,
     ): EditOperation {
         val target = { BlockId(field(node, "blockId", index)) }
         val hash = { field(node, "ifHash", index) }
         return when (val op = node.path("op").asString("")) {
-            "replace" -> replacement(node, index, type)
-            "insert" -> insertion(node, index, type)
+            "replace" -> replacement(node, index)
+            "insert" -> insertion(node, index)
             "delete" -> EditOperation.Delete(target(), hash())
             "move" -> EditOperation.Move(target(), hash(), position(node, index))
             "replaceText" -> EditOperation.ReplaceText(target(), hash(), field(node, "find", index), node.path("replace").asString(""))
@@ -39,24 +36,21 @@ object EditJson {
     private fun insertion(
         node: JsonNode,
         index: Int,
-        type: String,
     ): EditOperation.Insert {
-        val parsed = MarkdownReader.readBlocks(field(node, "markdown", index), type)
+        val parsed = MarkdownReader.readBlocks(field(node, "markdown", index))
         return EditOperation.Insert(position(node, index), parsed.map { it.block }, parsed.associate { it.block.id to it.flowDefaults })
     }
 
     private fun replacement(
         node: JsonNode,
         index: Int,
-        type: String,
     ): EditOperation.Replace {
-        val parsed = MarkdownReader.readBlocks(field(node, "markdown", index), type)
+        val parsed = MarkdownReader.readBlocks(field(node, "markdown", index))
         return EditOperation.Replace(
             BlockId(field(node, "blockId", index)),
             field(node, "ifHash", index),
             parsed.map { it.block },
-            parsed.firstOrNull()?.flowDefaults ?: xyz.robinjoon.agentdocs.workspace.domain.document
-                .FlowDefaults(),
+            parsed.firstOrNull()?.flowDefaults ?: FlowDefaults(),
         )
     }
 

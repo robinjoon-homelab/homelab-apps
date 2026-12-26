@@ -26,6 +26,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadId
 import java.time.Instant
 import java.util.UUID
 
+// 일반 문서에 딸린 항목은 읽지도 바꾸지도 않는다.
 class ExposedInboxRepository : InboxRepository {
     override fun moveDocuments(
         documents: Set<DocumentId>,
@@ -88,9 +89,10 @@ class ExposedInboxRepository : InboxRepository {
         login: String,
         userId: UUID,
     ): Int =
-        InboxItemsTable.update({ (InboxItemsTable.recipient eq login) and InboxItemsTable.recipientUserId.isNull() }) {
-            it[recipientUserId] = userId
-        }
+        InboxItemsTable.update({
+            (InboxItemsTable.recipient eq login) and InboxItemsTable.recipientUserId.isNull() and
+                InboxItemsTable.documentId.isFlowDocument()
+        }) { it[recipientUserId] = userId }
 
     override fun list(
         userId: UUID,
@@ -127,7 +129,7 @@ class ExposedInboxRepository : InboxRepository {
         userId: UUID,
         scope: SpaceScope,
     ): Op<Boolean> {
-        val recipient = InboxItemsTable.recipientUserId eq userId
+        val recipient = (InboxItemsTable.recipientUserId eq userId) and InboxItemsTable.documentId.isFlowDocument()
         return when (scope) {
             SpaceScope.AllSpaces -> recipient
             is SpaceScope.Listed -> recipient and (InboxItemsTable.spaceId inList scope.spaces.map { it.value })

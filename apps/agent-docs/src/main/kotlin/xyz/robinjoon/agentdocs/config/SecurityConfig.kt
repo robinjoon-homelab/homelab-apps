@@ -118,8 +118,6 @@ class SecurityConfig {
                 it
                     .dispatcherTypeMatchers(DispatcherType.ASYNC)
                     .permitAll()
-                    .requestMatchers(HttpMethod.GET, "/oauth/clients/adocs")
-                    .permitAll()
                     .requestMatchers("/actuator/metrics", "/actuator/metrics/**")
                     .hasRole("OWNER")
                     .requestMatchers(HttpMethod.GET, "/api/app-login/csrf")

@@ -6,7 +6,6 @@ export function createNavigationUseCases(gateway: NavigationGateway): Navigation
     isFavorite: (id) => gateway.isFavorite(id),
     recent: () => gateway.recent(),
     favorites: () => gateway.favorites(),
-    backlinks: (id) => gateway.backlinks(id),
     recordView: (id) => gateway.recordView(id),
     favorite: (id, enabled) => gateway.favorite(id, enabled),
   };

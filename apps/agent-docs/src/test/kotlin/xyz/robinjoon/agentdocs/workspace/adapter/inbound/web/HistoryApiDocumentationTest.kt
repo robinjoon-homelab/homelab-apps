@@ -22,12 +22,12 @@ import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.actorFi
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agentActor
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.at
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.blocksSubsection
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.body
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.document
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.documentId
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.owner
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.ownerAccess
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.title
+import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.screen
+import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.settings
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.webContext
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentWrite
 import xyz.robinjoon.agentdocs.workspace.application.model.RevisionEntry
@@ -37,10 +37,7 @@ import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentQueryUse
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.StaleRevisionException
 import xyz.robinjoon.agentdocs.workspace.domain.ActorKind
-import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
 import xyz.robinjoon.agentdocs.workspace.domain.document.ChangeSource
-import xyz.robinjoon.agentdocs.workspace.domain.document.InlineText
-import xyz.robinjoon.agentdocs.workspace.domain.document.Paragraph
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.ChangeOrigin
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.ChangePeriod
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.Revision
@@ -53,12 +50,12 @@ import java.util.UUID
 class HistoryApiDocumentationTest : RestDocsWebTest() {
     private val queries = mockk<DocumentQueryUseCase>()
     private val documents = mockk<DocumentUseCase>()
-    private val mockMvc = restDocsMockMvc(HistoryController(queries, documents, mockk(relaxed = true)), WorkspaceExceptionHandler())
+    private val mockMvc = restDocsMockMvc(HistoryController(queries, documents), WorkspaceExceptionHandler())
     private val change =
         RevisionChange.restore(
             ChangeOrigin(agentActor, ChangeSource.MCP),
             "블록 1개 수정",
-            listOf(body.id),
+            listOf(screen.id),
             ChangePeriod(at, at),
         )
 
@@ -100,7 +97,7 @@ class HistoryApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `a revision returns its full content`() {
-        val revision = Revision(documentId, 2, RevisionContent.of(document().header, listOf(title), false), change)
+        val revision = Revision(documentId, 2, RevisionContent.of(document().header, listOf(settings), false), change)
         every { queries.revision(ownerAccess, documentId, 2) } returns revision
 
         mockMvc
@@ -116,7 +113,7 @@ class HistoryApiDocumentationTest : RestDocsWebTest() {
                         fieldWithPath("name").type(JsonFieldType.STRING).optional().description("내용과 별도로 붙인 이름, 없으면 null"),
                         fieldWithPath("version").description("이 리비전이 확정한 내용 버전"),
                         fieldWithPath("title").description("제목"),
-                        fieldWithPath("type").description("doc 또는 flow"),
+                        fieldWithPath("type").description("항상 flow"),
                         fieldWithPath("path").description("경로"),
                         blocksSubsection("blocks"),
                         *actorFields("actor"),
@@ -128,9 +125,9 @@ class HistoryApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `a diff lists block changes and a unified diff whose hunks name blocks`() {
-        val newer = Paragraph(BlockId("para01"), InlineText("실패하면 **60초** 뒤에 다시 시도한다."))
+        val newer = WebFixtures.screen("실패하면 60초 뒤에 다시 시도한다.")
         every { queries.diff(ownerAccess, documentId, 2, null) } returns
-            RevisionDiff.between(2, listOf(title, body), 4, listOf(title, newer))
+            RevisionDiff.between(2, listOf(settings, screen), 4, listOf(settings, newer))
 
         mockMvc
             .perform(get("/api/documents/{id}/diff?from=2", documentId).principal(owner))
@@ -150,7 +147,7 @@ class HistoryApiDocumentationTest : RestDocsWebTest() {
                         fieldWithPath("changes[].change").description("added, modified, removed, moved. moved는 내용이 같고 순서만 바뀐 블록"),
                         subsectionWithPath("changes[].before").type(JsonFieldType.OBJECT).optional().description("이전 블록 JSON"),
                         subsectionWithPath("changes[].after").type(JsonFieldType.OBJECT).optional().description("나중 블록 JSON"),
-                        fieldWithPath("changes[].changedCells").description("표에서 바뀐 셀의 rowId, columnId"),
+                        fieldWithPath("changes[].changedCells").description("항상 빈 배열"),
                         fieldWithPath("unified").description("마크다운 unified diff. 헝크마다 b:블록ID를 붙인다"),
                     ),
                 ),
@@ -180,13 +177,13 @@ class HistoryApiDocumentationTest : RestDocsWebTest() {
                     .content("""{"revision":2,"baseVersion":3}"""),
             ).andExpect(status().isConflict)
             .andExpect(jsonPath("$.currentVersion").value(4))
-            .andExpect(jsonPath("$.currentDocument.blocks[1].text").value("실패하면 **30초** 뒤에 다시 시도한다."))
+            .andExpect(jsonPath("$.currentDocument.blocks[1].design.description").value("실패하면 30초 뒤에 다시 시도한다."))
     }
 
     @Test
     fun `restore writes the old content as a new revision`() {
         every { documents.restore(webContext, documentId, 2, 4) } returns
-            DocumentWrite(document(revision = 5), 5, listOf(body.id), amended = false, unchanged = false)
+            DocumentWrite(document(revision = 5), 5, listOf(screen.id), amended = false, unchanged = false)
 
         mockMvc
             .perform(

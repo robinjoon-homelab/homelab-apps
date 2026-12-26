@@ -8,6 +8,7 @@ import xyz.robinjoon.agentdocs.application.model.Caller
 import xyz.robinjoon.agentdocs.application.model.CallerAgent
 import xyz.robinjoon.agentdocs.application.model.CallerScope
 import xyz.robinjoon.agentdocs.support.web.authenticated
+import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.domain.Access
 import xyz.robinjoon.agentdocs.workspace.domain.Actor
@@ -25,9 +26,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentLifecycle
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentProperties
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentStatus
-import xyz.robinjoon.agentdocs.workspace.domain.document.Heading
-import xyz.robinjoon.agentdocs.workspace.domain.document.InlineText
-import xyz.robinjoon.agentdocs.workspace.domain.document.Paragraph
+import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDesignBlock
 import xyz.robinjoon.agentdocs.workspace.domain.space.ExternalLink
 import xyz.robinjoon.agentdocs.workspace.domain.space.ExternalLinkKind
 import xyz.robinjoon.agentdocs.workspace.domain.space.Space
@@ -87,12 +86,29 @@ object WebFixtures {
             at.minusSeconds(86_400),
         )
     val documentId = DocumentId(UUID.fromString("55555555-5555-4555-8555-555555555555"))
-    val title = Heading(BlockId("head01"), 1, InlineText("재시도 설계"))
-    val body = Paragraph(BlockId("para01"), InlineText("실패하면 **30초** 뒤에 다시 시도한다."))
+    val settings =
+        FlowDesignBlock.parse(
+            BlockId("config01"),
+            """{"kind":"settings","id":"config","modelVersion":4,"nextScreen":2,"theme":{"systemId":"minimal","version":"0.3.0"}}""",
+        )
+    val screen = screen("실패하면 30초 뒤에 다시 시도한다.")
+
+    fun screen(description: String): FlowDesignBlock =
+        FlowDesignBlock.parse(
+            BlockId("screen01"),
+            """{"kind":"screen","id":"retry","code":"M-01","name":"재시도 안내","frame":"note","description":"$description"}""",
+        )
+
+    // 본문 없이 읽은 문서다.
+    fun head(revision: Int = 3): DocumentHead = document(revision = revision).let { DocumentHead(it.id, it.header, it.lifecycle) }
+
+    // 웹 화면이 블록을 보내는 형식이다.
+    fun json(block: FlowDesignBlock): String = """{"id":"${block.id}","type":"flowDesign","design":${block.json}}"""
+
     val properties = DocumentProperties.of(listOf("payments"), DocumentStatus.IN_REVIEW, "robinjoon")
 
     fun document(
-        blocks: List<Block> = listOf(title, body),
+        blocks: List<Block> = listOf(settings, screen),
         revision: Int = 3,
     ): Document =
         Document.restore(
@@ -101,25 +117,6 @@ object WebFixtures {
             blocks,
             DocumentLifecycle(revision, at.minusSeconds(3_600), at, null),
         )
-
-    val inputTraceJson =
-        """
-        {
-          "batchId":"22222222-2222-4222-8222-222222222222",
-          "traces":[
-            {
-              "tabId":"11111111-1111-4111-8111-111111111111",
-              "batchId":"33333333-3333-4333-8333-333333333333",
-              "intervals":[{"firstInputAt":"2026-10-18T08:59:00Z","lastInputAt":"2026-10-18T08:59:10Z"}]
-            },
-            {
-              "tabId":"44444444-4444-4444-8444-444444444444",
-              "batchId":"55555555-5555-4555-8555-555555555555",
-              "intervals":[{"firstInputAt":"2026-10-18T09:02:00Z","lastInputAt":"2026-10-18T09:02:10Z"}]
-            }
-          ]
-        }
-        """.trimIndent()
 
     fun actorFields(prefix: String): Array<FieldDescriptor> =
         arrayOf(
@@ -160,7 +157,7 @@ object WebFixtures {
     fun headerFields(prefix: String): Array<FieldDescriptor> =
         arrayOf(
             fieldWithPath("${prefix}path").description("스페이스 안 경로. 앞부분이 폴더다"),
-            fieldWithPath("${prefix}type").description("문서 유형: doc 또는 flow"),
+            fieldWithPath("${prefix}type").description("문서 유형. 항상 flow"),
             fieldWithPath("${prefix}title").description("제목"),
             fieldWithPath("${prefix}status").description("draft, in_review, confirmed, archived"),
             fieldWithPath("${prefix}tags").description("태그"),
@@ -196,7 +193,9 @@ object WebFixtures {
             fieldWithPath(
                 "${prefix}codeReferences[].pullRequestUrl",
             ).type(JsonFieldType.STRING).optional().description("서버가 만든 GitHub PR URL"),
-            fieldWithPath("${prefix}importProvenance").type(JsonFieldType.OBJECT).optional().description("가져오기 출처, 없으면 null"),
+            fieldWithPath(
+                "${prefix}importProvenance",
+            ).type(JsonFieldType.OBJECT).optional().description("예전 폴더 가져오기로 만든 리비전의 출처, 없으면 null"),
             fieldWithPath("${prefix}importProvenance.tool").type(JsonFieldType.STRING).optional().description("원본 도구, 최대 100자"),
             fieldWithPath(
                 "${prefix}importProvenance.originalPath",
@@ -205,60 +204,6 @@ object WebFixtures {
 
     fun writeMetadataFields(): Array<FieldDescriptor> =
         arrayOf(
-            fieldWithPath("inputTrace").type(JsonFieldType.OBJECT).optional().description("실제 사람 입력 구간. 검증·통계 실패는 문서 성공 응답에 영향을 주지 않는다"),
-            fieldWithPath(
-                "inputTrace.tabId",
-            ).type(JsonFieldType.STRING).optional().description("legacy 단일 형식의 전경 편집 세그먼트 UUID. 새 형식은 traces에 보낸다"),
-            fieldWithPath(
-                "inputTrace.batchId",
-            ).type(JsonFieldType.STRING).optional().description("전체 성공 version의 안정 배치 UUID. legacy 단일 형식에서는 child batchId도 겸한다"),
-            fieldWithPath(
-                "inputTrace.intervals",
-            ).type(JsonFieldType.ARRAY).optional().description("legacy 단일 형식의 필수 구간 목록. 새 형식은 traces[].intervals에 보낸다"),
-            fieldWithPath(
-                "inputTrace.intervals[].firstInputAt",
-            ).type(JsonFieldType.STRING).optional().description("구간 첫 실제 입력 ISO-8601 시각"),
-            fieldWithPath("inputTrace.intervals[].lastInputAt").type(JsonFieldType.STRING).optional().description("마지막 실제 입력 ISO-8601 시각"),
-            fieldWithPath("inputTrace.traces")
-                .type(JsonFieldType.ARRAY)
-                .optional()
-                .description("새 형식의 foreground 입력 trace 목록. 한 version과 전체 batchId로 원자 채택, 빈 목록 불가"),
-            fieldWithPath("inputTrace.traces[].tabId")
-                .type(JsonFieldType.STRING)
-                .optional()
-                .description("child 필수 전경 편집 세그먼트 UUID"),
-            fieldWithPath("inputTrace.traces[].batchId")
-                .type(JsonFieldType.STRING)
-                .optional()
-                .description("child 필수 snapshot 안정 UUID"),
-            fieldWithPath("inputTrace.traces[].intervals")
-                .type(JsonFieldType.ARRAY)
-                .optional()
-                .description("child 필수 실제 입력 구간 목록. 120초 이상 공백은 별도 구간"),
-            fieldWithPath("inputTrace.traces[].intervals[].firstInputAt")
-                .type(JsonFieldType.STRING)
-                .optional()
-                .description("구간 첫 실제 입력 ISO-8601 시각"),
-            fieldWithPath("inputTrace.traces[].intervals[].lastInputAt")
-                .type(JsonFieldType.STRING)
-                .optional()
-                .description("구간 마지막 실제 입력 ISO-8601 시각"),
-            fieldWithPath("inputTrace.traces[].firstInputAt")
-                .type(JsonFieldType.STRING)
-                .optional()
-                .description("호환 파생값. 서버는 intervals를 사용한다"),
-            fieldWithPath("inputTrace.traces[].lastInputAt")
-                .type(JsonFieldType.STRING)
-                .optional()
-                .description("호환 파생값. 서버는 intervals를 사용한다"),
-            fieldWithPath("inputTrace.firstInputAt")
-                .type(JsonFieldType.STRING)
-                .optional()
-                .description("legacy 호환 파생값. intervals를 대신하지 않는다"),
-            fieldWithPath("inputTrace.lastInputAt")
-                .type(JsonFieldType.STRING)
-                .optional()
-                .description("legacy 호환 파생값. intervals를 대신하지 않는다"),
             fieldWithPath(
                 "codeReferences",
             ).type(JsonFieldType.ARRAY).optional().description("관련 코드 참조, 최대 20개. 각 참조에 commit 또는 pullRequest 필요"),

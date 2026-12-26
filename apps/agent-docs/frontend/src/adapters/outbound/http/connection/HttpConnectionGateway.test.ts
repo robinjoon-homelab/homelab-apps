@@ -33,7 +33,7 @@ describe('connection gateways', () => {
       ),
     ).issueScriptToken({
       name: 'ci',
-      permissions: { spaces: { s1: 'comment' }, manageGlobalLibrary: false },
+      permissions: { spaces: { s1: 'comment' } },
       expiresInDays: 90,
     });
     expect(issued.token).toBe('adt_secret');

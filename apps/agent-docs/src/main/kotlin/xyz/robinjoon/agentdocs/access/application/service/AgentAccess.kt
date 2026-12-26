@@ -14,10 +14,7 @@ class AgentAccess(
     private val memberships: SpaceMembershipRepository,
     private val allowlist: Allowlist,
 ) {
-    fun resolve(
-        connection: Connection,
-        cliClientId: String? = null,
-    ): Caller? {
+    fun resolve(connection: Connection): Caller? {
         val id = connection.owner.userId
         val user = users.findById(id) ?: return null
         val role = allowlist.roleOf(user.account.login)
@@ -27,6 +24,6 @@ class AgentAccess(
         val key = connection.owner.client.clientId ?: "script:${connection.id.value}"
         val account = accounts.find(id, key) ?: return null
         val grant = AgentAccounts(accounts).effective(person, account.grant)
-        return Callers.agent(connection, user.account.login, grant, cliClientId)
+        return Callers.agent(connection, user.account.login, grant)
     }
 }

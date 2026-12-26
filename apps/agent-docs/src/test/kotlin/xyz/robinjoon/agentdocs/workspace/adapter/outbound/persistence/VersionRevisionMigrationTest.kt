@@ -34,7 +34,7 @@ class VersionRevisionMigrationTest {
         assertThat(snapshot[DocumentRevisionsTable.body]).isEqualTo(BODY)
         assertThat(snapshot[DocumentRevisionsTable.summary]).isEqualTo("kept")
         assertThat(snapshot[DocumentRevisionsTable.pending]).isFalse()
-        assertThat(RevisionRows.revision(snapshot).content.blocks).isEqualTo(DocumentRows.document(current).blocks)
+        assertThat(database.inTransaction { ExposedOrdinaryDocumentCatalog().find(id) }?.body).isEqualTo(BODY)
         assertThat(anchored[ThreadsTable.anchoredRevision]).isEqualTo(3)
     }
 

@@ -8,15 +8,12 @@ import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.agent
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.at
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.document
-import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.paragraph
-import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.person
+import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.flow
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.revisionOf
+import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.screen
 import xyz.robinjoon.agentdocs.workspace.application.model.BlockMark
 import xyz.robinjoon.agentdocs.workspace.application.model.RevisionFilter
-import xyz.robinjoon.agentdocs.workspace.domain.Actor
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
-import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.SampleBlocks
-import java.util.UUID
 
 class ExposedRevisionCatalogTest {
     private val database = MigratedH2Database()
@@ -28,17 +25,17 @@ class ExposedRevisionCatalogTest {
 
     @Test
     fun `history names each revision it lists and keeps the unnamed ones`() {
-        val first = PersistenceFixtures.document(space.id, "two", listOf(PersistenceFixtures.paragraph("block1", "one")))
+        val first = PersistenceFixtures.document(space.id, "two", listOf(PersistenceFixtures.screen("block1", "one")))
         val second =
             first.revise(
                 first.header,
-                listOf(PersistenceFixtures.paragraph("block1", "two")),
+                flow(PersistenceFixtures.screen("block1", "two")),
                 PersistenceFixtures.at.plusSeconds(1),
             )
         val third =
             second.revise(
                 second.header,
-                listOf(PersistenceFixtures.paragraph("block1", "three")),
+                flow(PersistenceFixtures.screen("block1", "three")),
                 PersistenceFixtures.at.plusSeconds(2),
             )
         database.inTransaction {
@@ -58,8 +55,8 @@ class ExposedRevisionCatalogTest {
 
     @Test
     fun `pending history is hidden from both the list and individual snapshots`() {
-        val first = document(space.id, "notes", SampleBlocks.all)
-        val typed = first.amend(first.header, listOf(paragraph("para01", "draft")), at.plusSeconds(1))
+        val first = document(space.id, "notes", listOf(screen("page01", "one"), screen("page02", "two")))
+        val typed = first.amend(first.header, flow(screen("para01", "draft")), at.plusSeconds(1))
         database.inTransaction {
             insertDocument(typed, revisionOf(first))
             RevisionRows.insert(revisionOf(typed).copy(number = 2), pending = true)
@@ -72,12 +69,12 @@ class ExposedRevisionCatalogTest {
     }
 
     @Test
-    fun `agent revisions retain the connection on marks and resolve the human behind the latest login`() {
-        val note = paragraph("para01", "updated")
-        val older = document(space.id, "notes", emptyList())
-        val document = older.revise(older.header, listOf(note), at.plusSeconds(5))
+    fun `agent revisions retain the connection on marks`() {
+        val note = screen("para01", "updated")
+        val older = document(space.id, "notes")
+        val document = older.revise(older.header, flow(note), at.plusSeconds(5))
         database.inTransaction {
-            insertDocument(document, revisionOf(older, Actor.human(UUID.randomUUID(), person.login)))
+            insertDocument(document, revisionOf(older))
             RevisionRows.insert(revisionOf(document, agent))
             DocumentBlockMarksTable.insert {
                 it[documentId] = document.id.value
@@ -88,8 +85,6 @@ class ExposedRevisionCatalogTest {
             }
         }
 
-        assertThat(database.inTransaction { revisions.authorOf("robin") }).isEqualTo(Actor.human(person.userId, "robin"))
-        assertThat(database.inTransaction { revisions.authorOf("someone") }).isNull()
         assertThat(database.inTransaction { revisions.marks(document.id) }).containsExactly(BlockMark(note.id, agent, 2, at.plusSeconds(5)))
     }
 

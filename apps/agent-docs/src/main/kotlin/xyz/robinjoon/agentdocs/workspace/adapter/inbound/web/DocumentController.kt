@@ -30,7 +30,6 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.Block
 import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
-import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.MarkdownReader
 import xyz.robinjoon.agentdocs.workspace.domain.space.Space
 import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
 import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadId
@@ -38,14 +37,13 @@ import java.net.URI
 import java.security.Principal
 import java.util.UUID
 
-// Writes take an optional opId so a retried request applies once, in the body or, for a write without one, as a
+// Screen flows only: the id of an ordinary document is not found. Writes take an optional opId so a retried request applies once, in the body or, for a write without one, as a
 // query parameter, and an optional one-line summary for history.
 @RestController
 class DocumentController(
     private val documents: DocumentUseCase,
     private val queries: DocumentQueryUseCase,
     private val spaces: SpaceUseCase,
-    private val recorder: EditStatisticsRecorder,
     private val creation: DocumentCreationUseCase,
 ) {
     @GetMapping("/api/spaces/{slug}/documents")
@@ -96,20 +94,11 @@ class DocumentController(
             )
         val space = SpaceSlug(slug)
         val written =
-            if (DocumentCreationJson.usesChoices(body)) {
-                val blocks =
-                    if (DocumentCreationJson.type(body) ==
-                        "flow"
-                    ) {
-                        creationBlocks(body)
-                    } else {
-                        DocumentCreationJson.ordinaryBlocks(body)
-                    }
-                creation.create(context, space, DocumentCreationJson.draft(body, blocks))
+            if (DocumentCreationJson.choosesPath(body)) {
+                creation.create(context, space, DocumentCreationJson.draft(body))
             } else {
                 documents.create(context, space, explicitDraft(body))
             }
-        record(principal, written, body)
         val access = CallerAccess.of(principal)
         val created = responseView(written, queries.open(access, written.document.id).space, access)
         return ResponseEntity.created(URI.create("/api/documents/${written.document.id}")).body(created)
@@ -120,12 +109,8 @@ class DocumentController(
             DocumentPath(Wire.required(body, "path")),
             Wire.required(body, "title"),
             DocumentCreationJson.properties(body),
-            creationBlocks(body),
-            DocumentCreationJson.type(body),
+            DocumentCreationJson.blocks(body),
         )
-
-    private fun creationBlocks(body: JsonNode): List<Block> =
-        if (DocumentCreationJson.type(body) == "flow") DocumentCreationJson.flowBlocks(body) else blocksOf(body)
 
     @GetMapping("/api/documents/{id}")
     fun open(
@@ -183,17 +168,7 @@ class DocumentController(
             body.get("baseVersion")?.takeIf(JsonNode::isInt)?.intValue() ?: throw InvalidRequestException("baseVersion is required")
         val blocks = readBlocks(body.get("blocks"))
         val context = RevisionMetadataJson.context(CallerAccess.write(principal, Wire.optional(body, "opId"), null), body)
-        val written =
-            recorder.countConflict(context.access, DocumentId(id)) {
-                documents.save(
-                    context,
-                    DocumentId(id),
-                    base,
-                    blocks,
-                )
-            }
-        record(principal, written, body)
-        return writeResult(written)
+        return writeResult(documents.save(context, DocumentId(id), base, blocks))
     }
 
     @PostMapping("/api/documents/{id}/finalize")
@@ -217,22 +192,9 @@ class DocumentController(
                 CallerAccess.write(principal, Wire.optional(body, "opId"), Wire.optional(body, "summary")),
                 body,
             )
-        val written =
-            recorder.countConflict(context.access, DocumentId(id)) {
-                documents.edit(
-                    context,
-                    DocumentId(id),
-                    EditJson.operations(
-                        body.get("operations"),
-                        queries
-                            .open(context.access, DocumentId(id))
-                            .document.header.type,
-                    ),
-                    answering,
-                )
-            }
-        record(principal, written, body)
-        return writeResult(written)
+        // A document the caller cannot see is not found, whatever its operations say.
+        queries.open(context.access, DocumentId(id))
+        return writeResult(documents.edit(context, DocumentId(id), EditJson.operations(body.get("operations")), answering))
     }
 
     // Answers with the whole document; its revision is the base for the next content save.
@@ -244,15 +206,7 @@ class DocumentController(
     ): Map<String, Any?> {
         Wire.requireObject(body)
         val context = RevisionMetadataJson.context(CallerAccess.write(principal, Wire.optional(body, "opId"), null), body)
-        val written =
-            recorder.countConflict(context.access, DocumentId(id)) {
-                documents.changeHeader(
-                    context,
-                    DocumentId(id),
-                    Wire.headerChange(body),
-                )
-            }
-        record(principal, written, body)
+        val written = documents.changeHeader(context, DocumentId(id), Wire.headerChange(body))
         val access = CallerAccess.of(principal)
         return responseView(written, queries.open(access, DocumentId(id)).space, access)
     }
@@ -287,16 +241,6 @@ class DocumentController(
         return ResponseEntity.status(HttpStatus.NO_CONTENT).build()
     }
 
-    private fun record(
-        principal: Principal?,
-        written: DocumentWrite,
-        body: JsonNode,
-    ) {
-        val context = CallerAccess.write(principal, null, null)
-        recorder.human(context, written, body)
-        if (context.access.actor.isAgent) recorder.agent(context.access, written.document.id)
-    }
-
     // space is where the document is now. A retried write answers with its first result, whose document may still
     // name the space it was in before a move, so the permission comes from the current space, never the stored write.
     private fun responseView(
@@ -307,14 +251,10 @@ class DocumentController(
         val view =
             WorkspaceJson.view(DocumentView(written.document, space, written.marks)) +
                 WorkspaceJson.permission(access, space.id) +
-                mapOf("alsoChanged" to written.related.map(WorkspaceJson::related)) + flowWarnings(written)
+                mapOf("alsoChanged" to written.related.map(WorkspaceJson::related), "warnings" to WorkspaceJson.warnings(written))
         val captured = written.space ?: return view
         return view + mapOf("space" to mapOf("id" to captured.id.value, "slug" to captured.slug.value, "name" to captured.name))
     }
-
-    private fun blocksOf(body: JsonNode) =
-        Wire.optional(body, "markdown")?.let { markdown -> MarkdownReader.readBlocks(markdown).map { it.block } }
-            ?: body.get("blocks")?.let(::readBlocks).orEmpty()
 
     private fun readBlocks(node: JsonNode?): List<Block> {
         if (node == null || !node.isArray) throw InvalidRequestException("blocks must be an array")
@@ -332,10 +272,8 @@ class DocumentController(
             "merged" to written.merged,
             "changedBlockIds" to written.changedBlocks.map { it.value },
             "blocks" to written.document.blocks.map(BlockJson::write),
-        ) + flowWarnings(written)
-
-    private fun flowWarnings(written: DocumentWrite): Map<String, Any?> =
-        if (written.document.header.type == "flow") mapOf("warnings" to WorkspaceJson.warnings(written)) else emptyMap()
+            "warnings" to WorkspaceJson.warnings(written),
+        )
 }
 
 // What part of a document to read as markdown, bound from query parameters.

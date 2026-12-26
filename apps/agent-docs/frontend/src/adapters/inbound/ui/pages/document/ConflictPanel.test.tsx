@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ListStyle } from '../../../../../domain/document/block';
+import type { FlowDesignBlock } from '../../../../../domain/document/designBlock';
+import { newElement } from '../../../../../domain/flow/flow';
+import { flowScreen } from '../../../../../test-support/fixtures';
 import { ConflictPanel } from './ConflictPanel';
 
 afterEach(cleanup);
@@ -9,18 +11,11 @@ afterEach(cleanup);
 const onResolve = (): Promise<void> => Promise.resolve();
 
 describe('conflict version previews', () => {
-  it.each<{ style: ListStyle; currentMarkdown: string }>([
-    { style: 'bullet', currentMarkdown: '- 현재 **항목**' },
-    { style: 'numbered', currentMarkdown: '1. 현재 **항목**' },
-    { style: 'task', currentMarkdown: '- [x] 현재 **항목**' },
-  ])('uses the same inline representation for both $style versions', ({ style, currentMarkdown }) => {
-    const mine = {
-      id: 'l000000001',
-      type: 'listItem' as const,
-      style,
-      depth: 0,
-      checked: true,
-      text: '내 **항목**',
+  it('shows the name and description of both versions of a design block', () => {
+    const mine: FlowDesignBlock = {
+      id: 'd000000001',
+      type: 'flowDesign',
+      design: { id: 'annot', kind: 'annotation', name: '저장 버튼', description: '내 **설명**' },
     };
     render(
       <ConflictPanel
@@ -29,20 +24,25 @@ describe('conflict version previews', () => {
           {
             blockId: mine.id,
             currentHash: '12345678',
-            current: { ...mine, text: '현재 **항목**' },
-            currentMarkdown,
+            current: { ...mine, design: { ...mine.design, description: '현재 **설명**' } },
+            currentMarkdown: '```flow-design\n{}\n```',
           },
         ]}
         onResolve={onResolve}
       />,
     );
 
-    expect(screen.getByText('내 **항목**').tagName).toBe('PRE');
-    expect(screen.getByText('현재 **항목**').tagName).toBe('PRE');
+    expect(screen.getByText('저장 버튼 내 **설명**').tagName).toBe('PRE');
+    expect(screen.getByText('저장 버튼 현재 **설명**').tagName).toBe('PRE');
   });
 
-  it('shows code content without adding a fence to the current version', () => {
-    const mine = { id: 'c000000001', type: 'code' as const, language: 'js', code: 'const mine = 1;' };
+  it('shows the label, value and description of both versions of a legacy element', () => {
+    const mine = {
+      ...newElement('e000000001', 'button', 390, 844),
+      label: '저장',
+      value: '',
+      desc: '내 설명',
+    };
     render(
       <ConflictPanel
         mine={[mine]}
@@ -50,16 +50,16 @@ describe('conflict version previews', () => {
           {
             blockId: mine.id,
             currentHash: '12345678',
-            current: { ...mine, code: 'const current = 2;' },
-            currentMarkdown: '```js\nconst current = 2;\n```',
+            current: { ...mine, desc: '현재 설명' },
+            currentMarkdown: null,
           },
         ]}
         onResolve={onResolve}
       />,
     );
 
-    expect(screen.getByText('const mine = 1;').tagName).toBe('PRE');
-    expect(screen.getByText('const current = 2;').tagName).toBe('PRE');
+    expect(screen.getByText('저장 내 설명').tagName).toBe('PRE');
+    expect(screen.getByText('저장 현재 설명').tagName).toBe('PRE');
   });
 
   it.each(['- 서버에 남은 내용', ''])(
@@ -94,7 +94,7 @@ describe('conflict version previews', () => {
   });
 
   it('keeps an empty current block instead of replacing it with markdown or a deletion label', () => {
-    const mine = { id: 'p000000001', type: 'paragraph' as const, text: '내 내용' };
+    const mine = flowScreen('p000000001', '내 내용');
     const { container } = render(
       <ConflictPanel
         mine={[mine]}
@@ -102,7 +102,7 @@ describe('conflict version previews', () => {
           {
             blockId: mine.id,
             currentHash: '12345678',
-            current: { ...mine, text: '' },
+            current: { ...mine, desc: '' },
             currentMarkdown: '이전 내용',
           },
         ]}
@@ -118,10 +118,7 @@ describe('conflict version previews', () => {
 });
 
 it('requires both content and order decisions and offers the same bulk actions for both sides', () => {
-  const mine = [
-    { id: 'p000000001', type: 'paragraph' as const, text: '한글' },
-    { id: 'p000000002', type: 'paragraph' as const, text: '둘' },
-  ];
+  const mine = [flowScreen('p000000001', '한글'), flowScreen('p000000002', '둘')];
   const remote = [...mine].reverse();
   render(
     <ConflictPanel
@@ -130,7 +127,7 @@ it('requires both content and order decisions and offers the same bulk actions f
       conflicts={mine.map((block) => ({
         blockId: block.id,
         currentHash: 'abc',
-        current: { ...block, text: block.text + ' 수정' },
+        current: { ...block, desc: block.desc + ' 수정' },
         currentMarkdown: null,
       }))}
       onResolve={onResolve}

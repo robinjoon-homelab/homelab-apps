@@ -17,7 +17,6 @@ import java.util.UUID
 @RestController
 class FlowUpgradeController(
     private val documents: DocumentUseCase,
-    private val recorder: EditStatisticsRecorder,
     private val queries: DocumentQueryUseCase,
 ) {
     // Read-only projection shares the exact IDs and content used by explicit upgrades and revision restores.
@@ -27,7 +26,6 @@ class FlowUpgradeController(
         principal: Principal?,
     ): Map<String, Any> {
         val document = queries.open(CallerAccess.of(principal), DocumentId(id)).document
-        if (document.header.type != "flow") throw InvalidRequestException("expected a flow document")
         return mapOf("version" to document.version, "blocks" to LegacyFlowUpgrade.convert(document.blocks).map(BlockJson::write))
     }
 
@@ -41,12 +39,6 @@ class FlowUpgradeController(
         val version =
             body.get("baseVersion")?.takeIf(JsonNode::isInt)?.intValue() ?: throw InvalidRequestException("baseVersion must be an integer")
         val context = CallerAccess.write(principal, Wire.optional(body, "opId"), Wire.optional(body, "summary"))
-        val documentId = DocumentId(id)
-        val result =
-            recorder.countConflict(context.access, documentId) {
-                documents.upgradeFlow(RevisionMetadataJson.context(context, body), documentId, version)
-            }
-        if (context.access.actor.isAgent) recorder.agent(context.access, documentId)
-        return WorkspaceJson.writeResult(result)
+        return WorkspaceJson.writeResult(documents.upgradeFlow(RevisionMetadataJson.context(context, body), DocumentId(id), version))
     }
 }

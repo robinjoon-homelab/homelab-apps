@@ -29,7 +29,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
 class RevisionCommandsApiDocumentationTest : RestDocsWebTest() {
     private val documents = mockk<DocumentUseCase>()
     private val mockMvc =
-        restDocsMockMvc(HistoryController(mockk<DocumentQueryUseCase>(), documents, mockk(relaxed = true)), WorkspaceExceptionHandler())
+        restDocsMockMvc(HistoryController(mockk<DocumentQueryUseCase>(), documents), WorkspaceExceptionHandler())
 
     @Test
     fun `a revision name can be removed with an empty string`() {

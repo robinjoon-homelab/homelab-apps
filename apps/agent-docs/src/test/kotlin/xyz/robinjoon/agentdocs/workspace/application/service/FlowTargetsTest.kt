@@ -27,8 +27,6 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.FlowElement
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowPlacement
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowRules
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowScreen
-import xyz.robinjoon.agentdocs.workspace.domain.document.InlineText
-import xyz.robinjoon.agentdocs.workspace.domain.document.Paragraph
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
 import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
 import java.time.Instant
@@ -74,16 +72,13 @@ class FlowTargetsTest {
             ),
         )
 
-    private fun header(type: String = "flow") =
-        DocumentHeader(SpaceId(UUID.randomUUID()), DocumentPath("flow"), "Flow", DocumentProperties.initial, type)
+    private fun header() = DocumentHeader(SpaceId(UUID.randomUUID()), DocumentPath("flow"), "Flow", DocumentProperties.initial)
 
     private fun document(content: List<Block> = blocks): Document = Document.create(documentId, header(), content, Instant.EPOCH)
 
     // Stored as given, without the flow normalization.
-    private fun stored(
-        content: List<Block>,
-        type: String,
-    ): Document = Document.restore(documentId, header(type), content, DocumentLifecycle.started(Instant.EPOCH))
+    private fun stored(content: List<Block>): Document =
+        Document.restore(documentId, header(), content, DocumentLifecycle.started(Instant.EPOCH))
 
     private fun query(
         query: FlowQuery,
@@ -101,7 +96,7 @@ class FlowTargetsTest {
         val screen = FlowDesignBlock.parse(BlockId("screen01"), """{"id":"home","kind":"screen","name":"Home","code":"M-01"}""")
         val state = FlowDesignBlock.parse(BlockId("state001"), """{"id":"draft","kind":"state","screen":"home","name":"Draft"}""")
         val other = FlowDesignBlock.parse(BlockId("screen02"), """{"id":"other","kind":"screen","name":"Other","code":"M-02"}""")
-        val stored = stored(listOf(config, screen, other, state), "flow")
+        val stored = stored(listOf(config, screen, other, state))
         val request = MarkdownRequest(MarkdownFormat.OUTLINE, screen.id, null, 0)
 
         assertThat(pages.chunk(stored, space, request).text).contains("screen home M-01 Home", "state draft Draft").doesNotContain("Other")
@@ -186,11 +181,7 @@ class FlowTargetsTest {
     }
 
     @Test
-    fun `flow queries reject other document types unknown screens and section reads`() {
-        val ordinary = stored(listOf(Paragraph(BlockId("para01"), InlineText("본문"))), "doc")
-        assertThatThrownBy { query(FlowQuery(text = "a"), document = ordinary) }
-            .isInstanceOf(InvalidRequestException::class.java)
-            .hasMessage("flowQuery is only for flow documents")
+    fun `flow queries reject unknown screens and section reads`() {
         assertThatThrownBy { query(FlowQuery(screen = "M-99")) }
             .isInstanceOf(InvalidRequestException::class.java)
             .hasMessage("screen M-99 is not in the document")

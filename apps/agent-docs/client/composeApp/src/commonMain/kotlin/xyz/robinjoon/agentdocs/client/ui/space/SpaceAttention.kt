@@ -25,10 +25,7 @@ internal fun openGroups(docs: List<ClientSummary>, threads: List<ClientThread>):
 @Composable
 internal fun OpenComments(state: AppState, space: ClientSpace, docs: List<ClientSummary>) {
     val loaded = rememberLoad(state.session, space.id, docs) {
-        val threads = if (state.isLocal) {
-            docs.flatMap { doc -> state.store.threads(doc.id).map { it.copy(documentId = doc.id) } }
-        } else state.store.spaceThreads(space.id)
-        openGroups(docs, threads)
+        openGroups(docs, state.store.spaceThreads(space.id))
     }
     WebSectionTitle("열린 댓글")
     LoadContent(loaded) { groups ->

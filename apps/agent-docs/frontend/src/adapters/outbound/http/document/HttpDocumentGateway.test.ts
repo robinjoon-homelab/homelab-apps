@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { document } from '../../../../test-support/fixtures';
+import { newElement, newFlow } from '../../../../domain/flow/flow';
+import { document, flowScreen } from '../../../../test-support/fixtures';
 import { PathTakenError } from '../../../../application/shared/ports/errors';
 import { HttpClient } from '../shared/httpClient';
 import { HttpDocumentGateway } from './HttpDocumentGateway';
@@ -31,29 +32,29 @@ describe('HttpDocumentGateway', () => {
     expect(await gateway.previewFlow('flow')).toEqual({ version: 7, blocks: [settings] });
   });
 
-  it('creates a normal document with an automatic path, pinned template and lifecycle', async () => {
+  it('creates a screen flow under the given path and sends its type', async () => {
     const input = {
-      type: 'doc' as const,
-      parentPath: 'notes',
-      template: { id: 'template', version: 3 },
-      lifecycle: { definitionId: 'lifecycle', version: 2 },
+      path: '기획/메모',
+      title: '메모 화면 흐름',
+      frame: 'phone' as const,
+      idPrefix: 'M',
       opId: 'create-operation',
+      blocks: newFlow('settings01', 'screen0001'),
     };
-    const created = document({ type: 'doc', title: '새 기록', path: 'notes/새-기록-2' });
+    const created = document({ title: input.title, path: input.path });
     const fetch = (path: string, init?: RequestInit) =>
       Promise.resolve(
         path === '/api/spaces/team/documents' &&
           init?.method === 'POST' &&
-          init.body === JSON.stringify(input)
+          init.body === JSON.stringify({ type: 'flow', ...input })
           ? Response.json(created, { status: 201 })
           : new Response(null, { status: 400 }),
       );
     const gateway = new HttpDocumentGateway(new HttpClient({ fetch, cookies: () => '' }));
     expect(await gateway.create('team', input)).toMatchObject({
       id: created.id,
-      path: 'notes/새-기록-2',
-      title: '새 기록',
-      type: 'doc',
+      path: '기획/메모',
+      title: '메모 화면 흐름',
     });
   });
 
@@ -131,8 +132,12 @@ describe('HttpDocumentGateway', () => {
     expect(revision?.source).toBe('system');
   });
 
-  it('maps a document with every block type and the block change list', async () => {
+  it('maps a flow with its settings, screens and elements and the block change list', async () => {
+    const blocks = [...newFlow('settings01', 'screen0001'), newElement('element001', 'button', 390, 844)].map(
+      (block, index) => ({ ...block, hash: `hash${index}` }),
+    );
     const document = await gatewayReturning(200, {
+      type: 'flow',
       id: 'd1',
       space: { id: 's1', slug: 'team', name: 'Team' },
       path: 'guides/setup',
@@ -145,51 +150,12 @@ describe('HttpDocumentGateway', () => {
       createdAt: '2026-10-01T00:00:00Z',
       updatedAt: '2026-10-18T00:00:00Z',
       trashedAt: null,
-      blocks: [
-        { id: 'h000000000', type: 'heading', level: 2, text: 'Title', hash: 'aaaaaaaa' },
-        {
-          id: 'l000000000',
-          type: 'listItem',
-          style: 'task',
-          depth: 1,
-          checked: true,
-          text: 'todo',
-          hash: 'b',
-        },
-        { id: 'c000000000', type: 'code', language: 'mermaid', code: 'graph TD', hash: 'c' },
-        {
-          id: 't000000000',
-          type: 'table',
-          columns: [{ id: 'k1', align: 'center' }],
-          rows: [{ id: 'r1', cells: ['x'] }],
-          hash: 'd',
-        },
-        { id: 'i000000000', type: 'image', assetId: 'as1', alt: '', caption: 'cap', hash: 'e' },
-        { id: 'v000000000', type: 'divider', hash: 'f' },
-      ],
-      blockChanges: [{ blockId: 'h000000000', actor, revision: 7, at: '2026-10-18T00:00:00Z' }],
+      blocks,
+      blockChanges: [{ blockId: 'screen0001', actor, revision: 7, at: '2026-10-18T00:00:00Z' }],
     }).get('d1');
 
     expect(document.status).toBe('in_review');
-    expect(document.blocks.map((block) => block.type)).toEqual([
-      'heading',
-      'listItem',
-      'code',
-      'table',
-      'image',
-      'divider',
-    ]);
-    expect(document.blocks[0]).toEqual({
-      id: 'h000000000',
-      type: 'heading',
-      level: 2,
-      text: 'Title',
-      hash: 'aaaaaaaa',
-    });
-    expect(document.blocks[3]).toMatchObject({
-      columns: [{ id: 'k1', align: 'center' }],
-      rows: [{ id: 'r1', cells: ['x'] }],
-    });
+    expect(document.blocks).toEqual(blocks);
     expect(document.blockChanges[0]?.actor.agent?.clientName).toBe('Claude Code');
   });
 
@@ -219,8 +185,8 @@ describe('HttpDocumentGateway', () => {
       version: 14,
       warnings,
       blocks: [
-        { id: 'a000000000', type: 'paragraph', text: 'mine', hash: '12345678' },
-        { id: 'b000000000', type: 'paragraph', text: 'agent edit', hash: '9abcdef0' },
+        { ...flowScreen('a000000000', 'mine'), hash: '12345678' },
+        { ...flowScreen('b000000000', 'agent edit'), hash: '9abcdef0' },
       ],
     }).saveContent('d1', 7, []);
     expect(result).toEqual({
@@ -229,8 +195,8 @@ describe('HttpDocumentGateway', () => {
       version: 14,
       warnings,
       blocks: [
-        { id: 'a000000000', type: 'paragraph', text: 'mine', hash: '12345678' },
-        { id: 'b000000000', type: 'paragraph', text: 'agent edit', hash: '9abcdef0' },
+        { ...flowScreen('a000000000', 'mine'), hash: '12345678' },
+        { ...flowScreen('b000000000', 'agent edit'), hash: '9abcdef0' },
       ],
     });
   });
@@ -248,28 +214,16 @@ describe('HttpDocumentGateway', () => {
     });
   });
 
-  it('maps a diff with changed cells', async () => {
+  it('maps a diff with the blocks on both sides', async () => {
+    const before = flowScreen('t000000000', '이전 설명');
+    const after = flowScreen('t000000000', '새 설명');
     const diff = await gatewayReturning(200, {
       from: 3,
       to: 5,
-      changes: [
-        {
-          blockId: 't',
-          change: 'modified',
-          before: null,
-          after: { id: 't', type: 'divider' },
-          changedCells: [{ rowId: 'r1', columnId: 'k1' }],
-        },
-      ],
+      changes: [{ blockId: 't000000000', change: 'modified', before, after, changedCells: [] }],
       unified: '--- rev 3\n+++ rev 5\n',
     }).diff('d1', 3);
-    expect(diff.changes[0]).toEqual({
-      blockId: 't',
-      change: 'modified',
-      before: null,
-      after: { id: 't', type: 'divider' },
-      changedCells: [{ rowId: 'r1', columnId: 'k1' }],
-    });
+    expect(diff.changes[0]).toEqual({ blockId: 't000000000', change: 'modified', before, after });
     expect(diff.unified).toContain('+++ rev 5');
   });
   it('reads revision labels, code references and import provenance', async () => {
@@ -314,64 +268,25 @@ it('reads the fixed transfer result including the unchanged document identity', 
   });
 });
 
-it.each([false, true])(
-  'preserves all scope intervals in body and metadata write contracts, batch=%s',
-  async (batch) => {
-    const childTrace = {
-      tabId: '11111111-1111-4111-8111-111111111111',
-      batchId: '22222222-2222-4222-8222-222222222222',
-      firstInputAt: '2026-01-01T00:00:00.000Z',
-      lastInputAt: '2026-01-01T00:05:00.000Z',
-      intervals: [
-        { firstInputAt: '2026-01-01T00:00:00.000Z', lastInputAt: '2026-01-01T00:00:00.000Z' },
-        { firstInputAt: '2026-01-01T00:05:00.000Z', lastInputAt: '2026-01-01T00:05:00.000Z' },
-      ],
-    };
-    const inputTrace = batch
-      ? {
-          batchId: '33333333-3333-4333-8333-333333333333',
-          traces: [
-            childTrace,
-            {
-              ...childTrace,
-              tabId: '44444444-4444-4444-8444-444444444444',
-              batchId: '55555555-5555-4555-8555-555555555555',
-              firstInputAt: '2026-01-01T00:06:00.000Z',
-              lastInputAt: '2026-01-01T00:06:00.000Z',
-              intervals: [
-                { firstInputAt: '2026-01-01T00:06:00.000Z', lastInputAt: '2026-01-01T00:06:00.000Z' },
-              ],
-            },
-          ],
-        }
-      : childTrace;
-    const fetch: typeof globalThis.fetch = (_input, init) => {
-      if (typeof init?.body !== 'string') return Promise.reject(new Error('expected JSON request body'));
-      const body: unknown = JSON.parse(init.body);
-      expect(body).toEqual(
-        init.method === 'PUT'
-          ? { baseVersion: 3, blocks: [], inputTrace }
-          : { baseVersion: 4, title: 'Saved', inputTrace },
-      );
-      const response =
-        init.method === 'PUT'
-          ? { version: 4, revision: 3, blocks: [] }
-          : document({ title: 'Saved', version: 5 });
-      return Promise.resolve(
-        new Response(JSON.stringify(response), { headers: { 'content-type': 'application/json' } }),
-      );
-    };
-    const gateway = new HttpDocumentGateway(new HttpClient({ fetch, cookies: () => '' }));
-    expect(await gateway.saveContent('doc-1', 3, [], inputTrace)).toMatchObject({
-      kind: 'saved',
-      version: 4,
-    });
-    expect(await gateway.patch('doc-1', 4, { title: 'Saved' }, inputTrace)).toMatchObject({
-      title: 'Saved',
-      version: 5,
-    });
-  },
-);
+it('sends the base version with the whole body and with only the changed metadata', async () => {
+  const fetch: typeof globalThis.fetch = (_input, init) => {
+    if (typeof init?.body !== 'string') return Promise.reject(new Error('expected JSON request body'));
+    const body: unknown = JSON.parse(init.body);
+    expect(body).toEqual(
+      init.method === 'PUT' ? { baseVersion: 3, blocks: [] } : { baseVersion: 4, title: 'Saved' },
+    );
+    const response =
+      init.method === 'PUT'
+        ? { version: 4, revision: 3, blocks: [] }
+        : document({ title: 'Saved', version: 5 });
+    return Promise.resolve(
+      new Response(JSON.stringify(response), { headers: { 'content-type': 'application/json' } }),
+    );
+  };
+  const gateway = new HttpDocumentGateway(new HttpClient({ fetch, cookies: () => '' }));
+  expect(await gateway.saveContent('doc-1', 3, [])).toMatchObject({ kind: 'saved', version: 4 });
+  expect(await gateway.patch('doc-1', 4, { title: 'Saved' })).toMatchObject({ title: 'Saved', version: 5 });
+});
 
 it('reads permission from the current document and never echoes it in metadata writes', async () => {
   const current = document({ permission: 'comment' });

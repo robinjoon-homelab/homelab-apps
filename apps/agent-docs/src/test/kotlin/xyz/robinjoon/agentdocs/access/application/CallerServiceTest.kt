@@ -43,34 +43,12 @@ class CallerServiceTest {
         AgentAccount(UUID.randomUUID(), UserId(ownerId), "Claude", setOf(AccessFixtures.CLAUDE_CODE), grant)
 
     init {
-        every { accounts.find(UserId(ownerId), any()) } returns account(AccountGrant(mapOf(space to ConnectionScope.EDIT), false))
+        every { accounts.find(UserId(ownerId), any()) } returns account(AccountGrant(mapOf(space to ConnectionScope.EDIT)))
         every { memberships.findActiveByMember(UserId(ownerId)) } returns emptyList()
     }
 
     private val service = CallerService(connections, access(Allowlist("robinjoon", emptySet())), clock)
     private val user = User.restore(UserId(ownerId), GitHubAccount(42, "robinjoon"), UserProfile(null, null), now)
-
-    @Test
-    fun `CLI source requires exact configured client id rather than a self declared name`() {
-        val existing = connection("adt_a_cli", null)
-        val id = "https://docs.example.com/oauth/clients/adocs"
-        val owner =
-            existing.owner.copy(
-                client =
-                    xyz.robinjoon.agentdocs.access.domain.connection
-                        .ClientRef(id, "adocs", "docs.example.com"),
-            )
-        val cli =
-            Connection.restore(existing.id, owner, existing.state)
-        every { connections.findByAccessHash(TokenHash.of("adt_a_cli")) } returns cli
-        every { users.findById(UserId(ownerId)) } returns user
-        every { connections.recordUse(any(), any()) } returns Unit
-        val configured = CallerService(connections, access(Allowlist("robinjoon", emptySet())), clock, id)
-        val foreign =
-            CallerService(connections, access(Allowlist("robinjoon", emptySet())), clock, "https://other.example/oauth/clients/adocs")
-        assertThat(configured.callerFor("adt_a_cli")?.agent?.cli).isTrue()
-        assertThat(foreign.callerFor("adt_a_cli")?.agent?.cli).isFalse()
-    }
 
     @Test
     fun `access script and upload respect current membership after demotion or removal`() {
@@ -157,15 +135,13 @@ class CallerServiceTest {
             return caller
         }
 
-        val initialGrant = AccountGrant(mapOf(space to ConnectionScope.EDIT, AccessFixtures.otherSpace to ConnectionScope.EDIT), true)
+        val initialGrant = AccountGrant(mapOf(space to ConnectionScope.EDIT, AccessFixtures.otherSpace to ConnectionScope.EDIT))
         every { accounts.find(UserId(ownerId), any()) } returns account(initialGrant)
         val initial = requireNotNull(currentCaller(active))
-        assertThat(initial.agent?.manageGlobalLibrary).isTrue()
         assertThat(initial.spaces).containsOnlyKeys(space, AccessFixtures.otherSpace)
         assertThat(initial.scope).isEqualTo(CallerScope.EDIT)
-        every { accounts.find(UserId(ownerId), any()) } returns account(AccountGrant(mapOf(space to ConnectionScope.COMMENT), false))
+        every { accounts.find(UserId(ownerId), any()) } returns account(AccountGrant(mapOf(space to ConnectionScope.COMMENT)))
         val reduced = requireNotNull(currentCaller(active))
-        assertThat(reduced.agent?.manageGlobalLibrary).isFalse()
         assertThat(reduced.spaces).containsExactlyEntriesOf(mapOf(space to CallerScope.COMMENT))
         assertThat(reduced.scope).isEqualTo(CallerScope.COMMENT)
         assertThat(currentCaller(revoked)).isNull()
@@ -200,8 +176,8 @@ class CallerServiceTest {
         every { connections.recordUse(any(), any()) } returns Unit
         val mixed = mapOf(space to ConnectionScope.EDIT, AccessFixtures.otherSpace to ConnectionScope.READ)
         every { accounts.find(UserId(ownerId), claude) } returns
-            AgentAccount(UUID.randomUUID(), UserId(ownerId), "Claude", setOf(claude), AccountGrant(mixed, true))
-        every { accounts.find(UserId(ownerId), codex) } returns account(AccountGrant(mapOf(space to ConnectionScope.COMMENT), false))
+            AgentAccount(UUID.randomUUID(), UserId(ownerId), "Claude", setOf(claude), AccountGrant(mixed))
+        every { accounts.find(UserId(ownerId), codex) } returns account(AccountGrant(mapOf(space to ConnectionScope.COMMENT)))
 
         fun callers() = sessions.indices.map { requireNotNull(service.callerFor("adt_a_$it")) }
         val before = callers()
@@ -213,7 +189,7 @@ class CallerServiceTest {
             ),
         )
         assertThat(before.drop(2).map { it.spaces }).containsOnly(mapOf(space to CallerScope.COMMENT))
-        every { accounts.find(UserId(ownerId), claude) } returns account(AccountGrant(mapOf(space to ConnectionScope.READ), false))
+        every { accounts.find(UserId(ownerId), claude) } returns account(AccountGrant(mapOf(space to ConnectionScope.READ)))
         val after = callers()
         assertThat(after.take(2).map { it.spaces }).containsOnly(mapOf(space to CallerScope.READ))
         assertThat(after.drop(2)).isEqualTo(before.drop(2))

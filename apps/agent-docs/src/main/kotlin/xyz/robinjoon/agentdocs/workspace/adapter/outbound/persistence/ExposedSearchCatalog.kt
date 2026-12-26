@@ -4,14 +4,18 @@ import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.like
 import org.jetbrains.exposed.v1.core.lowerCase
+import org.jetbrains.exposed.v1.jdbc.Query
+import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.select
 import xyz.robinjoon.agentdocs.workspace.application.model.CommentMatch
 import xyz.robinjoon.agentdocs.workspace.application.port.output.SearchCatalog
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
+import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentHeader
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadId
 
@@ -21,8 +25,9 @@ class ExposedSearchCatalog : SearchCatalog {
         spaces: Set<SpaceId>,
         term: String,
         limit: Int,
+        ordinary: Boolean,
     ): List<DocumentId> =
-        live(spaces) { DocumentsTable.searchText like LikePatterns.containing(term.lowercase()) }
+        live(spaces, ordinary) { DocumentsTable.searchText like LikePatterns.containing(term.lowercase()) }
             .orderBy(DocumentsTable.updatedAt to SortOrder.DESC)
             .limit(limit)
             .map { DocumentId(it[DocumentsTable.id]) }
@@ -32,7 +37,7 @@ class ExposedSearchCatalog : SearchCatalog {
         term: String,
         limit: Int,
     ): List<DocumentId> =
-        live(spaces) { DocumentsTable.title.lowerCase() like LikePatterns.containing(term.lowercase()) }
+        live(spaces, ordinary = false) { DocumentsTable.title.lowerCase() like LikePatterns.containing(term.lowercase()) }
             .orderBy(DocumentsTable.updatedAt to SortOrder.DESC)
             .limit(limit)
             .map { DocumentId(it[DocumentsTable.id]) }
@@ -49,7 +54,7 @@ class ExposedSearchCatalog : SearchCatalog {
             .select(ThreadsTable.documentId, ThreadsTable.id, ThreadCommentsTable.body)
             .where {
                 (ThreadsTable.spaceId inList spaces.map { it.value }) and DocumentsTable.trashedAt.isNull() and
-                    ThreadCommentsTable.deletedAt.isNull() and
+                    (DocumentsTable.type eq DocumentHeader.FLOW) and ThreadCommentsTable.deletedAt.isNull() and
                     (ThreadCommentsTable.body.lowerCase() like LikePatterns.containing(term.lowercase()))
             }.orderBy(ThreadCommentsTable.createdAt to SortOrder.DESC)
             .limit(limit)
@@ -58,8 +63,13 @@ class ExposedSearchCatalog : SearchCatalog {
 
     private fun live(
         spaces: Set<SpaceId>,
+        ordinary: Boolean,
         matches: () -> Op<Boolean>,
-    ) = DocumentsTable
-        .select(DocumentsTable.id)
-        .where { (DocumentsTable.spaceId inList spaces.map { it.value }) and DocumentsTable.trashedAt.isNull() and matches() }
+    ): Query {
+        val query =
+            DocumentsTable
+                .select(DocumentsTable.id)
+                .where { (DocumentsTable.spaceId inList spaces.map { it.value }) and DocumentsTable.trashedAt.isNull() and matches() }
+        return if (ordinary) query else query.andWhere { DocumentsTable.type eq DocumentHeader.FLOW }
+    }
 }

@@ -1,9 +1,7 @@
 package xyz.robinjoon.agentdocs.workspace.application.port.output
 
-import xyz.robinjoon.agentdocs.workspace.application.model.NavigationDocument
 import xyz.robinjoon.agentdocs.workspace.application.model.NavigationPage
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
-import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import java.util.UUID
 
 interface NavigationCatalog {
@@ -22,9 +20,4 @@ interface NavigationCatalog {
         spaces: Set<SpaceId>,
         limit: Int,
     ): NavigationPage
-
-    fun linkingTo(
-        target: DocumentId,
-        spaces: Set<SpaceId>,
-    ): List<NavigationDocument>
 }

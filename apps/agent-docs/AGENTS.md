@@ -13,5 +13,5 @@
 - **DB 변경:** [스키마 변경](docs/development.md#스키마-변경). 기존 데이터와 배포된 마이그레이션을 보존한다.
 - **검사기·빌드 연결 변경:** [검사기 유지보수](../../docs/quality-maintenance.md).
 - **CI·배포·저장소 등록, 앱 포트·DB 환경변수·배포 이름·도메인 변경:** [배포 계약](docs/deployment.md)과 [워크플로](../../.github/workflows/ci.yml)를 함께 확인한다. 실제 원격 반영과 로컬 검증을 구분한다.
-- **실행·검증:** [실행 환경](docs/development.md#실행-환경), [검증 명령](docs/development.md#실행과-검증), [CLI 사용법](cli/README.md), [프런트엔드](docs/frontend-architecture.md)를 읽는다.
+- **실행·검증:** [실행 환경](docs/development.md#실행-환경), [검증 명령](docs/development.md#실행과-검증), [프런트엔드](docs/frontend-architecture.md)를 읽는다.
 - **문서만 변경:** 수정할 문서와 연결된 원본의 해당 절을 읽고 링크·조건 보존을 확인한다.

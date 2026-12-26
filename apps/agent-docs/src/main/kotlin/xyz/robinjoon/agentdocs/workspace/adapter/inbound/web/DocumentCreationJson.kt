@@ -3,26 +3,20 @@ package xyz.robinjoon.agentdocs.workspace.adapter.inbound.web
 import tools.jackson.databind.JsonNode
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentCreationDraft
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentPlacement
-import xyz.robinjoon.agentdocs.workspace.application.model.DocumentStartingChoices
 import xyz.robinjoon.agentdocs.workspace.application.model.FlowDraftContent
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
-import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleSelection
-import xyz.robinjoon.agentdocs.workspace.application.model.VersionedTemplate
 import xyz.robinjoon.agentdocs.workspace.domain.document.Block
+import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentHeader
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentProperties
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentStatus
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.MarkdownReader
 
 internal object DocumentCreationJson {
-    fun usesChoices(body: JsonNode): Boolean =
-        body.hasNonNull("template") || body.hasNonNull("lifecycle") || body.hasNonNull("parentPath") ||
-            (type(body) == "doc" && (!body.hasNonNull("path") || !body.hasNonNull("title")))
+    // The server picks a free path below the parent the writer names.
+    fun choosesPath(body: JsonNode): Boolean = body.hasNonNull("parentPath")
 
-    fun draft(
-        body: JsonNode,
-        content: List<Block>,
-    ): DocumentCreationDraft =
+    fun draft(body: JsonNode): DocumentCreationDraft =
         DocumentCreationDraft(
             DocumentPlacement(
                 Wire.optional(body, "path")?.let(::DocumentPath),
@@ -30,12 +24,7 @@ internal object DocumentCreationJson {
                 Wire.optional(body, "title"),
             ),
             properties(body),
-            content,
-            type(body),
-            DocumentStartingChoices(
-                body.get("template")?.takeUnless(JsonNode::isNull)?.let(::template),
-                body.get("lifecycle")?.takeUnless(JsonNode::isNull)?.let(::lifecycle),
-            ),
+            blocks(body),
         )
 
     fun properties(body: JsonNode): DocumentProperties =
@@ -45,21 +34,14 @@ internal object DocumentCreationJson {
             Wire.optional(body, "assignee"),
         )
 
-    fun type(body: JsonNode): String = Wire.optional(body, "type") ?: "doc"
-
-    fun ordinaryBlocks(body: JsonNode): List<Block> {
-        val markdown = Wire.optional(body, "markdown")
-        val native = nativeBlocks(body, markdown)
-        if (markdown != null) return MarkdownReader.readBlocks(markdown).map { it.block }
-        return native
-    }
-
-    fun flowBlocks(body: JsonNode): List<Block> {
+    fun blocks(body: JsonNode): List<Block> {
+        val type = Wire.optional(body, "type") ?: DocumentHeader.FLOW
+        if (type != DocumentHeader.FLOW) throw InvalidRequestException("type must be flow", "only screen flows can be created")
         val markdown = Wire.optional(body, "markdown")
         val native = nativeBlocks(body, markdown)
         if (native.isNotEmpty()) return native
         return FlowDraftContent.markdown(
-            MarkdownReader.readBlocks(markdown.orEmpty(), "flow"),
+            MarkdownReader.readBlocks(markdown.orEmpty()),
             Wire.optional(body, "frame") ?: "phone",
             Wire.optional(body, "idPrefix") ?: "M",
         )
@@ -71,26 +53,7 @@ internal object DocumentCreationJson {
     ): List<Block> {
         val raw = body.get("blocks")?.takeUnless(JsonNode::isNull) ?: return emptyList()
         if (markdown != null) throw InvalidRequestException("provide either blocks or markdown")
-        return blocks(raw)
+        if (!raw.isArray) throw InvalidRequestException("blocks must be an array")
+        return raw.values().map(BlockJson::read)
     }
-
-    fun blocks(node: JsonNode): List<Block> {
-        if (!node.isArray) throw InvalidRequestException("blocks must be an array")
-        return node.values().map(BlockJson::read)
-    }
-
-    private fun template(node: JsonNode): VersionedTemplate {
-        Wire.requireObject(node)
-        if (node.propertyNames().any { it !in templateFields }) throw InvalidRequestException("template accepts id and version")
-        return VersionedTemplate(Wire.requiredId(node, "id"), Wire.requiredVersion(node, "version"))
-    }
-
-    private fun lifecycle(node: JsonNode): LifecycleSelection {
-        Wire.requireObject(node)
-        if (node.propertyNames().any { it !in lifecycleFields }) throw InvalidRequestException("lifecycle accepts definitionId and version")
-        return LifecycleSelection(Wire.requiredId(node, "definitionId"), Wire.requiredVersion(node, "version"))
-    }
-
-    private val templateFields = setOf("id", "version")
-    private val lifecycleFields = setOf("definitionId", "version")
 }

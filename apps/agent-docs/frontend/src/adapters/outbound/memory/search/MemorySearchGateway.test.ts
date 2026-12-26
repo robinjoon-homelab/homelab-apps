@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { document, paragraph, stored } from '../../../../test-support/fixtures';
+import { document, flowScreen, stored } from '../../../../test-support/fixtures';
 import { MemoryStore } from '../shared/store';
 import { MemorySearchGateway } from './MemorySearchGateway';
 
@@ -44,7 +44,7 @@ describe('MemorySearchGateway', () => {
         space: { id: 'sp-allowed', slug: 'archived-allowed', name: '보관 허용' },
         title: '보관 안내서',
         path: 'guides/archived',
-        blocks: [stored(paragraph('p1', '보관된 스페이스 본문 키워드'))],
+        blocks: [stored(flowScreen('p1', '보관된 스페이스 본문 키워드'))],
       }),
     );
     store.documents.set(
@@ -54,7 +54,7 @@ describe('MemorySearchGateway', () => {
         space: { id: 'sp-hidden', slug: 'archived-hidden', name: '보관 비공개' },
         title: '보관 안내서 비밀',
         path: 'secret',
-        blocks: [stored(paragraph('p2', '보관된 스페이스 본문 키워드'))],
+        blocks: [stored(flowScreen('p2', '보관된 스페이스 본문 키워드'))],
       }),
     );
 

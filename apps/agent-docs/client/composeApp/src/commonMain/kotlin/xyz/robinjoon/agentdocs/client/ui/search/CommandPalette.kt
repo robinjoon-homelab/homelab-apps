@@ -68,10 +68,6 @@ import xyz.robinjoon.agentdocs.client.ui.theme.LocalWebColors
 
 private const val PALETTE_LIMIT = 20
 
-/** Documents the palette lists: title matches only, one row per document, at most 20, like the web. */
-fun paletteHits(results: List<ClientSummary>): List<ClientSummary> =
-    results.filter { it.kind == "title" }.distinctBy { it.id }.take(PALETTE_LIMIT)
-
 /**
  * Next highlighted row after an arrow key. With a query the row after the documents is "search body and
  * comments", so the highlight can move one past the last document.
@@ -83,8 +79,8 @@ fun movePaletteSelection(current: Int, delta: Int, hits: Int, hasQuery: Boolean)
 
 /**
  * Ctrl/Cmd+K title quick jump across every space, in the web's `.palette`: 600 wide at 12% from the top, a
- * borderless 16px input over `.menu-item` rows. Signed in it asks the server's title search, the web's
- * `/api/search/titles`, also with an empty query; the local sample lists recently viewed documents instead.
+ * borderless 16px input over `.menu-item` rows. It asks the server's title search, the web's
+ * `/api/search/titles`, also with an empty query.
  * Enter on the last row opens full search for body and comment matches.
  */
 @Composable
@@ -101,11 +97,7 @@ fun CommandPalette(state: AppState, onDismiss: () -> Unit) {
     LaunchedEffect(query, state.session) {
         delay(120)
         try {
-            hits = when {
-                !state.isLocal -> state.store.searchTitles(query).distinctBy { it.id }.take(PALETTE_LIMIT)
-                trimmed.isEmpty() -> state.store.recent().distinctBy { it.id }.take(PALETTE_LIMIT)
-                else -> paletteHits(state.store.search(trimmed))
-            }
+            hits = state.store.searchTitles(query).distinctBy { it.id }.take(PALETTE_LIMIT)
             failure = null
         } catch (e: CancellationException) {
             throw e

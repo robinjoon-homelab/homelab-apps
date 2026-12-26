@@ -1,4 +1,3 @@
-import type { InputTracePayload } from '../../../../domain/statistics/statistics';
 import type {
   CurrentDocument,
   SavedContent,
@@ -16,7 +15,6 @@ import type {
   AgentDocument,
   BlockChange,
   BlockDiff,
-  CellRef,
   DocumentDiff,
   DocumentSummary,
   Revision,
@@ -51,7 +49,6 @@ function toBlockChange(value: unknown): BlockChange {
 function toCurrentDocument(value: unknown): CurrentDocument {
   const source = obj(value, 'document');
   return {
-    type: source.type === 'flow' ? 'flow' : 'doc',
     id: str(source, 'id'),
     path: str(source, 'path'),
     title: str(source, 'title'),
@@ -141,11 +138,6 @@ function toSnapshot(value: unknown): RevisionSnapshot {
   };
 }
 
-function toCell(value: unknown): CellRef {
-  const source = obj(value, 'cell');
-  return { rowId: str(source, 'rowId'), columnId: str(source, 'columnId') };
-}
-
 function toBlockDiff(value: unknown): BlockDiff {
   const source = obj(value, 'change');
   return {
@@ -153,10 +145,6 @@ function toBlockDiff(value: unknown): BlockDiff {
     change: oneOf(source, 'change', ['added', 'modified', 'removed', 'moved'] as const),
     before: toOptionalBlock(source.before),
     after: toOptionalBlock(source.after),
-    changedCells:
-      source.changedCells === undefined || source.changedCells === null
-        ? []
-        : list(source.changedCells, toCell),
   };
 }
 
@@ -231,7 +219,9 @@ export class HttpDocumentGateway implements DocumentGateway {
 
   async create(spaceSlug: string, document: NewDocument): Promise<AgentDocument> {
     return toDocument(
-      await namingTakenPath(this.http.post(`/api/spaces/${segment(spaceSlug)}/documents`, document)),
+      await namingTakenPath(
+        this.http.post(`/api/spaces/${segment(spaceSlug)}/documents`, { type: 'flow', ...document }),
+      ),
     );
   }
 
@@ -255,15 +245,10 @@ export class HttpDocumentGateway implements DocumentGateway {
     documentId: string,
     baseVersion: number,
     blocks: readonly Block[],
-    inputTrace?: InputTracePayload,
   ): Promise<SaveContentResult> {
     try {
       return toSaveResult(
-        await this.http.put(`/api/documents/${segment(documentId)}/content`, {
-          baseVersion,
-          blocks,
-          ...(inputTrace === undefined ? {} : { inputTrace }),
-        }),
+        await this.http.put(`/api/documents/${segment(documentId)}/content`, { baseVersion, blocks }),
       );
     } catch (error) {
       if (
@@ -281,12 +266,7 @@ export class HttpDocumentGateway implements DocumentGateway {
     }
   }
 
-  async patch(
-    documentId: string,
-    baseVersion: number,
-    patch: MetaPatch,
-    inputTrace?: InputTracePayload,
-  ): Promise<AgentDocument> {
+  async patch(documentId: string, baseVersion: number, patch: MetaPatch): Promise<AgentDocument> {
     const { path, title, status, tags, assignee } = patch;
     try {
       return toDocument(
@@ -298,7 +278,6 @@ export class HttpDocumentGateway implements DocumentGateway {
             status,
             tags,
             assignee,
-            ...(inputTrace === undefined ? {} : { inputTrace }),
           }),
         ),
       );

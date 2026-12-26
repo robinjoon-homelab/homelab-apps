@@ -6,7 +6,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.json.JsonMapper
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.EditStatisticsRecorder
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.ThreadJson
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentDraft
@@ -44,7 +43,6 @@ class FlowToolsTest {
     @Test
     fun `MCP creates a flow without markdown and reports its type and warnings`() {
         val documents = mockk<DocumentUseCase>()
-        val recorder = mockk<EditStatisticsRecorder>(relaxed = true)
         every { documents.create(any(), WebFixtures.space.slug, any()) } answers {
             val draft = thirdArg<DocumentDraft>()
             val converted = LegacyFlowUpgrade.convert(draft.blocks, newDocument = true)
@@ -53,7 +51,7 @@ class FlowToolsTest {
             val document =
                 Document.create(
                     WebFixtures.documentId,
-                    DocumentHeader(WebFixtures.spaceId, draft.path, draft.title, draft.properties, draft.type),
+                    DocumentHeader(WebFixtures.spaceId, draft.path, draft.title, draft.properties),
                     listOf(settings) + converted.drop(1),
                     WebFixtures.at,
                 )
@@ -61,7 +59,7 @@ class FlowToolsTest {
         }
         val json = JsonMapper.builder().build()
         val result =
-            DocsCreateTool(documents, recorder, mockk()).call(
+            DocsCreateTool(documents, mockk()).call(
                 Arguments(
                     json.readTree(
                         """{"space":"agent-docs","path":"flow","title":"Flow","type":"flow","idPrefix":""}""",
@@ -76,26 +74,23 @@ class FlowToolsTest {
 
     @Test
     fun `flow creation refuses simultaneous native blocks and markdown`() {
-        val tool = DocsCreateTool(mockk(), mockk(relaxed = true), mockk())
+        val tool = DocsCreateTool(mockk(), mockk())
         val input = """{"space":"agent-docs","path":"flow","title":"Flow","type":"flow","blocks":[],"markdown":"ignored"}"""
         val args = Arguments(JsonMapper.builder().build().readTree(input))
         assertThatThrownBy { tool.call(args, WebFixtures.webContext) }.hasMessage("provide either blocks or markdown")
     }
 
     @Test
-    fun `ordinary create still requires markdown`() {
-        val tool = DocsCreateTool(mockk(), mockk(relaxed = true), mockk())
+    fun `creating an ordinary document is refused, and a flow still needs a path and a title`() {
+        val tool = DocsCreateTool(mockk(), mockk())
         val json = JsonMapper.builder().build()
-        assertThatThrownBy {
-            tool.call(
-                Arguments(
-                    json.readTree(
-                        """{"space":"agent-docs","path":"doc","title":"Doc"}""",
-                    ),
-                ),
-                WebFixtures.webContext,
-            )
-        }.isInstanceOf(IllegalArgumentException::class.java)
+
+        fun create(fields: String) = tool.call(Arguments(json.readTree("""{"space":"agent-docs",$fields}""")), WebFixtures.webContext)
+
+        assertThatThrownBy { create(""""path":"doc","title":"Doc","type":"doc","markdown":"본문"""") }.hasMessage("type must be flow")
+        assertThatThrownBy { create(""""title":"Flow"""") }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { create(""""path":"flow"""") }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(tool.definition.properties.getValue("type")["enum"]).isEqualTo(listOf("flow"))
     }
 
     @Test
@@ -104,7 +99,7 @@ class FlowToolsTest {
         val queries = mockk<DocumentQueryUseCase>()
         val base = WebFixtures.document()
         val blocks = FlowRules.initial("phone", "M")
-        val flow = Document.create(base.id, base.header.copy(type = "flow"), blocks, WebFixtures.at)
+        val flow = Document.create(base.id, base.header, blocks, WebFixtures.at)
         val element =
             FlowElement(
                 BlockId("element1"),
@@ -139,7 +134,7 @@ class FlowToolsTest {
                     ),
             )
         val result =
-            DocsEditTool(documents, mockk(relaxed = true), queries).call(
+            DocsEditTool(documents, queries).call(
                 Arguments(json.readTree(json.writeValueAsString(input))),
                 WebFixtures.webContext,
             )

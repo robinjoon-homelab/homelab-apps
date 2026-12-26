@@ -15,7 +15,6 @@ const sameBlocks = (a: readonly FlowDesignBlock[], b: readonly FlowDesignBlock[]
 export function useDesignEditHistory(
   session: DocumentEditorSession,
   canWrite: boolean,
-  onInput: () => void,
   setMessage: (value: string) => void,
   legacy?: { source: readonly Block[]; model: readonly FlowDesignBlock[] },
 ) {
@@ -23,7 +22,6 @@ export function useDesignEditHistory(
   const typing = useRef<{ field: string; at: number } | null>(null);
   const journal = useRef<{ undo: EditRecord[]; redo: EditRecord[] }>({ undo: [], redo: [] });
   function write(next: readonly FlowDesignBlock[]) {
-    onInput();
     session.markEdited(next);
     void session.saveContent(next);
     setHistorySizes({ undo: journal.current.undo.length, redo: journal.current.redo.length });

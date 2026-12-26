@@ -15,12 +15,12 @@ class NavigationTool(
             name = "docs_navigation",
             title = "Personal navigation",
             description =
-                "recent/favorites list your documents; backlinks lists accessible source documents. " +
+                "recent/favorites list your documents. " +
                     "view explicitly records a visit; favorite/unfavorite sets a bookmark. Reads never record visits.",
             properties =
                 mapOf(
-                    "action" to Schemas.choice("Action", listOf("recent", "favorites", "backlinks", "view", "favorite", "unfavorite")),
-                    "document" to Schemas.string("Document id for backlinks or mutation"),
+                    "action" to Schemas.choice("Action", listOf("recent", "favorites", "view", "favorite", "unfavorite")),
+                    "document" to Schemas.string("Document id for view, favorite and unfavorite"),
                     "opId" to Schemas.operationId,
                     "limit" to Schemas.integer("Maximum documents, 1..1000, default 20"),
                 ),
@@ -39,7 +39,6 @@ class NavigationTool(
         if (action == "favorites") return McpToolResult.data(NavigationJson.page(navigation.favorites(access, limit)))
         val id = DocumentId(arguments.uuid("document"))
         when (action) {
-            "backlinks" -> return McpToolResult.data(NavigationJson.page(navigation.backlinks(access, id, limit)))
             "view" -> navigation.recordView(context, id)
             "favorite" -> navigation.favorite(context, id, true)
             "unfavorite" -> navigation.favorite(context, id, false)

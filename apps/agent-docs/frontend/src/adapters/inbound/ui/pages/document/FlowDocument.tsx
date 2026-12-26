@@ -68,7 +68,6 @@ export function FlowDocument({
   statsTarget,
   session,
   editable,
-  onInput,
   onEditMode,
   commentRail,
   threads,
@@ -91,7 +90,6 @@ export function FlowDocument({
   threads: readonly Thread[];
   session: DocumentEditorSession;
   editable: boolean;
-  onInput: () => void;
   onEditMode: () => void;
   onRequestComment: (anchor: Anchor) => void;
 }) {
@@ -305,7 +303,6 @@ export function FlowDocument({
     if (!edit) return;
     if (record) history.record(flowBlocks(flow), key);
     const blocks = flowBlocks(next);
-    onInput();
     session.markEdited(blocks);
     void session.saveContent(blocks);
   };

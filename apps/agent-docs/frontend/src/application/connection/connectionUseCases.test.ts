@@ -49,7 +49,7 @@ describe('connection use cases', () => {
     const useCases = createConnectionUseCases({} as ConnectionGateway, requests, clock);
     expect(
       await useCases.approve('r1', {
-        permissions: { spaces: {}, manageGlobalLibrary: false },
+        permissions: { spaces: {} },
         expiresInDays: 90,
       }),
     ).toEqual({
@@ -58,7 +58,7 @@ describe('connection use cases', () => {
     });
     expect(
       await useCases.approve('r1', {
-        permissions: { spaces: { s1: 'read' }, manageGlobalLibrary: false },
+        permissions: { spaces: { s1: 'read' } },
         expiresInDays: 90,
       }),
     ).toEqual({
@@ -75,14 +75,12 @@ it('keeps two Claude sessions and two Codex sessions under two independent accou
       name: 'Claude',
       clients: ['claude'],
       spaces: { plan: 'edit', dev: 'read' },
-      manageGlobalLibrary: false,
     },
     {
       id: 'two',
       name: 'Codex',
       clients: ['adc_x', 'adc_y'],
       spaces: { plan: 'comment' },
-      manageGlobalLibrary: true,
     },
   ] as const;
   const sessions = ['claude', 'claude', 'adc_x', 'adc_y'].map((clientId, i) =>

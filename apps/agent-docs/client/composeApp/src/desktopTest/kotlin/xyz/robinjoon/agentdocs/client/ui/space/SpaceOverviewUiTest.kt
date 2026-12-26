@@ -4,7 +4,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
 import kotlinx.coroutines.*
-import kotlin.io.path.createTempDirectory
 import kotlin.test.*
 import xyz.robinjoon.agentdocs.client.*
 import xyz.robinjoon.agentdocs.client.ui.*
@@ -13,23 +12,19 @@ import xyz.robinjoon.agentdocs.client.ui.theme.AgentDocsTheme
 
 @OptIn(ExperimentalTestApi::class)
 class SpaceOverviewUiTest {
-    private val root = createTempDirectory("home-space").toFile()
-    private val local = NoSavedLogin(ClientStore(root.absolutePath))
+    private val base = FakeSessionStore(saved = "sample-user").store
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-    private val sample = ClientSpace("demo", "예제 공간", "edit", documentCount = 1)
-    private val doc = ClientSummary("example", "demo", "title", "제목", "flow")
+    private val sample = ClientSpace("demo", "예제 공간", "edit", documentCount = 1, lastActivityAt = "2026-12-20T00:00:00Z")
+    private val doc = ClientSummary("example", "demo", "title", "제목")
 
     @AfterTest
-    fun finish() {
-        scope.cancel()
-        local.close()
-        root.deleteRecursively()
-    }
+    fun finish() = scope.cancel()
 
     private fun state(owner: Boolean, spaces: List<ClientSpace>): AppState {
-        val store = object : ClientStore by local {
+        val store = object : ClientStore by base {
             override val owner = owner
             override suspend fun home() = spaces
+            override suspend fun spaceOverview(slug: String) = SpaceOverview(spaces.single { it.slug == slug }, emptyList())
             override suspend fun favorites() = emptyList<ClientSummary>()
             override suspend fun recent() = listOf(doc)
             override suspend fun documents(space: String, trashed: Boolean) = listOf(doc)

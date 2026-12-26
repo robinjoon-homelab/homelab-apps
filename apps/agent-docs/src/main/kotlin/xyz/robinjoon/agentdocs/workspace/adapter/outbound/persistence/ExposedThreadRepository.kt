@@ -2,6 +2,7 @@ package xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence
 
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.core.inList
@@ -20,6 +21,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.thread.CommentId
 import xyz.robinjoon.agentdocs.workspace.domain.thread.CommentThread
 import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadId
 
+// ID나 조건으로 찾을 때 일반 문서의 스레드는 없는 스레드로 다룬다.
 class ExposedThreadRepository : ThreadRepository {
     override fun lockByDocuments(documents: Set<DocumentId>): List<CommentThread> {
         if (documents.isEmpty()) return emptyList()
@@ -86,7 +88,7 @@ class ExposedThreadRepository : ThreadRepository {
     override fun find(criteria: ThreadCriteria): List<CommentThread> {
         val query = criteria.query
         if (query.spaces?.isEmpty() == true || query.statuses?.isEmpty() == true) return emptyList()
-        val select = ThreadsTable.selectAll()
+        val select = ThreadsTable.selectAll().where { ThreadsTable.documentId.isFlowDocument() }
         query.spaces?.let { spaces -> select.andWhere { ThreadsTable.spaceId inList spaces.map { it.value } } }
         query.document?.let { document -> select.andWhere { ThreadsTable.documentId eq document.value } }
         query.statuses?.let { statuses -> select.andWhere { ThreadsTable.status inList statuses } }
@@ -113,5 +115,9 @@ class ExposedThreadRepository : ThreadRepository {
             .select(ThreadCommentsTable.threadId)
             .where { CommentMentionsTable.login eq login }
 
-    private fun selectById(id: ThreadId): Query = ThreadsTable.selectAll().where { ThreadsTable.id eq id.value }
+    private fun selectById(id: ThreadId): Query =
+        ThreadsTable.selectAll().where {
+            (ThreadsTable.id eq id.value) and
+                ThreadsTable.documentId.isFlowDocument()
+        }
 }

@@ -9,6 +9,7 @@ import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.select
 import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetId
 import xyz.robinjoon.agentdocs.workspace.domain.document.AssetReferences
+import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentHeader
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.MarkdownAssetReferences
 
@@ -21,7 +22,7 @@ internal object DocumentAssetReferences {
         return (documentSources(ids) + markdown).groupBy({ it.first }, { it.second }).mapValues { (_, sets) -> sets.flatten().toSet() }
     }
 
-    // Bodies are read with their own document type, so flow image elements count like ordinary image blocks.
+    // Ordinary documents keep their images too, so a transfer copies an asset they share instead of taking it away.
     private fun documentSources(ids: Set<DocumentId>?): List<Pair<DocumentId, Set<AssetId>>> {
         val current = DocumentsTable.select(DocumentsTable.id, DocumentsTable.body, DocumentsTable.type)
         val history =
@@ -45,7 +46,7 @@ internal object DocumentAssetReferences {
     private fun references(
         body: String,
         type: String,
-    ): Set<AssetId> = AssetReferences.of(DocumentRows.blocksOf(body, type))
+    ): Set<AssetId> = if (type == DocumentHeader.FLOW) AssetReferences.of(DocumentRows.blocksOf(body)) else MarkdownAssetReferences.of(body)
 
     private fun commentSources(ids: Set<DocumentId>?): List<Pair<DocumentId, String>> {
         val query =
@@ -73,8 +74,7 @@ internal object DocumentAssetReferences {
         if (ids != null) query.andWhere { ThreadsTable.documentId inList ids.map { it.value } }
         return query.flatMap { row ->
             val document = DocumentId(row[ThreadsTable.documentId])
-            val collaboration = ThreadCollaborationCodec.deserialize(row[ThreadsTable.collaboration])
-            collaboration.suggestions.flatMap { listOf(document to it.basis.before, document to it.basis.after) }
+            ThreadCollaborationCodec.suggestionTexts(row[ThreadsTable.collaboration]).map { document to it }
         }
     }
 }

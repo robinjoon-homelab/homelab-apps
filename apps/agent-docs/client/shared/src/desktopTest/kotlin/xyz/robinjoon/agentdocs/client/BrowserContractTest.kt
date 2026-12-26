@@ -8,8 +8,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import org.junit.Assume.assumeTrue
-import xyz.robinjoon.agentdocs.client.editor.EditorBlock
+import xyz.robinjoon.agentdocs.client.editor.flow.*
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -127,17 +128,15 @@ class BrowserContractTest {
         val space = store.home().single()
         assertTrue(space.canEdit)
         assertTrue(store.documents(space.slug).isEmpty())
-        val doc = store.create(space.slug, "문서", "첫 문서")
-        assertEquals(doc.id, store.documents(space.slug).single().id)
+        val doc = store.createFlow(space.slug, "첫 문서", "guides/문서", newFlow("phone", "M"), UUID.randomUUID().toString())
+        // 앞부분 경로인 guides에 빈 문서를 만들지 않는다.
+        assertEquals(listOf(doc.id), store.documents(space.slug).map { it.id })
         val saved = verifyEdits(store, doc)
         withTimeout(10_000) { assertEquals("invalidate", store.documentEvents(saved.id).first().type) }
         assertTrue(store.activity(space.slug, actorKind = "human").isNotEmpty())
         assertTrue(store.searchTitles("변경한").any { it.id == saved.id })
-        assertTrue(store.backlinks(saved.id).isEmpty())
         verifyComments(store, saved)
         verifyHistory(store, saved)
-        verifyFiles(store, space.slug)
-        verifyTransfer(store, saved.id)
         store.trash(saved.id)
         assertEquals(saved.id, store.documents(space.slug, true).single().id)
         store.untrash(saved.id)
@@ -147,19 +146,22 @@ class BrowserContractTest {
         assertFalse(File(server.clientDirectory).exists())
     }
 
-    private suspend fun verifyEdits(store: ClientStore, doc: ClientDocument): ClientDocument {
-        val block = EditorBlock("sample0001", "paragraph", """{"id":"sample0001","type":"paragraph","text":"본문 예제"}""")
-        val saved = store.save(doc.copy(
-            blocks = listOf(block), summary = doc.summary.copy(title = "변경한 제목"), tags = listOf("샘플"), assignee = "fixture",
+    private suspend fun verifyEdits(store: ClientStore, doc: FlowDocument): FlowDocument {
+        val screen = doc.blocks.models("screen").single().design.flowId
+        val edited = store.saveFlow(doc, doc.blocks.modifyModel(screen) { it.field("name", "본문 예제") })
+        val header = edited.header
+        val saved = store.updateFlowHeader(edited, header.copy(
+            summary = header.summary.copy(title = "변경한 제목", path = "guides/옮김"), tags = listOf("샘플"), assignee = "fixture",
         ))
-        store.finalizeDocument(saved)
-        val current = store.open(doc.id)
+        store.finalizeDocument(saved.header)
+        val current = store.openFlow(doc.id)
         assertEquals("변경한 제목", current.title)
+        assertEquals("guides/옮김", current.path)
         assertEquals("fixture", current.assignee)
         assertEquals(listOf("샘플"), current.tags)
-        assertEquals("본문 예제", current.blocks.single().payload().value("text"))
-        assertFailsWith<ClientConflict> { store.save(doc) }
-        assertEquals(current.id, store.search("본문", doc.summary.space).first().id)
+        assertEquals("본문 예제", current.blocks.models("screen").single().design.str("name"))
+        assertFailsWith<ClientConflict> { store.saveFlow(doc, doc.blocks) }
+        assertEquals(current.id, store.search("본문", doc.space).first().id)
         store.recordView(doc.id)
         assertEquals(doc.id, store.recent().first().id)
         store.favorite(doc.id, true)
@@ -168,64 +170,41 @@ class BrowserContractTest {
         return current
     }
 
-    private suspend fun verifyComments(store: ClientStore, doc: ClientDocument) {
-        store.comment(doc.id, "질문", doc.blocks.single().id)
-        val thread = store.threads(doc.id).single()
-        assertEquals(doc.blocks.single().id, thread.blockId)
+    private suspend fun verifyComments(store: ClientStore, doc: FlowDocument) {
+        val screen = doc.blocks.models("screen").single().flowId
+        store.flowComment(doc, screen, null, "질문")
+        val thread = store.flowThreads(doc).single().thread
+        assertEquals(screen, thread.blockId)
         assertEquals("fixture", thread.comments.single().author)
         assertFalse(thread.comments.single().agent)
         assertTrue(thread.own && thread.comments.single().own)
         assertEquals(thread.id, store.spaceThreads(store.home().single().id).single().id)
-        assertTrue(store.react(thread.id, "👍", true).reactions.single().own)
-        assertTrue(store.react(thread.id, "👍", false).reactions.isEmpty())
         store.reply(thread.id, "답변")
-        store.editComment(thread.comments.first().id, "수정한 질문")
         store.resolve(thread.id, true)
         val resolved = store.threads(doc.id).single()
         assertEquals("resolved", resolved.status)
-        assertEquals(listOf("수정한 질문", "답변"), resolved.comments.map { it.body })
-        store.deleteComment(resolved.comments.last().id)
-        assertTrue(store.threads(doc.id).single().comments.last().body.isBlank())
+        assertEquals(listOf("질문", "답변"), resolved.comments.map { it.body })
         assertTrue(store.inbox(false).isEmpty())
         assertEquals(0, store.unreadCount())
-        val note = store.commentAt(doc.id, "부분 인용", ClientAnchor("text", doc.blocks.single().id, "본문", 0, 2))
-        assertEquals(2, note.anchor.end)
-        assertEquals("document", store.reattach(note.id, ClientAnchor("document")).anchor.kind)
     }
 
-    private suspend fun verifyHistory(store: ClientStore, doc: ClientDocument) {
-        val history = store.history(doc.id)
+    private suspend fun verifyHistory(store: ClientStore, doc: FlowDocument) {
+        val history = store.revisions(doc.id, "human")
         assertTrue(history.size >= 2)
-        val latest = history.maxBy { it.revision }
-        assertTrue(store.revisions(doc.id, "human").isNotEmpty())
-        assertEquals("검토본", store.nameRevision(doc.id, latest.revision, "검토본"))
-        assertEquals("검토본", store.history(doc.id).first { it.revision == latest.revision }.name)
-        assertTrue(store.unifiedDiff(doc.id, history.minOf { it.revision }, latest.revision).contains("본문"))
-        val changes = store.diff(doc.id, history.minOf { it.revision }, latest.revision)
-        assertEquals(doc.blocks.single(), changes.changes.single().after)
-        assertEquals(doc.blocks, store.snapshot(doc.id, latest.revision).blocks)
-        val restored = store.restore(store.open(doc.id), history.minOf { it.revision })
-        assertTrue(restored.blocks.isEmpty())
+        val first = history.minOf { it.revision }
+        val latest = history.maxOf { it.revision }
+        assertEquals("검토본", store.nameRevision(doc.id, latest, "검토본"))
+        assertEquals("검토본", store.revisions(doc.id).first { it.revision == latest }.name)
+        val screen = doc.blocks.models("screen").single()
+        val diff = store.diff(doc.id, first, latest)
+        assertTrue(diff.unified.contains("본문"))
+        assertEquals(screen, diff.changes.single { it.blockId == screen.flowId }.after)
+        assertEquals(doc.blocks, store.snapshot(doc.id, latest).blocks)
+        val restored = store.restore(store.open(doc.id), first)
+        assertEquals("새 화면", restored.blocks.models("screen").single().design.str("name"))
         assertEquals("첫 문서", restored.title)
-        val partial = store.restoreBlock(restored, latest.revision, doc.blocks.single().id)
-        assertEquals(doc.blocks, partial.blocks)
-    }
-
-    private suspend fun verifyFiles(store: ClientStore, space: String) {
-        val files = listOf("folder/one.md", "folder/two.md").map {
-            DataFile(it, "text/markdown", "# 문서 제목".encodeToByteArray())
-        }
-        val imported = store.importData(space, "Markdown", files)
-        assertEquals(listOf("created", "created"), imported.map { it.status })
-        val exported = store.exportData(space)
-        assertTrue(exported.take(2).toByteArray().decodeToString() == "PK")
-    }
-
-    private suspend fun verifyTransfer(store: ClientStore, id: String) {
-        val space = store.createSpace("두 번째", "second", "")
-        val current = store.open(id)
-        val moved = store.transfer(current, space.slug, "이동")
-        assertEquals(space.slug, moved.summary.space)
-        assertEquals(current.summary.space, store.transfer(moved, current.summary.space, current.summary.path).summary.space)
+        assertEquals("guides/옮김", restored.summary.path)
+        val partial = store.restoreBlock(restored, latest, screen.flowId)
+        assertEquals(screen, partial.blocks.models("screen").single())
     }
 }

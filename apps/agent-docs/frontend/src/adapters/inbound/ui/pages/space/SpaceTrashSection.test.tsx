@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeServicesOf } from '../../../../../config/fakeServices';
 import { ServicesProvider } from '../../../../../config/ServicesContext';
-import { document as docFixture, paragraph, stored } from '../../../../../test-support/fixtures';
+import { document as docFixture, flowScreen, stored } from '../../../../../test-support/fixtures';
 import { MemoryStore } from '../../../../outbound/memory/shared/store';
 import { SessionProvider } from '../../app/SessionContext';
 import { ShellProvider } from '../../app/ShellContext';
@@ -62,7 +62,7 @@ function setupTrash({ owner }: { owner: boolean }) {
         path,
         title,
         trashedAt,
-        blocks: [stored(paragraph('p1', title))],
+        blocks: [stored(flowScreen('p1', title))],
       }),
     );
   };
@@ -91,9 +91,6 @@ function TrashPanel({ store, services, me }: ReturnType<typeof setupTrash>) {
                 treeVersion,
                 openPalette: () => undefined,
                 openNewDocument: () => undefined,
-                railCollapsed: false,
-                setRailCollapsed: () => undefined,
-                barSlot: null,
               }}
             >
               <TrashSection spaceSlug="team" />
@@ -112,7 +109,7 @@ async function rowFor(title: string) {
 }
 
 describe('TrashSection', () => {
-  it('warns about all trashed descendants including separately trashed and shows owner export link', async () => {
+  it('warns about all trashed descendants including separately trashed ones', async () => {
     const { store, services, me } = setupTrash({ owner: true });
 
     render(<TrashPanel store={store} services={services} me={me} />);
@@ -123,23 +120,17 @@ describe('TrashSection', () => {
     expect(dialog.textContent).toContain('휴지통에 있는 하위 문서 2개도 함께 지웁니다.');
     expect(dialog.textContent).toContain('되돌릴 수 없습니다.');
 
-    const exportLink = screen.getByRole<HTMLAnchorElement>('link', { name: '삭제 전에 스페이스 내보내기' });
-    expect(exportLink.getAttribute('href')).toBe('/settings/data');
-    expect(exportLink.getAttribute('target')).toBe('_blank');
-    expect(exportLink.getAttribute('rel')).toBe('noreferrer');
-
     fireEvent.click(within(dialog).getByRole('button', { name: '영구 삭제' }));
     await waitFor(() => {
       expect(store.documents.has('doc-parent')).toBe(false);
     });
   });
 
-  it('hides purge and export suggestion for non-owner editors while preserving restore behavior', async () => {
+  it('hides purge for non-owner editors while preserving restore behavior', async () => {
     const { store, services, me } = setupTrash({ owner: false });
     render(<TrashPanel store={store} services={services} me={me} />);
     const parent = await rowFor('가이드');
     expect(screen.queryByRole('button', { name: '영구 삭제' })).toBeNull();
-    expect(screen.queryByRole('link', { name: '삭제 전에 스페이스 내보내기' })).toBeNull();
 
     fireEvent.click(parent.getByRole('button', { name: '복원' }));
     await screen.findByText("'가이드' 문서를 복원했습니다");

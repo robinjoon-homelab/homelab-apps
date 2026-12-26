@@ -28,14 +28,13 @@ class FlowApiDocumentationTest : RestDocsWebTest() {
     private val documents = mockk<DocumentUseCase>()
     private val queries = mockk<DocumentQueryUseCase>()
     private val spaces = mockk<SpaceUseCase>()
-    private val recorder = mockk<EditStatisticsRecorder>(relaxed = true)
-    private val mvc = restDocsMockMvc(DocumentController(documents, queries, spaces, recorder, mockk()), WorkspaceExceptionHandler())
+    private val mvc = restDocsMockMvc(DocumentController(documents, queries, spaces, mockk()), WorkspaceExceptionHandler())
 
     @Test
     fun `create a version four flow with server block ids and model ids`() {
         every { documents.create(any(), WebFixtures.space.slug, any()) } answers {
             val draft = thirdArg<DocumentDraft>()
-            val header = DocumentHeader(WebFixtures.spaceId, draft.path, draft.title, draft.properties, draft.type)
+            val header = DocumentHeader(WebFixtures.spaceId, draft.path, draft.title, draft.properties)
             val doc = Document.create(WebFixtures.documentId, header, draft.blocks, WebFixtures.at)
             DocumentWrite(doc, 1, doc.blocks.map { it.id }, false, false)
         }
@@ -84,14 +83,14 @@ class FlowApiDocumentationTest : RestDocsWebTest() {
             val doc =
                 Document.create(
                     WebFixtures.documentId,
-                    DocumentHeader(WebFixtures.spaceId, draft.path, draft.title, draft.properties, draft.type),
+                    DocumentHeader(WebFixtures.spaceId, draft.path, draft.title, draft.properties),
                     listOf(settings) + blocks.drop(1),
                     WebFixtures.at,
                 )
             DocumentWrite(doc, 1, doc.blocks.map { it.id }, false, false)
         }
         val original = WebFixtures.document()
-        val flow = Document.create(original.id, original.header.copy(type = "flow"), FlowRules.initial("phone", ""), WebFixtures.at)
+        val flow = Document.create(original.id, original.header, FlowRules.initial("phone", ""), WebFixtures.at)
         every { queries.open(any(), any()) } returns DocumentView(flow, WebFixtures.space, emptyList())
         mvc
             .perform(
@@ -113,7 +112,7 @@ class FlowApiDocumentationTest : RestDocsWebTest() {
                     requestFields(
                         fieldWithPath("path").description("문서 경로"),
                         fieldWithPath("title").description("제목"),
-                        fieldWithPath("type").description("flow. 기본은 doc이며 생성 뒤 바꿀 수 없다"),
+                        fieldWithPath("type").description("flow. 없으면 flow로 본다"),
                         fieldWithPath("frame").description("기본 틀. 기본 phone, custom 불가"),
                         fieldWithPath("idPrefix").description("대문자·숫자 0~4자. 빈 값은 새 화면 ID에 S를 쓴다"),
                     ),
@@ -140,7 +139,7 @@ class FlowApiDocumentationTest : RestDocsWebTest() {
     fun `invalid custom frame numbers in flow edit markdown return 400`() {
         val original = WebFixtures.document()
         val blocks = FlowRules.initial("phone", "M")
-        val flow = Document.create(original.id, original.header.copy(type = "flow"), blocks, WebFixtures.at)
+        val flow = Document.create(original.id, original.header, blocks, WebFixtures.at)
         every { queries.open(any(), flow.id) } returns DocumentView(flow, WebFixtures.space, emptyList())
         val markdown = "## M-01 Name\n- entry:\n- frame: custom\n- frameW: invalid\n- frameH: 800"
         val input =

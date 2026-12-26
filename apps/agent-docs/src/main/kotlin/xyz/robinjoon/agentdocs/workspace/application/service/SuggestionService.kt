@@ -2,7 +2,6 @@ package xyz.robinjoon.agentdocs.workspace.application.service
 
 import org.springframework.transaction.annotation.Transactional
 import xyz.robinjoon.agentdocs.application.model.ActivitySubject
-import xyz.robinjoon.agentdocs.application.model.CreatedComment
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationRecord
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationResultState
@@ -67,7 +66,7 @@ class SuggestionService(
         val confirmed = PendingEdits(documents, journal).confirm(document)
         val saved = threads.update(next)
         notify(saved, comment, document)
-        val event = activity(SUGGEST, saved, confirmed.revision, createdComment(saved, comment, document))
+        val event = activity(SUGGEST, saved, confirmed.revision, comment.id)
         return remember(context, view(saved, document).copy(written = comment.id), event)
     }
 
@@ -93,17 +92,6 @@ class SuggestionService(
         val saved = threads.update(next)
         return remember(context, view(saved, changed), activity(DECIDE, saved, changed.revision))
     }
-
-    private fun createdComment(
-        thread: CommentThread,
-        comment: Comment,
-        document: Document,
-    ): CreatedComment =
-        CreatedComment(
-            comment.id.value,
-            InboxRecipients.of(thread, comment, document.header.properties.assignee)
-                [xyz.robinjoon.agentdocs.workspace.domain.inbox.InboxKind.MENTION].orEmpty(),
-        )
 
     private fun notify(
         thread: CommentThread,
@@ -206,7 +194,7 @@ class SuggestionService(
         kind: String,
         thread: CommentThread,
         revision: Int,
-        createdComment: CreatedComment? = null,
+        createdComment: CommentId? = null,
     ): WorkspaceActivity =
         WorkspaceActivity(
             kind,

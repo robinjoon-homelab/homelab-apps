@@ -87,7 +87,7 @@ class WriteJournal(
                 event.subject,
                 event.summary.take(SUMMARY_LENGTH),
                 now(),
-                event.createdComment,
+                event.createdComment?.value,
             ),
         )
     }

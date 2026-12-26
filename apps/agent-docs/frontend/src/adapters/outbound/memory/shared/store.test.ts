@@ -11,29 +11,29 @@ it('reports each changed document once, after the write that changed it has fini
       hasThreads: !!store.threads.get(id)?.length,
     });
   });
-  const architecture = store.document('doc-arch');
+  const signIn = store.document('doc-sign-in');
 
-  store.documents.set('doc-arch', { ...architecture, title: '바뀐 제목' });
-  store.threads.set('doc-arch', []);
-  store.threads.set('doc-setup', []);
+  store.documents.set('doc-sign-in', { ...signIn, title: '바뀐 제목' });
+  store.threads.set('doc-sign-in', []);
+  store.threads.set('doc-invite', []);
   expect(notifications).toEqual([]);
 
   await Promise.resolve();
   expect(notifications).to.have.deep.members([
     { title: '바뀐 제목', hasThreads: false },
-    { title: '설치 안내', hasThreads: false },
+    { title: '초대 수락 화면 흐름', hasThreads: false },
   ]);
 
   stop();
   notifications.length = 0;
-  store.documents.delete('doc-setup');
+  store.documents.delete('doc-invite');
   await Promise.resolve();
   expect(notifications).toEqual([]);
 });
 
 it('does not replay writes made before anyone listened', async () => {
   const store = seededStore();
-  store.documents.set('doc-setup', store.document('doc-setup'));
+  store.documents.set('doc-invite', store.document('doc-invite'));
   let title = '편집 중인 제목';
   store.onDocumentChange((id) => {
     title = store.document(id).title;

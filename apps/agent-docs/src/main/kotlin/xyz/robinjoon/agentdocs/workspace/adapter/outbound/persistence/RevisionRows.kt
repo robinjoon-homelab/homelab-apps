@@ -64,7 +64,7 @@ internal object RevisionRows {
         val content =
             RevisionContent.of(
                 header,
-                DocumentRows.blocksOf(row[DocumentRevisionsTable.body], row[DocumentRevisionsTable.type]),
+                DocumentRows.blocksOf(row[DocumentRevisionsTable.body]),
                 row[DocumentRevisionsTable.trashed],
             )
         return Revision(

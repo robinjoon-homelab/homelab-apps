@@ -14,7 +14,6 @@ import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentNotFound
 import xyz.robinjoon.agentdocs.workspace.application.port.output.AssetRepository
 import xyz.robinjoon.agentdocs.workspace.application.port.output.AssetStore
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentAssetStore
-import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
 import xyz.robinjoon.agentdocs.workspace.application.port.output.SceneVerifier
 import xyz.robinjoon.agentdocs.workspace.application.service.DocumentAssetService
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
@@ -26,13 +25,12 @@ import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetOrigin
 import java.util.UUID
 
 class DocumentAssetServiceTest {
-    private val documents = mockk<DocumentRepository>()
     private val references = mockk<DocumentAssetStore>()
     private val assets = mockk<AssetRepository>()
     private val bytes = mockk<AssetStore>()
     private val scenes = mockk<SceneVerifier>()
-    private val service = DocumentAssetService(documents, references, assets, bytes, scenes)
-    private val current = WorkspaceFixtures.document(emptyList(), 2)
+    private val service = DocumentAssetService(references, assets, bytes, scenes)
+    private val current = WorkspaceFixtures.document(listOf(WorkspaceFixtures.screen("page01", "Page")), 2)
     private val original = AssetId(UUID.randomUUID())
     private val copy =
         Asset.upload(
@@ -52,7 +50,7 @@ class DocumentAssetServiceTest {
 
     @Test
     fun `a real logical reference returns its destination copy through the current document boundary`() {
-        every { documents.findById(current.id) } returns current
+        every { references.spaceOf(current.id) } returns current.spaceId
         every { references.references(current.id) } returns setOf(original)
         every { references.bindings(setOf(current.id)) } returns listOf(DocumentAssetBinding(current.id, original, copy.id))
         every { assets.findById(copy.id) } returns copy
@@ -64,7 +62,7 @@ class DocumentAssetServiceTest {
 
     @Test
     fun `arbitrary asset ids and invisible documents cannot bypass the document boundary`() {
-        every { documents.findById(current.id) } returns current
+        every { references.spaceOf(current.id) } returns current.spaceId
         every { references.references(current.id) } returns emptySet()
         assertThatThrownBy {
             service.content(
@@ -96,7 +94,7 @@ class DocumentAssetServiceTest {
                 AssetContent.of(type, text.toByteArray()),
                 AssetOrigin("draw", null, WorkspaceFixtures.owner, WorkspaceFixtures.now),
             )
-        every { documents.findById(current.id) } returns current
+        every { references.spaceOf(current.id) } returns current.spaceId
         every { references.references(current.id) } returns setOf(asset.id)
         every { references.bindings(setOf(current.id)) } returns emptyList()
         every { assets.findById(asset.id) } returns asset

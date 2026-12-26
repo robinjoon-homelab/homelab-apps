@@ -1,36 +1,25 @@
 package xyz.robinjoon.agentdocs.client.ui.space
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.CancellationException
 import xyz.robinjoon.agentdocs.client.*
 import xyz.robinjoon.agentdocs.client.ui.*
 import xyz.robinjoon.agentdocs.client.ui.common.*
 import xyz.robinjoon.agentdocs.client.ui.features.rememberCopyLink
 import xyz.robinjoon.agentdocs.client.ui.home.HomeSpaceIcon
-import xyz.robinjoon.agentdocs.client.ui.navigation.pathProblem
-import xyz.robinjoon.agentdocs.client.ui.navigation.suggestedPath
 import xyz.robinjoon.agentdocs.client.ui.theme.*
 
 @Composable
 fun SpaceScreen(state: AppState, slug: String) {
-    val detail = rememberLoad(slug, state.session, state.space(slug)) {
-        val known = state.space(slug)
-        if (state.isLocal || known?.id == "") {
-            SpaceOverview(checkNotNull(known) { "스페이스를 찾을 수 없습니다." }, emptyList())
-        } else state.store.spaceOverview(slug)
-    }
+    val detail = rememberLoad(slug, state.session, state.space(slug)) { state.store.spaceOverview(slug) }
     WebPage(null) {
         LoadContent(detail) { overview ->
             if (overview.space.slug != slug) {
@@ -58,7 +47,6 @@ private fun SpaceContent(state: AppState, overview: SpaceOverview) {
         if (featureAllowed(state, FeatureKeys.SPACE_SETTINGS)) {
             WebButton("설정", { state.navigate(Route.Feature(FeatureKeys.SPACE_SETTINGS, slug)) }, icon = AppIcons.Settings)
         }
-        if (state.isLocal) WebButton("휴지통", { state.navigate(Route.Trash(slug)) }, icon = AppIcons.Trash)
     }
     if (editable && !state.owner) SpaceTrash(state, slug)
     when {
@@ -69,14 +57,12 @@ private fun SpaceContent(state: AppState, overview: SpaceOverview) {
             if (editable) "새 문서를 만들어 이 스페이스에 쓰세요." else "참여 중인 스페이스에 아직 문서가 없습니다.",
         ) {
             if (editable) create()
-            // Everyone signed in manages their own agent connections, as on the web's empty space.
-            if (featureAllowed(state, FeatureKeys.AGENTS)) {
-                WebButton("에이전트 연결", { state.navigate(Route.Feature(FeatureKeys.AGENTS)) }, icon = AppIcons.Agent)
-            }
+            // Everyone manages their own agent connections, as on the web's empty space.
+            WebButton("에이전트 연결", { state.navigate(Route.Feature(FeatureKeys.AGENTS)) }, icon = AppIcons.Agent)
         }
         else -> SpaceColumns(state, space, recentDocuments(docs))
     }
-    if (!state.isLocal && (docs.isNullOrEmpty() || problem != null)) SpaceActivity(state, slug, docs.orEmpty())
+    if (docs.isNullOrEmpty() || problem != null) SpaceActivity(state, slug, docs.orEmpty())
 }
 
 @Composable
@@ -131,7 +117,7 @@ private fun SpaceColumns(state: AppState, space: ClientSpace, docs: List<ClientS
     val narrow = LocalShell.current.maxWidth <= 900.dp
     val attention: @Composable () -> Unit = {
         OpenComments(state, space, docs)
-        if (!state.isLocal) SpaceActivity(state, space.slug, docs)
+        SpaceActivity(state, space.slug, docs)
     }
     if (narrow) {
         SpaceRecent(state, docs)
@@ -181,77 +167,4 @@ private fun RowScope.DocumentMeta(state: AppState, doc: ClientSummary) {
     Box(Modifier.widthIn(min = 56.dp), contentAlignment = Alignment.CenterEnd) {
         MutedSmall(relativeTime(doc.updatedAt))
     }
-}
-
-@Composable
-fun NewDocumentDialog(state: AppState, request: NewDocumentRequest, onDismiss: () -> Unit) {
-    var title by remember { mutableStateOf("") }
-    var path by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val effectivePath = path.trim().ifEmpty { suggestedPath(title, request.parent) }
-    val problem = pathProblem(effectivePath)
-    val spaceName = state.space(request.space)?.name ?: request.space
-
-    fun create() {
-        if (busy || title.isBlank() || problem != null) return
-        busy = true
-        error = null
-        state.launch {
-            try {
-                val document = state.store.create(request.space, effectivePath, title.trim())
-                state.refreshDocuments(request.space)
-                onDismiss()
-                state.navigate(Route.Document(document.id, created = true))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = e.userMessage()
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(if (request.parent == null) "새 문서" else "하위 문서 만들기") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("$spaceName 스페이스", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("제목") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = path,
-                    onValueChange = { path = it },
-                    label = { Text("경로") },
-                    placeholder = { Text(suggestedPath(title.ifBlank { "제목" }, request.parent)) },
-                    singleLine = true,
-                    isError = (path.isNotBlank() || title.isNotBlank()) && problem != null,
-                    supportingText = {
-                        Text(
-                            if (title.isNotBlank() || path.isNotBlank()) problem ?: "앞부분이 상위 문서입니다. 없는 상위 문서는 빈 문서로 함께 만듭니다."
-                            else "비워 두면 제목으로 경로를 만듭니다.",
-                        )
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { create() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            }
-        },
-        confirmButton = {
-            Button(onClick = ::create, enabled = !busy && title.isNotBlank() && problem == null) {
-                Text(if (busy) "만드는 중…" else "만들기")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("취소") } },
-    )
 }

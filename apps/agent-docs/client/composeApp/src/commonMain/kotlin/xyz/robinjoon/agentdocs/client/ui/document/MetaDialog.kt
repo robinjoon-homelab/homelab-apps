@@ -19,11 +19,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import xyz.robinjoon.agentdocs.client.ClientDocument
 import xyz.robinjoon.agentdocs.client.ui.common.DOCUMENT_STATUSES
 import xyz.robinjoon.agentdocs.client.ui.common.statusLabel
 import xyz.robinjoon.agentdocs.client.ui.navigation.pathProblem
 
-/** Title, path, status and tags of a document; applied right away and saved with the body. */
+/** The document fields [MetaDialog] edits. */
+data class DocumentMeta(val title: String, val path: String, val status: String, val tags: List<String>) {
+    /** [current] with only the fields that differ from [opened], so a field changed elsewhere meanwhile stays. */
+    fun applyTo(current: ClientDocument, opened: DocumentMeta): ClientDocument = current.copy(
+        summary = current.summary.copy(
+            title = if (title == opened.title) current.title else title,
+            path = if (path == opened.path) current.summary.path else path,
+        ),
+        status = if (status == opened.status) current.status else status,
+        tags = if (tags == opened.tags) current.tags else tags,
+    )
+
+    companion object {
+        fun of(document: ClientDocument) =
+            DocumentMeta(document.title, document.summary.path, document.status, document.tags)
+    }
+}
+
+/** Edits a document's title, path, status and tags together. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MetaDialog(meta: DocumentMeta, onApply: (DocumentMeta) -> Unit, onDismiss: () -> Unit) {
@@ -50,7 +69,7 @@ fun MetaDialog(meta: DocumentMeta, onApply: (DocumentMeta) -> Unit, onDismiss: (
                     label = { Text("경로") },
                     singleLine = true,
                     isError = problem != null,
-                    supportingText = { Text(problem ?: "앞부분이 상위 문서입니다.") },
+                    supportingText = { Text(problem ?: "앞부분은 상위 경로입니다.") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text("상태", style = MaterialTheme.typography.labelLarge)

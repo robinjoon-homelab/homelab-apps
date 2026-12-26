@@ -19,7 +19,7 @@ class ExposedPersonalDocumentStoreTest {
     @Test
     fun `visits and favorites preserve each other and belong to one user`() {
         val space = database.inTransaction { insertSpace(space("notes")) }
-        val document = document(space.id, "memo", emptyList())
+        val document = document(space.id, "memo")
         database.inTransaction { insertDocument(document) }
         val user = UUID.randomUUID()
         database.inTransaction { personal.recordView(user, document.id, at) }

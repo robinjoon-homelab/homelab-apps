@@ -12,9 +12,8 @@ import xyz.robinjoon.agentdocs.client.ui.theme.ThemeSettings
 import xyz.robinjoon.agentdocs.client.ui.theme.themeSettings
 
 /**
- * Agent Docs app for Android and desktop. [directory] is the platform's private data directory, where the
- * store keeps the local sample space. The server login is kept on the device: the app first checks it and
- * opens on that account, on the login screen when it ran out, and on the local sample when there is none.
+ * Agent Docs app for Android and desktop. [directory] is the platform's private data directory. The server login
+ * is kept on the device: the app first checks it and opens on that account, or on the login screen without one.
  *
  * Pass the [lifecycle] the platform calls on window close and on pause so the last input is saved first, and the
  * platform's [loginBrowser] for GitHub login in the system browser; without one, server login is unavailable.
@@ -52,7 +51,6 @@ internal fun AppContent(
         val detach = lifecycle.attach(
             scope,
             guard = { state.inputGuard },
-            unsent = { state.commentDrafts.count },
             history = { forward -> if (forward) state.historyForward() else state.historyBack() },
         )
         onDispose(detach)

@@ -1,4 +1,4 @@
-import type { Block, DrawingBlock, StoredBlock } from '../domain/document/block';
+import type { Block, FlowScreenBlock, StoredBlock } from '../domain/document/block';
 import type { AgentDocument, DocumentSummary } from '../domain/document/document';
 import type { Actor } from '../domain/shared/actor';
 import type { Thread } from '../domain/thread/thread';
@@ -11,17 +11,27 @@ export function agent(clientName = 'Claude Code', login = 'octocat'): Actor {
   return { kind: 'agent', login, agent: { connectionId: 'c-1', clientName } };
 }
 
-export function paragraph(id: string, text: string): Block {
-  return { id, type: 'paragraph', text };
+/** A legacy screen whose only text is the given description, so its preview reads as that text. */
+export function flowScreen(id: string, desc: string, name = ''): FlowScreenBlock {
+  return {
+    id,
+    type: 'flowScreen',
+    screenId: 'M-01',
+    name,
+    entry: '',
+    frame: null,
+    frameW: null,
+    frameH: null,
+    desc,
+  };
 }
 
-export function drawing(
-  id: string,
-  svgAssetId = '11111111-1111-4111-8111-111111111111',
-  sceneAssetId = '22222222-2222-4222-8222-222222222222',
-  alt = '',
-): DrawingBlock {
-  return { id, type: 'drawing', svgAssetId, sceneAssetId, alt };
+/** A whole legacy flow with one screen described by the given text. */
+export function flowBody(desc: string): Block[] {
+  return [
+    { id: 'settings00', type: 'flowSettings', frame: 'phone', idPrefix: 'M', nextScreen: 2 },
+    flowScreen('aaaaaaaaaa', desc, '새 화면'),
+  ];
 }
 
 export function stored(block: Block, hash = '00000000'): StoredBlock {
@@ -59,7 +69,7 @@ export function document(overrides: Partial<AgentDocument> = {}): AgentDocument 
     createdAt: '2026-10-01T09:00:00Z',
     updatedAt: '2026-10-18T09:00:00Z',
     trashedAt: null,
-    blocks: [stored(paragraph('aaaaaaaaaa', 'hello'))],
+    blocks: flowBody('hello').map((block) => stored(block)),
     blockChanges: [],
     ...overrides,
   };
@@ -69,7 +79,7 @@ export function thread(overrides: Partial<Thread> = {}): Thread {
   return {
     id: 'th-1',
     documentId: 'doc-1',
-    anchor: { kind: 'text', blockId: 'aaaaaaaaaa', start: 0, end: 5, quote: 'hello' },
+    anchor: { kind: 'block', blockId: 'aaaaaaaaaa', quote: 'hello' },
     resolution: { state: 'attached' },
     status: 'open',
     author: human(),

@@ -82,7 +82,6 @@ class DocumentTransferService(
     ): DocumentWrite {
         val ids = plan.map { it.first.id }.toSet()
         threads.lockByDocuments(ids)
-        val parents = tree.fillParents(context, target.id, plan.first().second)
         assets.move(plan.map { it.first }, target.id)
         val moved = plan.map { (current, path) -> move(context, current, target, path) }
         threads.moveDocuments(ids, target.id)
@@ -94,7 +93,7 @@ class DocumentTransferService(
             emptyList(),
             false,
             false,
-            related = parents + moved.drop(1).map { RelatedWrite(it, RelatedChange.MOVED) },
+            related = moved.drop(1).map { RelatedWrite(it, RelatedChange.MOVED) },
         )
     }
 

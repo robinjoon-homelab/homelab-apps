@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
-// Keep the contents mounted while closed so an unfinished reply survives dismissal.
+// Keep the contents mounted while closed so the folders the reader opened survive dismissal.
 export function Drawer({
   open,
   label,
@@ -22,10 +22,7 @@ export function Drawer({
     if (!drawer || !open) return;
     const trigger = document.activeElement;
     drawer.showModal();
-    const destination =
-      drawer.querySelector<HTMLElement>('[data-drawer-focus]') ??
-      drawer.querySelector<HTMLElement>('[data-drawer-close]');
-    destination?.focus();
+    drawer.querySelector<HTMLElement>('[data-drawer-close]')?.focus();
     return () => {
       drawer.close();
       if (

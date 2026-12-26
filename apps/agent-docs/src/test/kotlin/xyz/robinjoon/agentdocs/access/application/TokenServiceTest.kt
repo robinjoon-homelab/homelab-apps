@@ -70,10 +70,7 @@ class TokenServiceTest {
                 UserId(ownerId),
                 "Claude",
                 setOf(CLAUDE_CODE),
-                AccountGrant(
-                    mapOf(space to ConnectionScope.COMMENT),
-                    false,
-                ),
+                AccountGrant(mapOf(space to ConnectionScope.COMMENT)),
             )
         every { memberships.findActiveByMember(any()) } returns emptyList()
         every { users.findById(UserId(ownerId)) } returns

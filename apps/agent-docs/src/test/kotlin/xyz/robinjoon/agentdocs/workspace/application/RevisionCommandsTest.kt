@@ -11,12 +11,14 @@ import xyz.robinjoon.agentdocs.application.port.output.ActivityReporter
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.context
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.document
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.documentId
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.flow
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.now
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.owner
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.ownerAccess
-import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.paragraph
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.pendingOf
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.revision
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.screen
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.settings
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.application.model.BlockRestore
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationKey
@@ -47,17 +49,20 @@ class RevisionCommandsTest {
             spaces,
             mockk<ThreadRepository>(),
             WriteJournal(activity, operations, WorkspaceFixtures.clock),
-            mockk(),
+            mockk {
+                every { writingTheme(any()) } answers { mapOf("systemId" to "homelab", "version" to "0.4.0") }
+                every { validate(any(), any()) } returns emptyList()
+            },
         )
-    private val old = paragraph("block1", "Old")
-    private val unrelated = paragraph("other1", "Unrelated")
-    private val current = document(listOf(paragraph("block1", "New"), unrelated), 3)
+    private val old = screen("block1", "Old")
+    private val unrelated = screen("other1", "Unrelated")
+    private val current = document(listOf(screen("block1", "New"), unrelated), 3)
 
     init {
         every { activity.record(any()) } just runs
         every { documents.findByIdForUpdate(documentId) } returns current
         every { documents.pending(documentId) } returns null
-        every { revisions.find(documentId, 1) } returns revision(1, listOf(old), ChangeOrigin(owner, ChangeSource.WEB), now)
+        every { revisions.find(documentId, 1) } returns revision(1, flow(old), ChangeOrigin(owner, ChangeSource.WEB), now)
         every { revisions.marks(documentId) } returns emptyList()
         every { documents.update(any(), any(), false) } answers { firstArg() }
         every { spaces.findById(any()) } returns space
@@ -66,7 +71,7 @@ class RevisionCommandsTest {
     @Test
     fun `one block restoration returns a new version preserving the header and unrelated block`() {
         val written = service.restoreBlock(context(ownerAccess), documentId, BlockRestore(1, old.id, 3))
-        assertThat(written.document.blocks).containsExactly(old, unrelated)
+        assertThat(written.document.blocks).containsExactly(settings, old, unrelated)
         assertThat(written.document.header).isEqualTo(current.header)
         assertThat(written.document.version).isEqualTo(4)
         assertThat(written.revision).isEqualTo(4)
@@ -109,6 +114,6 @@ class RevisionCommandsTest {
         val written = service.restoreBlock(context(ownerAccess), documentId, BlockRestore(1, old.id, typed.version))
         assertThat(written.revision).isEqualTo(5)
         assertThat(written.document.version).isEqualTo(5)
-        assertThat(written.document.blocks).containsExactly(old, unrelated)
+        assertThat(written.document.blocks).containsExactly(settings, old, unrelated)
     }
 }

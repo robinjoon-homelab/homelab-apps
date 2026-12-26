@@ -18,15 +18,7 @@ sealed interface Anchor {
         }
     }
 
-    // A table cell, addressed by row and column ids so it follows the cell when rows or columns move.
-    data class Cell(
-        val blockId: BlockId,
-        val rowId: BlockId,
-        val columnId: BlockId,
-        val quote: String,
-    ) : Anchor
-
-    // A whole block, such as an image or a diagram. The quote is the start of the block's plain text when the thread
+    // A whole block. The quote is the start of the block's plain text when the thread
     // was placed, so a thread whose block is gone still says what it was about.
     data class Whole(
         val blockId: BlockId,

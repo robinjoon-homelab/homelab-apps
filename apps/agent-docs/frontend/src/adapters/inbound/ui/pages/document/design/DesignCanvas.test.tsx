@@ -63,9 +63,6 @@ const services: Partial<Services> = {
   assets: {
     contentUrl: (id, doc) => '/authorized/' + (doc ?? 'global') + '/' + id,
     upload: () => Promise.reject(new Error('read only')),
-    importUrl: () => Promise.reject(new Error('read only')),
-    htmlSource: () => Promise.reject(new Error('read only')),
-    sceneSource: () => Promise.reject(new Error('read only')),
   },
 };
 it('shows the comment revision with its own theme, mode, authored colors and selected layer', async () => {

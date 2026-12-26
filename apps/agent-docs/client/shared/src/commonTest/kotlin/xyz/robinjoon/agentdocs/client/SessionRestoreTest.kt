@@ -206,7 +206,7 @@ class SessionRestoreTest {
             assertEquals(SessionRestore.RESTORED, store.restoreSession())
             assertFailsWith<SessionExpired> { store.home() }
             assertNull(store.login)
-            assertFailsWith<IllegalStateException> { store.create("local", "기록", "기록") }
+            assertFailsWith<IllegalStateException> { store.markAllRead() }
             assertFailsWith<IllegalStateException> { store.home() }
             assertEquals(SessionRestore.NONE, store.restoreSession())
         } finally {

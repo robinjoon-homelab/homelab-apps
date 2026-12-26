@@ -1,27 +1,13 @@
 package xyz.robinjoon.agentdocs.workspace.domain.document
 
 object FlowRules {
-    fun isFlow(block: Block): Boolean = block is FlowSettings || block is FlowScreen || block is FlowElement || block is FlowDesignBlock
-
-    fun validate(
-        type: String,
-        blocks: List<Block>,
-    ) {
-        if (type == "doc") {
-            if (blocks.any(::isFlow)) throw InvalidDocumentException("ordinary documents cannot contain flow blocks")
-            return
-        }
-        if (type == "flow" && blocks.any { it is FlowDesignBlock }) {
-            FlowDesignRules.validate(blocks)
-            return
-        }
-        if (type != "flow") throw InvalidDocumentException("unknown document type $type")
-        validateLegacy(blocks)
+    fun validate(blocks: List<Block>) {
+        if (blocks.any { it is FlowDesignBlock }) FlowDesignRules.validate(blocks) else validateLegacy(blocks)
     }
 
     private fun validateLegacy(blocks: List<Block>) {
         if (blocks.firstOrNull() !is FlowSettings || blocks.count { it is FlowSettings } != 1 ||
-            blocks.any { !isFlow(it) } || blocks.getOrNull(1) !is FlowScreen
+            blocks.getOrNull(1) !is FlowScreen
         ) {
             throw InvalidDocumentException("a flow needs settings first, then one or more screens and their elements")
         }

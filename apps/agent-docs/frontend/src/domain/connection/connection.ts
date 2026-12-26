@@ -17,16 +17,13 @@ export type Connection = {
 
 export type IssuedToken = { readonly connection: Connection; readonly token: string };
 
-export type Permissions = {
-  readonly spaces: Readonly<Record<string, ConnectionScope>>;
-  readonly manageGlobalLibrary: boolean;
-};
+export type Permissions = { readonly spaces: Readonly<Record<string, ConnectionScope>> };
 export type AgentAccount = Permissions & {
   readonly id: string;
   readonly name: string;
   readonly clients: readonly string[];
 };
-export const EMPTY_GRANT: Permissions = { spaces: {}, manageGlobalLibrary: false };
+export const EMPTY_GRANT: Permissions = { spaces: {} };
 export type ScriptTokenRequest = {
   readonly name: string;
   readonly permissions: Permissions;

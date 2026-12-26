@@ -16,7 +16,7 @@ import {
   moveDesignScreen,
   setScreenPreset,
 } from '../../../../../../domain/flow/editDesignScreens';
-import { randomBlockId } from '../../../editor/ids';
+import { randomBlockId } from '../../../common/blockId';
 import { FlowScreenFields } from '../FlowScreenInspector';
 import type { DesignLocation } from './designLocation';
 import type { DesignMutation } from './useDesignEditHistory';

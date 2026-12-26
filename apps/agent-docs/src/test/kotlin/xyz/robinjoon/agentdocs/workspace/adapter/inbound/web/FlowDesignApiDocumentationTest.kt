@@ -33,7 +33,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
 class FlowDesignApiDocumentationTest : RestDocsWebTest() {
     private val queries = mockk<DocumentQueryUseCase>()
     private val documents = mockk<DocumentUseCase>()
-    private val actions = FlowDesignActions(queries, documents, mockk(relaxed = true), "https://docs.example")
+    private val actions = FlowDesignActions(queries, documents, "https://docs.example")
     private val mvc = restDocsMockMvc(FlowDesignController(actions), WorkspaceExceptionHandler())
     private val id = WebFixtures.documentId
     private val json = JsonMapper.builder().build()
@@ -86,7 +86,7 @@ class FlowDesignApiDocumentationTest : RestDocsWebTest() {
                         ),
                     ),
             )
-        val writer = DocsEditTool(documents, mockk(relaxed = true), queries)
+        val writer = DocsEditTool(documents, queries)
         writer.call(Arguments(json.readTree(json.writeValueAsString(edit))), WebFixtures.webContext)
         assertThat(latest.block(state.id)).isEqualTo(updated)
 

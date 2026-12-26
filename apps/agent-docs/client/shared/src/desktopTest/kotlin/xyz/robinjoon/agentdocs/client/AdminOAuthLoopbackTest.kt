@@ -61,7 +61,6 @@ class AdminOAuthLoopbackTest {
         val existing = store.adminRequest(begin(origin, first))
         val reuse = AdminGrant(accountId = account.id)
         assertFails { store.decideAdminRequest(existing, fresh) }
-        assertFails { store.decideAdminRequest(existing, reuse.copy(global = true)) }
         exchange(origin, first, store.decideAdminRequest(existing, reuse))
         val joining = store.adminRequest(begin(origin, second))
         exchange(origin, second, store.decideAdminRequest(joining, reuse))

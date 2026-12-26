@@ -21,9 +21,10 @@
 
 [공통 테스트 기준](../../../docs/testing.md)을 적용하고 다음 계약을 확인한다.
 
-- H2 테스트는 PostgreSQL 호환 모드를 기본으로 쓴다. `ExposedLifecycleAssignmentStoreTest`와 `ExposedTemplateRepositoryTest`는 H2 기본 모드를 유지한다. 문서·리비전, 라이프사이클 배정·삭제는 [검증 대상 어댑터](../../../docs/testing.md#rdb-출력-어댑터)가 남긴 행과 제약으로 확인한다.
-- `FolderBackfill`의 경로 충돌·재시도와 `SignInFailureHandler`의 인증 실패는 [실패 응답과 로그](../../../docs/testing.md#실패-응답과-로그)를 따른다. 해당 실패의 WARN을 확인하고 문서 경로와 인증 정보의 원문이 노출되지 않게 한다.
-- [React](frontend-architecture.md#테스트-범위)에서 편집 권한과 저장 후 상태를 검증한다. [CLI](../cli/README.md)는 독립 설치본의 `adocs help`, 충돌 복구와 로컬 편집 보존, 인증 정보 비노출을 확인한다.
+- H2 테스트는 PostgreSQL 호환 모드를 기본으로 쓴다. 문서·리비전은 [검증 대상 어댑터](../../../docs/testing.md#rdb-출력-어댑터)가 남긴 행과 제약으로 확인한다.
+- 일반 문서와 없앤 기능의 옛 행은 테스트가 테이블에 직접 넣어 준비한다. 화면 흐름 문서를 저장하거나 이사하거나 영구 삭제할 때 그 행 때문에 실패하지 않는지, 일반 문서 행이 그대로인지 확인한다.
+- `SignInFailureHandler`의 인증 실패는 [실패 응답과 로그](../../../docs/testing.md#실패-응답과-로그)를 따른다. 해당 실패의 WARN을 확인하고 인증 정보의 원문이 노출되지 않게 한다.
+- [React](frontend-architecture.md#테스트-범위)에서 편집 권한과 저장 후 상태를 검증한다.
 
 ## API 변경
 
@@ -57,7 +58,6 @@ java -version
 - 검사 규칙: `./gradlew :apps:agent-docs:detekt`, `./gradlew :platform:quality-rules:test`. [검사기 지침](../../../docs/quality-maintenance.md)의 회귀 범위도 확인한다.
 - 배포 스크립트: [CI와 로컬 이미지](../../../docs/verification.md#ci와-로컬-이미지)의 Python 테스트도 실행한다.
 - 웹 화면: `./gradlew :apps:agent-docs:frontendCheck`. 전체 빌드도 이 검사를 포함한다.
-- CLI: `./gradlew :apps:agent-docs:cli:check`로 테스트와 설치본 `help`를 실행한다.
 
 마지막에 전체 빌드와 diff를 확인한다.
 

@@ -84,9 +84,9 @@ bash delivery/verify-runtime-image.sh "$APP:local" "apps/$APP/build/libs/applica
 - `admin-login`은 블로그와 수집 플랫폼의 공통 로그인 동작을 연결한다. 두 앱은 `loginTestContracts` 산출물을 `testImplementation`으로만 추가한다. 각 앱이 시계·잠금 상태·보안 체인을 따로 만든다.
 - `ai-client`는 [텍스트 생성 클라이언트](#ai-클라이언트)를 연결한다. 선택하지 않은 앱에는 모델 SDK가 추가되지 않는다.
 - `react-vite`는 `frontend/`의 고정 lockfile과 `pnpm check`를 사용해 `dist/`를 만들고 `bootJar`의 정적 자산으로 포함한다.
-- `kotlin-cli`는 독립 `cli` 하위 프로젝트를 등록하고 앱의 `check`에서 CLI `check`를 실행한다. CLI의 `check`에는 단위 테스트와 설치본 실행이 포함된다.
+- `kotlin-cli`는 독립 `cli` 하위 프로젝트를 등록하고 앱의 `check`에서 CLI `check`를 실행한다. 관례 플러그인은 CLI의 단위 테스트와 설치본 파일 대조를 `check`에 연결한다. 설치본의 `help` 실행은 CLI의 `build.gradle.kts`에서 `check`에 연결한다. 현재 이 기능을 선택한 앱은 없다.
 
-Agent Docs는 `react-vite`·`kotlin-cli`·`h2-test-support`를 선택한다. [React 빌드](../apps/agent-docs/docs/frontend-architecture.md#명령) · [CLI 독립 설치](../apps/agent-docs/cli/README.md)
+Agent Docs는 `react-vite`·`h2-test-support`를 선택한다. [React 빌드](../apps/agent-docs/docs/frontend-architecture.md#명령)
 
 ### AI 클라이언트
 

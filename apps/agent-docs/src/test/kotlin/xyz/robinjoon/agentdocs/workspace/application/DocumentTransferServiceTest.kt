@@ -60,7 +60,7 @@ class DocumentTransferServiceTest {
                 WorkspaceFixtures.clock,
             ),
         )
-    private val current = document(listOf(WorkspaceFixtures.paragraph("block1", "Original")), 3)
+    private val current = document(listOf(WorkspaceFixtures.screen("block1", "Original")), 3)
     private val child =
         Document.restore(
             DocumentId(UUID.randomUUID()),

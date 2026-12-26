@@ -13,7 +13,6 @@ import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.documentI
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.header
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.now
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.ownerAccess
-import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.PermissionDeniedException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.StaleRevisionException
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
@@ -71,13 +70,5 @@ class FlowUpgradeServiceTest {
         val reader = WorkspaceFixtures.memberAccess(mapOf(old.spaceId to Permission.READ))
         assertThatThrownBy { service.upgradeFlow(context(reader), documentId, old.version) }
             .isInstanceOf(PermissionDeniedException::class.java)
-    }
-
-    @Test
-    fun `ordinary documents cannot be upgraded`() {
-        val ordinary = Document.create(documentId, header, emptyList(), now)
-        every { documents.findByIdForUpdate(documentId) } returns ordinary
-        assertThatThrownBy { service.upgradeFlow(context(ownerAccess), documentId, ordinary.version) }
-            .isInstanceOf(InvalidRequestException::class.java)
     }
 }

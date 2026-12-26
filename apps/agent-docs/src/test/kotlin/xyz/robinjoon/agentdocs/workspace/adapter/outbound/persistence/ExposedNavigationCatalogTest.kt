@@ -7,7 +7,8 @@ import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.at
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.document
-import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.paragraph
+import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.flow
+import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.screen
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.application.model.NavigationDocument
 import xyz.robinjoon.agentdocs.workspace.application.model.NavigationPage
@@ -18,38 +19,20 @@ import java.util.UUID
 
 class ExposedNavigationCatalogTest {
     private val database = MigratedH2Database()
-    private val catalog = ExposedNavigationCatalog("https://docs.example.com")
+    private val catalog = ExposedNavigationCatalog()
 
     @AfterEach
     fun closeDatabase() = database.close()
 
     @Test
-    fun `catalog keeps archived spaces and returns only actual links in visible current documents`() {
-        val visible = database.inTransaction { insertSpace(space("visible").archive(at)) }
-        val hidden = database.inTransaction { insertSpace(space("hidden")) }
-        val target = document(visible.id, "target", emptyList())
-        val source = document(visible.id, "source", listOf(paragraph("source0001", "[target](doc:${target.id})")))
-        val canonicalSource =
-            document(visible.id, "canonical", listOf(paragraph("canon00001", "[canon](https://docs.example.com/s/visible/d/${target.id})")))
-        val foreignSource =
-            document(visible.id, "foreign", listOf(paragraph("forgn00001", "[other](https://evil.example/s/visible/d/${target.id})")))
-        val secret = document(hidden.id, "secret", listOf(paragraph("secret0001", "[target](https://docs.example.com/d/${target.id})")))
-        database.inTransaction {
-            listOf(target, source, canonicalSource, foreignSource, secret).forEach { insertDocument(it) }
-        }
-        val found = database.inTransaction { catalog.linkingTo(target.id, setOf(visible.id)) }
-        assertThat(found.map { it.id }).containsExactlyInAnyOrder(source.id, canonicalSource.id)
-    }
-
-    @Test
     fun `personal pages count live documents of the given spaces and return the latest marked first`() {
         val visible = database.inTransaction { insertSpace(space("visible").archive(at)) }
         val hidden = database.inTransaction { insertSpace(space("hidden")) }
-        val older = document(visible.id, "older", emptyList())
-        val newer = document(visible.id, "newer", emptyList())
-        val favorite = document(visible.id, "favorite", emptyList())
-        val trashed = requireNotNull(document(visible.id, "trashed", emptyList()).trash(at))
-        val secret = document(hidden.id, "secret", emptyList())
+        val older = document(visible.id, "older")
+        val newer = document(visible.id, "newer")
+        val favorite = document(visible.id, "favorite")
+        val trashed = requireNotNull(document(visible.id, "trashed").trash(at))
+        val secret = document(hidden.id, "secret")
         val user = UUID.randomUUID()
         database.inTransaction {
             listOf(older, newer, favorite, trashed, secret).forEach { insertDocument(it) }
@@ -59,13 +42,15 @@ class ExposedNavigationCatalogTest {
             mark(user, secret, at.plusSeconds(3))
             mark(UUID.randomUUID(), favorite, at.plusSeconds(4))
             mark(user, favorite, null, at)
+            // 일반 문서를 보고 즐겨찾기한 기록도 남아 있다.
+            mark(user, insertOrdinaryDocument(visible.id, "ordinary", "본문"), at.plusSeconds(5), at.plusSeconds(5))
         }
 
         val recent = database.inTransaction { catalog.recent(user, setOf(visible.id), 1) }
         val favorites = database.inTransaction { catalog.favorites(user, setOf(visible.id, hidden.id), 10) }
 
         assertThat(recent).isEqualTo(
-            NavigationPage(listOf(NavigationDocument(newer.id, visible.id, "visible", "visible", "newer", "Title of newer")), 2),
+            NavigationPage(listOf(NavigationDocument(newer.id, visible.id, "visible", "visible", "newer", "Title of newer", "flow")), 2),
         )
         assertThat(favorites.documents.map { it.id }).containsExactly(older.id, favorite.id)
         assertThat(favorites.total).isEqualTo(2)
@@ -79,7 +64,7 @@ class ExposedNavigationCatalogTest {
         fun withId(
             id: String,
             path: String,
-        ) = Document.create(DocumentId(UUID.fromString(id)), document(space.id, path, emptyList()).header, emptyList(), at)
+        ) = Document.create(DocumentId(UUID.fromString(id)), document(space.id, path).header, flow(screen("page01", "Page")), at)
         val later = withId("00000000-0000-4000-8000-000000000002", "later")
         val earlier = withId("00000000-0000-4000-8000-000000000001", "earlier")
         val user = UUID.randomUUID()
@@ -103,10 +88,17 @@ class ExposedNavigationCatalogTest {
         document: Document,
         viewed: Instant?,
         favorite: Instant? = null,
+    ) = mark(user, document.id, viewed, favorite)
+
+    private fun mark(
+        user: UUID,
+        document: DocumentId,
+        viewed: Instant?,
+        favorite: Instant?,
     ) {
         PersonalDocumentsTable.insert {
             it[userId] = user
-            it[documentId] = document.id.value
+            it[documentId] = document.value
             it[viewedAt] = viewed?.utc()
             it[favoriteAt] = favorite?.utc()
         }

@@ -18,6 +18,17 @@ internal object ThreadCollaborationCodec {
 
     fun deserialize(value: String?): ThreadCollaboration = value?.let { decode(json.readTree(it)) } ?: ThreadCollaboration.empty()
 
+    // 제안의 앵커는 읽지 않는다. 일반 문서에는 이제 없는 표 셀 앵커가 남아 있어, 제안을 복원하면 모든 문서의 첨부 참조를
+    // 살피는 이사가 실패한다.
+    fun suggestionTexts(value: String?): List<String> {
+        if (value == null) return emptyList()
+        return json
+            .readTree(value)
+            .path("suggestions")
+            .values()
+            .flatMap { listOf(it.text("before"), it.text("after")) }
+    }
+
     fun encode(value: ThreadCollaboration): Map<String, Any?> =
         mapOf(
             "claim" to

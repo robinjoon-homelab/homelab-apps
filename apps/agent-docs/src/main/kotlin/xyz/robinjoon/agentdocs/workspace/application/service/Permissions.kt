@@ -2,7 +2,6 @@ package xyz.robinjoon.agentdocs.workspace.application.service
 
 import xyz.robinjoon.agentdocs.workspace.application.port.input.PermissionDeniedException
 import xyz.robinjoon.agentdocs.workspace.domain.Access
-import xyz.robinjoon.agentdocs.workspace.domain.LibraryScope
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 
@@ -17,24 +16,6 @@ internal object Permissions {
     ) {
         if (!access.allows(space, needed)) {
             throw PermissionDeniedException(needed, action)
-        }
-    }
-
-    fun requireLibraryWrite(
-        access: Access,
-        space: SpaceId,
-        scope: LibraryScope,
-    ) {
-        when (scope) {
-            LibraryScope.SPACE -> {
-                require(access, space, Permission.EDIT, "changing the space library")
-            }
-
-            LibraryScope.GLOBAL -> {
-                if (!access.canManageGlobalLibrary) {
-                    throw PermissionDeniedException(Permission.OWNER, "managing the global library without a delegation")
-                }
-            }
         }
     }
 

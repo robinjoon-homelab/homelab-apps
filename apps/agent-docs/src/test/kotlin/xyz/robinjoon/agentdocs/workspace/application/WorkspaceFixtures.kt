@@ -18,8 +18,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentLifecycle
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentProperties
-import xyz.robinjoon.agentdocs.workspace.domain.document.InlineText
-import xyz.robinjoon.agentdocs.workspace.domain.document.Paragraph
+import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDesignBlock
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.ChangeOrigin
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.ChangePeriod
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.Revision
@@ -67,17 +66,33 @@ object WorkspaceFixtures {
         operationId: String? = null,
     ): WriteContext = WriteContext(access, source, operationId, null)
 
-    fun paragraph(
+    // 모든 화면 흐름 문서의 첫 블록이다.
+    val settings =
+        FlowDesignBlock.parse(
+            BlockId("config"),
+            """{"kind":"settings","id":"config","modelVersion":4,"nextScreen":100,"theme":{"systemId":"homelab","version":"0.4.0"}}""",
+        )
+
+    // 이름이 text인 화면이다. 모델 ID와 화면 기호는 블록 ID를 따른다.
+    fun screen(
         id: String,
         text: String,
-    ): Paragraph = Paragraph(BlockId(id), InlineText(text))
+    ): FlowDesignBlock = FlowDesignBlock.parse(BlockId(id), """{"kind":"screen","id":"$id","code":"M-$id","name":"$text","frame":"note"}""")
 
+    fun flow(vararg screens: Block): List<Block> = listOf(settings) + screens
+
+    // 설정 블록 뒤에 이 화면들이 있는 문서다.
     fun document(
-        blocks: List<Block>,
+        screens: List<Block>,
         revision: Int,
         trashedAt: Instant? = null,
     ): Document =
-        Document.restore(documentId, header, blocks, DocumentLifecycle(revision, now.minusSeconds(3_600), now.minusSeconds(60), trashedAt))
+        Document.restore(
+            documentId,
+            header,
+            listOf(settings) + screens,
+            DocumentLifecycle(revision, now.minusSeconds(3_600), now.minusSeconds(60), trashedAt),
+        )
 
     fun head(document: Document): DocumentHead = DocumentHead(document.id, document.header, document.lifecycle)
 

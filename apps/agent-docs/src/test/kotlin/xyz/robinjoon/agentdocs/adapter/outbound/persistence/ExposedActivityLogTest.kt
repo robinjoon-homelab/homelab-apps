@@ -8,9 +8,7 @@ import xyz.robinjoon.agentdocs.application.model.ActivityActorKind
 import xyz.robinjoon.agentdocs.application.model.ActivityFilter
 import xyz.robinjoon.agentdocs.application.model.ActivityQuery
 import xyz.robinjoon.agentdocs.application.model.ActivityRecord
-import xyz.robinjoon.agentdocs.application.model.ActivityScan
 import xyz.robinjoon.agentdocs.application.model.ActivitySubject
-import xyz.robinjoon.agentdocs.application.model.CreatedComment
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
 import java.time.Instant
 import java.util.UUID
@@ -32,16 +30,16 @@ class ExposedActivityLogTest {
         val third = record(space, 20)
         database.inTransaction { listOf(first, second, third).forEach(log::record) }
 
-        val newest = database.inTransaction { log.find(ActivityQuery(null, null, 10, oldestFirst = false)) }
+        val newest = database.inTransaction { log.find(ActivityQuery(null, 10, oldestFirst = false)) }
         val fromMoment =
             database.inTransaction {
-                log.find(ActivityQuery(null, null, 10, oldestFirst = true, filter = ActivityFilter(since = at.plusSeconds(5))))
+                log.find(ActivityQuery(null, 10, oldestFirst = true, filter = ActivityFilter(since = at.plusSeconds(5))))
             }
-        val inSpace = database.inTransaction { log.find(ActivityQuery(setOf(space), newest.first().id, 10, oldestFirst = false)) }
+        val inSpace = database.inTransaction { log.find(ActivityQuery(setOf(space), 10, oldestFirst = false)) }
 
         assertThat(newest.map { it.record }).containsExactly(third, second, first)
         assertThat(fromMoment.map { it.record }).containsExactly(second, third)
-        assertThat(inSpace.map { it.record }).containsExactly(first)
+        assertThat(inSpace.map { it.record }).containsExactly(third, first)
     }
 
     @Test
@@ -58,7 +56,7 @@ class ExposedActivityLogTest {
             log.record(membership)
             repeat(21) { log.record(record(space, 10L + it).copy(actor = ActivityActor.system)) }
         }
-        val query = ActivityQuery(setOf(space), null, 20, false, filter = ActivityFilter("document.purged", ActivityActorKind.SYSTEM, at))
+        val query = ActivityQuery(setOf(space), 20, false, filter = ActivityFilter("document.purged", ActivityActorKind.SYSTEM, at))
 
         val unfiltered = database.inTransaction { log.find(query.copy(filter = ActivityFilter())) }
         val filtered = database.inTransaction { log.find(query) }
@@ -68,11 +66,22 @@ class ExposedActivityLogTest {
     }
 
     @Test
+    fun `entries about hidden documents are left out before the limit while entries about no document stay`() {
+        val hidden = record(space, 10)
+        val shown = record(space, 5)
+        val spaceEntry = record(space, 0).let { it.copy(subject = it.subject.copy(documentId = null)) }
+        database.inTransaction { listOf(hidden, shown, spaceEntry).forEach(log::record) }
+        val query = ActivityQuery(setOf(space), 2, oldestFirst = true, hiddenDocuments = setOf(requireNotNull(hidden.subject.documentId)))
+
+        assertThat(database.inTransaction { log.find(query) }.map { it.record }).containsExactly(shown, spaceEntry)
+    }
+
+    @Test
     fun `pruning removes only entries older than the cutoff`() {
         database.inTransaction { listOf(record(space, 0), record(space, 100)).forEach(log::record) }
 
         assertThat(database.inTransaction { log.pruneBefore(at.plusSeconds(50)) }).isEqualTo(1)
-        assertThat(database.inTransaction { log.find(ActivityQuery(null, null, 10, oldestFirst = true)) }).hasSize(1)
+        assertThat(database.inTransaction { log.find(ActivityQuery(null, 10, oldestFirst = true)) }).hasSize(1)
     }
 
     @Test
@@ -82,8 +91,8 @@ class ExposedActivityLogTest {
         val change = record(space, 0)
         database.inTransaction { listOf(change, member).forEach(log::record) }
 
-        val instance = database.inTransaction { log.find(ActivityQuery(null, null, 10, oldestFirst = false)) }
-        val scoped = database.inTransaction { log.find(ActivityQuery(setOf(space), null, 10, oldestFirst = false)) }
+        val instance = database.inTransaction { log.find(ActivityQuery(null, 10, oldestFirst = false)) }
+        val scoped = database.inTransaction { log.find(ActivityQuery(setOf(space), 10, oldestFirst = false)) }
         assertThat(instance.map { it.record }).containsExactly(member, change)
         assertThat(scoped.map { it.record }).containsExactly(change)
     }
@@ -97,8 +106,8 @@ class ExposedActivityLogTest {
         val second = legacy.copy(subject = subject.copy(connectionId = UUID.randomUUID()))
         database.inTransaction { listOf(legacy, first, second).forEach(log::record) }
 
-        val instance = database.inTransaction { log.find(ActivityQuery(null, null, 10, oldestFirst = true)) }
-        val scoped = database.inTransaction { log.find(ActivityQuery(setOf(space), null, 10, oldestFirst = true)) }
+        val instance = database.inTransaction { log.find(ActivityQuery(null, 10, oldestFirst = true)) }
+        val scoped = database.inTransaction { log.find(ActivityQuery(setOf(space), 10, oldestFirst = true)) }
 
         assertThat(instance.map { it.record }).containsExactly(legacy, first, second)
         assertThat(scoped).isEmpty()
@@ -115,16 +124,16 @@ class ExposedActivityLogTest {
         val first =
             database.inTransaction {
                 log.find(
-                    ActivityQuery(setOf(space), null, 100, true, filter = ActivityFilter(since = since)),
+                    ActivityQuery(setOf(space), 100, true, filter = ActivityFilter(since = since)),
                 )
             }
         val second =
             database.inTransaction {
-                log.find(ActivityQuery(setOf(space), null, 100, true, afterId = first.last().id, filter = ActivityFilter(since = since)))
+                log.find(ActivityQuery(setOf(space), 100, true, afterId = first.last().id, filter = ActivityFilter(since = since)))
             }
         val end =
             database.inTransaction {
-                log.find(ActivityQuery(setOf(space), null, 100, true, afterId = second.last().id, filter = ActivityFilter(since = since)))
+                log.find(ActivityQuery(setOf(space), 100, true, afterId = second.last().id, filter = ActivityFilter(since = since)))
             }
 
         assertThat(first).hasSize(100)
@@ -136,71 +145,49 @@ class ExposedActivityLogTest {
     }
 
     @Test
-    fun `an entry that created a comment keeps the comment id and its mentions`() {
-        val commented = comment(0, setOf("alice", "bob"))
-        val quiet = comment(1, emptySet())
+    fun `an entry that created a comment keeps the comment id`() {
+        val commented = comment(0)
         val plain = record(space, 2)
-        database.inTransaction { listOf(commented, quiet, plain).forEach(log::record) }
+        database.inTransaction { listOf(commented, plain).forEach(log::record) }
 
-        val read = database.inTransaction { log.find(ActivityQuery(null, null, 10, oldestFirst = true)) }
+        val read = database.inTransaction { log.find(ActivityQuery(null, 10, oldestFirst = true)) }
 
-        assertThat(read.map { it.record }).containsExactly(commented, quiet, plain)
-        assertThat(read[0].record.createdComment?.mentions).containsExactlyInAnyOrder("alice", "bob")
-        assertThat(read[2].record.createdComment).isNull()
+        assertThat(read.map { it.record }).containsExactly(commented, plain)
     }
 
     @Test
-    fun `redacting an excerpt keeps the activity subject actor time and mentions`() {
-        val deleted = comment(0, setOf("alice"))
-        val live = comment(1, setOf("bob"))
-        val id = requireNotNull(deleted.createdComment).id
+    fun `redacting an excerpt keeps the activity subject actor and time`() {
+        val deleted = comment(0)
+        val live = comment(1)
+        val id = requireNotNull(deleted.createdCommentId)
         database.inTransaction {
             log.record(deleted)
             log.record(live)
             log.redactCommentExcerpt(id)
         }
 
-        val read = database.inTransaction { log.find(ActivityQuery(null, null, 10, oldestFirst = true)) }
+        val read = database.inTransaction { log.find(ActivityQuery(null, 10, oldestFirst = true)) }
 
         assertThat(read.map { it.record }).containsExactly(deleted.copy(summary = "삭제된 댓글"), live)
     }
 
     @Test
-    fun `a scan rereads listed kinds and created comments from a moment on in id order`() {
-        val confirmed = record(space, 0).copy(kind = "document.revision_confirmed")
-        val before = record(space, -10).copy(kind = "document.revision_confirmed")
-        val commented = comment(5, setOf("alice"))
-        database.inTransaction { listOf(before, confirmed, record(space, 1), commented).forEach(log::record) }
-        val scan = ActivityScan(at, setOf("document.revision_confirmed"), createdComments = true, afterId = null, limit = 10)
-
-        val all = database.inTransaction { log.scan(scan) }
-        val after = database.inTransaction { log.scan(scan.copy(afterId = all.first().id)) }
-        val kindsOnly = database.inTransaction { log.scan(scan.copy(createdComments = false)) }
-
-        assertThat(all.map { it.record }).containsExactly(confirmed, commented)
-        assertThat(after.map { it.record }).containsExactly(commented)
-        assertThat(kindsOnly.map { it.record }).containsExactly(confirmed)
-    }
-
-    @Test
-    fun `pruning an entry also drops its mentions`() {
-        database.inTransaction { log.record(comment(0, setOf("alice"))) }
+    fun `pruning an entry also drops the mentions an earlier release stored with it`() {
+        database.inTransaction { log.record(comment(0)) }
+        database.execute("INSERT INTO activity_mentions (activity_id, login) SELECT id, 'alice' FROM activities")
 
         assertThat(database.inTransaction { log.pruneBefore(at.plusSeconds(1)) }).isEqualTo(1)
-        assertThat(database.inTransaction { log.find(ActivityQuery(null, null, 10, oldestFirst = true)) }).isEmpty()
+        assertThat(database.inTransaction { log.find(ActivityQuery(null, 10, oldestFirst = true)) }).isEmpty()
     }
 
-    private fun comment(
-        offset: Long,
-        mentions: Set<String>,
-    ): ActivityRecord =
+    private fun comment(offset: Long): ActivityRecord =
         ActivityRecord(
             "comment.added",
             agent,
             ActivitySubject(space, UUID.randomUUID(), UUID.randomUUID(), null),
             "문서: 댓글",
             at.plusSeconds(offset),
-            CreatedComment(UUID.randomUUID(), mentions),
+            UUID.randomUUID(),
         )
 
     private fun record(

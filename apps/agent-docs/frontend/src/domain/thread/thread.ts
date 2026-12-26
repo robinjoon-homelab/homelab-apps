@@ -1,17 +1,11 @@
 import type { Actor } from '../shared/actor';
 
+/** Agents can still place one on the text of a legacy screen or element; this app places whole-block anchors. */
 export type TextAnchor = {
   readonly kind: 'text';
   readonly blockId: string;
   readonly start: number;
   readonly end: number;
-  readonly quote: string;
-};
-export type CellAnchor = {
-  readonly kind: 'cell';
-  readonly blockId: string;
-  readonly rowId: string;
-  readonly columnId: string;
   readonly quote: string;
 };
 /**
@@ -26,15 +20,11 @@ export type BlockAnchor = {
 };
 export type DocumentAnchor = { readonly kind: 'document' };
 
-export type Anchor = TextAnchor | CellAnchor | BlockAnchor | DocumentAnchor;
+export type Anchor = TextAnchor | BlockAnchor | DocumentAnchor;
 
 export type ThreadStatus = 'open' | 'answered' | 'resolved';
 
-export type Resolution = {
-  readonly state: 'attached' | 'detached';
-  readonly start?: number;
-  readonly end?: number;
-};
+export type Resolution = { readonly state: 'attached' | 'detached' };
 
 export type Comment = {
   readonly id: string;
@@ -96,7 +86,7 @@ export type ThreadFilter = 'open' | 'all' | 'detached';
 export const THREAD_FILTER_LABEL: Record<ThreadFilter, string> = {
   open: '열림',
   all: '전체',
-  detached: '분리됨',
+  detached: '삭제된 화면',
 };
 
 export const DELETED_COMMENT_TEXT = '삭제된 댓글';
@@ -120,17 +110,8 @@ export function anchorBlockId(anchor: Anchor): string | null {
   return anchor.kind === 'document' ? null : anchor.blockId;
 }
 
-/** Current character range of a text anchor: the server's re-resolved range wins over the stored one. */
-export function textRange(thread: Thread): { readonly start: number; readonly end: number } | null {
-  if (thread.anchor.kind !== 'text' || isDetached(thread)) return null;
-  return {
-    start: thread.resolution.start ?? thread.anchor.start,
-    end: thread.resolution.end ?? thread.anchor.end,
-  };
-}
-
 export function anchorQuote(anchor: Anchor): string | null {
-  if (anchor.kind === 'text' || anchor.kind === 'cell') return anchor.quote;
+  if (anchor.kind === 'text') return anchor.quote;
   return anchor.kind === 'block' && anchor.quote !== undefined && anchor.quote !== '' ? anchor.quote : null;
 }
 

@@ -65,8 +65,12 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import xyz.robinjoon.agentdocs.client.ClientSpace
 import xyz.robinjoon.agentdocs.client.ClientSummary
+import xyz.robinjoon.agentdocs.client.FlowDocument
+import xyz.robinjoon.agentdocs.client.openFlow
+import xyz.robinjoon.agentdocs.client.updateFlowHeader
 import xyz.robinjoon.agentdocs.client.ui.AppState
 import xyz.robinjoon.agentdocs.client.ui.HistoryButtons
+import xyz.robinjoon.agentdocs.client.ui.InputGuard
 import xyz.robinjoon.agentdocs.client.ui.featureAllowed
 import xyz.robinjoon.agentdocs.client.ui.FeatureKeys
 import xyz.robinjoon.agentdocs.client.ui.NewDocumentRequest
@@ -131,7 +135,7 @@ private class TreeDrag {
 
 /**
  * The web sidebar: space switcher, theme and fold buttons on top; search, home and inbox, then the open space's
- * trash, document tree and library; settings links; the account at the bottom. The same content sits fixed at
+ * trash and document tree; settings links; the account at the bottom. The same content sits fixed at
  * 1024 and wider and in the drawer below. [history] adds the desktop's back and forward buttons above it, for the
  * fixed sidebar only, since the bar above the drawer already has them.
  */
@@ -275,21 +279,10 @@ fun Sidebar(state: AppState, onNavigated: () -> Unit, onCollapse: () -> Unit, hi
                         },
                     )
                 }
-                item { NavSection("라이브러리") }
-                item {
-                    NavItem(AppIcons.Document, "템플릿", feature(FeatureKeys.TEMPLATES)) {
-                        go(Route.Feature(FeatureKeys.TEMPLATES, space.slug))
-                    }
-                }
-                item {
-                    NavItem(AppIcons.Settings, "라이프사이클", feature(FeatureKeys.LIFECYCLES) || feature(FeatureKeys.BOARD)) {
-                        go(Route.Feature(FeatureKeys.LIFECYCLES, space.slug))
-                    }
-                }
             }
             item { NavSection("설정") }
-            // Like the web sidebar: space settings, data and webhooks for the account owner; agent connections for
-            // everyone signed in, who manage their own. The local sample has none of them.
+            // Like the web sidebar: space settings for the account owner; agent connections for everyone, who manage
+            // their own.
             if (space != null && featureAllowed(state, FeatureKeys.SPACE_SETTINGS)) {
                 item {
                     NavItem(AppIcons.Settings, "스페이스 설정", feature(FeatureKeys.SPACE_SETTINGS)) {
@@ -297,23 +290,13 @@ fun Sidebar(state: AppState, onNavigated: () -> Unit, onCollapse: () -> Unit, hi
                     }
                 }
             }
-            if (featureAllowed(state, FeatureKeys.AGENTS)) {
-                item {
-                    NavItem(AppIcons.Agent, "에이전트 연결", feature(FeatureKeys.AGENTS) || feature(FeatureKeys.AUTHORIZE)) {
-                        go(Route.Feature(FeatureKeys.AGENTS))
-                    }
-                }
-            }
-            if (featureAllowed(state, FeatureKeys.DATA)) {
-                item { NavItem(AppIcons.Folder, "데이터", feature(FeatureKeys.DATA)) { go(Route.Feature(FeatureKeys.DATA)) } }
-            }
-            if (featureAllowed(state, FeatureKeys.WEBHOOKS)) {
-                item { NavItem(AppIcons.Link, "Webhook", feature(FeatureKeys.WEBHOOKS)) { go(Route.Feature(FeatureKeys.WEBHOOKS)) } }
+            item {
+                NavItem(AppIcons.Agent, "에이전트 연결", feature(FeatureKeys.AGENTS)) { go(Route.Feature(FeatureKeys.AGENTS)) }
             }
             // The web has no settings page; the app keeps server connection and theme choice here.
             item { NavItem(AppIcons.Account, "앱 설정", route == Route.Settings) { go(Route.Settings) } }
         }
-        SidebarFooter(state, onNavigated)
+        SidebarFooter(state)
     }
     pendingTrash?.let { document ->
         val count = descendantCount(listed, document.path)
@@ -330,17 +313,14 @@ fun Sidebar(state: AppState, onNavigated: () -> Unit, onCollapse: () -> Unit, hi
     }
 }
 
-/** Saves the open document first when the moved one is it or under it, so its edits are not left behind. */
-private suspend fun saveOpenUnder(state: AppState, path: String): Boolean {
-    val open = state.openDocument ?: return true
-    if (!isWithinPath(open.path, path)) return true
-    return state.inputGuard?.save?.invoke() ?: true
-}
+/** The open document's input when that document is at [path] or under it, so a change there does not leave it behind. */
+private fun openInputUnder(state: AppState, path: String): InputGuard? =
+    state.inputGuard?.takeIf { state.openDocument?.let { isWithinPath(it.path, path) } == true }
 
 private fun trashFromTree(state: AppState, space: String, document: ClientSummary) {
     state.launch {
         try {
-            if (!saveOpenUnder(state, document.path)) {
+            if (openInputUnder(state, document.path)?.save?.invoke() == false) {
                 state.message("열린 문서를 저장하지 못해 휴지통으로 옮기지 않았습니다.")
                 return@launch
             }
@@ -366,14 +346,19 @@ private fun moveInTree(state: AppState, space: String, listed: List<ClientSummar
     }
     val along = descendantCount(listed, document.path)
     val parent = listed.firstOrNull { it.path == folder }
+    suspend fun move(): FlowDocument {
+        val current = state.store.openFlow(document.id)
+        val header = current.header
+        return state.store.updateFlowHeader(current, header.copy(summary = header.summary.copy(path = path)))
+    }
     state.launch {
         try {
-            if (!saveOpenUnder(state, document.path)) {
+            val open = openInputUnder(state, document.path)
+            val moved = if (open == null) move() else open.moveInTree(::move)
+            if (moved == null) {
                 state.message("열린 문서를 저장하지 못해 옮기지 않았습니다.")
                 return@launch
             }
-            val current = state.store.open(document.id)
-            val moved = state.store.save(current.copy(summary = current.summary.copy(path = path)))
             val place = if (folder.isEmpty()) "최상위로" else "‘${parent?.title ?: folder}’ 아래로"
             val what = if (along > 0) "‘${moved.title}’와(과) 하위 문서 ${along}개를" else "‘${moved.title}’을(를)"
             state.message("$what $place 옮겼습니다")
@@ -458,8 +443,8 @@ private fun SpaceSwitcher(
                     },
                 )
             }
-            if (pickable.isNotEmpty() && state.owner && !state.isLocal) HorizontalDivider()
-            if (state.owner && !state.isLocal) {
+            if (pickable.isNotEmpty() && state.owner) HorizontalDivider()
+            if (state.owner) {
                 DropdownMenuItem(
                     text = { Text("새 스페이스", style = TextStyle(fontSize = 14.sp)) },
                     leadingIcon = { Icon(AppIcons.Add, null, Modifier.size(14.dp)) },
@@ -487,12 +472,11 @@ fun SpaceIcon(initial: String, size: Int = 22) {
 /** The web's `.nav-item`: 36 high, muted until hovered, washed with a 3px action bar when active. */
 @Composable
 fun NavItem(
-    icon: ImageVector?,
+    icon: ImageVector,
     label: String,
     active: Boolean,
     modifier: Modifier = Modifier,
     dropTarget: Boolean = false,
-    textStyle: TextStyle? = null,
     color: Color? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
     onClick: () -> Unit,
@@ -520,13 +504,13 @@ fun NavItem(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
+        Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
         Text(
             label,
             color = content,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = textStyle ?: TextStyle(
+            style = TextStyle(
                 fontSize = 14.sp,
                 lineHeight = 22.4.sp,
                 fontWeight = if (active) FontWeight.W600 else FontWeight.W400,
@@ -608,20 +592,6 @@ private fun TreeItem(
             .semantics { if (hasChildren) stateDescription = if (expanded) "펼침" else "접힘" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (document == null) {
-            // A folder left from before parents were documents.
-            NavItem(
-                null,
-                node.label,
-                active = false,
-                dropTarget = dropHere,
-                textStyle = TextStyle(fontSize = 13.sp, lineHeight = 20.8.sp),
-                onClick = toggle,
-                trailing = null,
-                modifier = Modifier,
-            )
-            return@Row
-        }
         if (hasChildren) {
             Box(
                 Modifier
@@ -633,6 +603,11 @@ private fun TreeItem(
             ) {
                 Icon(if (expanded) AppIcons.ExpandMore else AppIcons.ChevronRight, null, tint = web.muted, modifier = Modifier.size(14.dp))
             }
+        }
+        if (document == null) {
+            // No document is at this path, so there is nothing to open: the row only folds, like the web's.
+            NavItem(AppIcons.Folder, node.label, active = false, modifier = Modifier.weight(1f), dropTarget = dropHere, onClick = toggle)
+            return@Row
         }
         val dragModifier = if (!space.canEdit) Modifier else Modifier.pointerInput(document.id, state.touchInput) {
             val start: (Offset) -> Unit = { offset ->
@@ -672,7 +647,7 @@ private fun TreeItem(
             active = document.id == state.openDocument?.id ||
                 (state.route as? Route.Feature)?.let { it.key == FeatureKeys.FLOW && it.id == document.id } == true,
             dropTarget = dropHere,
-            color = if (document.type == "flow") web.action else null,
+            color = web.action,
             modifier = Modifier.weight(1f).then(dragModifier).alpha(if (drag.source?.id == document.id) 0.5f else 1f),
             onClick = { onOpen(document) },
         )
@@ -686,7 +661,7 @@ private fun TreeItem(
 }
 
 @Composable
-private fun SidebarFooter(state: AppState, onNavigated: () -> Unit) {
+private fun SidebarFooter(state: AppState) {
     val web = LocalWebColors.current
     Row(
         Modifier
@@ -696,23 +671,7 @@ private fun SidebarFooter(state: AppState, onNavigated: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val login = state.login
-        if (login == null) {
-            Text(
-                "로컬 샘플 · 이 기기에만 저장",
-                color = web.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontSize = 13.sp, lineHeight = 19.5.sp),
-                modifier = Modifier.weight(1f),
-            )
-            WebButton("로그인", {
-                state.navigateTop(Route.Login)
-                onNavigated()
-            }, kind = ButtonKind.GHOST, small = true)
-        } else {
-            ActorChip(login, Modifier.weight(1f))
-            WebButton("로그아웃", { state.launch { state.logout() } }, kind = ButtonKind.GHOST, small = true)
-        }
+        ActorChip(state.login.orEmpty(), Modifier.weight(1f))
+        WebButton("로그아웃", { state.launch { state.logout() } }, kind = ButtonKind.GHOST, small = true)
     }
 }

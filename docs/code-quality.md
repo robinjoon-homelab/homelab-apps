@@ -60,7 +60,7 @@
 ## CLI 콘솔 프로토콜 경계
 
 - `ConsoleProtocolBoundary`는 `java.io.PrintStream.println`·`kotlin.system.exitProcess` 호출과 메서드 참조를 타입 분석으로 금지한다. 재정의된 `println`도 검사한다. 나머지 금지 호출은 `ForbiddenMethodCall`에 유지한다.
-- [Agent Docs CLI의 콘솔 어댑터](../apps/agent-docs/cli/src/main/kotlin/xyz/robinjoon/adocs/adapter/inbound/console/Console.kt)에서 `xyz.robinjoon.adocs.adapter.inbound.console.Console`에 직접 선언한 단일 인자 함수만 예외다. `output(String)`은 실제 `System.out.println`, `error(String)`·`instruction(String)`은 실제 `System.err.println`, `finish(Int)`는 `kotlin.system.exitProcess`를 직접 호출할 수 있다. JSON·일반 출력, 오류·인증 안내, 오류 종료코드라는 외부 CLI 계약을 위한 경계다.
+- CLI 모듈은 자체 `detekt.yml`의 `ConsoleProtocolBoundary.cliConsoleClass`에 콘솔 어댑터의 전체 클래스 이름 하나를 적고, `build.gradle.kts`에서 이 파일을 모든 `Detekt` 태스크의 `config`에 추가한다. 이 설정이 없는 모듈에는 예외가 없다. [등록한 클래스](../platform/quality-rules/src/test/kotlin/homelab/quality/ConsoleProtocolBoundaryTest.kt)에 직접 선언한 단일 인자 함수만 예외다. `output(String)`은 실제 `System.out.println`, `error(String)`·`instruction(String)`은 실제 `System.err.println`, `finish(Int)`는 `kotlin.system.exitProcess`를 직접 호출할 수 있다. JSON·일반 출력, 오류·인증 안내, 오류 종료코드라는 외부 CLI 계약을 위한 경계다.
 - 다른 함수·오버로드·확장 함수·수신자 별칭 변수·다른 스트림·지역 함수·DSL·람다·메서드 참조에는 예외가 없다. `MainKt.main`과 서버 코드도 직접 출력·종료 금지를 그대로 적용한다. Kotlin `print`·`println`, Java `print`, `System.exit`·`Runtime.exit`·`halt`는 이 경계에서도 기존 금지를 유지한다.
 - 이 예외는 억제로 적용하지 않는다. 새 규칙도 `ForbiddenSuppress` 목록에 포함한다.
 

@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { fakeServicesOf } from '../../../../../config/fakeServices';
 import { ServicesProvider } from '../../../../../config/ServicesContext';
 import type { Anchor } from '../../../../../domain/thread/thread';
-import { document as doc, human, paragraph, stored, thread } from '../../../../../test-support/fixtures';
+import { document as doc, flowScreen, human, stored, thread } from '../../../../../test-support/fixtures';
 import { MemoryStore } from '../../../../outbound/memory/shared/store';
 import { SessionProvider } from '../../app/SessionContext';
 import { DocumentPermissionContext } from './DocumentPermissionContext';
@@ -19,6 +19,8 @@ afterEach(() => {
 const me = { userId: 'u', login: 'robin', name: 'Robin', avatarUrl: '', owner: true };
 const store = new MemoryStore(me);
 const services = fakeServicesOf(store);
+
+const blocks = [flowScreen('a', '첫 화면'), flowScreen('b', '둘째 화면')];
 
 const ownComments = ['edit-1', 'edit-2'].map((id) => ({
   id,
@@ -53,9 +55,7 @@ function rail(
               login={me.login}
               mentionLogins={[]}
               spaceSlug="team"
-              aligned={false}
-              measure={{ threadTop: () => null, anchorTop: () => null }}
-              layoutVersion={0}
+              flowBlocks={blocks}
               actions={{
                 reply: () => Promise.resolve(true),
                 resolve: () => Promise.resolve(),
@@ -78,13 +78,13 @@ function rail(
   );
 }
 
+const button = { kind: 'block' as const, blockId: 'a' };
 const range = { kind: 'text' as const, blockId: 'a', start: 0, end: 2, quote: '반복' };
-const cell = { kind: 'cell' as const, blockId: 'b', rowId: 'r1', columnId: 'c1', quote: '반복' };
 it.each<[Anchor, Anchor]>([
-  [{ kind: 'document' }, range],
+  [{ kind: 'document' }, button],
+  [button, { ...button, blockId: 'b' }],
+  [button, { ...button, viewedStateId: 'saving' }],
   [range, { ...range, start: 4, end: 6 }],
-  [cell, { ...cell, rowId: 'r2' }],
-  [cell, { ...cell, columnId: 'c2' }],
 ])('keeps an unfinished comment with its precise target %j and separates %j', (first, second) => {
   const { rerender } = render(rail('doc-1', first));
   const text = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: /댓글을 남기세요/ });
@@ -122,7 +122,7 @@ it.each([
   ['reply', null],
 ] as const)('keeps the %s draft keyboard-selectable after permission becomes %s', (kind, permission) => {
   const renderRail = (grant: 'comment' | 'read' | null) =>
-    rail('doc-1', kind === 'new' ? range : null, kind === 'reply' ? 'one' : null, grant);
+    rail('doc-1', kind === 'new' ? button : null, kind === 'reply' ? 'one' : null, grant);
   const { rerender } = render(renderRail('comment'));
   const text = () =>
     screen.getByRole<HTMLTextAreaElement>('textbox', { name: kind === 'new' ? /댓글을 남기세요/ : /답글/ });
@@ -146,11 +146,11 @@ it.each([
   expect(text().value).toBe('복사할 초안');
 });
 
-it('submits only the text written for the second range while keeping the first draft', async () => {
+it('submits only the text written for the second element while keeping the first draft', async () => {
   const id = 'saved-comment';
-  store.documents.set(id, doc({ id, blocks: [stored(paragraph('a', '반복과 반복'))] }));
-  const second = { ...range, start: 4, end: 6 };
-  const { rerender } = render(rail(id, range));
+  store.documents.set(id, doc({ id, blocks: blocks.map((block) => stored(block)) }));
+  const second = { ...button, blockId: 'b' };
+  const { rerender } = render(rail(id, button));
   const input = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: /댓글을 남기세요/ });
   fireEvent.change(input(), { target: { value: '계속 작성할 내용' } });
   rerender(rail(id, second));
@@ -158,7 +158,7 @@ it('submits only the text written for the second range while keeping the first d
   fireEvent.click(screen.getByRole('button', { name: '댓글' }));
   await waitFor(() => expect(input().value).toBe(''));
   expect(store.threads.get(id)).toMatchObject([{ anchor: second, comments: [{ body: '둘째 위치에 제출' }] }]);
-  rerender(rail(id, range));
+  rerender(rail(id, button));
   expect(input().value).toBe('계속 작성할 내용');
 });
 

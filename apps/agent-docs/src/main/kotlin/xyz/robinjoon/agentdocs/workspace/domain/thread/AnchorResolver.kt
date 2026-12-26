@@ -2,7 +2,6 @@ package xyz.robinjoon.agentdocs.workspace.domain.thread
 
 import xyz.robinjoon.agentdocs.workspace.domain.document.Block
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDesignBlock
-import xyz.robinjoon.agentdocs.workspace.domain.document.TableBlock
 import kotlin.math.abs
 
 // Finds an anchor in the current blocks when the thread is read, so edits never have to rewrite threads. A text range
@@ -18,10 +17,6 @@ object AnchorResolver {
         when (anchor) {
             is Anchor.Text -> {
                 text(anchor, blocks.firstOrNull { it.id == anchor.blockId }, anchoredText)
-            }
-
-            is Anchor.Cell -> {
-                cell(anchor, blocks.firstOrNull { it.id == anchor.blockId } as? TableBlock)
             }
 
             is Anchor.Whole -> {
@@ -142,12 +137,4 @@ object AnchorResolver {
     }
 
     private const val CONTEXT_LENGTH = 32
-
-    private fun cell(
-        anchor: Anchor.Cell,
-        table: TableBlock?,
-    ): AnchorResolution {
-        val present = table != null && table.row(anchor.rowId) != null && table.columnIndex(anchor.columnId) >= 0
-        return if (present) AnchorResolution.Attached(null, null) else AnchorResolution.Detached
-    }
 }

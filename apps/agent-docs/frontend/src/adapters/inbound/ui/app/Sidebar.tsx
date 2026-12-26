@@ -176,74 +176,72 @@ function TreeNodes({
         const name = node.document === null || node.document.title === '' ? node.name : node.document.title;
         return (
           <li key={node.path} {...(editable ? dropProps(node.path, drag) : {})}>
-            {node.document === null ? (
-              <button
-                type="button"
-                className={`nav-item tree-folder${targetClass}`}
-                title={node.path}
-                aria-expanded={open}
-                onClick={() => folding.toggle(node.path)}
-              >
-                <FoldIcon open={open} />
-                <Icon name="folder" size={14} />
-                {node.name}
-              </button>
-            ) : (
-              <div className="tree-row">
-                {isFolder ? (
-                  <button
-                    type="button"
-                    className="tree-toggle"
-                    aria-expanded={open}
-                    aria-label={`${name} ${open ? '접기' : '펼치기'}`}
-                    onClick={() => folding.toggle(node.path)}
-                  >
-                    <FoldIcon open={open} />
-                  </button>
-                ) : null}
-                <NavLink
-                  className={({ isActive }) => `nav-item${isActive ? ' active' : ''}${targetClass}`}
-                  to={documentHref(spaceSlug, node.document.id)}
-                  title={editable ? `${node.path} · 다른 문서나 휴지통으로 끌어 옮기기` : node.path}
-                  draggable={editable}
-                  onDragStart={(event) => {
-                    if (!editable || node.document === null) {
-                      event.preventDefault();
-                      return;
-                    }
-                    event.dataTransfer.setData(DOCUMENT_DRAG_TYPE, node.document.id);
-                    event.dataTransfer.effectAllowed = 'move';
-                    drag.setDragged({ id: node.document.id, path: node.path });
-                  }}
-                  onDragEnd={() => {
-                    drag.setTarget(null);
-                    drag.setDragged(null);
-                  }}
+            <div className="tree-row">
+              {node.document === null ? (
+                <button
+                  type="button"
+                  className={`nav-item tree-folder${targetClass}`}
+                  title={node.path}
+                  aria-expanded={open}
+                  onClick={() => folding.toggle(node.path)}
                 >
-                  <span style={node.document.type === 'flow' ? { color: 'var(--link)' } : undefined}>
-                    {node.document.type === 'flow' ? (
-                      <FlowIcon name="flow" size={15} />
-                    ) : (
-                      <Icon name="doc" size={14} />
-                    )}
-                  </span>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {name}
-                  </span>
-                </NavLink>
-                {editable ? (
-                  <button
-                    type="button"
-                    className="tree-add"
-                    aria-label={`${name} 아래에 새 문서`}
-                    title="하위 문서 추가"
-                    onClick={() => onAddChild(node.path)}
+                  <FoldIcon open={open} />
+                  <Icon name="folder" size={14} />
+                  {node.name}
+                </button>
+              ) : (
+                <>
+                  {isFolder ? (
+                    <button
+                      type="button"
+                      className="tree-toggle"
+                      aria-expanded={open}
+                      aria-label={`${name} ${open ? '접기' : '펼치기'}`}
+                      onClick={() => folding.toggle(node.path)}
+                    >
+                      <FoldIcon open={open} />
+                    </button>
+                  ) : null}
+                  <NavLink
+                    className={({ isActive }) => `nav-item${isActive ? ' active' : ''}${targetClass}`}
+                    to={documentHref(spaceSlug, node.document.id)}
+                    title={editable ? `${node.path} · 다른 문서나 휴지통으로 끌어 옮기기` : node.path}
+                    draggable={editable}
+                    onDragStart={(event) => {
+                      if (!editable || node.document === null) {
+                        event.preventDefault();
+                        return;
+                      }
+                      event.dataTransfer.setData(DOCUMENT_DRAG_TYPE, node.document.id);
+                      event.dataTransfer.effectAllowed = 'move';
+                      drag.setDragged({ id: node.document.id, path: node.path });
+                    }}
+                    onDragEnd={() => {
+                      drag.setTarget(null);
+                      drag.setDragged(null);
+                    }}
                   >
-                    <Icon name="plus" size={14} />
-                  </button>
-                ) : null}
-              </div>
-            )}
+                    <span style={{ color: 'var(--link)' }}>
+                      <FlowIcon name="flow" size={15} />
+                    </span>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {name}
+                    </span>
+                  </NavLink>
+                </>
+              )}
+              {editable ? (
+                <button
+                  type="button"
+                  className="tree-add"
+                  aria-label={`${name} 아래에 새 문서`}
+                  title="하위 문서 추가"
+                  onClick={() => onAddChild(node.path)}
+                >
+                  <Icon name="plus" size={14} />
+                </button>
+              ) : null}
+            </div>
             {open ? (
               <TreeNodes
                 editable={editable}
@@ -273,7 +271,6 @@ function SpaceNavigation({
   const services = useServices();
   const shell = useShell();
   const openDocument = useOpenDocument();
-  const { me } = useSession();
   const navigate = useNavigate();
   const toast = useToast();
   const [target, setTarget] = useState<DropTarget | null>(null);
@@ -418,25 +415,9 @@ function SpaceNavigation({
           />
         </div>
       )}
-      <div className="nav-section">라이브러리</div>
-      <NavLink
-        className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
-        to={`/s/${spaceSlug}/templates`}
-      >
-        <Icon name="doc" />
-        템플릿
-      </NavLink>
-      <NavLink
-        className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
-        to={`/s/${spaceSlug}/lifecycles`}
-      >
-        <Icon name="settings" />
-        라이프사이클
-      </NavLink>
       {trashCandidate === undefined ? null : (
         <TrashDocumentDialog
           descendants={descendantCount(listed, trashCandidate.path)}
-          owner={me.owner}
           busy={trashing}
           onCancel={() => setPendingTrash(null)}
           onConfirm={() => void trash(trashCandidate)}
@@ -533,18 +514,6 @@ export function Sidebar({
           <Icon name="agent" />
           에이전트 연결
         </NavLink>
-        {me.owner ? (
-          <NavLink className={navClass} to="/settings/data">
-            <Icon name="folder" />
-            데이터
-          </NavLink>
-        ) : null}
-        {me.owner ? (
-          <NavLink className={navClass} to="/settings/webhooks">
-            <Icon name="link" />
-            Webhook
-          </NavLink>
-        ) : null}
       </div>
       <div className="sidebar-footer">
         <ActorChip actor={{ kind: 'human', login: me.login, agent: null }} />

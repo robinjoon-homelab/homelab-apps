@@ -17,7 +17,6 @@ import java.util.UUID
 @RestController
 class DocumentTransferController(
     private val documents: DocumentTransferUseCase,
-    private val statistics: EditStatisticsRecorder,
 ) {
     @PostMapping("/api/documents/{id}/transfer")
     fun transfer(
@@ -28,8 +27,6 @@ class DocumentTransferController(
         val base = body.get("baseVersion")?.takeIf { it.isInt }?.intValue() ?: throw InvalidRequestException("baseVersion is required")
         val request = DocumentTransfer(SpaceSlug(Wire.required(body, "space")), DocumentPath(Wire.required(body, "path")), base)
         val context = CallerAccess.write(principal, Wire.optional(body, "opId"), null)
-        val written = statistics.countConflict(context.access, DocumentId(id)) { documents.transfer(context, DocumentId(id), request) }
-        statistics.agent(context.access, DocumentId(id))
-        return DocumentTransferJson.result(written)
+        return DocumentTransferJson.result(documents.transfer(context, DocumentId(id), request))
     }
 }

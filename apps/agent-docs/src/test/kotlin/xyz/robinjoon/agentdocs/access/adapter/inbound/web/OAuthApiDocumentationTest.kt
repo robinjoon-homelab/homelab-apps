@@ -181,7 +181,7 @@ class OAuthApiDocumentationTest : RestDocsWebTest() {
             authorization.approve(
                 owner.principal,
                 requestId,
-                ApprovalRequest(null, AccountGrant(mapOf(space to ConnectionScope.EDIT), true), 90),
+                ApprovalRequest(null, AccountGrant(mapOf(space to ConnectionScope.EDIT)), 90),
             )
         } returns
             redirect
@@ -212,7 +212,7 @@ class OAuthApiDocumentationTest : RestDocsWebTest() {
                 post("/api/oauth/requests/{id}/approve", requestId.value)
                     .principal(owner)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"permissions":{"spaces":{"$space":"edit"},"manageGlobalLibrary":true},"expiresInDays":90}"""),
+                    .content("""{"permissions":{"spaces":{"$space":"edit"}},"expiresInDays":90}"""),
             ).andExpect(status().isOk)
             .andExpect(jsonPath("$.redirectTo").value(redirect))
             .andDo(
@@ -225,10 +225,6 @@ class OAuthApiDocumentationTest : RestDocsWebTest() {
                                 "permissions.spaces",
                             ).description("새 계정의 공간별 권한"),
                         fieldWithPath("expiresInDays").description("연결 유지 기간, 1~365일"),
-                        fieldWithPath("permissions.manageGlobalLibrary")
-                            .type(JsonFieldType.BOOLEAN)
-                            .optional()
-                            .description("소유자가 전역 라이브러리 관리를 위임할 때만 true"),
                     ),
                     responseFields(fieldWithPath("redirectTo").description("브라우저가 이동할 클라이언트 주소. code, state, iss가 붙는다")),
                 ),

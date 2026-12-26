@@ -13,7 +13,6 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPat
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import xyz.robinjoon.agentdocs.support.web.RestDocsWebTest
 import xyz.robinjoon.agentdocs.support.web.documented
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.document
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.documentId
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.owner
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.ownerAccess
@@ -23,7 +22,6 @@ import xyz.robinjoon.agentdocs.workspace.application.model.MarkdownFormat
 import xyz.robinjoon.agentdocs.workspace.application.model.MarkdownRequest
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentQueryUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentUseCase
-import xyz.robinjoon.agentdocs.workspace.application.port.input.EditSessionUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SpaceUseCase
 
 // The REST form of docs_read's flowQuery: the same canonical candidate lines in the usual markdown response.
@@ -32,13 +30,7 @@ class FlowQueryApiDocumentationTest : RestDocsWebTest() {
     private val spaces = mockk<SpaceUseCase> { every { agentGuide(any(), any()) } returns null }
     private val mockMvc =
         restDocsMockMvc(
-            DocumentController(
-                mockk<DocumentUseCase>(),
-                queries,
-                spaces,
-                EditStatisticsRecorder(mockk<EditSessionUseCase>(relaxed = true)),
-                mockk(),
-            ),
+            DocumentController(mockk<DocumentUseCase>(), queries, spaces, mockk()),
             WorkspaceExceptionHandler(),
         )
 
@@ -50,7 +42,7 @@ class FlowQueryApiDocumentationTest : RestDocsWebTest() {
                 "(b:save001 h:61174ab4) https://docs.example/s/my-space/d/$documentId?flowScreen=screen1&flowElement=save001\n"
         val request =
             MarkdownRequest(MarkdownFormat.OUTLINE, null, null, 0, null, FlowQuery(text = "저장", kind = "button", limit = 20, offset = 0))
-        every { queries.markdown(ownerAccess, documentId, request) } returns MarkdownChunk(document(), listing, null, 1)
+        every { queries.markdown(ownerAccess, documentId, request) } returns MarkdownChunk(WebFixtures.head(), listing, null, 1)
 
         mockMvc
             .perform(get("/api/documents/{id}/markdown?flowText=저장&flowKind=button&flowLimit=20&flowOffset=0", documentId).principal(owner))

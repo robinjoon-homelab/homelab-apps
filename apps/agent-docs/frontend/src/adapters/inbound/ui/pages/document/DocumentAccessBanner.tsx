@@ -70,8 +70,7 @@ function RetainedDraft({ access, session }: { access: Access; session: DocumentE
       )}
       {access.recoveryError === null ? null : (
         <p role="alert">
-          권한을 다시 확인하지 못했습니다. 본문과 손그림 입력은 보존됩니다.{' '}
-          {errorMessage(access.recoveryError)}{' '}
+          권한을 다시 확인하지 못했습니다. 입력은 보존됩니다. {errorMessage(access.recoveryError)}{' '}
           <button
             type="button"
             className="btn btn-small"

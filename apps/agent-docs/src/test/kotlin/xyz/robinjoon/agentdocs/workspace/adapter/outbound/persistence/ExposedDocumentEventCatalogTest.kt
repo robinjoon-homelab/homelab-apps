@@ -21,7 +21,7 @@ class ExposedDocumentEventCatalogTest {
     @Test
     fun `a newer content version with the same revision changes the document projection`() {
         val space = database.inTransaction { insertSpace(space("events")) }
-        val document = document(space.id, "page", emptyList())
+        val document = document(space.id, "page")
         database.inTransaction { insertDocument(document) }
         val initial = database.inTransaction { requireNotNull(catalog.snapshot(document.id)) }
         database.inTransaction {
@@ -33,5 +33,6 @@ class ExposedDocumentEventCatalogTest {
         assertThat(changed.threads).isEqualTo(initial.threads)
         assertThat(changed.spaceId).isEqualTo(space.id)
         assertThat(database.inTransaction { catalog.snapshot(DocumentId(UUID.randomUUID())) }).isNull()
+        assertThat(database.inTransaction { catalog.snapshot(insertOrdinaryDocument(space.id, "old", "본문")) }).isNull()
     }
 }

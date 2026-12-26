@@ -27,7 +27,7 @@ class KeychainUnlockUiTest {
         setContent { AppContent(fake.store) }
 
         waitFor("저장된 로그인을 열려면 macOS 키체인 접근을 허용해야 합니다.")
-        onNodeWithText("로컬 샘플 열기").assertExists()
+        onNodeWithText("새로 로그인").assertExists()
         waitForIdle()
         assertEquals(0, fake.unlockCalls, "the screen alone must not raise the system prompt")
         assertEquals(emptyList(), fake.calls)
@@ -44,7 +44,7 @@ class KeychainUnlockUiTest {
     }
 
     @Test
-    fun `a refused prompt keeps the choice and the local sample keeps the login`() = runComposeUiTest {
+    fun `a refused prompt keeps the choice and the login screen keeps the login`() = runComposeUiTest {
         val fake = FakeSessionStore(saved = "tester").apply {
             keychainLocked = true
             declineUnlock = true
@@ -58,15 +58,15 @@ class KeychainUnlockUiTest {
         assertEquals(1, fake.unlockCalls, "a refusal is not retried by itself")
         onNodeWithText("키체인 접근 허용").assertExists()
 
-        onNodeWithText("로컬 샘플 열기").performClick()
-        waitFor("로컬 샘플을 보고 있습니다")
+        onNodeWithText("새로 로그인").performClick()
+        waitFor("GitHub로 로그인")
         assertEquals("tester", fake.saved)
         assertEquals(0, fake.logoutCalls)
 
-        onNodeWithText("다시 확인").performClick()
+        onNodeWithText("저장된 로그인 다시 확인").performClick()
         waitFor("저장된 로그인을 열려면 macOS 키체인 접근을 허용해야 합니다.")
         waitForIdle()
         assertEquals(2, fake.restoreCalls)
-        assertEquals(1, fake.unlockCalls, "checking again from the sample stays silent")
+        assertEquals(1, fake.unlockCalls, "checking again from the login screen stays silent")
     }
 }

@@ -1,10 +1,12 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence
 
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.select
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentEventSnapshot
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentEventCatalog
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
+import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentHeader
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import java.security.MessageDigest
 
@@ -17,7 +19,7 @@ class ExposedDocumentEventCatalog : DocumentEventCatalog {
                     DocumentsTable.version,
                     DocumentsTable.revision,
                     DocumentsTable.trashedAt,
-                ).where { DocumentsTable.id eq id.value }
+                ).where { (DocumentsTable.id eq id.value) and (DocumentsTable.type eq DocumentHeader.FLOW) }
                 .singleOrNull() ?: return null
         return DocumentEventSnapshot(
             SpaceId(row[DocumentsTable.spaceId]),

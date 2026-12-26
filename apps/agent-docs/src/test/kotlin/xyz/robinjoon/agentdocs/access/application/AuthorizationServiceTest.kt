@@ -101,12 +101,12 @@ class AuthorizationServiceTest {
             service.approve(
                 owner,
                 pending.id,
-                ApprovalRequest(null, AccountGrant(mapOf(space to ConnectionScope.EDIT), false), 90),
+                ApprovalRequest(null, AccountGrant(mapOf(space to ConnectionScope.EDIT)), 90),
             )
 
         assertThat(location).isEqualTo("http://localhost:50111/callback?code=adt_c_secret&state=xyz&iss=https%3A%2F%2Fdocs.example.com")
         assertThatThrownBy {
-            service.approve(agentCaller, pending.id, ApprovalRequest(null, AccountGrant(mapOf(space to ConnectionScope.EDIT), false), 90))
+            service.approve(agentCaller, pending.id, ApprovalRequest(null, AccountGrant(mapOf(space to ConnectionScope.EDIT)), 90))
         }.isInstanceOf(OwnerOnlyException::class.java)
     }
 

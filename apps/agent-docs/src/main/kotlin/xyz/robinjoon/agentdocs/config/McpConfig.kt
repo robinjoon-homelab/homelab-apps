@@ -16,7 +16,6 @@ import org.springframework.web.servlet.function.RouterFunction
 import org.springframework.web.servlet.function.ServerResponse
 import tools.jackson.databind.json.JsonMapper
 import xyz.robinjoon.agentdocs.application.model.UploadToken
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.EditStatisticsRecorder
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.ChangesSinceTool
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.CommentsQueryTool
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.CommentsWriteTool
@@ -39,8 +38,6 @@ import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.RestoreBlockToo
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.RevisionNameTool
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.SpacesListTool
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.SpacesResolveTool
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.StatsEditEndTool
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.StatsEditStartTool
 import xyz.robinjoon.agentdocs.workspace.application.port.input.ActivityUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.AssetUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentAssetUseCase
@@ -48,7 +45,6 @@ import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentCreation
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentQueryUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentTransferUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentUseCase
-import xyz.robinjoon.agentdocs.workspace.application.port.input.EditSessionUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.NavigationUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SearchUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SpaceUseCase
@@ -144,22 +140,17 @@ class McpConfig {
     @Bean
     fun docsCreateTool(
         documents: DocumentUseCase,
-        recorder: EditStatisticsRecorder,
         creation: DocumentCreationUseCase,
-    ): McpTool = DocsCreateTool(documents, recorder, creation)
+    ): McpTool = DocsCreateTool(documents, creation)
 
     @Bean
     fun docsEditTool(
         documents: DocumentUseCase,
-        recorder: EditStatisticsRecorder,
         queries: DocumentQueryUseCase,
-    ): McpTool = DocsEditTool(documents, recorder, queries)
+    ): McpTool = DocsEditTool(documents, queries)
 
     @Bean
-    fun docsMoveTool(
-        documents: DocumentUseCase,
-        recorder: EditStatisticsRecorder,
-    ): McpTool = DocsMoveTool(documents, recorder)
+    fun docsMoveTool(documents: DocumentUseCase): McpTool = DocsMoveTool(documents)
 
     @Bean
     fun docsTrashTool(documents: DocumentUseCase): McpTool = DocsTrashTool(documents)
@@ -176,8 +167,7 @@ class McpConfig {
     fun docsHistoryTool(
         queries: DocumentQueryUseCase,
         documents: DocumentUseCase,
-        recorder: EditStatisticsRecorder,
-    ): McpTool = DocsHistoryTool(queries, documents, recorder)
+    ): McpTool = DocsHistoryTool(queries, documents)
 
     @Bean
     fun commentsQueryTool(
@@ -195,10 +185,7 @@ class McpConfig {
     fun changesSinceTool(activity: ActivityUseCase): McpTool = ChangesSinceTool(activity)
 
     @Bean
-    fun docsTransferTool(
-        documents: DocumentTransferUseCase,
-        recorder: EditStatisticsRecorder,
-    ): McpTool = DocsTransferTool(documents, recorder)
+    fun docsTransferTool(documents: DocumentTransferUseCase): McpTool = DocsTransferTool(documents)
 
     @Bean
     fun navigationTool(navigation: NavigationUseCase): McpTool = NavigationTool(navigation)
@@ -207,16 +194,7 @@ class McpConfig {
     fun revisionNameTool(documents: DocumentUseCase): McpTool = RevisionNameTool(documents)
 
     @Bean
-    fun restoreBlockTool(
-        documents: DocumentUseCase,
-        recorder: EditStatisticsRecorder,
-    ): McpTool = RestoreBlockTool(documents, recorder)
-
-    @Bean
-    fun statsEditStartTool(sessions: EditSessionUseCase): McpTool = StatsEditStartTool(sessions)
-
-    @Bean
-    fun statsEditEndTool(sessions: EditSessionUseCase): McpTool = StatsEditEndTool(sessions)
+    fun restoreBlockTool(documents: DocumentUseCase): McpTool = RestoreBlockTool(documents)
 
     private companion object {
         const val MCP_ENDPOINT = "/mcp"

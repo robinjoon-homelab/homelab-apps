@@ -14,7 +14,7 @@ data class NavigationDocument
         val spaceName: String,
         val path: String,
         val title: String,
-        val type: String = "doc",
+        val type: String,
     )
 
 data class PersonalDocument(

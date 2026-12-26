@@ -23,10 +23,9 @@ class FlowDesignBlockTest {
             source.json,
         ).isEqualTo("""{"description":"줄\n둘","id":"label","kind":"annotation","weight":100,"z":[{"a":null,"b":true}]}""")
         val markdown = BlockMarkdown.write(listOf(source), true)
-        val reread = MarkdownReader.readBlocks(markdown, "flow").single().block
+        val reread = MarkdownReader.readBlocks(markdown).single().block
         assertThat(reread).isEqualTo(source)
         assertThat(BlockMarkdown.write(listOf(reread), true)).isEqualTo(markdown)
-        assertThat(MarkdownReader.readBlocks(markdown).single().block).isInstanceOf(CodeBlock::class.java)
     }
 
     @Test
@@ -42,7 +41,7 @@ class FlowDesignBlockTest {
         invalid.forEach { json ->
             assertThatThrownBy { design("bad001", json) }.isInstanceOf(InvalidDocumentException::class.java)
         }
-        assertThatThrownBy { MarkdownReader.readBlocks("```flow-design\n${first.json}", "flow") }
+        assertThatThrownBy { MarkdownReader.readBlocks("```flow-design\n${first.json}") }
             .isInstanceOf(InvalidDocumentException::class.java)
     }
 
@@ -50,20 +49,19 @@ class FlowDesignBlockTest {
     fun `design ownership survives moving and deleting a screen`() {
         val note = design("annot1", """{"id":"mark","kind":"annotation","screen":"main","target":{"unresolvedName":"n"}}""")
         val original = listOf(settings, first, second, note)
-        FlowRules.validate("flow", original)
+        FlowRules.validate(original)
         val move = EditOperation.Move(first.id, BlockMarkdown.hash(first), BlockPosition.End)
         val moved = DocumentEditor.apply(original, listOf(move))
         assertThat(moved).containsExactly(settings, second, first, note)
         val removed = DocumentEditor.apply(moved, listOf(EditOperation.Delete(first.id, BlockMarkdown.hash(first))))
         assertThat(removed).containsExactly(settings, second)
-        assertThatThrownBy { FlowRules.validate("flow", listOf(settings, second, note)) }.isInstanceOf(InvalidDocumentException::class.java)
+        assertThatThrownBy { FlowRules.validate(listOf(settings, second, note)) }.isInstanceOf(InvalidDocumentException::class.java)
     }
 
     @Test
     fun `the model cannot mix versions or replace a stable identity`() {
-        assertThatThrownBy { FlowRules.validate("flow", listOf(settings, first, FlowRules.initial("phone", "M").last())) }
+        assertThatThrownBy { FlowRules.validate(listOf(settings, first, FlowRules.initial("phone", "M").last())) }
             .isInstanceOf(InvalidDocumentException::class.java)
-        assertThatThrownBy { FlowRules.validate("doc", listOf(settings, first)) }.isInstanceOf(InvalidDocumentException::class.java)
         assertThatThrownBy { FlowRules.normalize(listOf(settings, second.withId(first.id)), listOf(settings, first)) }
             .isInstanceOf(InvalidDocumentException::class.java)
         assertThatThrownBy { FlowRules.normalize(listOf(settings, first.withId(second.id)), listOf(settings, first)) }
@@ -73,12 +71,12 @@ class FlowDesignBlockTest {
     }
 
     @Test
-    fun `large design source is independent of the code block ceiling and screen numbers never move backward`() {
-        val large = first.withFields(first.fields + ("description" to "큰".repeat(CodeBlock.MAX_CODE_LENGTH + 1)))
+    fun `large design sources are kept whole and screen numbers never move backward`() {
+        val large = first.withFields(first.fields + ("description" to "큰".repeat(100_001)))
         val source = BlockMarkdown.of(large)
         assertThat(
             MarkdownReader
-                .readBlocks(source, "flow")
+                .readBlocks(source)
                 .single()
                 .block
                 .withId(first.id),

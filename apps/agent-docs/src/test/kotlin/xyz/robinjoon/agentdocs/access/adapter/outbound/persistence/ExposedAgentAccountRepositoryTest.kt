@@ -35,12 +35,14 @@ class ExposedAgentAccountRepositoryTest {
                 assertThat(list).hasSize(2)
                 val claude = list.single { "claude" in it.clients }
                 val codex = list.single { "codex" in it.clients }
-                assertThat(claude.grant).isEqualTo(AccountGrant(mapOf(plan to ConnectionScope.EDIT, dev to ConnectionScope.READ), true))
-                assertThat(codex.grant).isEqualTo(AccountGrant(mapOf(dev to ConnectionScope.COMMENT), false))
-                accounts.save(claude, AccountGrant(emptyMap(), false))
+                assertThat(claude.grant).isEqualTo(AccountGrant(mapOf(plan to ConnectionScope.EDIT, dev to ConnectionScope.READ)))
+                assertThat(codex.grant).isEqualTo(AccountGrant(mapOf(dev to ConnectionScope.COMMENT)))
+                accounts.save(claude, AccountGrant(emptyMap()))
                 assertThat(accounts.find(user, "claude")?.grant?.isEmpty()).isTrue()
                 assertThat(accounts.find(user, "codex")?.grant).isEqualTo(codex.grant)
-                assertThat(accounts.find(other, "codex")?.grant?.manageGlobalLibrary).isTrue()
+                // 없어진 전역 라이브러리 권한은 공간 권한을 바꿔도 저장된 값 그대로 남는다.
+                assertThat(libraryOf(claude.id)).isTrue()
+                assertThat(libraryOf(codex.id)).isFalse()
             }
         }
     }
@@ -70,10 +72,11 @@ class ExposedAgentAccountRepositoryTest {
         MigratedH2Database().use { db ->
             users(db)
             db.inTransaction {
-                val grant = AccountGrant(mapOf(dev to ConnectionScope.COMMENT), false)
+                val grant = AccountGrant(mapOf(dev to ConnectionScope.COMMENT))
                 val id = UUID.randomUUID()
                 accounts.add(AgentAccount(id, user, "Claude", setOf("script:$id"), grant))
                 assertThat(accounts.find(user, "script:$id")?.grant).isEqualTo(grant)
+                assertThat(libraryOf(id)).isFalse()
                 assertThat(accounts.find(other, "script:$id")).isNull()
                 assertThat(accounts.find(user, "Claude")).isNull()
             }
@@ -103,6 +106,9 @@ class ExposedAgentAccountRepositoryTest {
             }
         }
     }
+
+    private fun libraryOf(account: UUID): Boolean =
+        AgentAccountsTable.selectAll().where { AgentAccountsTable.id eq account }.single()[AgentAccountsTable.library]
 
     private fun users(db: MigratedH2Database) {
         db.execute(

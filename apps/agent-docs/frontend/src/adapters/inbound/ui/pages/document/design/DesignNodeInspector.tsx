@@ -24,7 +24,7 @@ import { designRows, type DesignRow, lookupRow } from './designLocation';
 import { DesignActions } from './DesignActions';
 import { DesignInspectorGeometry, type MeasuredDesignRect } from './DesignInspectorGeometry';
 import { FlowAppearanceFields } from '../FlowAppearanceFields';
-import { randomBlockId } from '../../../editor/ids';
+import { randomBlockId } from '../../../common/blockId';
 import { richPlain } from '../../../../../../domain/flow/richText';
 import { KINDS } from '../../../../../../domain/flow/flow';
 import {

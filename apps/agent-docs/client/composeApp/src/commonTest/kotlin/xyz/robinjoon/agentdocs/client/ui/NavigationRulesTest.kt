@@ -5,14 +5,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import xyz.robinjoon.agentdocs.client.ui.common.relativeTime
-import xyz.robinjoon.agentdocs.client.ui.history.Change
-import xyz.robinjoon.agentdocs.client.ui.history.diffBlocks
-import xyz.robinjoon.agentdocs.client.ui.history.wordDiff
 import xyz.robinjoon.agentdocs.client.ui.navigation.ancestorPaths
 import xyz.robinjoon.agentdocs.client.ui.navigation.buildPathTree
-import xyz.robinjoon.agentdocs.client.ui.navigation.parentPath
 import xyz.robinjoon.agentdocs.client.ui.navigation.pathProblem
-import xyz.robinjoon.agentdocs.client.ui.navigation.suggestedPath
 
 class NavigationRulesTest {
     @Test
@@ -29,10 +24,20 @@ class NavigationRulesTest {
     }
 
     @Test
-    fun `ancestors and parent come from the path`() {
+    fun `every missing level above a document is a folder of its own`() {
+        val (folder) = buildPathTree(listOf(summary("plans/2026/login"), summary("plans/2026/search")))
+        assertEquals("plans", folder.path)
+        assertNull(folder.document)
+        val year = folder.children.single()
+        assertEquals("plans/2026" to "2026", year.path to year.label)
+        assertNull(year.document)
+        assertEquals(listOf("plans/2026/login", "plans/2026/search"), year.children.map { it.document?.path })
+    }
+
+    @Test
+    fun `ancestors come from the path`() {
         assertEquals(listOf("a", "a/b"), ancestorPaths("a/b/c"))
-        assertEquals("a/b", parentPath("a/b/c"))
-        assertNull(parentPath("a"))
+        assertEquals(emptyList(), ancestorPaths("a"))
     }
 
     @Test
@@ -44,30 +49,6 @@ class NavigationRulesTest {
         assertNotNull(pathProblem("a b"))
         assertNotNull(pathProblem("x".repeat(81)))
         assertNotNull(pathProblem((1..11).joinToString("/") { "s$it" }))
-    }
-
-    @Test
-    fun `an empty path field is filled from the title under the parent`() {
-        assertEquals("guides/배포-절차", suggestedPath(" 배포 절차 ", "guides"))
-        assertEquals("새-문서", suggestedPath("!!!", null))
-    }
-
-    @Test
-    fun `history diff keeps removed blocks where they were`() {
-        val before = listOf(paragraph("a", "A"), paragraph("b", "B"), paragraph("c", "C"))
-        val after = listOf(paragraph("a", "A2"), paragraph("c", "C"), paragraph("d", "D"))
-
-        val diff = diffBlocks(before, after)
-
-        assertEquals(listOf("a", "b", "c", "d"), diff.map { it.block.id })
-        assertEquals(listOf(Change.CHANGED, Change.REMOVED, Change.SAME, Change.ADDED), diff.map { it.change })
-    }
-
-    @Test
-    fun `word diff marks inserted and removed words`() {
-        val runs = wordDiff("문서를 빠르게 연다", "문서를 천천히 연다")
-
-        assertEquals(listOf("문서를 " to null, "빠르게 " to false, "천천히 " to true, "연다" to null), runs)
     }
 
     @Test

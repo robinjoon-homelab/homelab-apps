@@ -16,12 +16,14 @@ import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.agentAcce
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.context
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.document
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.documentId
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.flow
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.now
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.owner
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.ownerAccess
-import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.paragraph
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.pendingOf
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.revision
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.screen
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.settings
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.spaceId
 import xyz.robinjoon.agentdocs.workspace.application.model.DesignValidationWarning
@@ -78,8 +80,8 @@ class DocumentServiceTest {
     private val designs = mockk<FlowDesignValidator>()
     private val service =
         DocumentService(documents, revisions, spaces, threads, WriteJournal(activity, operations, WorkspaceFixtures.clock), designs)
-    private val first = paragraph("first1", "First")
-    private val second = paragraph("second", "Second")
+    private val first = screen("first1", "First")
+    private val second = screen("second", "Second")
     private val current = document(listOf(first, second), revision = 3)
     private val byAgent = ChangeOrigin(agent, ChangeSource.MCP)
     private val byOwnerOnWeb = ChangeOrigin(owner, ChangeSource.WEB)
@@ -91,11 +93,13 @@ class DocumentServiceTest {
         every { documents.pending(any()) } returns null
         every { documents.confirmPending(any(), any()) } answers { firstArg() }
         every { documents.savePending(any(), any()) } answers { firstArg() }
+        every { designs.writingTheme(any()) } returns active
+        every { designs.validate(any(), any()) } returns emptyList()
     }
 
     @Test
     fun `trash rejects DocumentService writes even for the owner`() {
-        every { documents.findByIdForUpdate(documentId) } returns document(emptyList(), 4, WorkspaceFixtures.now)
+        every { documents.findByIdForUpdate(documentId) } returns document(listOf(first), 4, WorkspaceFixtures.now)
         assertThatThrownBy { service.restore(context(ownerAccess), documentId, 1, 3) }
             .hasMessageContaining("trash")
     }
@@ -112,11 +116,11 @@ class DocumentServiceTest {
         val path = DocumentPath("flow")
         val initial = FlowRules.initial("tabletP", "")
         every { spaces.findBySlug(space.slug) } returns space
-        every { documents.findByPath(spaceId, path) } returns null
+        every { documents.liveIdsAt(spaceId, listOf(path)) } returns emptyMap()
         every { documents.add(any(), any()) } answers { firstArg() }
         every { designs.writingTheme(null) } returns active
         every { designs.validate(any(), null) } returns emptyList()
-        val draft = DocumentDraft(path, "화면", DocumentProperties.initial, initial, "flow")
+        val draft = DocumentDraft(path, "화면", DocumentProperties.initial, initial)
         val created = service.create(context(ownerAccess), space.slug, draft).document
         val blocks = created.blocks.filterIsInstance<FlowDesignBlock>()
         assertThat(created.blocks.map { it.id }).isEqualTo(initial.map { it.id })
@@ -129,7 +133,7 @@ class DocumentServiceTest {
     @Test
     fun `a legacy save changes model only on actual input and retains the original block identifiers`() {
         val initial = FlowRules.initial("phone", "M")
-        val flow = Document.restore(documentId, current.header.copy(type = "flow"), initial, current.lifecycle)
+        val flow = Document.restore(documentId, current.header, initial, current.lifecycle)
         every { documents.findByIdForUpdate(documentId) } returns flow
         every { revisions.find(documentId, 3) } returns null
         val untouched = service.save(context(ownerAccess), documentId, flow.version, initial)
@@ -163,10 +167,10 @@ class DocumentServiceTest {
                     "children":[],"style":{"fill":{"token":"accent"}}}}""",
             )
         every { spaces.findBySlug(space.slug) } returns space
-        every { documents.findByPath(spaceId, path) } returns null
+        every { documents.liveIdsAt(spaceId, listOf(path)) } returns emptyMap()
         every { documents.add(any(), any()) } answers { firstArg() }
         every { designs.validate(any(), null) } returns listOf(DesignValidationWarning("memo", "missingToken", "accent"))
-        val draft = DocumentDraft(path, "메모", DocumentProperties.initial, listOf(config, screen), "flow")
+        val draft = DocumentDraft(path, "메모", DocumentProperties.initial, listOf(config, screen))
         val written = service.create(context(ownerAccess), space.slug, draft)
         assertThat(written.designWarnings).containsExactly(FlowWarning(screen.id, "missingToken", "accent"))
     }
@@ -183,7 +187,7 @@ class DocumentServiceTest {
         val old = listOf(settings, screen)
         val nextScreen = screen.withFields(screen.fields + ("name" to "Updated memo"))
         val next = listOf(settings, nextScreen)
-        val header = current.header.copy(type = "flow")
+        val header = current.header
         val flow = Document.restore(documentId, header, old, current.lifecycle)
         val historical =
             revision(1, next, byOwnerOnWeb, now.minusSeconds(120))
@@ -226,7 +230,7 @@ class DocumentServiceTest {
                 BlockId("screen"),
                 """{"kind":"screen","id":"memo","code":"M-01","name":"Memo","frame":"note"}""",
             )
-        val flow = Document.create(documentId, current.header.copy(type = "flow"), listOf(settings, screen), now)
+        val flow = Document.create(documentId, current.header, listOf(settings, screen), now)
         val next = listOf(settings, screen.withFields(screen.fields + ("invalid" to true)))
         every { documents.findByIdForUpdate(documentId) } returns flow
         every { designs.writingTheme(null) } returns active
@@ -245,24 +249,24 @@ class DocumentServiceTest {
     @Test
     fun `creating a document starts its history at revision one with every block changed`() {
         every { spaces.findBySlug(space.slug) } returns space
-        every { documents.findByPath(spaceId, DocumentPath("notes/today")) } returns null
-        every { documents.lockLiveAt(spaceId, listOf(DocumentPath("notes"))) } returns emptyList()
+        every { documents.liveIdsAt(spaceId, listOf(DocumentPath("notes/today"))) } returns emptyMap()
         every { documents.add(any(), any()) } answers { firstArg() }
 
-        val draft = DocumentDraft(DocumentPath("notes/today"), " Today ", DocumentProperties.initial, listOf(first, second))
+        val draft = DocumentDraft(DocumentPath("notes/today"), " Today ", DocumentProperties.initial, flow(first, second))
         val written = service.create(context(ownerAccess), space.slug, draft)
 
         assertThat(written.revision).isEqualTo(1)
         assertThat(written.document.header.title).isEqualTo("Today")
-        assertThat(written.changedBlocks).containsExactly(first.id, second.id)
+        assertThat(written.changedBlocks).containsExactly(settings.id, first.id, second.id)
     }
 
     @Test
     fun `a path another document already uses is rejected`() {
         every { spaces.findBySlug(space.slug) } returns space
-        every { documents.findByPath(spaceId, DocumentPath("payments/retry")) } returns current
+        every { documents.liveIdsAt(spaceId, listOf(DocumentPath("payments/retry"))) } returns
+            mapOf(DocumentPath("payments/retry") to documentId)
 
-        val draft = DocumentDraft(DocumentPath("payments/retry"), "Copy", DocumentProperties.initial, emptyList())
+        val draft = DocumentDraft(DocumentPath("payments/retry"), "Copy", DocumentProperties.initial, flow(first))
 
         assertThatThrownBy { service.create(context(ownerAccess), space.slug, draft) }.isInstanceOf(PathTakenException::class.java)
     }
@@ -272,7 +276,7 @@ class DocumentServiceTest {
         every { documents.findByIdForUpdate(documentId) } returns current
         every { revisions.find(documentId, 3) } returns revision(3, current.blocks, byAgent, now.minusSeconds(5))
 
-        val written = service.save(context(ownerAccess), documentId, 3, listOf(first, paragraph("second", "Second, edited")))
+        val written = service.save(context(ownerAccess), documentId, 3, flow(first, screen("second", "Second, edited")))
 
         assertThat(written.revision).isEqualTo(3)
         assertThat(written.document.version).isEqualTo(4)
@@ -288,12 +292,12 @@ class DocumentServiceTest {
         every { documents.pending(documentId) } returns pendingOf(revision(4, typed.blocks, byOwnerOnWeb, now.minusSeconds(20)))
         every { revisions.find(documentId, 3) } returns revision(3, current.blocks, byAgent, now.minusSeconds(600))
 
-        val written = service.save(context(ownerAccess), documentId, 4, listOf(first, paragraph("second", "Second, typed on")))
+        val written = service.save(context(ownerAccess), documentId, 4, flow(first, screen("second", "Second, typed on")))
 
         assertThat(written.revision).isEqualTo(3)
         assertThat(written.amended).isTrue()
         assertThat(written.document.version).isEqualTo(5)
-        assertThat(written.document.blocks.last()).isEqualTo(paragraph("second", "Second, typed on"))
+        assertThat(written.document.blocks.last()).isEqualTo(screen("second", "Second, typed on"))
     }
 
     @Test
@@ -301,7 +305,7 @@ class DocumentServiceTest {
         every { documents.findByIdForUpdate(documentId) } returns current
         every { documents.update(any(), any(), false) } answers { firstArg() }
 
-        val written = service.save(context(agentAccess(Permission.EDIT, setOf(spaceId)), ChangeSource.MCP), documentId, 3, listOf(first))
+        val written = service.save(context(agentAccess(Permission.EDIT, setOf(spaceId)), ChangeSource.MCP), documentId, 3, flow(first))
 
         assertThat(written.revision).isEqualTo(4)
         assertThat(written.changedBlocks).containsExactly(second.id)
@@ -312,7 +316,7 @@ class DocumentServiceTest {
         every { documents.findByIdForUpdate(documentId) } returns current
         every { documents.update(any(), any(), false) } answers { firstArg() }
 
-        val written = service.save(context(ownerAccess, ChangeSource.REST), documentId, 3, listOf(first))
+        val written = service.save(context(ownerAccess, ChangeSource.REST), documentId, 3, flow(first))
 
         assertThat(written.revision).isEqualTo(4)
         assertThat(written.document.version).isEqualTo(4)
@@ -335,7 +339,7 @@ class DocumentServiceTest {
 
     @Test
     fun `explicit finalize returns the confirmed revision without changing content version`() {
-        val typed = current.amend(current.header, listOf(first), now.minusSeconds(10))
+        val typed = current.amend(current.header, flow(first), now.minusSeconds(10))
         val confirmed = typed.confirmRevision()
         every { documents.findByIdForUpdate(documentId) } returns typed
         every { documents.confirmPending(typed, any()) } returns confirmed
@@ -352,7 +356,7 @@ class DocumentServiceTest {
 
     @Test
     fun `an explicit finalize cannot confirm a different authors pending input`() {
-        val typed = current.amend(current.header, listOf(first), now)
+        val typed = current.amend(current.header, flow(first), now)
         every { documents.findByIdForUpdate(documentId) } returns typed
         every { documents.pending(documentId) } returns pendingOf(revision(4, typed.blocks, byAgent, now).copy(version = typed.version))
         every { documents.confirmPending(typed, any()) } returns typed.confirmRevision()
@@ -365,7 +369,7 @@ class DocumentServiceTest {
 
     @Test
     fun `an older tab cannot confirm the same authors newer pending version`() {
-        val typed = current.amend(current.header, listOf(first), now)
+        val typed = current.amend(current.header, flow(first), now)
         every { documents.findByIdForUpdate(documentId) } returns typed
         every { documents.pending(documentId) } returns
             pendingOf(revision(4, typed.blocks, byOwnerOnWeb, now).copy(version = typed.version))
@@ -388,10 +392,10 @@ class DocumentServiceTest {
 
     @Test
     fun `any stale content save is rejected with the full current document even for disjoint changes`() {
-        val changedByOthers = document(listOf(paragraph("first1", "First, by the agent"), second), revision = 3)
+        val changedByOthers = document(listOf(screen("first1", "First, by the agent"), second), revision = 3)
         every { documents.findByIdForUpdate(documentId) } returns changedByOthers
 
-        assertThatThrownBy { service.save(context(ownerAccess), documentId, 2, listOf(first, paragraph("second", "Second, by me"))) }
+        assertThatThrownBy { service.save(context(ownerAccess), documentId, 2, flow(first, screen("second", "Second, by me"))) }
             .isInstanceOfSatisfying(StaleRevisionException::class.java) {
                 assertThat(it.document).isEqualTo(changedByOthers)
             }
@@ -399,14 +403,14 @@ class DocumentServiceTest {
 
     @Test
     fun `a pending change makes an old version stale even while the confirmed revision stays the same`() {
-        val typed = current.amend(current.header, listOf(first), now.minusSeconds(10))
+        val typed = current.amend(current.header, flow(first), now.minusSeconds(10))
         every { documents.findByIdForUpdate(documentId) } returns typed
 
         assertThatThrownBy { service.save(context(ownerAccess), documentId, 3, typed.blocks) }
             .isInstanceOfSatisfying(StaleRevisionException::class.java) {
                 assertThat(it.document?.revision).isEqualTo(3)
                 assertThat(it.document?.version).isEqualTo(4)
-                assertThat(it.document?.blocks).containsExactly(first)
+                assertThat(it.document?.blocks).containsExactly(settings, first)
             }
     }
 
@@ -435,16 +439,16 @@ class DocumentServiceTest {
         every { revisions.find(documentId, 3) } returns revision(3, current.blocks, byAgent, now.minusSeconds(5))
         val scoped = WorkspaceFixtures.memberAccess(mapOf(spaceId to Permission.COMMENT, WorkspaceFixtures.otherSpaceId to Permission.EDIT))
 
-        assertThatThrownBy { service.save(context(scoped), documentId, 2, listOf(first)) }
+        assertThatThrownBy { service.save(context(scoped), documentId, 2, flow(first)) }
             .isInstanceOf(PermissionDeniedException::class.java)
-        assertThatThrownBy { service.save(context(WorkspaceFixtures.memberAccess(emptyMap())), documentId, 2, listOf(first)) }
+        assertThatThrownBy { service.save(context(WorkspaceFixtures.memberAccess(emptyMap())), documentId, 2, flow(first)) }
             .isInstanceOf(DocumentNotFoundException::class.java)
 
         val editor = WorkspaceFixtures.memberAccess(mapOf(spaceId to Permission.EDIT))
-        assertThatThrownBy { service.save(context(editor), documentId, 2, listOf(first)) }
+        assertThatThrownBy { service.save(context(editor), documentId, 2, flow(first)) }
             .isInstanceOfSatisfying(StaleRevisionException::class.java) { assertThat(it.document).isEqualTo(current) }
-        val written = service.save(context(editor), documentId, current.version, listOf(first))
-        assertThat(written.document.blocks).containsExactly(first)
+        val written = service.save(context(editor), documentId, current.version, flow(first))
+        assertThat(written.document.blocks).containsExactly(settings, first)
         assertThat(written.document.version).isEqualTo(current.version + 1)
         assertThat(written.revision).isEqualTo(current.revision)
     }
@@ -458,7 +462,7 @@ class DocumentServiceTest {
                 context(agentAccess(Permission.READ, setOf(spaceId)), ChangeSource.MCP),
                 documentId,
                 3,
-                listOf(first),
+                flow(first),
             )
         }.isInstanceOf(PermissionDeniedException::class.java)
             .hasMessage("editing a document needs edit permission")
@@ -467,7 +471,7 @@ class DocumentServiceTest {
                 context(agentAccess(Permission.EDIT, emptySet()), ChangeSource.MCP),
                 documentId,
                 3,
-                listOf(first),
+                flow(first),
             )
         }.isInstanceOf(DocumentNotFoundException::class.java)
     }
@@ -619,8 +623,8 @@ class DocumentServiceTest {
                 properties = DocumentProperties.of(listOf("old-tag"), DocumentStatus.IN_REVIEW, "octocat"),
             )
         val historical =
-            revision(1, listOf(first), byOwnerOnWeb, now.minusSeconds(3_600))
-                .copy(content = RevisionContent.of(historicalHeader, listOf(first), trashed = true))
+            revision(1, flow(first), byOwnerOnWeb, now.minusSeconds(3_600))
+                .copy(content = RevisionContent.of(historicalHeader, flow(first), trashed = true))
         every { documents.findByIdForUpdate(documentId) } returns current
         every { revisions.find(documentId, 1) } returns historical
         every { documents.update(any(), any(), false) } answers { firstArg() }
@@ -629,7 +633,7 @@ class DocumentServiceTest {
 
         assertThat(written.revision).isEqualTo(4)
         assertThat(written.document.version).isEqualTo(4)
-        assertThat(written.document.blocks).containsExactly(first)
+        assertThat(written.document.blocks).containsExactly(settings, first)
         assertThat(written.document.header).isEqualTo(historicalHeader.copy(spaceId = current.spaceId, path = current.header.path))
         assertThat(written.document.isTrashed).isFalse()
     }
@@ -671,11 +675,11 @@ class DocumentServiceTest {
                 context(agentAccess(Permission.EDIT, setOf(spaceId)), ChangeSource.MCP),
                 documentId,
                 3,
-                listOf(second, first),
+                flow(second, first),
             )
 
         assertThat(written.unchanged).isFalse()
-        assertThat(written.document.blocks).containsExactly(second, first)
+        assertThat(written.document.blocks).containsExactly(settings, second, first)
         assertThat(written.changedBlocks).containsExactly(second.id, first.id)
     }
 
@@ -720,7 +724,7 @@ class DocumentServiceTest {
                 .hasMessageContaining("already succeeded")
         }
         assertThat(current.version).isEqualTo(3)
-        assertThat(current.blocks).containsExactly(first, second)
+        assertThat(current.blocks).containsExactly(settings, first, second)
     }
 
     @Test

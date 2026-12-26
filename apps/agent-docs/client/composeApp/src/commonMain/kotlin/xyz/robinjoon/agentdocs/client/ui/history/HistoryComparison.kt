@@ -1,8 +1,8 @@
 package xyz.robinjoon.agentdocs.client.ui.history
 
+import kotlinx.serialization.json.JsonObject
 import xyz.robinjoon.agentdocs.client.*
-import xyz.robinjoon.agentdocs.client.editor.*
-import xyz.robinjoon.agentdocs.client.ui.document.plainText
+import xyz.robinjoon.agentdocs.client.editor.flow.*
 
 internal expect fun historyBoundary(date: String, end: Boolean): String
 
@@ -27,69 +27,45 @@ internal fun comparisonRange(pair: List<Long>?, reply: Long?, selected: Long?): 
     else -> null
 }
 
-internal data class HistoryRow(val block: EditorBlock, val change: ClientBlockDiff?, val previous: EditorBlock?) {
+internal data class HistoryRow(val block: JsonObject, val change: ClientBlockDiff?, val previous: JsonObject?) {
     val restorable get() = previous != null && change?.change in setOf("modified", "removed")
 }
 
-internal class HistoryComparison(val diff: ClientDiff, before: List<EditorBlock>, after: List<EditorBlock>) {
-    private val prior = before.associateBy { it.id }
+internal class HistoryComparison(val diff: ClientDiff, before: FlowBlocks, after: FlowBlocks) {
+    private val prior = before.associateBy { it.flowId }
     private val changes = diff.changes.associateBy { it.blockId }
     // 삭제한 블록은 이전 순서에서 살아 있는 가장 가까운 앞 블록 뒤에 붙인다.
     val rows = buildList {
-        val present = after.mapTo(mutableSetOf()) { it.id }
+        val present = after.mapTo(mutableSetOf()) { it.flowId }
         val removed = mutableMapOf<String?, MutableList<HistoryRow>>()
         var anchor: String? = null
         for (block in before) {
-            if (block.id in present) {
-                anchor = block.id
+            if (block.flowId in present) {
+                anchor = block.flowId
             } else {
-                val change = changes[block.id] ?: ClientBlockDiff(block.id, "removed", block, null, emptyList())
+                val change = changes[block.flowId] ?: ClientBlockDiff(block.flowId, "removed", block, null)
                 removed.getOrPut(anchor) { mutableListOf() }.add(HistoryRow(change.before ?: block, change, block))
             }
         }
         addAll(removed[null].orEmpty())
         after.forEach { block ->
-            add(HistoryRow(block, changes[block.id], prior[block.id]))
-            addAll(removed[block.id].orEmpty())
+            add(HistoryRow(block, changes[block.flowId], prior[block.flowId]))
+            addAll(removed[block.flowId].orEmpty())
         }
     }
 
     fun detached(threads: List<ClientThread>) = threads.count { thread ->
         val anchor = thread.anchor
         val id = anchor.blockId
-        if (thread.detached || thread.status == "resolved" || anchor.kind == "document" || id !in changes) return@count false
-        val block = prior[id] ?: return@count true
-        when (anchor.kind) {
-            "text" -> !visibleText(block).contains(anchor.quote.orEmpty())
-            "cell" -> {
-                val table = DocBlock.decode(block).body as? Body.Table ?: return@count true
-                table.columns.none { it.id == anchor.columnId } || table.rows.none { it.id == anchor.rowId }
-            }
-            else -> false
-        }
+        !thread.detached && thread.status != "resolved" && id in changes && id !in prior
     }
 }
 
-internal fun visibleText(block: EditorBlock) = when (val body = DocBlock.decode(block).body) {
-    is Body.Text -> body.rich.text
-    is Body.Code -> body.code
-    else -> plainText(block)
-}
+/** The words a flow block shows in a list: its name or label. */
+internal fun blockText(block: JsonObject) = block.str("name").ifEmpty { block.str("label") }
 
-internal suspend fun ClientStore.compareHistory(id: String, range: HistoryRange, local: Boolean): HistoryComparison {
+internal suspend fun ClientStore.compareHistory(id: String, range: HistoryRange): HistoryComparison {
     val before = snapshot(id, range.from).blocks
-    val target = range.to?.let { snapshot(id, it) } ?: open(id)
-    val diff = if (!local) diff(id, range.from, range.to) else {
-        val changes = diffBlocks(before, target.blocks).mapNotNull {
-            val marker = when (it.change) {
-                Change.ADDED -> "added"
-                Change.REMOVED -> "removed"
-                Change.CHANGED -> "modified"
-                Change.SAME -> return@mapNotNull null
-            }
-            ClientBlockDiff(it.block.id, marker, it.before, it.after, emptyList())
-        }
-        ClientDiff(range.from, target.revision, "", changes)
-    }
-    return HistoryComparison(diff, before, target.blocks)
+    val after = (range.to?.let { snapshot(id, it) } ?: open(id)).blocks
+    return HistoryComparison(diff(id, range.from, range.to), before, after)
 }

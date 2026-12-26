@@ -12,14 +12,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.robinjoon.agentdocs.client.*
 import xyz.robinjoon.agentdocs.client.ui.AppState
-import xyz.robinjoon.agentdocs.client.ui.Route
 import xyz.robinjoon.agentdocs.client.ui.common.*
 import xyz.robinjoon.agentdocs.client.ui.theme.*
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import xyz.robinjoon.agentdocs.client.editor.media.decodeMedia
+import xyz.robinjoon.agentdocs.client.ui.common.decodeMedia
 
 private val roles = mapOf("editor" to "편집자", "commenter" to "댓글 작성자")
 
@@ -151,8 +150,6 @@ internal fun AdminTrash(state: AppState, slug: String, refreshGuide: () -> Unit)
             }) {
                 val children = if (count > 0) " 휴지통에 있는 하위 문서 ${count}개도 함께 지웁니다." else ""
                 Text("‘${item.title}’ 문서와 모든 리비전·댓글을 영구 삭제합니다.$children 되돌릴 수 없습니다.")
-                Text("삭제 전에 스페이스 내보내기", Modifier.clickable { state.navigate(Route.Feature("data")) },
-                    color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             }
         }
     }

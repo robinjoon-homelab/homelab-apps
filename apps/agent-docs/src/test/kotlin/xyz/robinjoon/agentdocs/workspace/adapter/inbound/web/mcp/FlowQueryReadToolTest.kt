@@ -6,6 +6,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.json.JsonMapper
+import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agentAccess
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.document
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.documentId
@@ -34,8 +35,8 @@ class FlowQueryReadToolTest {
         val query = FlowQuery(text = "저장", kind = "button", screen = "M-01", limit = 5, offset = 5)
         val listing = "flowQuery: 6–6 of 6 matches (text \"저장\", kind button, screen M-01) at revision 3\n"
         every {
-            queries.markdown(agentAccess, documentId, MarkdownRequest(MarkdownFormat.OUTLINE, null, null, 0, null, query))
-        } returns MarkdownChunk(document(), listing, null, 6)
+            queries.markdownOfAny(agentAccess, documentId, MarkdownRequest(MarkdownFormat.OUTLINE, null, null, 0, null, query))
+        } returns MarkdownChunk(WebFixtures.head(), listing, null, 6)
         every { spaces.agentGuide(agentAccess, any()) } returns null
 
         val result =

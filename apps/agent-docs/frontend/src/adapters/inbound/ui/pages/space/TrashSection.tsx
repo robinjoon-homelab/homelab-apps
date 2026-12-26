@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { useServices } from '../../../../../config/ServicesContext';
 import type { TrashedDocument } from '../../../../../domain/document/document';
 import { descendantCount } from '../../../../../domain/document/pathTree';
@@ -114,13 +113,6 @@ export function TrashSection({ spaceSlug }: { spaceSlug: string }) {
             : ''}{' '}
           되돌릴 수 없습니다.
         </p>
-        {me.owner ? (
-          <p className="small muted" style={{ marginTop: 8, marginBottom: 0 }}>
-            <Link to="/settings/data" target="_blank" rel="noreferrer">
-              삭제 전에 스페이스 내보내기
-            </Link>
-          </p>
-        ) : null}
       </Dialog>
     </>
   );

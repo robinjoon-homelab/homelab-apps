@@ -27,8 +27,8 @@ function sortTree(nodes: MutableNode[]): PathNode[] {
 }
 
 /**
- * Path tree for the sidebar. The leading segments of a path are the parent document, so a node holds the document at
- * its path and the documents under it. A node without a document is a folder from before parents were documents.
+ * Path tree for the sidebar. A node holds the document at its path and the documents under it. A path does not need a
+ * document at its leading segments, so a node without one is a folder named by its segment.
  */
 export function buildPathTree(documents: readonly DocumentSummary[]): PathNode[] {
   const roots: MutableNode[] = [];
@@ -54,13 +54,6 @@ export function parentPath(path: string): string | null {
 /** True for the path itself and everything under it: guides/deploy is within guides, guides-old is not. */
 export function isWithinPath(path: string, ancestor: string): boolean {
   return path === ancestor || path.startsWith(`${ancestor}/`);
-}
-
-/** The documents right under a path, by title. */
-export function childrenOf<T extends DocumentSummary>(documents: readonly T[], path: string): T[] {
-  return documents
-    .filter((document) => parentPath(document.path) === path)
-    .sort((a, b) => a.title.localeCompare(b.title, 'ko'));
 }
 
 /** How many documents lie under a path at any depth, which go along when it moves or goes to the trash. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentDocument, DocumentSummary, RevisionSnapshot } from '../../domain/document/document';
-import { document, human, paragraph, stored, summary } from '../../test-support/fixtures';
+import { document, human, flowScreen, stored, summary } from '../../test-support/fixtures';
 import { createDocumentUseCases } from './documentUseCases';
 import type { DocumentGateway } from './ports/DocumentGateway';
 
@@ -37,6 +37,10 @@ describe('document use cases', () => {
       ok: false,
       error: ['path_invalid', 'title_required'],
     });
+    expect(await useCases.create('team', 'guides/ ', '설치')).toEqual({
+      ok: false,
+      error: ['path_name_required'],
+    });
     const result = await useCases.create('team', ' guides / setup ', ' 설치 ');
     expect(result.ok && [result.value.path, result.value.title]).toEqual(['guides/setup', '설치']);
   });
@@ -63,11 +67,11 @@ describe('document use cases', () => {
       revision: 2,
       title: 'T',
       path: 'p',
-      blocks: [stored(paragraph('aaaaaaaaaa', 'old'))],
+      blocks: [stored(flowScreen('aaaaaaaaaa', 'old'))],
       actor: human(),
       createdAt: '2026-10-01T00:00:00Z',
     };
-    const current: AgentDocument = document({ blocks: [stored(paragraph('aaaaaaaaaa', 'new'))] });
+    const current: AgentDocument = document({ blocks: [stored(flowScreen('aaaaaaaaaa', 'new'))] });
     const useCases = createDocumentUseCases(
       gateway({
         diff: (_id, from, to) =>

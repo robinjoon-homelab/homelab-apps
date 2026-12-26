@@ -1,5 +1,5 @@
 import type { Block } from '../document/block';
-import { blockPlainText, cellPlainText } from '../document/blockText';
+import { blockPlainText } from '../document/blockText';
 import type { DocumentDiff } from '../document/document';
 import type { Thread } from './thread';
 import { isDetached } from './thread';
@@ -12,8 +12,6 @@ function survives(thread: Thread, restored: ReadonlyMap<string, Block>): boolean
   const block = restored.get(anchor.blockId);
   if (block === undefined) return false;
   if (anchor.kind === 'text') return blockPlainText(block).includes(anchor.quote);
-  if (anchor.kind === 'cell')
-    return block.type === 'table' && cellPlainText(block, anchor.rowId, anchor.columnId) !== null;
   return true;
 }
 

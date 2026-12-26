@@ -22,8 +22,6 @@ export interface SpaceUseCases {
    * this space outside the trash; an offered guide that is chosen again is answered as is.
    */
   setAgentGuide(current: Space, documentId: string | null): Promise<Space>;
-  /** Chooses the linked repository short references stand for, or clears the choice with null. */
-  setDefaultRepository(current: Space, repository: string | null): Promise<Space>;
 }
 
 function changedFields(current: Space, draft: SpaceDraft): SpacePatch {
@@ -63,11 +61,6 @@ export function createSpaceUseCases(gateway: SpaceGateway): SpaceUseCases {
       const offered = current.agentGuide?.documentId ?? null;
       if (offered === documentId && (documentId !== null || !current.agentGuideIssue)) return current;
       return gateway.update(current.slug, { agentGuideDocumentId: documentId });
-    },
-    async setDefaultRepository(current, repository) {
-      const chosen = repository === null || repository.trim() === '' ? null : repository.trim();
-      if ((current.defaultRepository ?? null) === chosen) return current;
-      return gateway.update(current.slug, { defaultRepository: chosen });
     },
   };
 }

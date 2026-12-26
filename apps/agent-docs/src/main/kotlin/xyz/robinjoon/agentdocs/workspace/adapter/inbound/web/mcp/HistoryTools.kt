@@ -1,13 +1,11 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp
 
 import xyz.robinjoon.agentdocs.application.model.UploadToken
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.EditStatisticsRecorder
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.ImageUploads
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.McpToolResult
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.RevisionMetadataJson
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.Wire
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WorkspaceJson
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.countConflict
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.application.model.RevisionFilter
 import xyz.robinjoon.agentdocs.workspace.application.model.UploadedAsset
@@ -28,15 +26,14 @@ import java.util.UUID
 class DocsHistoryTool(
     private val queries: DocumentQueryUseCase,
     private val documents: DocumentUseCase,
-    private val recorder: EditStatisticsRecorder,
 ) : McpTool {
     override val definition =
         ToolDefinition(
             name = "docs_history",
             title = "Document history",
             description =
-                "action list: revisions newest first. action diff: changes from revision from to revision to (default current), with a " +
-                    "unified " +
+                "Screen flows only. action list: revisions newest first. action diff: changes from revision from to revision to " +
+                    "(default current), with a unified " +
                     "diff whose hunks name block ids, including moved blocks. action restore: writes the historical body, title, " +
                     "status, tags and assignee as a new revision at the document's current path and space.",
             properties =
@@ -74,11 +71,7 @@ class DocsHistoryTool(
             "restore" -> {
                 val revision = arguments.optionalInt("revision") ?: throw InvalidRequestException("restore needs revision")
                 val base = arguments.optionalInt("baseVersion") ?: throw InvalidRequestException("restore needs baseVersion", READ_FIRST)
-                val written =
-                    recorder.countConflict(context.access, document) {
-                        documents.restore(RevisionMetadataJson.context(context, arguments.node), document, revision, base)
-                    }
-                recorder.agent(context.access, written.document.id)
+                val written = documents.restore(RevisionMetadataJson.context(context, arguments.node), document, revision, base)
                 WriteResults.of(written, all = false)
             }
 
@@ -143,12 +136,10 @@ class DocsUploadTool(
             title = "Upload an attachment or read HTML and drawing sources",
             description =
                 "Uploads images, PDF, UTF-8 HTML/text, Excalidraw scenes (.excalidraw), or binary downloads (up to 20MB). Pass " +
-                    "assetId to read an HTML original. HTML markdown uses the mockup caption; replace that block reference to publish " +
-                    "a new revision. " +
-                    "A hand-drawn diagram is ![alt](asset:SVG \"excalidraw asset:SCENE\"): pass assetId with document to read the SVG " +
-                    "source or the scene's text elements, and includeSource to get the scene JSON itself. To change a drawing, upload a " +
-                    "new .excalidraw scene and a matching .svg, then replace the block with both ids; keep fields you did not change " +
-                    "so the scene stays as it was drawn. Always give alt text " +
+                    "assetId to read an HTML original. " +
+                    "Ordinary documents show a hand-drawn diagram as ![alt](asset:SVG \"excalidraw asset:SCENE\"): pass assetId with " +
+                    "document to read the SVG source or the scene's text elements, and includeSource to get the scene JSON itself. " +
+                    "Always give alt text " +
                     "describing what the image shows. Choose by where the image is. A local file, if you can run shell commands that " +
                     "reach this server: leave out contentBase64 and url, then run the curl command you get back with the file's path; " +
                     "any size works and nothing is copied by hand. A public image: pass url. No shell, or the command is blocked: pass " +

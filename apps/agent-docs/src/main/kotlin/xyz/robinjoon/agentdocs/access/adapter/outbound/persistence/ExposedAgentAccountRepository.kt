@@ -9,8 +9,8 @@ import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
-import org.jetbrains.exposed.v1.jdbc.update
 import xyz.robinjoon.agentdocs.access.application.port.output.AgentAccountRepository
 import xyz.robinjoon.agentdocs.access.domain.account.AccountGrant
 import xyz.robinjoon.agentdocs.access.domain.account.AgentAccount
@@ -55,7 +55,7 @@ class ExposedAgentAccountRepository : AgentAccountRepository {
             UserId(first[AgentAccountsTable.user]),
             first[AgentAccountsTable.name],
             rows.map { it[AgentClientsTable.key] }.toSet(),
-            AccountGrant(spaces, first[AgentAccountsTable.library]),
+            AccountGrant(spaces),
         )
     }
 
@@ -64,7 +64,7 @@ class ExposedAgentAccountRepository : AgentAccountRepository {
             it[id] = account.id
             it[user] = account.user.value
             it[name] = account.name
-            it[library] = account.grant.manageGlobalLibrary
+            it[library] = false
         }
         AgentClientsTable.insert {
             it[user] = account.user.value
@@ -78,11 +78,11 @@ class ExposedAgentAccountRepository : AgentAccountRepository {
         account: AgentAccount,
         grant: AccountGrant,
     ) {
-        check(
-            AgentAccountsTable.update({ (AgentAccountsTable.id eq account.id) and (AgentAccountsTable.user eq account.user.value) }) {
-                it[library] = grant.manageGlobalLibrary
-            } == 1,
-        )
+        val stored =
+            AgentAccountsTable
+                .select(AgentAccountsTable.id)
+                .where { (AgentAccountsTable.id eq account.id) and (AgentAccountsTable.user eq account.user.value) }
+        check(stored.count() == 1L) { "Agent account to change does not exist: ${account.id}" }
         AgentSpacesTable.deleteWhere { AgentSpacesTable.account eq account.id }
         writeSpaces(account.id, grant)
     }

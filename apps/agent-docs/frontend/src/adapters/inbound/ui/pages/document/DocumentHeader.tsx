@@ -91,10 +91,9 @@ function MetaInput({
 
 /** `crumbs` are the documents above this one, top first, as the breadcrumb shows them. */
 export function DocumentHeader({
-  bodyModeSlot,
   flowModeSlot,
   flowStatsSlot,
-  lifecycleSlot,
+  favoriteSlot,
   document,
   crumbs,
   state,
@@ -107,10 +106,9 @@ export function DocumentHeader({
   onTrash,
   onRetrySave,
 }: {
-  bodyModeSlot?: ReactNode;
-  flowModeSlot?: ReactNode;
-  flowStatsSlot?: ReactNode;
-  lifecycleSlot?: ReactNode;
+  flowModeSlot: ReactNode;
+  flowStatsSlot: ReactNode;
+  favoriteSlot: ReactNode;
   document: AgentDocument;
   crumbs: readonly Crumb[];
   state: EditorSessionState;
@@ -153,17 +151,7 @@ export function DocumentHeader({
     return () => window.removeEventListener('mousedown', close);
   }, [menuOpen]);
 
-  const status = document.type === 'flow' && flowPreview().saving ? 'saving' : state.status;
-  const documentStatus = (
-    <StatusSelect
-      value={meta.status}
-      disabled={!editable}
-      onChange={(status) => {
-        onInput({ status });
-        onPatch({ status });
-      }}
-    />
-  );
+  const status = flowPreview().saving ? 'saving' : state.status;
   return (
     <header className="doc-header">
       <div className="doc-topbar">
@@ -200,8 +188,14 @@ export function DocumentHeader({
         </nav>
         <div className="doc-topbar-actions">
           {flowModeSlot}
-          {document.type === 'flow' ? documentStatus : null}
-          {lifecycleSlot}
+          <StatusSelect
+            value={meta.status}
+            disabled={!editable}
+            onChange={(status) => {
+              onInput({ status });
+              onPatch({ status });
+            }}
+          />
           <span
             className={`save-state save-${status}`}
             role="status"
@@ -230,6 +224,7 @@ export function DocumentHeader({
             done="문서 링크를 복사했습니다"
             className="btn btn-small btn-ghost"
           />
+          {favoriteSlot}
           {editable ? (
             <div
               ref={menuRef}
@@ -343,16 +338,13 @@ export function DocumentHeader({
         onBlur={() => saveTitle.flush()}
       />
       <div className="doc-meta">
-        {document.type === 'flow' ? null : documentStatus}
-        {document.type === 'flow' && (
-          <span className="flow-type-chip">
-            <FlowIcon name="flow" size={14} />
-            화면 흐름 문서
-          </span>
-        )}
+        <span className="flow-type-chip">
+          <FlowIcon name="flow" size={14} />
+          화면 흐름 문서
+        </span>
         <MetaInput
           label="태그"
-          displayTags={document.type === 'flow'}
+          displayTags
           value={meta.tags.join(', ')}
           placeholder="쉼표로 구분"
           disabled={!editable}
@@ -371,7 +363,6 @@ export function DocumentHeader({
             })
           }
         />
-        {bodyModeSlot}
         {flowStatsSlot}
       </div>
       {state.status === 'error' ? (

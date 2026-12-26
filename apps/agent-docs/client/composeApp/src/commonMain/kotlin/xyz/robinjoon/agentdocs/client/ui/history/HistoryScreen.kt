@@ -12,7 +12,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import xyz.robinjoon.agentdocs.client.*
-import xyz.robinjoon.agentdocs.client.editor.media.MediaContext
 import xyz.robinjoon.agentdocs.client.ui.AppState
 import xyz.robinjoon.agentdocs.client.ui.Route
 import xyz.robinjoon.agentdocs.client.ui.common.*
@@ -43,15 +42,10 @@ private fun HistoryPage(state: AppState, document: ClientDocument, refresh: () -
     val route = state.route as? Route.History
     val reply = route?.replyRevision?.takeIf { it > 0 }
     val editable = document.permission in setOf("edit", "owner")
-    val local = state.isLocal
     var period by remember { mutableStateOf(HistoryPeriod()) }
     var pair by remember { mutableStateOf<List<Long>?>(null) }
     val revisions = rememberLoad(period) {
-        val items = if (local) state.store.history(id).filter {
-            (period.actor == null || it.agent == (period.actor == "agent")) &&
-                (period.from == null || it.createdAt >= period.from.orEmpty()) &&
-                (period.to == null || it.createdAt <= period.to.orEmpty())
-        } else state.store.revisions(id, period.actor, period.from, period.to)
+        val items = state.store.revisions(id, period.actor, period.from, period.to)
         // 편집기 이탈로 뒤늦게 확정된 리비전까지 반영한다.
         items.sortedByDescending { it.revision } to state.store.open(id).revision
     }
@@ -61,7 +55,7 @@ private fun HistoryPage(state: AppState, document: ClientDocument, refresh: () -
     val selected = reply ?: defaultRevision(items, current, route?.revision)
     val range = comparisonRange(pair, reply, selected)
     val comparison = rememberLoad(range, if (range?.to == null) current else null) {
-        range?.let { state.store.compareHistory(id, it, local) }
+        range?.let { state.store.compareHistory(id, it) }
     }
     val result = comparison.value
     LaunchedEffect(result) {
@@ -71,10 +65,7 @@ private fun HistoryPage(state: AppState, document: ClientDocument, refresh: () -
     val revision = items.firstOrNull { it.revision == (if (pair == null && reply != null) reply else range?.from) }
     val space = document.summary.space
     val web = LocalWebColors.current
-    fun returnToDocument() {
-        val target = Route.Document(id)
-        if (state.backStack.getOrNull(state.backStack.lastIndex - 1) == target) state.back() else state.replace(target)
-    }
+    fun returnToDocument() = state.replace(state.flowRoute(space, id))
 
     WebPage(null, maxWidth = 1200.dp, scroll = false) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -88,7 +79,7 @@ private fun HistoryPage(state: AppState, document: ClientDocument, refresh: () -
                         if (picks != null) pair = togglePair(picks, n)
                         else state.replace(Route.History(id, n))
                     },
-                    thread = { state.navigate(Route.Document(id, it)) },
+                    thread = { state.navigate(state.flowRoute(space, id, it)) },
                 )
             }
             Column(Modifier.fillMaxSize().then(if (narrow) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
@@ -116,7 +107,7 @@ private fun HistoryPage(state: AppState, document: ClientDocument, refresh: () -
                     if (!narrow) Column(Modifier.width(300.dp).verticalScroll(rememberScrollState())) { sidebar() }
                     Column(Modifier.weight(1f).then(if (narrow) Modifier else Modifier.verticalScroll(rememberScrollState()))) {
                         if (revision != null) key(revision.revision, revision.name) {
-                            RevisionMetadata(state, id, revision, editable && !local, revisions::reload)
+                            RevisionMetadata(state, id, revision, editable, revisions::reload)
                         }
                         HistoryDetail(state, document, comparison, threads, range, current, single && editable,
                             pair != null, refresh, ::returnToDocument)
@@ -192,7 +183,7 @@ internal fun HistoryDetail(
         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             itemVerticalAlignment = Alignment.CenterVertically) {
             HistoryCheck("변경만", changed && !initial, !initial) { changed = !changed }
-            if (!state.isLocal) WebSegmented(listOf(false to "블록", true to "마크다운"), markdown, { markdown = it })
+            WebSegmented(listOf(false to "블록", true to "마크다운"), markdown, { markdown = it })
             if (restore) WebButton("이 버전으로 복원", { confirm = true; failure = null }, small = true,
                 enabled = result != null && threads.value != null && !busy, icon = AppIcons.History)
         }
@@ -203,10 +194,7 @@ internal fun HistoryDetail(
     LoadContent(comparison) { value ->
         if (value != null) key(value) {
             if (markdown) HistoryMarkdown(value.diff.unified)
-            else MediaContext(state, document) {
-                HistoryBlocks(state, value, changed && !initial, initial,
-                    if (restore && !state.isLocal && !busy) ::applyRestore else null)
-            }
+            else HistoryBlocks(value, changed && !initial, initial, if (restore && !busy) ::applyRestore else null)
         }
     }
     if (confirm && restore && result != null) {

@@ -4,9 +4,11 @@ import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.McpToolResult
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.Wire
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WorkspaceJson
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentFilter
+import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentListPosition
 import xyz.robinjoon.agentdocs.workspace.application.model.FlowQuery
 import xyz.robinjoon.agentdocs.workspace.application.model.MarkdownRequest
+import xyz.robinjoon.agentdocs.workspace.application.model.SearchRange
 import xyz.robinjoon.agentdocs.workspace.application.model.SpaceGuide
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentQueryUseCase
@@ -25,7 +27,8 @@ class DocsSearchTool(
             name = "docs_search",
             title = "Search documents",
             description =
-                "Search titles, block text, and comments. Defaults to the only accessible space. " +
+                "Search titles, body text, and the comments of screen flows. type tells a screen flow (flow) from an ordinary document " +
+                    "(doc), which can only be read. Defaults to the only accessible space. " +
                     "With multiple spaces, specify space or set allSpaces=true.",
             properties =
                 mapOf(
@@ -42,7 +45,12 @@ class DocsSearchTool(
         context: WriteContext,
     ): McpToolResult {
         val space = if (arguments.node.has("space")) SpaceSlug(arguments.string("space")) else null
-        val hits = search.search(context.access, arguments.string("query"), space, allSpaces = arguments.boolean("allSpaces"))
+        val hits =
+            search.search(
+                context.access,
+                arguments.string("query"),
+                SearchRange(space, arguments.boolean("allSpaces"), ordinary = true),
+            )
         return McpToolResult.data(
             mapOf(
                 "hits" to
@@ -72,12 +80,12 @@ class DocsListTool(
             name = "docs_list",
             title = "List documents",
             description =
-                "Documents of a space, most recently changed first. The leading segments of a path are the parent document, so " +
-                    "folder lists the documents under a document. For more results pass nextCursor back as cursor.",
+                "Screen flows and ordinary documents of a space, most recently changed first. type is flow or doc; a doc can only be " +
+                    "read with docs_read. The leading segments of a path group documents, so folder lists the documents under a path. For more results pass nextCursor back as cursor.",
             properties =
                 mapOf(
                     "space" to Schemas.string("Space slug"),
-                    "folder" to Schemas.string("Path of a parent document such as payments: lists the documents under it"),
+                    "folder" to Schemas.string("Leading path such as payments: lists the documents under it"),
                     "status" to Schemas.choice("Document status", listOf("draft", "in_review", "confirmed", "archived")),
                     "tag" to Schemas.string("Tag"),
                     "trashed" to Schemas.boolean("List the trash instead"),
@@ -99,6 +107,7 @@ class DocsListTool(
                 arguments.optionalString("folder"),
                 arguments.boolean("trashed"),
                 arguments.optionalString("cursor")?.let(DocumentListPosition::read),
+                ordinary = true,
             )
         val page = queries.list(context.access, SpaceSlug(arguments.string("space")), filter)
         return McpToolResult.data(mapOf("documents" to page.documents.map(WorkspaceJson::listing), "nextCursor" to page.nextCursor))
@@ -119,21 +128,22 @@ class DocsReadTool(
             description =
                 "Reads a document as markdown. format markdown (default) puts <!-- b:ID h:HASH --> before every block; use those with " +
                     "docs_edit. " + FlowToolHelp.SYNTAX +
-                    "plain has no annotations; outline lists headings and block ids with sizes. Large documents come in chunks: pass " +
-                    "cursor to continue. For a flow document, flowQuery finds screens and elements by text, kind or screen without " +
+                    "plain has no annotations; outline lists screens and block ids with sizes. Large documents come in chunks: pass " +
+                    "cursor to continue. An ordinary document (type doc) is read-only: read its latest content with format markdown or " +
+                    "plain and cursor only. flowQuery finds screens and elements by text, kind or screen without " +
                     "knowing ids: each candidate line names its block id, hash, screen and a web link; read the ones you need with " +
                     "blocks or section.",
             properties =
                 mapOf(
                     "document" to Schemas.string("Document id"),
                     "format" to Schemas.choice("Output format", listOf("markdown", "plain", "outline")),
-                    "section" to Schemas.string("Heading block id: read that section only"),
+                    "section" to Schemas.string("Screen block id: read that screen with what belongs to it"),
                     "blocks" to Schemas.strings("Block ids: read only these blocks"),
                     "cursor" to Schemas.integer("nextCursor in the previous result metadata"),
-                    "revision" to Schemas.integer("Confirmed revision to read instead of the current document"),
+                    "revision" to Schemas.integer("Confirmed revision of a screen flow to read instead of the current one"),
                     "flowQuery" to
                         Schemas.obj(
-                            "Flow documents only: list matching screens and elements instead of the body. Not with section or blocks",
+                            "List matching screens and elements instead of the body. Not with section or blocks",
                             mapOf(
                                 "text" to
                                     Schemas.string(
@@ -167,7 +177,7 @@ class DocsReadTool(
                 arguments.optionalInt("revision"),
                 flowQuery,
             )
-        val chunk = queries.markdown(context.access, DocumentId(arguments.uuid("document")), request)
+        val chunk = queries.markdownOfAny(context.access, DocumentId(arguments.uuid("document")), request)
         val more = chunk.nextCursor?.let { "Continue docs_read with nextCursor $it (${chunk.totalBlocks} blocks in total)." }
         val guide = if (request.cursor == 0) guideNotes(context, chunk.document) else emptyList()
         val notes = guide + listOfNotNull(more)
@@ -196,7 +206,7 @@ class DocsReadTool(
     // Reading the guide itself needs no pointer to it.
     private fun guideNotes(
         context: WriteContext,
-        document: Document,
+        document: DocumentHead,
     ): List<String> {
         val guide = spaces.agentGuide(context.access, document.spaceId) ?: return emptyList()
         return if (guide.documentId == document.id) emptyList() else listOf(noteOf(guide))

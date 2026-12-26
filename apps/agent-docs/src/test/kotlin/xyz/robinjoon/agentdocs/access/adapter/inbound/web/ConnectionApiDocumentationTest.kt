@@ -95,7 +95,7 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
         every {
             connections.issue(
                 ownerCaller,
-                ScriptTokenRequest("backup script", AccountGrant(mapOf(space to ConnectionScope.READ), false), 30),
+                ScriptTokenRequest("backup script", AccountGrant(mapOf(space to ConnectionScope.READ)), 30),
             )
         } returns
             IssuedToken(script, "adt_s_secret")
@@ -106,7 +106,7 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
                     .principal(owner)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
-                        """{"name":"backup script","permissions":{"spaces":{"$space":"read"},"manageGlobalLibrary":false},"expiresInDays":30}""",
+                        """{"name":"backup script","permissions":{"spaces":{"$space":"read"}},"expiresInDays":30}""",
                     ),
             ).andExpect(status().isCreated)
             .andExpect(jsonPath("$.token").value("adt_s_secret"))
@@ -120,9 +120,6 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
                                 "permissions.spaces",
                             ).description("새 계정의 공간별 권한"),
                         fieldWithPath("expiresInDays").description("1~365일"),
-                        fieldWithPath(
-                            "permissions.manageGlobalLibrary",
-                        ).type(JsonFieldType.BOOLEAN).optional().description("전역 라이브러리 관리 위임"),
                     ),
                     responseFields(*connectionFields("connection."), fieldWithPath("token").description("토큰 원문. 다시 보여주지 않는다")),
                 ),
@@ -131,7 +128,7 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `narrowing and revoking apply from the connection's next request`() {
-        every { connections.change(ownerCaller, connection.id.value, AccountGrant(emptyMap(), false)) } returns Unit
+        every { connections.change(ownerCaller, connection.id.value, AccountGrant(emptyMap())) } returns Unit
         every { connections.revoke(ownerCaller, connection.id) } returns requireNotNull(connection.revoke(at))
 
         mockMvc
@@ -139,15 +136,12 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
                 patch(
                     "/api/connections/accounts/{id}",
                     connection.id.value,
-                ).principal(owner).contentType(MediaType.APPLICATION_JSON).content("""{"spaces":{},"manageGlobalLibrary":false}"""),
+                ).principal(owner).contentType(MediaType.APPLICATION_JSON).content("""{"spaces":{}}"""),
             ).andExpect(status().isOk)
             .andDo(
                 documented(
                     "connections-regrant",
-                    requestFields(
-                        fieldWithPath("spaces").description("공간별 권한 전체"),
-                        fieldWithPath("manageGlobalLibrary").description("전역 관리 위임"),
-                    ),
+                    requestFields(fieldWithPath("spaces").description("공간별 권한 전체")),
                 ),
             )
         mockMvc
@@ -160,7 +154,7 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
     @Test
     fun `a person lists their agent accounts and effective permissions`() {
         val id = connection.id.value
-        val grant = AccountGrant(mapOf(space to ConnectionScope.READ), true)
+        val grant = AccountGrant(mapOf(space to ConnectionScope.READ))
         every { connections.accounts(ownerCaller) } returns
             listOf(
                 AgentAccount(id, connection.owner.userId, "Claude", setOf("adc_one"), grant),
@@ -179,7 +173,6 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
                         org.springframework.restdocs.payload.PayloadDocumentation
                             .subsectionWithPath("[].spaces")
                             .description("현재 유효한 공간별 권한"),
-                        fieldWithPath("[].manageGlobalLibrary").description("현재 유효한 전역 관리 위임"),
                     ),
                 ),
             )

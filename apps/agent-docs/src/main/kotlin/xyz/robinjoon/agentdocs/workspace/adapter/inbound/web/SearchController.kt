@@ -4,6 +4,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import xyz.robinjoon.agentdocs.workspace.application.model.SearchRange
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SearchUseCase
 import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
 import java.security.Principal
@@ -19,7 +20,7 @@ class SearchController(
         @RequestParam(required = false) space: String?,
         principal: Principal?,
     ): List<Map<String, Any?>> =
-        search.search(CallerAccess.of(principal), q, space?.let(::SpaceSlug), allSpaces = space == null).map { hit ->
+        search.search(CallerAccess.of(principal), q, SearchRange(space?.let(::SpaceSlug), allSpaces = space == null)).map { hit ->
             mapOf(
                 "kind" to hit.kind.name.lowercase(),
                 "space" to WorkspaceJson.spaceRef(hit.space),

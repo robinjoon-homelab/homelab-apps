@@ -9,7 +9,7 @@ object LegacyFlowUpgrade {
         blocks: List<Block>,
         newDocument: Boolean = false,
     ): List<FlowDesignBlock> {
-        FlowRules.validate("flow", blocks)
+        FlowRules.validate(blocks)
         if (blocks.first() is FlowDesignBlock) return blocks.filterIsInstance<FlowDesignBlock>()
         val settings = blocks.first() as FlowSettings
         val screens = blocks.filterIsInstance<FlowScreen>().associate { it.screenId to it.id.value }

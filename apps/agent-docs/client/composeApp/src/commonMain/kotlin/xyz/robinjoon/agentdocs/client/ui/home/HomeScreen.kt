@@ -23,10 +23,9 @@ import xyz.robinjoon.agentdocs.client.ui.theme.*
 fun HomeScreen(state: AppState) {
     val spaces = rememberLoad(state.session, state.spaces) {
         val listed = state.spaces.ifEmpty { state.store.home() }
-        // 생성일로 정렬해야 하는 서버 스페이스만 원본 목록을 다시 읽는다.
-        if (!state.isLocal && listed.any { it.id.isNotEmpty() && it.lastActivityAt == null }) {
-            state.store.homeByActivity()
-        } else listed.sortedByDescending { it.lastActivityAt }
+        // 활동이 없는 스페이스는 생성일로 정렬해야 하므로 원본 목록을 다시 읽는다.
+        if (listed.any { it.lastActivityAt == null }) state.store.homeByActivity()
+        else listed.sortedByDescending { it.lastActivityAt }
     }
     val create: @Composable RowScope.() -> Unit = {
         WebButton("새 스페이스", { state.newSpaceRequested = true }, kind = ButtonKind.PRIMARY, icon = AppIcons.Add)
@@ -38,10 +37,6 @@ fun HomeScreen(state: AppState) {
         ) {
             Text("홈", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 39.sp)
             if (state.owner && !spaces.value.isNullOrEmpty()) create()
-        }
-        if (state.isLocal) {
-            ConnectionBanner(state)
-            Spacer(Modifier.height(24.dp))
         }
         LoadContent(spaces) { items ->
             when {
@@ -127,37 +122,6 @@ private fun PersonalDocuments(state: AppState, items: List<ClientSummary>, empty
                         fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     MutedSmall("${state.space(item.space)?.name ?: item.space} · ${item.path}", maxLines = 1)
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ConnectionBanner(state: AppState) {
-    if (!state.isLocal) return
-    val colors = LocalStatusColors.current
-    Surface(color = colors.warnContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            val fallback = state.sessionCheck.localFallback
-            Column(Modifier.weight(1f)) {
-                Text("로컬 샘플을 보고 있습니다", style = MaterialTheme.typography.titleSmall, color = colors.warn)
-                Text(
-                    if (fallback) {
-                        "저장된 로그인을 확인하지 못해 로컬 샘플을 열었습니다. 여기에 쓴 문서는 이 기기에만 저장되고 서버로 올라가지 않습니다."
-                    } else {
-                        "문서는 이 기기에만 저장됩니다. 서버에 로그인하면 웹과 같은 스페이스를 엽니다."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            if (fallback) {
-                Button(onClick = state::recheckSession) { Text("다시 확인") }
-            } else {
-                Button(onClick = { state.navigate(Route.Login) }) { Text("서버에 로그인") }
             }
         }
     }

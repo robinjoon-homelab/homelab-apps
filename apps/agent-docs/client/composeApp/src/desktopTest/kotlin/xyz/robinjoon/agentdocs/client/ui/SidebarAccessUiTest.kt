@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -19,7 +20,7 @@ import kotlinx.coroutines.cancel
 import xyz.robinjoon.agentdocs.client.ui.theme.AgentDocsTheme
 import xyz.robinjoon.agentdocs.client.ui.theme.ThemeMode
 
-/** The sidebar's settings links and the shell's guard against owner pages, for the sample, a member and the owner. */
+/** The sidebar's settings links and the shell's guard against owner pages, for a member and the owner. */
 @OptIn(ExperimentalTestApi::class)
 class SidebarAccessUiTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -40,7 +41,7 @@ class SidebarAccessUiTest {
     }
 
     private fun ComposeUiTest.links(): Set<String> =
-        listOf("스페이스 설정", "에이전트 연결", "데이터", "Webhook", "앱 설정", "빠른 메모")
+        listOf("스페이스 설정", "에이전트 연결", "앱 설정", "템플릿", "라이프사이클", "데이터", "Webhook")
             .filter { onAllNodes(hasText(it) and sidebar).fetchSemanticsNodes().isNotEmpty() }
             .toSet()
 
@@ -51,19 +52,6 @@ class SidebarAccessUiTest {
     }
 
     @Test
-    fun `the local sample shows only the app's own settings`() = runComposeUiTest {
-        val state = open(FakeSessionStore(), "local")
-        assertEquals(setOf("앱 설정"), links())
-        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("아직 문서가 없습니다")).fetchSemanticsNodes().isNotEmpty() }
-        onAllNodes(hasText("에이전트 연결")).assertCountEquals(0)
-        listOf(FeatureKeys.AGENTS, FeatureKeys.DATA, FeatureKeys.WEBHOOKS).forEach {
-            assertEquals(false, shows(state, Route.Feature(it)), it)
-        }
-        assertEquals(false, shows(state, Route.Feature(FeatureKeys.SPACE_SETTINGS, "local")))
-        assertEquals(false, shows(state, Route.Feature(FeatureKeys.AUTHORIZE, id = "r1")), "approval is not for the sample")
-    }
-
-    @Test
     fun `a member sees agent connections and gets not found for owner pages`() = runComposeUiTest {
         val state = open(FakeSessionStore(saved = "member"), "team")
         assertEquals(setOf("에이전트 연결", "앱 설정"), links())
@@ -71,8 +59,6 @@ class SidebarAccessUiTest {
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("에이전트 연결") and !sidebar).fetchSemanticsNodes().isNotEmpty() }
         onAllNodes(hasText("설정") and !sidebar).assertCountEquals(0)
         assertEquals(false, shows(state, Route.Feature(FeatureKeys.SPACE_SETTINGS, "team")))
-        assertEquals(false, shows(state, Route.Feature(FeatureKeys.DATA)))
-        assertEquals(false, shows(state, Route.Feature(FeatureKeys.WEBHOOKS)))
         assertEquals(false, shows(state, Route.Trash("other")), "the trash of a space the member cannot edit")
         assertEquals(true, shows(state, Route.Trash("team")))
         // The shell passes these on; what the page then shows is the admin screen's own business.
@@ -83,15 +69,31 @@ class SidebarAccessUiTest {
     @Test
     fun `the owner sees every settings link for the open space`() = runComposeUiTest {
         open(FakeSessionStore(saved = "owner").apply { ownerAccount = true }, "team")
-        assertEquals(setOf("스페이스 설정", "에이전트 연결", "데이터", "Webhook", "앱 설정"), links())
+        assertEquals(setOf("스페이스 설정", "에이전트 연결", "앱 설정"), links())
     }
 
     @Test
     fun `not found offers the way home`() = runComposeUiTest {
         val state = open(FakeSessionStore(saved = "member"), null)
-        runOnIdle { state.navigate(Route.Feature(FeatureKeys.WEBHOOKS)) }
+        runOnIdle { state.navigate(Route.Feature(FeatureKeys.SPACE_SETTINGS, "team")) }
         waitForIdle()
         onNode(notFound).assertExists()
         onNode(hasText("홈으로") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)).assertExists()
+    }
+
+    @Test
+    fun `a path without a document is a folder that folds but does not open`() = runComposeUiTest {
+        val fake = FakeSessionStore(saved = "member").apply { documents = listOf(summary("plans/login", "로그인 흐름", "d1")) }
+        val state = open(fake, "team")
+        val folder = hasText("plans") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick) and sidebar
+        val document = hasText("로그인 흐름") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick) and sidebar
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(folder).fetchSemanticsNodes().isNotEmpty() }
+        onAllNodes(document).assertCountEquals(0)
+        onAllNodes(hasContentDescription("plans 아래에 새 문서")).assertCountEquals(0)
+
+        onNode(folder).performClick()
+        runOnIdle { assertEquals(Route.Space("team"), state.route, "a folder has nothing to open") }
+        onNode(document).performClick()
+        runOnIdle { assertEquals(Route.Feature(FeatureKeys.FLOW, "team", "d1"), state.route) }
     }
 }

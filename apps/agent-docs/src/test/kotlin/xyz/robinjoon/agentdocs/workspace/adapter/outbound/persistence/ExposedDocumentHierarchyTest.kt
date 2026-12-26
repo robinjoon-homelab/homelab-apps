@@ -8,7 +8,6 @@ import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.Persistenc
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.document
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.revisionOf
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.space
-import xyz.robinjoon.agentdocs.workspace.application.model.DocumentLocation
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 import java.time.Instant
@@ -57,7 +56,7 @@ class ExposedDocumentHierarchyTest {
         trash(add("payments-old/notes"), at.plusSeconds(1))
         trash(add("payments_x/notes"), at.plusSeconds(1))
         add("payments/live")
-        val elsewhere = document(other.id, "payments/other", emptyList())
+        val elsewhere = document(other.id, "payments/other")
         database.inTransaction { documents.add(elsewhere, revisionOf(elsewhere)) }
         trash(elsewhere, at.plusSeconds(1))
 
@@ -79,6 +78,16 @@ class ExposedDocumentHierarchyTest {
     }
 
     @Test
+    fun `expiry of screen flows leaves an ordinary document trashed at the same time`() {
+        database.inTransaction { insertOrdinaryDocument(space.id, "memo", "본문", at) }
+        val flow = trash(add("screens"), at)
+
+        val expired = database.inTransaction { documents.trashedBefore(at.plusSeconds(1)) }
+
+        assertThat(expired).containsExactly(flow.id)
+    }
+
+    @Test
     fun `the last trashed document at a path is the one trashed most recently`() {
         trash(add("notes"), at.plusSeconds(1))
         val latest = trash(add("notes"), at.plusSeconds(2))
@@ -90,27 +99,8 @@ class ExposedDocumentHierarchyTest {
         assertThat(database.inTransaction { documents.lockLastTrashedAt(space.id, DocumentPath("other")) }).isNull()
     }
 
-    @Test
-    fun `live documents at paths and every live path leave out the trash`() {
-        val parent = add("기획")
-        add("기획/기능-정의서")
-        trash(add("메모"), at.plusSeconds(1))
-        val elsewhere = document(other.id, "기획", emptyList())
-        database.inTransaction { documents.add(elsewhere, revisionOf(elsewhere)) }
-
-        val atPaths = database.inTransaction { documents.lockLiveAt(space.id, listOf(DocumentPath("기획"), DocumentPath("메모"))) }
-        val live = database.inTransaction { documents.livePaths() }
-
-        assertThat(atPaths.map { it.id }).containsExactly(parent.id)
-        assertThat(live).containsExactlyInAnyOrder(
-            DocumentLocation(space.id, DocumentPath("기획")),
-            DocumentLocation(space.id, DocumentPath("기획/기능-정의서")),
-            DocumentLocation(other.id, DocumentPath("기획")),
-        )
-    }
-
     private fun add(path: String): Document {
-        val created = document(space.id, path, emptyList())
+        val created = document(space.id, path)
         return database.inTransaction { documents.add(created, revisionOf(created)) }
     }
 

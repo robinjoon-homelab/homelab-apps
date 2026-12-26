@@ -5,6 +5,7 @@ import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.json.JsonMapper
+import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agentAccess
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.at
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.document
@@ -35,7 +36,7 @@ class SpaceGuidanceToolsTest {
 
     @Test
     fun `the first chunk keeps the document markdown and adds the guide as a separate note`() {
-        every { queries.markdown(agentAccess, documentId, request(0)) } returns MarkdownChunk(document(), markdown, null, 2)
+        every { queries.markdownOfAny(agentAccess, documentId, request(0)) } returns MarkdownChunk(WebFixtures.head(), markdown, null, 2)
         every { spaces.agentGuide(agentAccess, spaceId) } returns guide
 
         val result = DocsReadTool(queries, spaces).call(arguments("""{"document":"$documentId"}"""), context)
@@ -49,9 +50,9 @@ class SpaceGuidanceToolsTest {
 
     @Test
     fun `later chunks and the guide itself carry no note`() {
-        every { queries.markdown(agentAccess, documentId, request(1)) } returns MarkdownChunk(document(), markdown, null, 2)
+        every { queries.markdownOfAny(agentAccess, documentId, request(1)) } returns MarkdownChunk(WebFixtures.head(), markdown, null, 2)
         every { spaces.agentGuide(agentAccess, spaceId) } returns SpaceGuide.Offered(documentId, "작성 규칙", "guide")
-        every { queries.markdown(agentAccess, documentId, request(0)) } returns MarkdownChunk(document(), markdown, null, 2)
+        every { queries.markdownOfAny(agentAccess, documentId, request(0)) } returns MarkdownChunk(WebFixtures.head(), markdown, null, 2)
         val tool = DocsReadTool(queries, spaces)
 
         val later = tool.call(arguments("""{"document":"$documentId","cursor":1}"""), context)

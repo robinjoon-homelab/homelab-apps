@@ -27,7 +27,6 @@ import java.util.UUID
 class HistoryController(
     private val queries: DocumentQueryUseCase,
     private val documents: DocumentUseCase,
-    private val recorder: EditStatisticsRecorder,
 ) {
     @GetMapping("/revisions")
     fun revisions(
@@ -75,18 +74,7 @@ class HistoryController(
         principal: Principal?,
     ): Map<String, Any?> {
         val context = RevisionMetadataJson.context(CallerAccess.write(principal, Wire.optional(body, "opId"), null), body)
-        val written =
-            recorder.countConflict(context.access, DocumentId(id)) {
-                documents.restore(
-                    context,
-                    DocumentId(id),
-                    requiredInt(body, "revision"),
-                    requiredInt(body, "baseVersion"),
-                )
-            }
-        recorder.human(CallerAccess.write(principal, null, null), written, body)
-        val access = CallerAccess.of(principal)
-        if (access.actor.isAgent) recorder.agent(access, written.document.id)
+        val written = documents.restore(context, DocumentId(id), requiredInt(body, "revision"), requiredInt(body, "baseVersion"))
         return mapOf(
             "version" to written.document.version,
             "revision" to written.revision,
@@ -118,21 +106,9 @@ class HistoryController(
         principal: Principal?,
     ): Map<String, Any?> {
         val context = RevisionMetadataJson.context(CallerAccess.write(principal, Wire.optional(body, "opId"), null), body)
-        val written =
-            recorder.countConflict(context.access, DocumentId(id)) {
-                documents.restoreBlock(
-                    context,
-                    DocumentId(id),
-                    BlockRestore(
-                        requiredInt(body, "revision"),
-                        BlockId(Wire.required(body, "blockId")),
-                        requiredInt(body, "baseVersion"),
-                    ),
-                )
-            }
-        recorder.human(CallerAccess.write(principal, null, null), written, body)
-        val access = CallerAccess.of(principal)
-        if (access.actor.isAgent) recorder.agent(access, written.document.id)
+        val request =
+            BlockRestore(requiredInt(body, "revision"), BlockId(Wire.required(body, "blockId")), requiredInt(body, "baseVersion"))
+        val written = documents.restoreBlock(context, DocumentId(id), request)
         return mapOf(
             "version" to written.document.version,
             "revision" to written.revision,
@@ -179,7 +155,8 @@ class HistoryController(
             "change" to change.kind.name.lowercase(),
             "before" to change.before?.let(BlockJson::write),
             "after" to change.after?.let(BlockJson::write),
-            "changedCells" to change.changedCells().map { mapOf("rowId" to it.rowId.value, "columnId" to it.columnId.value) },
+            // Screen flows have no table cells; the field stays because clients read it.
+            "changedCells" to emptyList<Any>(),
         )
 }
 

@@ -16,7 +16,7 @@ import {
 import { editScopedAnnotation, patchAnnotation } from '../../../../../../domain/flow/editDesignProperties';
 import type { DesignMutation } from './useDesignEditHistory';
 import { ACTION_MODES } from '../FlowElementOptions';
-import { randomBlockId } from '../../../editor/ids';
+import { randomBlockId } from '../../../common/blockId';
 import { describeDestination } from './DesignOverview';
 
 export function DesignActions({

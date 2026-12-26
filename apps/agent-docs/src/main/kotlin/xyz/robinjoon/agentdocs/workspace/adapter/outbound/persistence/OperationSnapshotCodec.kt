@@ -58,8 +58,8 @@ internal object OperationSnapshotCodec {
         val node = json.readTree(payload)
         require(node.path("version").intValue() == 1) { "unsupported operation snapshot version" }
         return record.copy(
-            documentWrite = node.fieldNode("documentWrite")?.let(::readWrite),
-            threadView = node.fieldNode("threadView")?.let(ThreadSnapshotCodec::decode),
+            documentWrite = node.fieldNode("documentWrite")?.takeIf { isFlow(it.path("document")) }?.let(::readWrite),
+            threadView = node.fieldNode("threadView")?.takeUnless(ThreadSnapshotCodec::isOnCell)?.let(ThreadSnapshotCodec::decode),
             assetAlt = node.optionalText("assetAlt"),
             revisionLabel =
                 node.fieldNode("revisionLabel")?.let {
@@ -71,6 +71,9 @@ internal object OperationSnapshotCodec {
                 },
         )
     }
+
+    // 일반 문서를 쓰던 때의 결과가 남아 있다. 일반 문서는 이제 고칠 수 없으므로 본문을 읽지 않는다.
+    private fun isFlow(document: JsonNode): Boolean = document.optionalText("type") == DocumentHeader.FLOW
 
     fun containsComment(
         payload: String,
@@ -140,7 +143,9 @@ internal object OperationSnapshotCodec {
             node.path("amended").booleanValue(),
             node.path("unchanged").booleanValue(),
             node.path("merged").booleanValue(),
-            node.path("related").values().map { RelatedWrite(readDocument(it.path("document")), RelatedChange.valueOf(it.text("change"))) },
+            node.path("related").values().filter { isFlow(it.path("document")) }.map {
+                RelatedWrite(readDocument(it.path("document")), RelatedChange.valueOf(it.text("change")))
+            },
             node.path("marks").values().map(::readMark),
             node
                 .fieldNode(
@@ -219,7 +224,6 @@ internal object OperationSnapshotCodec {
                 DocumentPath(node.text("path")),
                 node.text("title"),
                 properties,
-                node.optionalText("type") ?: "doc",
             )
         val lifecycle =
             DocumentLifecycle(
@@ -229,7 +233,7 @@ internal object OperationSnapshotCodec {
                 node.optionalText("trashedAt")?.let(Instant::parse),
                 node.path("version").intValue(),
             )
-        return Document.restore(DocumentId(node.uuid("id")), header, DocumentRows.blocksOf(node.text("body"), header.type), lifecycle)
+        return Document.restore(DocumentId(node.uuid("id")), header, DocumentRows.blocksOf(node.text("body")), lifecycle)
     }
 }
 

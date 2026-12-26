@@ -1,21 +1,12 @@
 package xyz.robinjoon.agentdocs.client.ui
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.platform.ClipboardManager
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.runBlocking
-import xyz.robinjoon.agentdocs.client.AppLifecycle
 import xyz.robinjoon.agentdocs.client.ui.common.AVATAR_RETRY_MILLIS
 import xyz.robinjoon.agentdocs.client.ui.common.AvatarSource
-import xyz.robinjoon.agentdocs.client.ui.document.CommentDraft
-import xyz.robinjoon.agentdocs.client.ui.document.CommentTarget
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -125,10 +116,10 @@ class ShellChromeTest {
 
     @Test
     fun `Cmd+Left goes back unless a text field takes it for the line start`() = runComposeUiTest {
-        val state = AppState(FakeSessionStore().store, scope)
+        val state = AppState(FakeSessionStore(saved = "tester").store, scope)
         setContent { AgentDocsTheme(ThemeMode.LIGHT) { AppRoot(state) } }
         waitUntil(timeoutMillis = 10_000) {
-            onAllNodesWithText("이 기기에만 저장", substring = true).fetchSemanticsNodes().isNotEmpty()
+            onAllNodesWithText("팀 문서").fetchSemanticsNodes().isNotEmpty()
         }
         runOnIdle { state.navigate(Route.Search("", null)) }
 
@@ -189,38 +180,6 @@ class ShellChromeTest {
         onNodeWithText("@sample-a").assertExists()
     }
 
-    @Test
-    fun `scrolling the comment rail leaves the folded bar while the page still moves it`() = runComposeUiTest {
-        setContent {
-            ScrollAwayBar(
-                scrollAway = true,
-                resetKey = null,
-                bar = { Text("상단 바", Modifier.fillMaxWidth().height(44.dp).testTag("bar")) },
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                Row(Modifier.fillMaxSize()) {
-                    LazyColumn(Modifier.weight(1f).fillMaxHeight().testTag("page")) {
-                        items(100) { Text("본문 $it", Modifier.fillMaxWidth().height(40.dp)) }
-                    }
-                    Column(Modifier.width(300.dp).fillMaxHeight().then(LocalKeepTopBar.current)) {
-                        LazyColumn(Modifier.fillMaxSize().testTag("rail")) {
-                            items(100) { Text("댓글 $it", Modifier.fillMaxWidth().height(40.dp)) }
-                        }
-                    }
-                }
-            }
-        }
-        onNodeWithTag("rail").performTouchInput { swipeUp() }
-        onNodeWithTag("rail").performMouseInput { moveTo(center); scroll(20f) }
-        waitForIdle()
-        onNodeWithText("댓글 0").assertDoesNotExist()
-        assertTrue(barBottom() > 0f, "the rail's own scroll keeps the bar")
-
-        onNodeWithTag("page").performMouseInput { moveTo(center); scroll(20f) }
-        waitForIdle()
-        assertTrue(barBottom() <= 0f, "the page's scroll still hides it")
-    }
-
     @OptIn(ExperimentalTime::class)
     @Test
     fun `a missing picture is asked again only after the retry wait and a found one never`() = runBlocking {
@@ -265,47 +224,5 @@ class ShellChromeTest {
         mainClock.advanceTimeBy(AVATAR_RETRY_MILLIS * 3)
         waitForIdle()
         assertEquals(2, asks, "only one more try")
-    }
-
-    @Test
-    @Suppress("DEPRECATION") // ClipboardManager is what the dialog copies through.
-    fun `closing with unsent comments warns, copies them and closes only when chosen`() = runComposeUiTest {
-        val lifecycle = AppLifecycle()
-        val state = AppState(FakeSessionStore().store, scope, lifecycle)
-        val copied = object : ClipboardManager {
-            var text: String? = null
-            override fun getText() = text?.let(::AnnotatedString)
-            override fun setText(annotatedString: AnnotatedString) {
-                text = annotatedString.text
-            }
-        }
-        setContent {
-            CompositionLocalProvider(LocalClipboardManager provides copied) {
-                AgentDocsTheme(ThemeMode.LIGHT) { AppRoot(state) }
-            }
-        }
-        waitUntil(timeoutMillis = 10_000) {
-            onAllNodesWithText("이 기기에만 저장", substring = true).fetchSemanticsNodes().isNotEmpty()
-        }
-        lifecycle.attach(scope, guard = { null }, unsent = { state.commentDrafts.count })
-        runOnIdle {
-            state.commentDrafts.change(CommentTarget.Reply("d1", "t1"), CommentDraft("첫 답글"))
-            state.commentDrafts.change(CommentTarget.New("d2", null), CommentDraft("둘째 댓글"))
-        }
-        var closed = 0
-
-        runOnIdle { lifecycle.requestClose { closed++ } }
-        onNodeWithText("보내지 않은 댓글이 있습니다").assertExists()
-        onNodeWithText("작성 중인 댓글 2개", substring = true).assertExists()
-        onNodeWithText("댓글 복사").performClick()
-        assertEquals("첫 답글\n\n둘째 댓글", copied.text)
-        onNodeWithText("계속 쓰기").performClick()
-        onNodeWithText("보내지 않은 댓글이 있습니다").assertDoesNotExist()
-        assertEquals(0, closed)
-
-        runOnIdle { lifecycle.requestClose { closed++ } }
-        onNodeWithText("보내지 않고 닫기").performClick()
-        waitForIdle()
-        assertEquals(1, closed)
     }
 }

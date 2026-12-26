@@ -24,12 +24,13 @@ class SpaceOverviewRulesTest {
     }
 
     @Test
-    fun activityPrefersThreadThenRevisionThenDocumentType() {
+    fun activityPrefersThreadThenRevisionThenDocument() {
         val event = ClientActivity("a", "x", "owner", "human", "d", null, "t", 3, "", "")
-        val docs = listOf(ClientSummary("d", "s", "path", "name", type = "flow"))
+        val docs = listOf(ClientSummary("d", "s", "path", "name"))
         assertEquals(Route.Document("d", "t"), activityRoute(event, docs))
         assertEquals(Route.History("d", 3), activityRoute(event.copy(threadId = null), docs))
         assertEquals(Route.Feature("flow", "s", "d"), activityRoute(event.copy(threadId = null, revision = null), docs))
+        assertEquals(Route.Document("d"), activityRoute(event.copy(threadId = null, revision = null), emptyList()))
         assertNull(activityRoute(event.copy(documentId = null), docs))
     }
 

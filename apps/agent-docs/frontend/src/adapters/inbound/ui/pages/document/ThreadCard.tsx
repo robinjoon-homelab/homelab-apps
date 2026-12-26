@@ -4,12 +4,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { replyHistoryHref } from '../../../../../domain/document/document';
 import type { Comment, Thread } from '../../../../../domain/thread/thread';
-import {
-  THREAD_STATUS_LABEL,
-  anchorQuote,
-  isDetached,
-  isOwnComment,
-} from '../../../../../domain/thread/thread';
+import { THREAD_STATUS_LABEL, isDetached, isOwnComment } from '../../../../../domain/thread/thread';
 import { ActorChip } from '../../common/ActorChip';
 import { CommentBody } from '../../common/InlineText';
 import { RelativeTime } from '../../common/RelativeTime';
@@ -24,19 +19,6 @@ export type ThreadActions = ThreadCollaborationActions & {
   readonly deleteComment: (thread: Thread, comment: Comment) => Promise<void>;
   readonly startReanchor: (thread: Thread) => void;
 };
-
-function anchorLabel(thread: Thread): string {
-  switch (thread.anchor.kind) {
-    case 'document':
-      return '문서 전체';
-    case 'block':
-      // The start of the block's text when the thread was placed; its first line is enough to recognize it.
-      return anchorQuote(thread.anchor)?.split('\n')[0] ?? '블록';
-    case 'cell':
-    case 'text':
-      return anchorQuote(thread.anchor) ?? '';
-  }
-}
 
 function CommentItem({
   thread,
@@ -107,7 +89,6 @@ function CommentItem({
 
 export function ThreadCard({
   anchorText,
-  compact = false,
   historical = false,
   thread,
   active,
@@ -117,9 +98,8 @@ export function ThreadCard({
   actions,
   onActivate,
 }: {
-  compact?: boolean;
   historical?: boolean;
-  anchorText?: string;
+  anchorText: string;
   thread: Thread;
   active: boolean;
   login: string;
@@ -131,25 +111,23 @@ export function ThreadCard({
   const permission = useDocumentPermission();
   const commentable = canComment(permission);
   const detached = isDetached(thread);
-  const quote = anchorText ?? anchorLabel(thread);
   return (
     <article
       id={`thread-${thread.id}`}
       className={`thread-card${active ? ' is-active' : ''}${thread.status === 'resolved' ? ' is-resolved' : ''}`}
       tabIndex={-1}
-      data-drawer-focus={active || undefined}
       onClick={onActivate}
-      aria-label={`댓글 스레드: ${quote}`}
+      aria-label={`댓글 스레드: ${anchorText}`}
     >
       <header className="thread-head">
         <button
           type="button"
-          aria-label={`댓글 열기, ${quote}`}
+          aria-label={`댓글 열기, ${anchorText}`}
           aria-expanded={active}
-          className={`thread-quote${thread.anchor.kind === 'text' || thread.anchor.kind === 'cell' ? '' : ' faint'}`}
-          title={quote}
+          className={`thread-quote${thread.anchor.kind === 'text' ? '' : ' faint'}`}
+          title={anchorText}
         >
-          {quote}
+          {anchorText}
         </button>
         <span className={`badge thread-status thread-status-${thread.status}`}>
           {THREAD_STATUS_LABEL[thread.status]}
@@ -174,7 +152,7 @@ export function ThreadCard({
         ) : null}
         <ThreadCollaboration thread={thread} login={login} actions={actions} />
       </fieldset>
-      {compact && !active ? (
+      {!active ? (
         <p>댓글 {thread.comments.length}개</p>
       ) : (
         <ul className="comments">

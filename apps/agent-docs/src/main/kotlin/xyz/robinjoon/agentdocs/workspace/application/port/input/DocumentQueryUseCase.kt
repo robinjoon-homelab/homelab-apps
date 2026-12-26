@@ -14,9 +14,9 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.history.Revision
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.RevisionDiff
 import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
 
-// Reads need read permission on the document's space; a document in a space the caller cannot see is not found.
+// Reads need read permission on the document's space; a document in a space the caller cannot see is not found, and so is
+// an ordinary document unless the filter asks for ordinary documents.
 interface DocumentQueryUseCase {
-    // A person opening a document is remembered for the revisit metric.
     fun open(
         access: Access,
         id: DocumentId,
@@ -56,6 +56,14 @@ interface DocumentQueryUseCase {
 
     // At most about 20,000 tokens of markdown; nextCursor continues a longer document.
     fun markdown(
+        access: Access,
+        id: DocumentId,
+        request: MarkdownRequest,
+    ): MarkdownChunk
+
+    // The same for agents, who also read the ordinary documents left in the space: only their latest content, from start
+    // to end.
+    fun markdownOfAny(
         access: Access,
         id: DocumentId,
         request: MarkdownRequest,

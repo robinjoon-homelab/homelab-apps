@@ -4,12 +4,8 @@ import xyz.robinjoon.agentdocs.workspace.application.model.AnchorRequest
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.domain.document.Block
 import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
-import xyz.robinjoon.agentdocs.workspace.domain.document.Divider
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
-import xyz.robinjoon.agentdocs.workspace.domain.document.DrawingBlock
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDesignBlock
-import xyz.robinjoon.agentdocs.workspace.domain.document.ImageBlock
-import xyz.robinjoon.agentdocs.workspace.domain.document.TableBlock
 import xyz.robinjoon.agentdocs.workspace.domain.thread.Anchor
 
 // Turns what a client says about a new anchor into an anchor checked against the current document.
@@ -20,7 +16,6 @@ internal object AnchorPlacement {
     ): Anchor =
         when (request) {
             is AnchorRequest.Text -> text(request, document.block(request.blockId) ?: missing(request.blockId))
-            is AnchorRequest.Cell -> cell(request, document.block(request.blockId) ?: missing(request.blockId))
             is AnchorRequest.Whole -> whole(request, document)
             AnchorRequest.Document -> Anchor.Document
         }
@@ -29,8 +24,8 @@ internal object AnchorPlacement {
         request: AnchorRequest.Text,
         block: Block,
     ): Anchor.Text {
-        if (block is TableBlock || block is ImageBlock || block is DrawingBlock || block is Divider || block is FlowDesignBlock) {
-            throw InvalidRequestException("block ${block.id} has no text range", "anchor on a table cell or on the whole block")
+        if (block is FlowDesignBlock) {
+            throw InvalidRequestException("block ${block.id} has no text range", "anchor on the whole block")
         }
         val text = block.plainText()
         val start = request.start ?: onlyOccurrence(text, request.quote, block.id)
@@ -61,18 +56,7 @@ internal object AnchorPlacement {
         )
     }
 
-    private fun cell(
-        request: AnchorRequest.Cell,
-        block: Block,
-    ): Anchor.Cell {
-        val table = block as? TableBlock ?: throw InvalidRequestException("block ${block.id} is not a table", "use a text or block anchor")
-        val row = table.row(request.rowId) ?: throw InvalidRequestException("row ${request.rowId} is not in table ${table.id}")
-        val column = table.columnIndex(request.columnId)
-        if (column < 0) throw InvalidRequestException("column ${request.columnId} is not in table ${table.id}")
-        return Anchor.Cell(table.id, row.id, request.columnId, row.cells[column].plainText())
-    }
-
-    // The start of the block is enough to recognize it; the whole of a long code block is not kept.
+    // The start of the block is enough to recognize it; the whole of a long description is not kept.
     private fun whole(
         request: AnchorRequest.Whole,
         document: Document,

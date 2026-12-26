@@ -208,23 +208,19 @@ internal object ThreadRows {
         statement: UpdateBuilder<*>,
         anchor: Anchor,
     ) {
-        val cell = anchor as? Anchor.Cell
         val text = anchor as? Anchor.Text
         statement[ThreadsTable.anchorKind] =
             when (anchor) {
                 is Anchor.Text -> TEXT
-                is Anchor.Cell -> CELL
                 is Anchor.Whole -> BLOCK
                 Anchor.Document -> DOCUMENT
             }
         val whole = anchor as? Anchor.Whole
         statement[ThreadsTable.anchorViewedState] = whole?.viewedStateId?.value
-        statement[ThreadsTable.anchorBlock] = (text?.blockId ?: cell?.blockId ?: whole?.blockId)?.value
-        statement[ThreadsTable.anchorRow] = cell?.rowId?.value
-        statement[ThreadsTable.anchorColumn] = cell?.columnId?.value
+        statement[ThreadsTable.anchorBlock] = (text?.blockId ?: whole?.blockId)?.value
         statement[ThreadsTable.anchorStart] = text?.start
         statement[ThreadsTable.anchorEnd] = text?.end
-        statement[ThreadsTable.anchorQuote] = text?.quote ?: cell?.quote ?: whole?.quote
+        statement[ThreadsTable.anchorQuote] = text?.quote ?: whole?.quote
     }
 
     private fun anchor(row: ResultRow): Anchor {
@@ -235,15 +231,6 @@ internal object ThreadRows {
                     requireNotNull(block),
                     requireNotNull(row[ThreadsTable.anchorStart]),
                     requireNotNull(row[ThreadsTable.anchorEnd]),
-                    quoteOf(row),
-                )
-            }
-
-            CELL -> {
-                Anchor.Cell(
-                    requireNotNull(block),
-                    BlockId(requireNotNull(row[ThreadsTable.anchorRow])),
-                    BlockId(requireNotNull(row[ThreadsTable.anchorColumn])),
                     quoteOf(row),
                 )
             }
@@ -261,7 +248,6 @@ internal object ThreadRows {
     private fun quoteOf(row: ResultRow): String = row[ThreadsTable.anchorQuote].orEmpty()
 
     private const val TEXT = "TEXT"
-    private const val CELL = "CELL"
     private const val BLOCK = "BLOCK"
     private const val DOCUMENT = "DOCUMENT"
 }

@@ -67,9 +67,6 @@ function setup(initialUrl: string, owner: boolean, permission: Permission = owne
                 treeVersion: 0,
                 openPalette: () => undefined,
                 openNewDocument: () => undefined,
-                railCollapsed: false,
-                setRailCollapsed: () => undefined,
-                barSlot: null,
               }}
             >
               <MemoryRouter initialEntries={[initialUrl]}>

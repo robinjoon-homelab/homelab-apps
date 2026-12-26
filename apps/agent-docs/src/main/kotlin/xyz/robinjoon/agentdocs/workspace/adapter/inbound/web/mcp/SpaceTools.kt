@@ -15,8 +15,8 @@ class SpacesListTool(
             title = "List spaces",
             description =
                 "The spaces this connection may see, with descriptions, the repositories or directories linked to them, and " +
-                    "each space's agent guide (agentGuide), the document with its writing rules, terms, and templates. A map for the " +
-                    "start of a session.",
+                    "each space's agent guide (agentGuide), the document with its writing rules, terms, and templates. documentCount " +
+                    "counts screen flows. A map for the start of a session.",
             properties = emptyMap(),
             required = emptyList(),
             readOnly = true,

@@ -27,8 +27,6 @@ export function commentKey(target: CommentTarget): string {
         return JSON.stringify([...key, anchor.blockId, anchor.viewedStateId, anchor.quote]);
       case 'text':
         return JSON.stringify([...key, anchor.blockId, anchor.start, anchor.end, anchor.quote]);
-      case 'cell':
-        return JSON.stringify([...key, anchor.blockId, anchor.rowId, anchor.columnId, anchor.quote]);
     }
   }
   return JSON.stringify([target.documentId, 'thread', target.threadId, target.commentId]);
