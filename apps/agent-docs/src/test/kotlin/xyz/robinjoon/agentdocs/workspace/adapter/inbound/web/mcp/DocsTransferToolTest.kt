@@ -6,7 +6,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.json.JsonMapper
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.EditStatisticsRecorder
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentTransfer
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentWrite
@@ -17,8 +16,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 
 class DocsTransferToolTest {
     private val transfers = mockk<DocumentTransferUseCase>()
-    private val statistics = mockk<EditStatisticsRecorder>()
-    private val tool = DocsTransferTool(transfers, statistics)
+    private val tool = DocsTransferTool(transfers)
     private val json = JsonMapper.builder().build()
 
     @Test
@@ -36,7 +34,6 @@ class DocsTransferToolTest {
                 false,
                 space = SpaceReference(WebFixtures.space.id, WebFixtures.space.slug, WebFixtures.space.profile.name),
             )
-        every { statistics.agent(context.access, doc.id) } returns true
         val input = """{"document":"${doc.id}","space":"${WebFixtures.space.slug}","path":"moved","baseVersion":4}"""
         val result =
             tool.call(

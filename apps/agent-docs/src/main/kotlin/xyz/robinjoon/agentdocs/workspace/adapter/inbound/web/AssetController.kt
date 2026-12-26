@@ -7,7 +7,6 @@ import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
-import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
@@ -61,19 +60,6 @@ class AssetController(
             .body(ImageUploads.resultOf(uploaded.asset, uploaded.alt))
     }
 
-    // 공개 이미지를 받는 동안 DB 연결을 잡지 않도록 유스케이스 셋을 차례로 부른다.
-    @PostMapping("/api/spaces/{slug}/assets/import")
-    fun import(
-        @PathVariable slug: String,
-        @RequestBody request: ImportRequest,
-        principal: Principal?,
-    ): ResponseEntity<Map<String, Any?>> {
-        val context = CallerAccess.write(principal, request.opId, null)
-        val space = SpaceSlug(slug)
-        val imported = assets.replayedImport(context, space) ?: assets.keepImport(context, space, assets.download(context, request.url))
-        return created(imported.asset)
-    }
-
     // 파일은 바뀌지 않으므로 1년 동안 캐시한다. sandbox CSP와 nosniff로 SVG나 종류를 잘못 단 파일이 이 출처에서
     // 스크립트를 실행하지 못하게 한다.
     @GetMapping("/api/assets/{id}/content")
@@ -117,8 +103,3 @@ class AssetController(
         return ResponseEntity.created(URI.create("/api/assets/${asset.id}/content")).body(body)
     }
 }
-
-data class ImportRequest(
-    val url: String,
-    val opId: String? = null,
-)

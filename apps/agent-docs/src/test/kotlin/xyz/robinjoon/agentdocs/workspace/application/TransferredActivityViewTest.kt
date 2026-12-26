@@ -18,7 +18,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 class TransferredActivityViewTest {
     @Test
     fun `an old source activity is retained without enrichment from the documents new destination`() {
-        val original = WorkspaceFixtures.document(emptyList(), 2)
+        val original = WorkspaceFixtures.document(listOf(WorkspaceFixtures.screen("page01", "Page")), 2)
         val moved = original.transfer(WorkspaceFixtures.otherSpaceId, DocumentPath("private/note"), WorkspaceFixtures.now)
         val entry =
             ActivityEntry(
@@ -35,11 +35,11 @@ class TransferredActivityViewTest {
         val documents = mockk<DocumentRepository>()
         val spaces = mockk<SpaceRepository>()
         every { spaces.findBySlug(WorkspaceFixtures.space.slug) } returns WorkspaceFixtures.space
-        every { catalog.find(ActivityQuery(setOf(original.spaceId.value), null, 20, false)) } returns listOf(entry)
+        every { catalog.find(ActivityQuery(setOf(original.spaceId.value), 20, false)) } returns listOf(entry)
         every { spaces.findByIds(setOf(original.spaceId)) } returns listOf(WorkspaceFixtures.space)
         every { documents.findHeads(listOf(original.id)) } returns listOf(WorkspaceFixtures.head(moved))
         val result =
-            ActivityService(catalog, spaces, documents)
+            ActivityService(catalog, spaces, documents, mockk { every { ids() } returns emptySet() })
                 .recent(WorkspaceFixtures.ownerAccess, WorkspaceFixtures.space.slug, 20)
                 .single()
         assertThat(result.entry).isEqualTo(entry)

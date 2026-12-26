@@ -17,10 +17,10 @@ import xyz.robinjoon.agentdocs.support.web.documented
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.actorFields
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agentActor
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.at
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.body
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.documentId
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.owner
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.ownerAccess
+import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.screen
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.space
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.spaceId
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.spaceRefFields
@@ -28,6 +28,7 @@ import xyz.robinjoon.agentdocs.workspace.application.model.DocumentRef
 import xyz.robinjoon.agentdocs.workspace.application.model.InboxView
 import xyz.robinjoon.agentdocs.workspace.application.model.SearchHit
 import xyz.robinjoon.agentdocs.workspace.application.model.SearchHitKind
+import xyz.robinjoon.agentdocs.workspace.application.model.SearchRange
 import xyz.robinjoon.agentdocs.workspace.application.port.input.InboxUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SearchUseCase
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
@@ -46,13 +47,13 @@ class SearchInboxApiDocumentationTest : RestDocsWebTest() {
     private val inbox = mockk<InboxUseCase>()
     private val searchMvc = restDocsMockMvc(SearchController(search), WorkspaceExceptionHandler())
     private val inboxMvc = restDocsMockMvc(InboxController(inbox), WorkspaceExceptionHandler())
-    private val ref = DocumentRef(documentId, DocumentPath("payments/retry"), "재시도 설계")
+    private val ref = DocumentRef(documentId, DocumentPath("payments/retry"), "재시도 설계", "flow")
     private val itemId = InboxItemId(UUID.fromString("99999999-9999-4999-8999-999999999999"))
 
     @Test
     fun `search finds titles, blocks, and comments with a snippet`() {
-        every { search.search(ownerAccess, "재시도", SpaceSlug("agent-docs")) } returns
-            listOf(SearchHit(SearchHitKind.BLOCK, space, ref, body.id, null, "실패하면 30초 뒤에 다시 시도한다."))
+        every { search.search(ownerAccess, "재시도", SearchRange(SpaceSlug("agent-docs"))) } returns
+            listOf(SearchHit(SearchHitKind.BLOCK, space, ref, screen.id, null, "실패하면 30초 뒤에 다시 시도한다."))
 
         searchMvc
             .perform(get("/api/search?q=재시도&space=agent-docs").principal(owner))
@@ -70,7 +71,7 @@ class SearchInboxApiDocumentationTest : RestDocsWebTest() {
                         *spaceRefFields("[].space"),
                         fieldWithPath("[].documentId").description("문서 ID"),
                         fieldWithPath("[].path").description("문서 경로"),
-                        fieldWithPath("[].type").description("문서 유형: doc 또는 flow"),
+                        fieldWithPath("[].type").description("문서 유형. 항상 flow"),
                         fieldWithPath("[].title").description("문서 제목"),
                         fieldWithPath("[].blockId").type(JsonFieldType.STRING).optional().description("일치한 블록"),
                         fieldWithPath("[].threadId").type(JsonFieldType.STRING).optional().description("일치한 댓글의 스레드"),
@@ -82,7 +83,7 @@ class SearchInboxApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `REST search without a space still searches all accessible spaces`() {
-        every { search.search(ownerAccess, "재시도", null, allSpaces = true) } returns
+        every { search.search(ownerAccess, "재시도", SearchRange(null, allSpaces = true)) } returns
             listOf(SearchHit(SearchHitKind.TITLE, space, ref, null, null, ref.title))
 
         searchMvc
@@ -106,7 +107,7 @@ class SearchInboxApiDocumentationTest : RestDocsWebTest() {
                         *spaceRefFields("[].space"),
                         fieldWithPath("[].documentId").description("문서 ID"),
                         fieldWithPath("[].path").description("경로"),
-                        fieldWithPath("[].type").description("문서 유형: doc 또는 flow"),
+                        fieldWithPath("[].type").description("문서 유형. 항상 flow"),
                         fieldWithPath("[].title").description("제목"),
                     ),
                 ),

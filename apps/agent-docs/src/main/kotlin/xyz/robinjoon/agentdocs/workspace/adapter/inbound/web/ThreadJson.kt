@@ -96,16 +96,6 @@ object ThreadJson {
                 )
             }
 
-            is Anchor.Cell -> {
-                mapOf(
-                    "kind" to "cell",
-                    "blockId" to anchor.blockId.value,
-                    "rowId" to anchor.rowId.value,
-                    "columnId" to anchor.columnId.value,
-                    "quote" to anchor.quote,
-                )
-            }
-
             is Anchor.Whole -> {
                 val state = anchor.viewedStateId?.let { mapOf("viewedStateId" to it.value) }.orEmpty()
                 mapOf("kind" to "block", "blockId" to anchor.blockId.value, "quote" to anchor.quote) + state
@@ -131,10 +121,6 @@ object ThreadJson {
                 AnchorRequest.Text(block(), node.path("quote").asString(""), node.get("start")?.takeIf(JsonNode::isInt)?.intValue())
             }
 
-            "cell" -> {
-                AnchorRequest.Cell(block(), BlockId(node.path("rowId").asString("")), BlockId(node.path("columnId").asString("")))
-            }
-
             "block" -> {
                 AnchorRequest.Whole(block(), state?.stringValue()?.let(::BlockId))
             }
@@ -144,7 +130,7 @@ object ThreadJson {
             }
 
             else -> {
-                throw InvalidRequestException("anchor kind must be text, cell, block, or document, not '$kind'")
+                throw InvalidRequestException("anchor kind must be text, block, or document, not '$kind'")
             }
         }
     }

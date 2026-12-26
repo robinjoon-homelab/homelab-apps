@@ -20,7 +20,7 @@ class OperationResultStateMigrationTest {
 
     @Test
     fun `existing response snapshots become available and older success evidence remains legacy`() {
-        val document = PersistenceFixtures.document(SpaceId(UUID.randomUUID()), "old", emptyList())
+        val document = PersistenceFixtures.document(SpaceId(UUID.randomUUID()), "old")
         val legacy = OperationRecord("document.edit", document.id.value, 1)
         val available = legacy.copy(documentWrite = DocumentWrite(document, 1, emptyList(), false, false))
         insertOldRecord("legacy", legacy)

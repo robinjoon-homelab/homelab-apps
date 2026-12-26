@@ -21,17 +21,17 @@ class ExposedSpaceGuideCatalogTest {
     @Test
     fun `a guide document is read with its space, title, path, and whether it is in the trash`() {
         val docs = database.inTransaction { insertSpace(space("docs")) }
-        val guide = document(docs.id, "guide", emptyList())
-        val old = document(docs.id, "old-guide", emptyList())
-        database.inTransaction { insertDocument(guide) }
+        val old = document(docs.id, "old-guide")
+        // 에이전트 지침이 일반 문서인 스페이스가 있고, 에이전트는 그 문서를 계속 읽는다.
+        val guide = database.inTransaction { insertOrdinaryDocument(docs.id, "guide", "규칙") }
         val trashed = requireNotNull(old.trash(at.plusSeconds(5)))
         database.inTransaction { insertDocument(trashed) }
         val missing = DocumentId(UUID.randomUUID())
 
-        val found = database.inTransaction { catalog.find(setOf(guide.id, old.id, missing)) }
+        val found = database.inTransaction { catalog.find(setOf(guide, old.id, missing)) }
 
         assertThat(found).containsExactlyInAnyOrder(
-            GuideCandidate(guide.id, docs.id, "Title of guide", "guide", false),
+            GuideCandidate(guide, docs.id, "Title of guide", "guide", false),
             GuideCandidate(old.id, docs.id, "Title of old-guide", "old-guide", true),
         )
         assertThat(database.inTransaction { catalog.find(emptySet()) }).isEmpty()

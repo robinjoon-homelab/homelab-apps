@@ -10,16 +10,15 @@ import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentNotFound
 import xyz.robinjoon.agentdocs.workspace.application.port.output.AssetRepository
 import xyz.robinjoon.agentdocs.workspace.application.port.output.AssetStore
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentAssetStore
-import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
 import xyz.robinjoon.agentdocs.workspace.application.port.output.SceneVerifier
 import xyz.robinjoon.agentdocs.workspace.domain.Access
 import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetId
 import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetMediaType
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 
+// 에이전트가 일반 문서의 이미지와 손그림을 읽는 길이기도 하므로 문서 유형을 가리지 않는다.
 @Transactional(readOnly = true)
 class DocumentAssetService(
-    private val documents: DocumentRepository,
     private val references: DocumentAssetStore,
     private val assets: AssetRepository,
     private val bytes: AssetStore,
@@ -30,10 +29,10 @@ class DocumentAssetService(
         document: DocumentId,
         reference: AssetId,
     ): AssetFile {
-        val current = documents.findById(document)?.takeIf { access.sees(it.spaceId) } ?: throw DocumentNotFoundException(document)
+        val space = references.spaceOf(document)?.takeIf(access::sees) ?: throw DocumentNotFoundException(document)
         if (reference !in references.references(document)) throw AssetNotFoundException(reference)
         val actual = references.bindings(setOf(document)).firstOrNull { it.referencedAssetId == reference }?.storedAssetId ?: reference
-        val asset = assets.findById(actual)?.takeIf { it.spaceId == current.spaceId } ?: throw AssetNotFoundException(reference)
+        val asset = assets.findById(actual)?.takeIf { it.spaceId == space } ?: throw AssetNotFoundException(reference)
         return AssetFile(asset, bytes.get(asset.content.sha256))
     }
 

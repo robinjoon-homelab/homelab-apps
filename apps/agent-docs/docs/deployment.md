@@ -15,7 +15,7 @@ V37 배포 전 [에이전트 계정 이관과 구버전 호환 조건](ddd-archi
 
 ## 배포 확인
 
-[공통 운영 반영 확인](../../../docs/release.md#운영-반영-확인)에서 `APP=agent-docs`를 사용한다. [공개 주소](https://agent-docs.homelab.robinjoon.xyz)와 `/actuator/health`를 확인하고 기존 운영 계정 로그인, 문서 조회, S3 첨부 조회를 점검한다.
+[공통 운영 반영 확인](../../../docs/release.md#운영-반영-확인)에서 `APP=agent-docs`를 사용한다. [공개 주소](https://agent-docs.homelab.robinjoon.xyz)와 `/actuator/health`를 확인하고 기존 운영 계정 로그인, 화면 흐름 문서 조회, S3 첨부 조회를 점검한다.
 
 ## 비상 로그인 복구
 

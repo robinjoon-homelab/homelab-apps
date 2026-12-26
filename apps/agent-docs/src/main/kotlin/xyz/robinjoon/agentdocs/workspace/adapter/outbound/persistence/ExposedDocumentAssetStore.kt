@@ -6,13 +6,22 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentAssetBinding
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentAssetStore
+import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetId
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 
 class ExposedDocumentAssetStore : DocumentAssetStore {
+    override fun spaceOf(document: DocumentId): SpaceId? =
+        DocumentsTable
+            .select(DocumentsTable.spaceId)
+            .where { DocumentsTable.id eq document.value }
+            .singleOrNull()
+            ?.let { SpaceId(it[DocumentsTable.spaceId]) }
+
     override fun references(document: DocumentId): Set<AssetId> = DocumentAssetReferences.read(setOf(document))[document].orEmpty()
 
     override fun bindings(documents: Set<DocumentId>): List<DocumentAssetBinding> {
@@ -35,7 +44,7 @@ class ExposedDocumentAssetStore : DocumentAssetStore {
                 refs.map { bound[doc to it]?.storedAssetId ?: it }
             }
         val retained = bindingRows.filter { it.documentId !in documents }.map { it.storedAssetId }
-        return (used + retained).filter { it in assets }.toSet() + TemplateAssetReferences.shared(assets)
+        return (used + retained).filter { it in assets }.toSet()
     }
 
     private fun binding(row: ResultRow): DocumentAssetBinding =

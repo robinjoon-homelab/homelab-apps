@@ -11,11 +11,9 @@ import org.springframework.restdocs.headers.HeaderDocumentation.requestHeaders
 import org.springframework.restdocs.headers.HeaderDocumentation.responseHeaders
 import org.springframework.restdocs.mockmvc.RestDocumentationRequestBuilders.get
 import org.springframework.restdocs.mockmvc.RestDocumentationRequestBuilders.multipart
-import org.springframework.restdocs.mockmvc.RestDocumentationRequestBuilders.post
 import org.springframework.restdocs.payload.FieldDescriptor
 import org.springframework.restdocs.payload.JsonFieldType
 import org.springframework.restdocs.payload.PayloadDocumentation.fieldWithPath
-import org.springframework.restdocs.payload.PayloadDocumentation.requestFields
 import org.springframework.restdocs.payload.PayloadDocumentation.responseFields
 import org.springframework.restdocs.request.RequestDocumentation.parameterWithName
 import org.springframework.restdocs.request.RequestDocumentation.partWithName
@@ -38,7 +36,6 @@ import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.ownerAc
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.spaceId
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.webContext
 import xyz.robinjoon.agentdocs.workspace.application.model.AssetFile
-import xyz.robinjoon.agentdocs.workspace.application.model.DownloadedImage
 import xyz.robinjoon.agentdocs.workspace.application.model.UploadedAsset
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.application.port.input.AssetUseCase
@@ -132,40 +129,6 @@ class AssetApiDocumentationTest : RestDocsWebTest() {
                 ),
             ).andExpect(header().string("X-Content-Type-Options", "nosniff"))
             .andExpect(content().bytes(bytes))
-    }
-
-    @Test
-    fun `an image address is downloaded and keeps its source`() {
-        val imported =
-            Asset.upload(
-                assetId,
-                spaceId,
-                AssetContent.of(AssetMediaType.PNG, png),
-                AssetOrigin("flow.png", "https://example.com/flow.png", ownerAccess.actor, at),
-            )
-        val context = webContext.copy(operationId = "import-1")
-        val image = DownloadedImage(imported.content, imported.origin)
-        every { assets.replayedImport(context, SpaceSlug("agent-docs")) } returns null
-        every { assets.download(context, "https://example.com/flow.png") } returns image
-        every { assets.keepImport(context, SpaceSlug("agent-docs"), image, "") } returns UploadedAsset(imported, "")
-
-        mockMvc
-            .perform(
-                post("/api/spaces/{slug}/assets/import", "agent-docs")
-                    .principal(owner)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"url":"https://example.com/flow.png","opId":"import-1"}"""),
-            ).andExpect(status().isCreated)
-            .andDo(
-                documented(
-                    "assets-import",
-                    requestFields(
-                        fieldWithPath("url").description("공개 http(s) 이미지 주소. 홈랩 내부 주소는 받지 않는다"),
-                        fieldWithPath("opId").optional().description("같은 URL을 다시 가져오지 않고 최초 첨부를 반환할 작업 ID"),
-                    ),
-                    responseFields(*assetFields()),
-                ),
-            )
     }
 
     @Test

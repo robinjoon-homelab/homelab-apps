@@ -91,25 +91,6 @@ class NavigationApiDocumentationTest : RestDocsWebTest() {
     }
 
     @Test
-    fun `backlinks expose only the filtered page and count`() {
-        every { navigation.backlinks(ownerAccess, id, 20) } returns NavigationPage(emptyList(), 0)
-        mvc
-            .perform(get("/api/navigation/documents/{id}/backlinks", id).principal(owner))
-            .andExpect(status().isOk)
-            .andExpect(jsonPath("$.total").value(0))
-            .andDo(
-                documented(
-                    "navigation-backlinks",
-                    pathParameters(parameterWithName("id").description("대상 문서 ID")),
-                    responseFields(
-                        subsectionWithPath("documents").description("대상과 출처의 현재 권한으로 필터한 문서"),
-                        fieldWithPath("total").description("권한 필터 후 전체 개수"),
-                    ),
-                ),
-            )
-    }
-
-    @Test
     fun `favorite status does not depend on list pagination`() {
         every { navigation.isFavorite(ownerAccess, id) } returns true
         mvc
@@ -120,12 +101,12 @@ class NavigationApiDocumentationTest : RestDocsWebTest() {
     }
 
     @Test
-    fun `invisible backlink target is not found`() {
-        every { navigation.backlinks(ownerAccess, id, 20) } throws DocumentNotFoundException(id)
+    fun `a document the caller cannot see is not found`() {
+        every { navigation.isFavorite(ownerAccess, id) } throws DocumentNotFoundException(id)
         mvc
-            .perform(get("/api/navigation/documents/{id}/backlinks", id).principal(owner))
+            .perform(get("/api/navigation/documents/{id}/favorite", id).principal(owner))
             .andExpect(status().isNotFound)
             .andExpect(jsonPath("$.code").value("not_found"))
-            .andDo(documented("navigation-backlinks-not-found", responseFields(*workspaceProblemFields())))
+            .andDo(documented("navigation-not-found", responseFields(*workspaceProblemFields())))
     }
 }

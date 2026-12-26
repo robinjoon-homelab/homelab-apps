@@ -14,8 +14,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentProperties
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.MarkdownReader
 
-// 문서와 행 사이의 변환이다. 블록은 ID 표시를 붙인 마크다운으로 저장하므로, 다시 읽으면 블록·행·열 ID가 같은 블록으로
-// 돌아온다.
+// 문서와 행 사이의 변환이다. 블록은 ID 표시를 붙인 마크다운으로 저장하므로, 다시 읽으면 ID가 같은 블록으로 돌아온다.
 internal object DocumentRows {
     fun write(
         statement: UpdateBuilder<*>,
@@ -43,7 +42,7 @@ internal object DocumentRows {
         Document.restore(
             DocumentId(row[DocumentsTable.id]),
             header(row),
-            blocksOf(row[DocumentsTable.body], row[DocumentsTable.type]),
+            blocksOf(row[DocumentsTable.body]),
             lifecycle(row),
         )
 
@@ -70,10 +69,7 @@ internal object DocumentRows {
 
     fun bodyOf(blocks: List<Block>): String = BlockMarkdown.write(blocks, annotated = true)
 
-    fun blocksOf(
-        body: String,
-        type: String = "doc",
-    ): List<Block> = MarkdownReader.readBlocks(body, type).map { it.block }
+    fun blocksOf(body: String): List<Block> = MarkdownReader.readBlocks(body).map { it.block }
 
     // 태그를 " a b "처럼 저장해, 태그 필터가 " a "를 부분 문자열로 찾게 한다.
     fun tagsOf(tags: List<String>): String = tags.joinToString(" ", " ", " ")

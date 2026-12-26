@@ -2,7 +2,6 @@ package xyz.robinjoon.agentdocs.config
 
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.EditStatisticsRecorder
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.FlowDesignAuthorActions
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.FlowDesignAuthorTool
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.McpTool
@@ -15,9 +14,8 @@ class FlowDesignAuthorConfig {
     fun flowDesignAuthorActions(
         queries: DocumentQueryUseCase,
         documents: DocumentUseCase,
-        recorder: EditStatisticsRecorder,
         properties: AgentDocsProperties,
-    ): FlowDesignAuthorActions = FlowDesignAuthorActions(queries, documents, recorder, properties.publicUrl)
+    ): FlowDesignAuthorActions = FlowDesignAuthorActions(queries, documents, properties.publicUrl)
 
     @Bean
     fun flowDesignAuthorTool(actions: FlowDesignAuthorActions): McpTool = FlowDesignAuthorTool(actions)

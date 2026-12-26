@@ -23,12 +23,7 @@ object CallerAccess {
         summary: String?,
     ): WriteContext {
         val caller = callerOf(principal)
-        val source =
-            when (caller.agent?.cli) {
-                true -> ChangeSource.CLI
-                false -> ChangeSource.REST
-                null -> ChangeSource.WEB
-            }
+        val source = if (caller.agent == null) ChangeSource.WEB else ChangeSource.REST
         return WriteContext(accessOf(caller), source, operationId, summary)
     }
 
@@ -46,7 +41,7 @@ object CallerAccess {
         val spaces =
             caller.spaces?.let { grants -> SpaceScope.Listed(grants.mapKeys { SpaceId(it.key) }.mapValues { permissionOf(it.value) }) }
                 ?: SpaceScope.AllSpaces
-        return Access(actor, spaces, permissionOf(caller.scope), agent?.manageGlobalLibrary == true)
+        return Access(actor, spaces, permissionOf(caller.scope))
     }
 
     private fun permissionOf(scope: CallerScope): Permission =

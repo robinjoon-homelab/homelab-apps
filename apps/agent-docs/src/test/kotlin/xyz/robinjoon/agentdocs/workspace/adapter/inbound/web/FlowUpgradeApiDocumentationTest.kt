@@ -24,13 +24,13 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.LegacyFlowUpgrade
 class FlowUpgradeApiDocumentationTest : RestDocsWebTest() {
     private val documents = mockk<DocumentUseCase>()
     private val queries = mockk<DocumentQueryUseCase>()
-    private val mvc = restDocsMockMvc(FlowUpgradeController(documents, mockk(relaxed = true), queries), WorkspaceExceptionHandler())
+    private val mvc = restDocsMockMvc(FlowUpgradeController(documents, queries), WorkspaceExceptionHandler())
 
     @Test
     fun `preview projects legacy blocks without writing a version or selecting a theme`() {
         val source = WebFixtures.document()
         val blocks = FlowRules.initial("phone", "M")
-        val doc = Document.create(source.id, source.header.copy(type = "flow"), blocks, WebFixtures.at)
+        val doc = Document.create(source.id, source.header, blocks, WebFixtures.at)
         every { queries.open(any(), doc.id) } returns DocumentView(doc, WebFixtures.space, emptyList())
         val path = "/api/documents/{id}/flow-design/preview"
         mvc.perform(get(path, doc.id)).andExpect(status().isUnauthorized)
@@ -53,15 +53,13 @@ class FlowUpgradeApiDocumentationTest : RestDocsWebTest() {
                     ),
                 ),
             )
-        every { queries.open(any(), doc.id) } returns DocumentView(source, WebFixtures.space, emptyList())
-        mvc.perform(get(path, doc.id).principal(WebFixtures.owner)).andExpect(status().isBadRequest)
     }
 
     @Test
     fun `legacy document upgrade returns fresh version and preserved block ids`() {
         val source = WebFixtures.document()
         val converted = LegacyFlowUpgrade.convert(FlowRules.initial("phone", "M"))
-        val doc = Document.create(source.id, source.header.copy(type = "flow"), converted, WebFixtures.at)
+        val doc = Document.create(source.id, source.header, converted, WebFixtures.at)
         every { documents.upgradeFlow(any(), doc.id, 5) } returns DocumentWrite(doc, doc.revision, converted.map { it.id }, false, false)
         mvc
             .perform(

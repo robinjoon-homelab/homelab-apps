@@ -10,17 +10,13 @@ import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import tools.jackson.databind.json.JsonMapper
 import xyz.robinjoon.agentdocs.access.application.port.input.CallerUseCase
-import xyz.robinjoon.agentdocs.access.application.port.input.SignInUseCase
 import xyz.robinjoon.agentdocs.access.application.port.input.WebSessionUseCase
 import xyz.robinjoon.agentdocs.access.application.service.CurrentCallerService
 import xyz.robinjoon.agentdocs.application.port.input.CurrentCallerUseCase
 import xyz.robinjoon.agentdocs.application.port.output.ActivityCatalog
 import xyz.robinjoon.agentdocs.application.port.output.ActivityReporter
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.scheduling.PendingEditScheduler
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.startup.FolderBackfill
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.DocumentEventCaller
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.EditStatisticsRecorder
-import xyz.robinjoon.agentdocs.workspace.adapter.outbound.archive.ZipExportArchive
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.crypto.SecureRandomUploadSecretSource
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.drawing.JsonSceneVerifier
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.http.HttpRemoteImageSource
@@ -36,9 +32,6 @@ import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentEventsUs
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentQueryUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentTransferUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentUseCase
-import xyz.robinjoon.agentdocs.workspace.application.port.input.EditSessionUseCase
-import xyz.robinjoon.agentdocs.workspace.application.port.input.ExportUseCase
-import xyz.robinjoon.agentdocs.workspace.application.port.input.FolderImportUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.InboxUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.NavigationUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SearchUseCase
@@ -56,10 +49,8 @@ import xyz.robinjoon.agentdocs.workspace.application.service.DocumentQueryServic
 import xyz.robinjoon.agentdocs.workspace.application.service.DocumentService
 import xyz.robinjoon.agentdocs.workspace.application.service.DocumentTransferAssets
 import xyz.robinjoon.agentdocs.workspace.application.service.DocumentTransferService
-import xyz.robinjoon.agentdocs.workspace.application.service.EditSessionService
-import xyz.robinjoon.agentdocs.workspace.application.service.ExportService
-import xyz.robinjoon.agentdocs.workspace.application.service.FolderImportService
 import xyz.robinjoon.agentdocs.workspace.application.service.InboxService
+import xyz.robinjoon.agentdocs.workspace.application.service.MarkdownPages
 import xyz.robinjoon.agentdocs.workspace.application.service.NavigationService
 import xyz.robinjoon.agentdocs.workspace.application.service.SearchService
 import xyz.robinjoon.agentdocs.workspace.application.service.SpaceService
@@ -67,10 +58,6 @@ import xyz.robinjoon.agentdocs.workspace.application.service.SuggestionService
 import xyz.robinjoon.agentdocs.workspace.application.service.ThreadService
 import xyz.robinjoon.agentdocs.workspace.application.service.UploadGrantService
 import xyz.robinjoon.agentdocs.workspace.application.service.WriteJournal
-import xyz.robinjoon.agentdocs.workspace.domain.Access
-import xyz.robinjoon.agentdocs.workspace.domain.Actor
-import xyz.robinjoon.agentdocs.workspace.domain.Permission
-import xyz.robinjoon.agentdocs.workspace.domain.SpaceScope
 import java.net.URI
 import java.nio.file.Path
 import java.time.Clock
@@ -80,7 +67,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 @Configuration(proxyBeanMethods = false)
 class WorkspaceConfig {
     @Bean
-    fun workspacePersistence(properties: AgentDocsProperties): WorkspacePersistence = WorkspacePersistence(properties.publicUrl)
+    fun workspacePersistence(): WorkspacePersistence = WorkspacePersistence()
 
     // Files go to the homelab object storage with agent-docs.assets.store=s3, and to a local directory otherwise.
     @Bean
@@ -111,19 +98,6 @@ class WorkspaceConfig {
     ): DocumentUseCase =
         DocumentService(persistence.documents, persistence.revisions, persistence.spaces, persistence.threads, journal, designs)
 
-    // Folders from before documents had parent documents become documents in the owner's name on each start.
-    @Bean
-    fun folderBackfill(
-        documents: DocumentUseCase,
-        properties: AgentDocsProperties,
-        signIn: SignInUseCase,
-    ): FolderBackfill =
-        FolderBackfill(documents) {
-            signIn.confirmedOwner(properties.owner.trim())?.let { owner ->
-                Access(Actor.human(owner.userId, owner.login), SpaceScope.AllSpaces, Permission.OWNER)
-            }
-        }
-
     @Bean
     fun pendingEditScheduler(documents: DocumentUseCase): PendingEditScheduler = PendingEditScheduler(documents)
 
@@ -137,8 +111,8 @@ class WorkspaceConfig {
             persistence.revisions,
             persistence.spaces,
             persistence.threads,
-            O200kMarkdownTokenCounter(),
-            properties.publicUrl,
+            persistence.ordinaryDocuments,
+            MarkdownPages(O200kMarkdownTokenCounter(), properties.publicUrl),
         )
 
     @Bean
@@ -173,7 +147,7 @@ class WorkspaceConfig {
 
     @Bean
     fun searchUseCase(persistence: WorkspacePersistence): SearchUseCase =
-        SearchService(persistence.search, persistence.documents, persistence.spaces)
+        SearchService(persistence.search, persistence.documents, persistence.ordinaryDocuments, persistence.spaces)
 
     @Bean
     fun inboxUseCase(
@@ -185,7 +159,7 @@ class WorkspaceConfig {
     fun activityUseCase(
         catalog: ActivityCatalog,
         persistence: WorkspacePersistence,
-    ): ActivityUseCase = ActivityService(catalog, persistence.spaces, persistence.documents)
+    ): ActivityUseCase = ActivityService(catalog, persistence.spaces, persistence.documents, persistence.ordinaryDocuments)
 
     @Bean
     fun navigationUseCase(
@@ -195,33 +169,11 @@ class WorkspaceConfig {
         NavigationService(persistence.personalDocuments, persistence.navigation, persistence.documents, persistence.spaces, journal)
 
     @Bean
-    fun editSessionUseCase(
-        persistence: WorkspacePersistence,
-        clock: Clock,
-    ): EditSessionUseCase = EditSessionService(persistence.editSessions, persistence.documents, clock)
-
-    @Bean
-    fun editStatisticsRecorder(sessions: EditSessionUseCase): EditStatisticsRecorder = EditStatisticsRecorder(sessions)
-
-    @Bean
     fun suggestionUseCase(
         persistence: WorkspacePersistence,
         journal: WriteJournal,
         designs: xyz.robinjoon.agentdocs.workspace.application.port.output.FlowDesignValidator,
     ): SuggestionUseCase = SuggestionService(persistence.threads, persistence.documents, journal, persistence.inbox, designs)
-
-    @Bean
-    fun folderImportUseCase(
-        assets: AssetUseCase,
-        documents: DocumentUseCase,
-    ): FolderImportUseCase = FolderImportService(assets, documents)
-
-    @Bean
-    fun exportUseCase(
-        persistence: WorkspacePersistence,
-        json: JsonMapper,
-        ports: AssetPorts,
-    ): ExportUseCase = ExportService(persistence.exports, ZipExportArchive(json, ports.store))
 
     @Bean
     fun documentEventsUseCase(persistence: WorkspacePersistence): DocumentEventsUseCase = DocumentEventsService(persistence.documentEvents)
@@ -256,8 +208,7 @@ class WorkspaceConfig {
     fun documentAssetUseCase(
         persistence: WorkspacePersistence,
         ports: AssetPorts,
-    ): DocumentAssetUseCase =
-        DocumentAssetService(persistence.documents, persistence.documentAssets, persistence.assets, ports.store, ports.scenes)
+    ): DocumentAssetUseCase = DocumentAssetService(persistence.documentAssets, persistence.assets, ports.store, ports.scenes)
 
     private fun assetStoreOf(assets: AssetProperties): AssetStore {
         if (assets.store != "s3") return FileSystemAssetStore(Path.of(assets.directory))

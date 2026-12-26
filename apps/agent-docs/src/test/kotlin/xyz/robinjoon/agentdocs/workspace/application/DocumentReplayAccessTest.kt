@@ -20,8 +20,8 @@ import java.util.UUID
 class DocumentReplayAccessTest {
     @Test
     fun `a related document moved outside the connection stops the original snapshot from leaking`() {
-        val root = WorkspaceFixtures.document(emptyList(), 2)
-        val child = Document.restore(DocumentId(UUID.randomUUID()), root.header, emptyList(), root.lifecycle)
+        val root = WorkspaceFixtures.document(listOf(WorkspaceFixtures.screen("page01", "Page")), 2)
+        val child = Document.restore(DocumentId(UUID.randomUUID()), root.header, root.blocks, root.lifecycle)
         val snapshot = DocumentWrite(root, 2, emptyList(), false, false, related = listOf(RelatedWrite(child, RelatedChange.MOVED)))
         val stored = OperationRecord("document.header", root.id.value, 2, documentWrite = snapshot)
         val documents = mockk<DocumentRepository>()

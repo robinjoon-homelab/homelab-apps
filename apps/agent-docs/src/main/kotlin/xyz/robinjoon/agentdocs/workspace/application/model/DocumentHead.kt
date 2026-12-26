@@ -14,6 +14,8 @@ data class DocumentHead(
 ) {
     val spaceId: SpaceId get() = header.spaceId
 
+    val revision: Int get() = lifecycle.revision
+
     val version: Int get() = lifecycle.version
 
     val isTrashed: Boolean get() = lifecycle.trashedAt != null

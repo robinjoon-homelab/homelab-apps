@@ -11,7 +11,7 @@ data class SuggestionBasis(
 ) {
     init {
         if (anchor == Anchor.Document || before.isEmpty() || before.length > 100_000 || after.length > 100_000) {
-            throw InvalidThreadException("a suggestion targets text, a cell, or a block with up to 100000 characters")
+            throw InvalidThreadException("a suggestion targets text or a block with up to 100000 characters")
         }
     }
 }

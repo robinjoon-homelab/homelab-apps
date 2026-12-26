@@ -25,10 +25,10 @@ import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agent
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agentAccess
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agentActor
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.at
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.body
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.documentId
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.owner
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.ownerAccess
+import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.screen
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.spaceId
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.webContext
 import xyz.robinjoon.agentdocs.workspace.application.model.AnchorRequest
@@ -61,7 +61,7 @@ class ThreadApiDocumentationTest : RestDocsWebTest() {
     private val suggestionMvc = restDocsMockMvc(SuggestionController(suggestions), WorkspaceExceptionHandler())
     private val threadId = ThreadId(UUID.fromString("66666666-6666-4666-8666-666666666666"))
     private val commentId = CommentId(UUID.fromString("77777777-7777-4777-8777-777777777777"))
-    private val anchor = Anchor.Text(body.id, 5, 8, "30초")
+    private val anchor = Anchor.Text(screen.id, 5, 8, "30초")
     private val thread =
         CommentThread.open(
             threadId,
@@ -105,14 +105,14 @@ class ThreadApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `opening a thread on a text range takes the quote and its offset`() {
-        every { threads.open(webContext, documentId, AnchorRequest.Text(body.id, "30초", 5), "60초로 늘려 줘") } returns view
+        every { threads.open(webContext, documentId, AnchorRequest.Text(screen.id, "30초", 5), "60초로 늘려 줘") } returns view
 
         mockMvc
             .perform(
                 post("/api/documents/{id}/threads", documentId)
                     .principal(owner)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"anchor":{"kind":"text","blockId":"para01","quote":"30초","start":5},"body":"60초로 늘려 줘"}"""),
+                    .content("""{"anchor":{"kind":"text","blockId":"screen01","quote":"30초","start":5},"body":"60초로 늘려 줘"}"""),
             ).andExpect(status().isCreated)
             .andDo(
                 documented(
@@ -138,8 +138,8 @@ class ThreadApiDocumentationTest : RestDocsWebTest() {
     @Test
     fun `a comment on a design annotation carries the viewed state through the request and response`() {
         val state = BlockId("state01")
-        val request = AnchorRequest.Whole(body.id, state)
-        val location = ThreadLocation(spaceId, documentId, Anchor.Whole(body.id, "저장", state), 3)
+        val request = AnchorRequest.Whole(screen.id, state)
+        val location = ThreadLocation(spaceId, documentId, Anchor.Whole(screen.id, "저장", state), 3)
         val opened = CommentThread.open(threadId, location, Comment.write(commentId, ownerAccess.actor, "확인", at), at)
         every { threads.open(webContext, documentId, request, "확인") } returns
             ThreadView(opened, AnchorResolution.Attached(null, null), null)
@@ -148,7 +148,7 @@ class ThreadApiDocumentationTest : RestDocsWebTest() {
                 post("/api/documents/{id}/threads", documentId)
                     .principal(owner)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"anchor":{"kind":"block","blockId":"para01","viewedStateId":"state01"},"body":"확인"}"""),
+                    .content("""{"anchor":{"kind":"block","blockId":"screen01","viewedStateId":"state01"},"body":"확인"}"""),
             ).andExpect(status().isCreated)
             .andExpect(jsonPath("$.anchor.viewedStateId").value("state01"))
             .andDo(
@@ -294,7 +294,7 @@ class ThreadApiDocumentationTest : RestDocsWebTest() {
                 SpaceSlug("agent-docs"),
                 DocumentPath("payments/retry"),
                 "재시도 설계",
-                "<!-- b:para01 h:1a2b3c4d -->\n실패하면…",
+                "<!-- b:screen01 h:1a2b3c4d -->\n실패하면…",
                 null,
                 null,
             )
@@ -387,7 +387,7 @@ class ThreadApiDocumentationTest : RestDocsWebTest() {
                 post("/api/threads/{id}/suggestions", threadId)
                     .principal(owner)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"anchor":{"kind":"text","blockId":"para01","quote":"30초","start":5},"before":"30초","after":"60초"}"""),
+                    .content("""{"anchor":{"kind":"text","blockId":"screen01","quote":"30초","start":5},"before":"30초","after":"60초"}"""),
             ).andExpect(status().isOk)
             .andDo(
                 documented(

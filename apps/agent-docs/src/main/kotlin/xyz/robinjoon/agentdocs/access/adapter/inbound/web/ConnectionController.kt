@@ -78,13 +78,9 @@ data class IssueTokenRequest(
 
 data class AccountRequest(
     val spaces: Map<UUID, String>,
-    val manageGlobalLibrary: Boolean,
 ) {
     fun grant(): AccountGrant =
-        AccountGrant(
-            spaces.mapValues { ConnectionScope.of(it.value) ?: throw InvalidAccessException("invalid scope") },
-            manageGlobalLibrary,
-        )
+        AccountGrant(spaces.mapValues { ConnectionScope.of(it.value) ?: throw InvalidAccessException("invalid scope") })
 }
 
 class AccountResponse(
@@ -94,7 +90,6 @@ class AccountResponse(
     val name = account.name
     val clients = account.clients
     val spaces = account.grant.spaces.mapValues { it.value.wire }
-    val manageGlobalLibrary = account.grant.manageGlobalLibrary
 }
 
 data class IssuedTokenResponse(

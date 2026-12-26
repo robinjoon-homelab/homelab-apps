@@ -28,7 +28,7 @@ class ExposedThreadRepositoryTest {
     private val repository = ExposedThreadRepository()
     private val space = database.inTransaction { insertSpace(space("agent-docs")) }
     private val document =
-        document(space.id, "notes", emptyList()).also { created ->
+        document(space.id, "notes").also { created ->
             database.inTransaction { insertDocument(created) }
         }
 
@@ -40,7 +40,6 @@ class ExposedThreadRepositoryTest {
         val anchors =
             listOf(
                 Anchor.Text(BlockId("para01"), 3, 8, "delay"),
-                Anchor.Cell(BlockId("tabl01"), BlockId("row001"), BlockId("colm01"), "30s"),
                 Anchor.Whole(BlockId("imag01"), "배포 순서 다이어그램"),
                 Anchor.Whole(BlockId("annot1"), "저장 버튼", BlockId("state01")),
                 Anchor.Document,
@@ -121,6 +120,27 @@ class ExposedThreadRepositoryTest {
         assertThat(find(ThreadQuery(setOf(space.id), null, null, null, null, null))).isEqualTo(written.reversed())
         assertThat(database.inTransaction { repository.lockByDocuments(setOf(document.id)) })
             .containsExactlyInAnyOrderElementsOf(written)
+    }
+
+    @Test
+    fun `threads of an ordinary document are not found, also those on table cells`() {
+        val ordinary = database.inTransaction { insertOrdinaryDocument(space.id, "old", "본문") }
+        val asked = comment(person, "Hey @octocat")
+        val location = ThreadLocation(space.id, ordinary, Anchor.Whole(BlockId("tabl01"), "30s"), 1)
+        val left = CommentThread.open(ThreadId(UUID.randomUUID()), location, asked, at.plusSeconds(60))
+        database.inTransaction { insertThread(left) }
+        database.execute("UPDATE threads SET anchor_kind = 'CELL', anchor_row = 'row001', anchor_column = 'colm01'")
+        val kept = database.inTransaction { repository.add(thread(Anchor.Document, person, "Hey @octocat")) }
+
+        // 더 최근 스레드여도 개수를 자르기 전에 빠진다.
+        val found = database.inTransaction { repository.find(ThreadCriteria(ThreadQuery(null, null, null, null, "octocat", null), 1)) }
+
+        assertThat(found.map { it.id }).containsExactly(kept.id)
+        assertThat(find(ThreadQuery(null, ordinary, null, null, null, null))).isEmpty()
+        assertThat(database.inTransaction { repository.findById(left.id) }).isNull()
+        assertThat(database.inTransaction { repository.findByIdForUpdate(left.id) }).isNull()
+        assertThat(database.inTransaction { repository.findByComment(asked.id) }).isNull()
+        assertThat(database.inTransaction { repository.findByCommentForUpdate(asked.id) }).isNull()
     }
 
     private fun find(query: ThreadQuery): List<CommentThread> = database.inTransaction { repository.find(ThreadCriteria(query, 10)) }

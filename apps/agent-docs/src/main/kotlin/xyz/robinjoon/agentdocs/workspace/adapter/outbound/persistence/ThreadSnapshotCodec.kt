@@ -50,6 +50,12 @@ internal object ThreadSnapshotCodec {
         )
     }
 
+    // 표 셀에 단 댓글은 일반 문서에만 있었다. 그 결과는 다시 돌려줄 일이 없으므로 읽지 않는다.
+    fun isOnCell(node: JsonNode): Boolean {
+        val suggestions = node.path("collaboration").path("suggestions").values()
+        return (listOf(node) + suggestions).any { it.path("anchor").optionalText("kind") == "cell" }
+    }
+
     fun decode(node: JsonNode): ThreadView =
         ThreadView(
             readThread(node),
@@ -130,16 +136,6 @@ internal object ThreadSnapshotCodec {
                 )
             }
 
-            is Anchor.Cell -> {
-                mapOf(
-                    "kind" to "cell",
-                    "block" to anchor.blockId.value,
-                    "row" to anchor.rowId.value,
-                    "column" to anchor.columnId.value,
-                    "quote" to anchor.quote,
-                )
-            }
-
             is Anchor.Whole -> {
                 val state = anchor.viewedStateId?.let { mapOf("viewedStateId" to it.value) }.orEmpty()
                 mapOf("kind" to "whole", "block" to anchor.blockId.value, "quote" to anchor.quote) + state
@@ -159,10 +155,6 @@ internal object ThreadSnapshotCodec {
                     node.path("end").intValue(),
                     node.text("quote"),
                 )
-            }
-
-            "cell" -> {
-                Anchor.Cell(BlockId(node.text("block")), BlockId(node.text("row")), BlockId(node.text("column")), node.text("quote"))
             }
 
             "whole" -> {

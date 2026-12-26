@@ -2,8 +2,7 @@ package xyz.robinjoon.agentdocs.workspace.application.model
 
 import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
 
-// Which part of a document to read. section is a heading id and covers the blocks up to the next heading of the same
-// or a higher level. The cursor identifies a character boundary in the selected canonical output. flowQuery lists
+// Which part of a document to read. section is a screen id and covers the screen with what belongs to it. The cursor identifies a character boundary in the selected canonical output. flowQuery lists
 // matching screens and elements of a deployed flow document instead of its body.
 data class MarkdownRequest(
     val format: MarkdownFormat,

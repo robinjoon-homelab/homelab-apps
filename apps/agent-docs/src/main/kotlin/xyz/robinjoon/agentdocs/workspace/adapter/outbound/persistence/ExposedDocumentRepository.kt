@@ -1,5 +1,6 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence
 
+import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
@@ -21,22 +22,23 @@ import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
-import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentFilter
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentListing
-import xyz.robinjoon.agentdocs.workspace.application.model.DocumentLocation
 import xyz.robinjoon.agentdocs.workspace.application.model.PendingRevision
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
+import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentHeader
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 import xyz.robinjoon.agentdocs.workspace.domain.document.PathTakenException
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.Revision
 import java.time.Instant
 
+// 조회마다 문서 유형을 함께 걸어, 저장된 채로 남은 일반 문서가 고치거나 지울 문서로 나오지 않게 한다. 경로를 차지한
+// 문서를 찾는 liveIdsAt만 유형을 가리지 않는다.
 class ExposedDocumentRepository : DocumentRepository {
     override fun nameRevision(
         id: DocumentId,
@@ -79,7 +81,7 @@ class ExposedDocumentRepository : DocumentRepository {
         revision: Revision,
         amended: Boolean,
     ): Document {
-        DocumentAssetWriteGuard.document(document, revision.change.kind)
+        DocumentAssetWriteGuard.document(document)
         try {
             val updated = DocumentsTable.update({ DocumentsTable.id eq document.id.value }) { DocumentRows.write(it, document) }
             check(updated == 1) { "Document to update does not exist: ${document.id}" }
@@ -106,7 +108,7 @@ class ExposedDocumentRepository : DocumentRepository {
         document: Document,
         revision: Revision,
     ): Document {
-        DocumentAssetWriteGuard.document(document, revision.change.kind)
+        DocumentAssetWriteGuard.document(document)
         DocumentsTable.update({ DocumentsTable.id eq document.id.value }) { DocumentRows.write(it, document) }
         if (pending(document.id) == null) RevisionRows.insert(revision, pending = true) else RevisionRows.replace(revision)
         writeMarks(document, revision)
@@ -139,7 +141,7 @@ class ExposedDocumentRepository : DocumentRepository {
         DocumentRevisionsTable
             .select(DocumentRevisionsTable.documentId)
             .where {
-                (DocumentRevisionsTable.pending eq true) and
+                (DocumentRevisionsTable.pending eq true) and (DocumentRevisionsTable.type eq DocumentHeader.FLOW) and
                     (
                         (DocumentRevisionsTable.updatedAt lessEq now.minusSeconds(30).utc()) or
                             (DocumentRevisionsTable.createdAt lessEq now.minusSeconds(600).utc())
@@ -158,24 +160,22 @@ class ExposedDocumentRepository : DocumentRepository {
 
     override fun findByIds(ids: List<DocumentId>): List<Document> {
         if (ids.isEmpty()) return emptyList()
-        val found = DocumentsTable.selectAll().where { DocumentsTable.id inList ids.map { it.value } }.map(DocumentRows::document)
+        val found = flows().andWhere { DocumentsTable.id inList ids.map { it.value } }.map(DocumentRows::document)
         val byId = found.associateBy { it.id }
         return ids.mapNotNull(byId::get)
     }
 
     override fun findHead(id: DocumentId): DocumentHead? =
-        DocumentsTable
-            .select(headColumns)
-            .where { DocumentsTable.id eq id.value }
+        flows(headColumns)
+            .andWhere { DocumentsTable.id eq id.value }
             .singleOrNull()
             ?.let(DocumentRows::head)
 
     override fun findHeads(ids: List<DocumentId>): List<DocumentHead> {
         if (ids.isEmpty()) return emptyList()
         val byId =
-            DocumentsTable
-                .select(headColumns)
-                .where { DocumentsTable.id inList ids.map { it.value } }
+            flows(headColumns)
+                .andWhere { DocumentsTable.id inList ids.map { it.value } }
                 .map(DocumentRows::head)
                 .associateBy { it.id }
         return ids.mapNotNull(byId::get)
@@ -185,16 +185,6 @@ class ExposedDocumentRepository : DocumentRepository {
 
     // 운영 PostgreSQL과 테스트 H2(PostgreSQL 모드) 모두 FOR UPDATE SKIP LOCKED를 받는다.
     override fun lockIfFree(id: DocumentId): Document? = selectById(id).forUpdate(skipLocked).singleOrNull()?.let(DocumentRows::document)
-
-    override fun findByPath(
-        space: SpaceId,
-        path: DocumentPath,
-    ): Document? =
-        DocumentsTable
-            .selectAll()
-            .where { (DocumentsTable.spaceId eq space.value) and (DocumentsTable.activePath eq path.value) }
-            .singleOrNull()
-            ?.let(DocumentRows::document)
 
     // active_path는 휴지통 밖 문서만 채우므로 이 열로 찾으면 휴지통 문서는 저절로 빠진다. 경로가 바인드 한도를 넘을
     // 만큼 많으면 나눠 읽어 합친다. 경로마다 살아 있는 문서는 하나라 합쳐도 겹치지 않는다.
@@ -212,18 +202,6 @@ class ExposedDocumentRepository : DocumentRepository {
                     .where { (DocumentsTable.spaceId eq space.value) and (DocumentsTable.activePath inList chunk) }
                     .map { DocumentPath(it[DocumentsTable.path]) to DocumentId(it[DocumentsTable.id]) }
             }.toMap()
-
-    override fun lockLiveAt(
-        space: SpaceId,
-        paths: List<DocumentPath>,
-    ): List<Document> {
-        if (paths.isEmpty()) return emptyList()
-        return DocumentsTable
-            .selectAll()
-            .where { (DocumentsTable.spaceId eq space.value) and (DocumentsTable.activePath inList paths.map { it.value }) }
-            .forUpdate()
-            .map(DocumentRows::document)
-    }
 
     override fun lockLiveUnder(
         space: SpaceId,
@@ -250,9 +228,8 @@ class ExposedDocumentRepository : DocumentRepository {
         space: SpaceId,
         path: DocumentPath,
     ): Document? =
-        DocumentsTable
-            .selectAll()
-            .where {
+        flows()
+            .andWhere {
                 (DocumentsTable.spaceId eq space.value) and (DocumentsTable.path eq path.value) and
                     DocumentsTable.trashedAt.isNotNull()
             }.orderBy(DocumentsTable.trashedAt to SortOrder.DESC)
@@ -260,12 +237,6 @@ class ExposedDocumentRepository : DocumentRepository {
             .forUpdate()
             .singleOrNull()
             ?.let(DocumentRows::document)
-
-    override fun livePaths(): List<DocumentLocation> =
-        DocumentsTable
-            .select(DocumentsTable.spaceId, DocumentsTable.path)
-            .where { DocumentsTable.trashedAt.isNull() }
-            .map { DocumentLocation(SpaceId(it[DocumentsTable.spaceId]), DocumentPath(it[DocumentsTable.path])) }
 
     // 누가 만들었는지 알려고 최신 리비전과 조인한다. 본문은 읽지 않는다.
     override fun list(
@@ -293,13 +264,9 @@ class ExposedDocumentRepository : DocumentRepository {
             }
     }
 
-    override fun trashedBefore(
-        cutoff: Instant,
-        type: String,
-    ): List<DocumentId> =
-        DocumentsTable
-            .select(DocumentsTable.id)
-            .where { (DocumentsTable.trashedAt less cutoff.utc()) and (DocumentsTable.type eq type) }
+    override fun trashedBefore(cutoff: Instant): List<DocumentId> =
+        flows(listOf(DocumentsTable.id))
+            .andWhere { DocumentsTable.trashedAt less cutoff.utc() }
             .map { DocumentId(it[DocumentsTable.id]) }
 
     // 스레드, 인박스 항목, 블록 표시는 이 문서에만 딸려 있다. 올린 첨부는 다른 리비전이나 문서가 보여 줄 수 있으므로
@@ -318,6 +285,7 @@ class ExposedDocumentRepository : DocumentRepository {
         query: Query,
         filter: DocumentFilter,
     ): Query {
+        if (!filter.ordinary) query.andWhere { DocumentsTable.type eq DocumentHeader.FLOW }
         query.andWhere { if (filter.trashed) DocumentsTable.trashedAt.isNotNull() else DocumentsTable.trashedAt.isNull() }
         filter.status?.let { status -> query.andWhere { DocumentsTable.status eq status } }
         filter.tag?.let { tag -> query.andWhere { DocumentsTable.tags like LikePatterns.containing(" $tag ") } }
@@ -364,11 +332,12 @@ class ExposedDocumentRepository : DocumentRepository {
         space: SpaceId,
         path: DocumentPath,
     ): Query =
-        DocumentsTable
-            .selectAll()
-            .where { (DocumentsTable.spaceId eq space.value) and (DocumentsTable.path like LikePatterns.startingWith("$path/")) }
+        flows().andWhere { (DocumentsTable.spaceId eq space.value) and (DocumentsTable.path like LikePatterns.startingWith("$path/")) }
 
-    private fun selectById(id: DocumentId): Query = DocumentsTable.selectAll().where { DocumentsTable.id eq id.value }
+    private fun selectById(id: DocumentId): Query = flows().andWhere { DocumentsTable.id eq id.value }
+
+    private fun flows(columns: List<Column<*>> = DocumentsTable.columns): Query =
+        DocumentsTable.select(columns).where { DocumentsTable.type eq DocumentHeader.FLOW }
 
     private companion object {
         val skipLocked = ForUpdateOption.PostgreSQL.ForUpdate(ForUpdateOption.PostgreSQL.MODE.SKIP_LOCKED)

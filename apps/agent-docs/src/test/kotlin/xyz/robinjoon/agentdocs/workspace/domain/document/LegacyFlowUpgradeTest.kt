@@ -119,7 +119,7 @@ class LegacyFlowUpgradeTest {
         val again = LegacyFlowUpgrade.convert(listOf(settings, screen, collision))
         assertThat(again.single { it.id == collision.id }.kind).isEqualTo("annotation")
         assertThat(again.map { it.id }).doesNotHaveDuplicates()
-        assertThatThrownBy { LegacyFlowUpgrade.convert(listOf(Paragraph(BlockId("abcd"), InlineText("plain")))) }
+        assertThatThrownBy { LegacyFlowUpgrade.convert(listOf(screen)) }
             .isInstanceOf(InvalidDocumentException::class.java)
     }
 }

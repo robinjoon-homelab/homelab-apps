@@ -23,14 +23,16 @@ import xyz.robinjoon.agentdocs.config.FlowDesignToolsConfig
 import xyz.robinjoon.agentdocs.config.McpConfig
 import xyz.robinjoon.agentdocs.support.web.RestDocsWebTest
 import xyz.robinjoon.agentdocs.support.web.documented
+import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agent
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agentAccess
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.at
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.body
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.document
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.documentId
+import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.screen
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentWrite
 import xyz.robinjoon.agentdocs.workspace.application.model.HeaderChange
+import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.application.model.MarkdownChunk
 import xyz.robinjoon.agentdocs.workspace.application.model.MarkdownFormat
 import xyz.robinjoon.agentdocs.workspace.application.model.MarkdownRequest
@@ -79,8 +81,8 @@ class McpApiDocumentationTest : RestDocsWebTest() {
     private val tools =
         listOf(
             DocsReadTool(queries, spaces),
-            DocsEditTool(documents, mockk(relaxed = true), queries),
-            DocsMoveTool(documents, mockk(relaxed = true)),
+            DocsEditTool(documents, queries),
+            DocsMoveTool(documents),
             config.docsTrashTool(documents),
             flow.designSystemsTool(flow.designSystems()),
         )
@@ -188,7 +190,7 @@ class McpApiDocumentationTest : RestDocsWebTest() {
     @Test
     fun `agent guide follows unchanged markdown as a separate text content`() {
         val markdown = "---\nversion: 3\n---\n\n본문\n"
-        every { queries.markdown(agentAccess, documentId, any()) } returns MarkdownChunk(document(), markdown, null, 2)
+        every { queries.markdownOfAny(agentAccess, documentId, any()) } returns MarkdownChunk(WebFixtures.head(), markdown, null, 2)
         every { spaces.agentGuide(agentAccess, any()) } returns
             xyz.robinjoon.agentdocs.workspace.application.model.SpaceGuide.Offered(
                 xyz.robinjoon.agentdocs.workspace.domain.document
@@ -217,8 +219,8 @@ class McpApiDocumentationTest : RestDocsWebTest() {
     @Test
     fun `a document read returns the markdown as the only text and no structured content`() {
         val request = MarkdownRequest(MarkdownFormat.ANNOTATED, null, null, 0)
-        val markdown = "---\nid: $documentId\nversion: 3\n---\n\n<!-- b:para01 h:1a2b3c4d -->\n본문\n"
-        every { queries.markdown(agentAccess, documentId, request) } returns MarkdownChunk(document(), markdown, null, 2)
+        val markdown = "---\nid: $documentId\nversion: 3\n---\n\n<!-- b:screen01 h:1a2b3c4d -->\n본문\n"
+        every { queries.markdownOfAny(agentAccess, documentId, request) } returns MarkdownChunk(WebFixtures.head(), markdown, null, 2)
 
         call("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"docs_read","arguments":{"document":"$documentId"}}}""")
             .andExpect(status().isOk)
@@ -242,9 +244,30 @@ class McpApiDocumentationTest : RestDocsWebTest() {
     }
 
     @Test
+    fun `an ordinary document reads like a flow but its earlier revisions are refused`() {
+        val ordinary = WebFixtures.head().let { it.copy(header = it.header.copy(type = "doc")) }
+        val latest = MarkdownRequest(MarkdownFormat.ANNOTATED, null, null, 0)
+        val markdown = "---\ntype: doc\nversion: 3\n---\n\n<!-- b:para01 h:1a2b3c4d -->\n본문\n"
+        every { queries.markdownOfAny(agentAccess, documentId, latest) } returns MarkdownChunk(ordinary, markdown, null, 1)
+        every { queries.markdownOfAny(agentAccess, documentId, latest.copy(revision = 2)) } throws
+            InvalidRequestException("only the latest content of an ordinary document can be read", "omit revision")
+
+        fun read(arguments: String) =
+            call("""{"jsonrpc":"2.0","id":45,"method":"tools/call","params":{"name":"docs_read","arguments":$arguments}}""")
+
+        read("""{"document":"$documentId"}""")
+            .andExpect(jsonPath("$.result.isError").value(false))
+            .andExpect(jsonPath("$.result.content[0].text").value(markdown))
+        read("""{"document":"$documentId","revision":2}""")
+            .andExpect(jsonPath("$.result.isError").value(true))
+            .andExpect(jsonPath("$.result.content[0].text", containsString("\"code\":\"invalid\"")))
+            .andExpect(jsonPath("$.result.content[0].text", containsString("omit revision")))
+    }
+
+    @Test
     fun `a partial document returns the cursor separately from the exact markdown`() {
-        val markdown = "---\nversion: 3\n---\n\n<!-- b:para01"
-        every { queries.markdown(agentAccess, documentId, any()) } returns MarkdownChunk(document(), markdown, 44, 2)
+        val markdown = "---\nversion: 3\n---\n\n<!-- b:screen01"
+        every { queries.markdownOfAny(agentAccess, documentId, any()) } returns MarkdownChunk(WebFixtures.head(), markdown, 44, 2)
 
         call("""{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"docs_read","arguments":{"document":"$documentId"}}}""")
             .andExpect(status().isOk)
@@ -271,32 +294,32 @@ class McpApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `a changed block comes back as a tool error with the block as it is now and is counted as a conflict`() {
-        val operations = listOf(EditOperation.Delete(body.id, "00000000"))
+        val operations = listOf(EditOperation.Delete(screen.id, "00000000"))
         every { documents.edit(mcpContext, documentId, operations, null) } throws
-            EditConflictException(listOf(BlockConflict(body.id, BlockMarkdown.hash(body), BlockMarkdown.of(body))))
+            EditConflictException(listOf(BlockConflict(screen.id, BlockMarkdown.hash(screen), BlockMarkdown.of(screen), screen)))
 
         call(
             """{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"docs_edit","arguments":""" +
-                """{"document":"$documentId","operations":[{"op":"delete","blockId":"para01","ifHash":"00000000"}]}}}""",
+                """{"document":"$documentId","operations":[{"op":"delete","blockId":"screen01","ifHash":"00000000"}]}}}""",
         ).andExpect(status().isOk)
             .andExpect(jsonPath("$.result.isError").value(true))
             .andExpect(jsonPath("$.result.content[0].text", containsString("\"code\":\"conflict\"")))
-            .andExpect(jsonPath("$.result.content[0].text", containsString("\"blockId\":\"para01\"")))
+            .andExpect(jsonPath("$.result.content[0].text", containsString("\"blockId\":\"screen01\"")))
             .andDo(documented("mcp-tool-error"))
         assertThat(meters.timer("agentdocs.mcp.calls", "tool", "docs_edit", "outcome", "conflict").count()).isEqualTo(1)
     }
 
     @Test
     fun `a write tool passes its opId and summary on to the use case`() {
-        val operations = listOf(EditOperation.Delete(body.id, BlockMarkdown.hash(body)))
+        val operations = listOf(EditOperation.Delete(screen.id, BlockMarkdown.hash(screen)))
         val context = mcpContext.copy(operationId = "op-7", summary = "재시도 간격 수정")
         every { documents.edit(context, documentId, operations, null) } returns
-            DocumentWrite(document(revision = 4), 4, listOf(body.id), amended = false, unchanged = false)
+            DocumentWrite(document(revision = 4), 4, listOf(screen.id), amended = false, unchanged = false)
 
         call(
             """{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"docs_edit","arguments":{"document":"$documentId",""" +
-                """"opId":"op-7","summary":"재시도 간격 수정","operations":[{"op":"delete","blockId":"para01","ifHash":"${BlockMarkdown.hash(
-                    body,
+                """"opId":"op-7","summary":"재시도 간격 수정","operations":[{"op":"delete","blockId":"screen01","ifHash":"${BlockMarkdown.hash(
+                    screen,
                 )}"}]}}}""",
         ).andExpect(jsonPath("$.result.isError").value(false))
             .andExpect(jsonPath("$.result.content[0].text", containsString("\"revision\":4")))
@@ -387,7 +410,7 @@ class McpApiDocumentationTest : RestDocsWebTest() {
                         fieldWithPath("jsonrpc").description("2.0"),
                         fieldWithPath("id").description("요청 ID"),
                         fieldWithPath("result.content[].type").description("text"),
-                        fieldWithPath("result.content[].text").description("처리한 문서의 ID·리비전과 함께 옮긴 하위 문서(alsoChanged)의 JSON"),
+                        fieldWithPath("result.content[].text").description("처리한 문서의 ID·리비전과 함께 옮긴 하위 화면 흐름 문서(alsoChanged)의 JSON"),
                         fieldWithPath("result.isError").description("업무 오류면 true"),
                     ),
                 ),

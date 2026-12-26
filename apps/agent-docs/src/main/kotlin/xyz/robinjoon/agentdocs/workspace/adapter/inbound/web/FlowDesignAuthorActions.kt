@@ -19,7 +19,6 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
 class FlowDesignAuthorActions(
     private val queries: DocumentQueryUseCase,
     private val documents: DocumentUseCase,
-    private val recorder: EditStatisticsRecorder,
     private val publicUrl: String,
 ) {
     fun author(
@@ -42,11 +41,10 @@ class FlowDesignAuthorActions(
         val blocks = if (doc.version == version) DesignMarkup(doc.blocks).create(source, target) else doc.blocks
         val result =
             try {
-                recorder.countConflict(context.access, id) { documents.save(context, id, version, blocks) }
+                documents.save(context, id, version, blocks)
             } catch (error: StaleRevisionException) {
                 throw DesignAuthorConflict(error.document?.version, error)
             }
-        if (context.access.actor.isAgent) recorder.agent(context.access, result.document.id)
         return response(result, target.parent, "${publicUrl.trimEnd('/')}/s/${view.space.slug.value}/d/$id")
     }
 

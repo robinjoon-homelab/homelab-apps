@@ -30,8 +30,8 @@ class CommentsQueryTool(
             name = "comments_query",
             title = "Find comment threads",
             description =
-                "Threads in the spaces this connection sees, most recently changed first, at most 100. Defaults to open threads. Each " +
-                    "result has " +
+                "Threads on screen flows in the spaces this connection sees, most recently changed first, at most 100. Defaults to " +
+                    "open threads. Each result has " +
                     "the quote, the anchored block's current markdown, and the blocks around it. Flow threads also report target: " +
                     "ok, changed, elementDeleted, screenDeleted, compared with the anchored revision.",
             properties =
@@ -83,15 +83,15 @@ class CommentsWriteTool(
             name = "comments_write",
             title = "Write a comment",
             description =
-                "action open: new thread on document with anchor {kind: text|cell|block|document, blockId, quote, start?, rowId?, " +
-                    "columnId?, viewedStateId?} and body. For a design annotation, viewedStateId is the viewed state block's storage ID. " +
+                "action open: new thread on document with anchor {kind: text|block|document, blockId, quote, start?, " +
+                    "viewedStateId?} and body. For a design annotation, viewedStateId is the viewed state block's storage ID. " +
                     "action reply: reply to thread with body; markAnswered true when you handled the request. action answered or " +
                     "reopen: change status. " +
                     "action link: link revision to thread. action move: put thread on a new anchor. action edit or delete: change " +
                     "or remove your own comment. You cannot resolve a thread a person opened; mark it answered instead. " +
                     "react_add/react_remove sets an emoji reaction. claim acquires for 15 minutes; " +
                     "renew/release needs the same connection. " +
-                    "suggest stores anchor, hash, before and after without applying. For a flow screen or element block anchor, " +
+                    "suggest stores anchor, hash, before and after without applying. Use a block anchor; for a screen or element, " +
                     "before/after replace only its description. The same applies to v4 screen, state and annotation blocks. " +
                     "Only a human with edit or owner permission may accept/reject a comment. " +
                     "A live claim blocks another agent replying, answering, linking, or suggesting; open queries still include claimed threads.",
@@ -129,8 +129,8 @@ class CommentsWriteTool(
                     "revision" to Schemas.integer("link: revision number"),
                     "emoji" to Schemas.string("react_add/react_remove: emoji, up to 32 characters"),
                     "hash" to Schemas.string("suggest: current block hash"),
-                    "before" to Schemas.string("suggest: current range markdown"),
-                    "after" to Schemas.string("suggest: replacement markdown"),
+                    "before" to Schemas.string("suggest: current description"),
+                    "after" to Schemas.string("suggest: replacement description"),
                     "opId" to Schemas.operationId,
                 ),
             required = listOf("action"),
@@ -251,7 +251,7 @@ class ChangesSinceTool(
             name = "changes_since",
             title = "What changed",
             description =
-                "Document and comment changes in the spaces this connection sees after an ISO-8601 instant, in insertion order. " +
+                "Screen flow and comment changes in the spaces this connection sees after an ISO-8601 instant, in insertion order. " +
                     "Continue with initialSince as since and nextCursor as cursor, including changes at the same instant. " +
                     "nextSince advances legacy timestamp-only consumers and can skip changes sharing the page boundary timestamp.",
             properties =

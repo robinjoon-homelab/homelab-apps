@@ -25,6 +25,7 @@ import org.springframework.restdocs.request.RequestDocumentation.queryParameters
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import tools.jackson.databind.json.JsonMapper
 import xyz.robinjoon.agentdocs.application.model.Caller
 import xyz.robinjoon.agentdocs.application.model.CallerScope
 import xyz.robinjoon.agentdocs.support.web.RestDocsWebTest
@@ -36,16 +37,16 @@ import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agentAc
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agentActor
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.at
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.blocksSubsection
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.body
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.document
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.documentId
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.headerFields
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.member
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.owner
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.ownerAccess
+import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.screen
+import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.settings
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.space
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.spaceRefFields
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.title
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.webContext
 import xyz.robinjoon.agentdocs.workspace.application.model.AssigneeChange
 import xyz.robinjoon.agentdocs.workspace.application.model.BlockMark
@@ -61,8 +62,6 @@ import xyz.robinjoon.agentdocs.workspace.application.model.MarkdownFormat
 import xyz.robinjoon.agentdocs.workspace.application.model.MarkdownRequest
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationRecord
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationResultState
-import xyz.robinjoon.agentdocs.workspace.application.model.RelatedChange
-import xyz.robinjoon.agentdocs.workspace.application.model.RelatedWrite
 import xyz.robinjoon.agentdocs.workspace.application.model.SpaceReference
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentNotFoundException
@@ -74,7 +73,6 @@ import xyz.robinjoon.agentdocs.workspace.application.port.input.ResultRemovedExc
 import xyz.robinjoon.agentdocs.workspace.application.port.input.StaleRevisionException
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
-import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
 import xyz.robinjoon.agentdocs.workspace.domain.document.ChangeSource
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentHeader
@@ -83,8 +81,6 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentLifecycle
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentProperties
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentStatus
-import xyz.robinjoon.agentdocs.workspace.domain.document.InlineText
-import xyz.robinjoon.agentdocs.workspace.domain.document.Paragraph
 import xyz.robinjoon.agentdocs.workspace.domain.document.PathTakenException
 import xyz.robinjoon.agentdocs.workspace.domain.document.edit.EditOperation
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
@@ -97,10 +93,6 @@ import java.util.UUID
 // The use cases are strict mocks; version, conflict, and revision rules belong to the domain and service tests. This test
 // checks block JSON in both directions, statuses, and error conversion.
 class DocumentApiDocumentationTest : RestDocsWebTest() {
-    private val editSessions =
-        mockk<xyz.robinjoon.agentdocs.workspace.application.port.input.EditSessionUseCase>(relaxed = true) {
-            every { recordHuman(any(), any()) } returns emptyList()
-        }
     private val documents = mockk<DocumentUseCase>()
     private val spaces =
         mockk<xyz.robinjoon.agentdocs.workspace.application.port.input.SpaceUseCase> {
@@ -112,28 +104,12 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
         }
     private val mockMvc =
         restDocsMockMvc(
-            DocumentController(documents, queries, spaces, EditStatisticsRecorder(editSessions), mockk()),
+            DocumentController(documents, queries, spaces, mockk()),
             WorkspaceExceptionHandler(),
         )
+    private val head = WebFixtures.head()
     private val listing = DocumentListing(documentId, document().header, document().lifecycle, agentActor)
-    private val revised = Paragraph(BlockId("para01"), InlineText("실패하면 **60초** 뒤에 다시 시도한다."))
-
-    @Test
-    fun `invalid optional input trace preserves a successful document save`() {
-        every { documents.save(webContext, documentId, 3, listOf(revised)) } returns
-            DocumentWrite(document(listOf(revised), revision = 4), 4, listOf(revised.id), false, false)
-        mockMvc
-            .perform(
-                put("/api/documents/{id}/content", documentId)
-                    .principal(owner)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(
-                        """{"baseVersion":3,"blocks":[{"id":"para01","type":"paragraph","text":"실패하면 **60초** 뒤에 다시 시도한다."}],"inputTrace":{"tabId":"invalid"}}""",
-                    ),
-            ).andExpect(status().isOk)
-            .andExpect(jsonPath("$.version").value(4))
-            .andExpect(jsonPath("$.unchanged").value(false))
-    }
+    private val revised = WebFixtures.screen("실패하면 60초 뒤에 다시 시도한다.")
 
     @Test
     fun `list returns documents of the space filtered by status, tag, and folder`() {
@@ -164,24 +140,22 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `create from markdown returns the first revision and its block hashes`() {
-        val created = document(listOf(title), revision = 1)
-        val parent = Document.create(DocumentId(UUID.randomUUID()), created.header.copy(path = DocumentPath("payments")), emptyList(), at)
+        val created = document(revision = 1)
         val draft =
             DocumentDraft(
                 DocumentPath("payments/retry"),
                 "재시도 설계",
                 DocumentProperties.of(listOf("payments"), DocumentStatus.DRAFT, null),
-                listOf(title),
+                created.blocks,
             )
         every { documents.create(webContext.copy(operationId = "op-1"), SpaceSlug("agent-docs"), draft) } returns
             DocumentWrite(
                 created,
                 1,
-                listOf(title.id),
+                created.blocks.map { it.id },
                 amended = false,
                 unchanged = false,
-                marks = listOf(BlockMark(title.id, agentActor, 1, at)),
-                related = listOf(RelatedWrite(parent, RelatedChange.CREATED)),
+                marks = listOf(BlockMark(screen.id, agentActor, 1, at)),
             )
         every { queries.open(ownerAccess, documentId) } returns DocumentView(document(revision = 9), space, emptyList())
 
@@ -191,15 +165,23 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
                     .principal(owner)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
-                        """{"path":"payments/retry","title":"재시도 설계","status":"draft","tags":["payments"],"markdown":"<!-- b:head01 -->\n# 재시도 설계","opId":"op-1"}""",
+                        JsonMapper.builder().build().writeValueAsString(
+                            mapOf(
+                                "path" to "payments/retry",
+                                "title" to "재시도 설계",
+                                "type" to "flow",
+                                "status" to "draft",
+                                "tags" to listOf("payments"),
+                                "markdown" to BlockMarkdown.write(created.blocks, annotated = true),
+                                "opId" to "op-1",
+                            ),
+                        ),
                     ),
             ).andExpect(status().isCreated)
             .andExpect(header().string("Location", "/api/documents/$documentId"))
             .andExpect(jsonPath("$.revision").value(1))
             .andExpect(jsonPath("$.blockChanges[0].revision").value(1))
-            .andExpect(jsonPath("$.alsoChanged[0].documentId").value(parent.id.value.toString()))
-            .andExpect(jsonPath("$.alsoChanged[0].path").value("payments"))
-            .andExpect(jsonPath("$.alsoChanged[0].change").value("created"))
+            .andExpect(jsonPath("$.alsoChanged").isEmpty)
             .andDo(
                 documented(
                     "documents-create",
@@ -207,24 +189,48 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
                         *WebFixtures.writeMetadataFields(),
                         fieldWithPath("path").description("스페이스 안 경로"),
                         fieldWithPath("title").description("제목, 200자 이하"),
+                        fieldWithPath("type").optional().description("flow. 없으면 flow로 보고, 다른 값은 400"),
                         fieldWithPath("status").optional().description("처음 상태. 기본 draft"),
                         fieldWithPath("tags").optional().description("태그"),
                         fieldWithPath("assignee").optional().type(JsonFieldType.STRING).description("담당자 GitHub 로그인"),
                         fieldWithPath("markdown").optional().description("본문 마크다운. blocks 대신 쓴다. `<!-- b:ID -->` 주석이 있으면 그 블록 ID를 쓴다"),
-                        fieldWithPath("blocks").optional().type(JsonFieldType.ARRAY).description("본문 블록 JSON. 웹 에디터가 쓴다"),
+                        fieldWithPath("blocks").optional().type(JsonFieldType.ARRAY).description("본문 블록 JSON. 웹 화면이 쓴다"),
                         fieldWithPath("opId").optional().description("멱등 키. 같은 키로 다시 보내면 처음 결과를 돌려준다"),
                         fieldWithPath("summary").optional().type(JsonFieldType.STRING).description("한 줄 변경 요약. 비우면 자동으로 채운다"),
                     ),
                     responseHeaders(headerWithName("Location").description("문서 조회 경로")),
-                    responseFields(*documentFields(), *relatedFields()),
+                    responseFields(*documentFields(), *relatedFields(), warningFields()),
                 ),
             )
     }
 
     @Test
+    fun `a missing type creates a flow and any other type is refused before anything is written`() {
+        val created = document(revision = 1)
+        every { documents.create(webContext, SpaceSlug("agent-docs"), any()) } returns
+            DocumentWrite(created, 1, emptyList(), amended = false, unchanged = false)
+
+        fun create(type: String) =
+            mockMvc.perform(
+                post("/api/spaces/{slug}/documents", "agent-docs")
+                    .principal(owner)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"path":"payments/retry","title":"재시도 설계"$type}"""),
+            )
+
+        create("").andExpect(status().isCreated).andExpect(jsonPath("$.type").value("flow"))
+        listOf("doc", "sheet").forEach { type ->
+            create(""","type":"$type"""")
+                .andExpect(status().isBadRequest)
+                .andExpect(jsonPath("$.code").value("invalid"))
+                .andExpect(jsonPath("$.detail").value("type must be flow"))
+        }
+    }
+
+    @Test
     fun `REST guide metadata leaves markdown bytes unchanged`() {
         val markdown = "---\nversion: 3\n---\n\n본문\n"
-        every { queries.markdown(ownerAccess, documentId, any()) } returns MarkdownChunk(document(), markdown, null, 2)
+        every { queries.markdown(ownerAccess, documentId, any()) } returns MarkdownChunk(head, markdown, null, 2)
         every { spaces.agentGuide(ownerAccess, any()) } returns
             xyz.robinjoon.agentdocs.workspace.application.model.SpaceGuide.Offered(
                 xyz.robinjoon.agentdocs.workspace.domain.document
@@ -241,21 +247,12 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `markdown reads the same annotated text docs_read gives agents, in chunks`() {
-        val markdown =
-            """
-            <!-- b:list01 h:aaaabbbb -->
-              - 들여쓴 항목
-
-            <!-- b:table1 h:ccccdddd cols:col001,col002 -->
-            | <!--r:row001-->항목 | 값 |
-            | --- | --- |
-            | <!--r:row002-->재시도 | 30초 |
-            """.trimIndent() + "\n"
+        val markdown = BlockMarkdown.write(document().blocks, annotated = true) + "\n"
         val request = MarkdownRequest(MarkdownFormat.ANNOTATED, null, null, 0)
-        every { queries.markdown(ownerAccess, documentId, request) } returns MarkdownChunk(document(), markdown, 2, 3)
-        val plain = "# 재시도 설계\n\n실패하면 **30초** 뒤에 다시 시도한다.\n"
+        every { queries.markdown(ownerAccess, documentId, request) } returns MarkdownChunk(head, markdown, 2, 3)
+        val plain = BlockMarkdown.write(document().blocks, annotated = false) + "\n"
         every { queries.markdown(ownerAccess, documentId, MarkdownRequest(MarkdownFormat.PLAIN, null, null, 0)) } returns
-            MarkdownChunk(document(), plain, null, 2)
+            MarkdownChunk(head, plain, null, 2)
 
         mockMvc
             .perform(get("/api/documents/{id}/markdown?format=plain", documentId).principal(owner))
@@ -273,8 +270,8 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
                 documented(
                     "documents-markdown",
                     queryParameters(
-                        parameterWithName("format").optional().description("markdown(블록 주석 포함, 기본), plain(주석 없음), outline(제목과 블록 크기)"),
-                        parameterWithName("section").optional().description("이 제목 블록의 절만"),
+                        parameterWithName("format").optional().description("markdown(블록 주석 포함, 기본), plain(주석 없음), outline(화면과 블록 크기)"),
+                        parameterWithName("section").optional().description("이 화면 블록과 거기 딸린 블록만"),
                         parameterWithName("blocks").optional().description("이 블록들만. 여러 번 줄 수 있다"),
                         parameterWithName("cursor").optional().description("앞 조각의 nextCursor"),
                         parameterWithName("revision").optional().description("읽을 확정 리비전. 생략하면 현재 문서"),
@@ -304,14 +301,14 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `open returns the blocks with hashes and the last change of each block`() {
-        val view = DocumentView(document(), space, listOf(BlockMark(body.id, agentActor, 3, at)))
+        val view = DocumentView(document(), space, listOf(BlockMark(screen.id, agentActor, 3, at)))
         every { queries.open(ownerAccess, documentId) } returns view
 
         mockMvc
             .perform(get("/api/documents/{id}", documentId).principal(owner))
             .andExpect(status().isOk)
-            .andExpect(jsonPath("$.blocks[1].hash").value(BlockMarkdown.hash(body)))
-            .andExpect(jsonPath("$.blocks[1].text").value("실패하면 **30초** 뒤에 다시 시도한다."))
+            .andExpect(jsonPath("$.blocks[1].hash").value(BlockMarkdown.hash(screen)))
+            .andExpect(jsonPath("$.blocks[1].design.description").value("실패하면 30초 뒤에 다시 시도한다."))
             .andExpect(jsonPath("$.permission").value("owner"))
             .andDo(
                 documented(
@@ -335,7 +332,7 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
             Document.restore(
                 documentId,
                 DocumentHeader(moved.id, DocumentPath("retry"), "재시도 설계", WebFixtures.properties),
-                listOf(title, body),
+                listOf(settings, screen),
                 DocumentLifecycle(9, at.minusSeconds(3_600), at, null),
             )
         val grants = mapOf(space.id.value to CallerScope.COMMENT, moved.id.value to CallerScope.EDIT)
@@ -389,8 +386,8 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `save sends the whole block list against the revision it was based on`() {
-        every { documents.save(webContext, documentId, 3, listOf(title, revised)) } returns
-            DocumentWrite(document(listOf(title, revised), revision = 3), 3, listOf(revised.id), amended = true, unchanged = false)
+        every { documents.save(webContext, documentId, 3, listOf(settings, revised)) } returns
+            DocumentWrite(document(listOf(settings, revised), revision = 3), 3, listOf(revised.id), amended = true, unchanged = false)
 
         mockMvc
             .perform(
@@ -398,8 +395,7 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
                     .principal(owner)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
-                        """{"baseVersion":3,"blocks":[{"id":"head01","type":"heading","level":1,"text":"재시도 설계"},""" +
-                            """{"id":"para01","type":"paragraph","text":" 실패하면 **60초** 뒤에 다시 시도한다. "}],"inputTrace":${WebFixtures.inputTraceJson}}""",
+                        """{"baseVersion":3,"blocks":[${WebFixtures.json(settings)},${WebFixtures.json(revised)}]}""",
                     ),
             ).andExpect(status().isOk)
             .andExpect(jsonPath("$.amended").value(true))
@@ -428,10 +424,10 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
                 put("/api/documents/{id}/content", documentId)
                     .principal(owner)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"baseVersion":2,"blocks":[{"id":"para01","type":"paragraph","text":"실패하면 **60초** 뒤에 다시 시도한다."}]}"""),
+                    .content("""{"baseVersion":2,"blocks":[${WebFixtures.json(revised)}]}"""),
             ).andExpect(status().isConflict)
             .andExpect(jsonPath("$.currentVersion").value(3))
-            .andExpect(jsonPath("$.currentDocument.blocks[1].text").value("실패하면 **30초** 뒤에 다시 시도한다."))
+            .andExpect(jsonPath("$.currentDocument.blocks[1].design.description").value("실패하면 30초 뒤에 다시 시도한다."))
             .andDo(documented("documents-conflict", responseFields(*staleFields())))
     }
 
@@ -476,10 +472,10 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
     fun `edits apply guarded operations and can answer a thread`() {
         val thread = ThreadId(UUID.fromString("66666666-6666-4666-8666-666666666666"))
         val context = WriteContext(agentAccess, ChangeSource.REST, "op-2", "재시도 간격 수정")
-        val hash = BlockMarkdown.hash(body)
-        val operations = listOf(EditOperation.ReplaceText(body.id, hash, "30초", "60초"))
+        val hash = BlockMarkdown.hash(screen)
+        val operations = listOf(EditOperation.ReplaceText(screen.id, hash, "30초", "60초"))
         every { documents.edit(context, documentId, operations, thread) } returns
-            DocumentWrite(document(listOf(title, revised), revision = 4), 4, listOf(body.id), amended = false, unchanged = false)
+            DocumentWrite(document(listOf(settings, revised), revision = 4), 4, listOf(screen.id), amended = false, unchanged = false)
 
         mockMvc
             .perform(
@@ -487,7 +483,7 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
                     .principal(agent)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
-                        """{"operations":[{"op":"replaceText","blockId":"para01","ifHash":"$hash","find":"30초","replace":"60초"}],""" +
+                        """{"operations":[{"op":"replaceText","blockId":"screen01","ifHash":"$hash","find":"30초","replace":"60초"}],""" +
                             """"answering":"$thread","opId":"op-2","summary":"재시도 간격 수정"}""",
                     ),
             ).andExpect(status().isOk)
@@ -529,7 +525,7 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
                 post("/api/documents/{id}/edits", documentId)
                     .principal(agent)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"operations":[{"op":"replaceText","blockId":"para01","find":"30초","replace":"60초"}]}"""),
+                    .content("""{"operations":[{"op":"replaceText","blockId":"screen01","find":"30초","replace":"60초"}]}"""),
             ).andExpect(status().isBadRequest)
             .andExpect(jsonPath("$.detail").value("operation 0: ifHash is required"))
     }
@@ -544,7 +540,7 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
                 emptyList(),
                 amended = false,
                 unchanged = false,
-                marks = listOf(BlockMark(body.id, agentActor, 3, at)),
+                marks = listOf(BlockMark(screen.id, agentActor, 3, at)),
                 space = SpaceReference(space.id, space.slug, "원래 스페이스 이름"),
             )
         every { queries.open(ownerAccess, documentId) } returns DocumentView(document(revision = 9), space, emptyList())
@@ -572,7 +568,7 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
                         fieldWithPath("assignee").optional().type(JsonFieldType.NULL).description("담당자. null이면 지우고, 빠지면 그대로 둔다"),
                         fieldWithPath("opId").optional().type(JsonFieldType.STRING).description("멱등 키"),
                     ),
-                    responseFields(*documentFields(), *relatedFields()),
+                    responseFields(*documentFields(), *relatedFields(), warningFields()),
                 ),
             )
     }
@@ -753,13 +749,13 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
 
     private fun relatedFields(): Array<FieldDescriptor> =
         arrayOf(
-            fieldWithPath("alsoChanged").description("함께 생성하거나 이동한 문서"),
+            fieldWithPath("alsoChanged").description("함께 이동한 문서"),
             fieldWithPath("alsoChanged[].documentId").optional().type(JsonFieldType.STRING).description("문서 ID"),
             fieldWithPath("alsoChanged[].path").optional().type(JsonFieldType.STRING).description("쓰기 직후 경로"),
             fieldWithPath("alsoChanged[].title").optional().type(JsonFieldType.STRING).description("쓰기 직후 제목"),
             fieldWithPath("alsoChanged[].revision").optional().type(JsonFieldType.NUMBER).description("쓰기 직후 확정 리비전"),
             fieldWithPath("alsoChanged[].version").optional().type(JsonFieldType.NUMBER).description("쓰기 직후 콘텐츠 버전"),
-            fieldWithPath("alsoChanged[].change").optional().type(JsonFieldType.STRING).description("created 또는 moved"),
+            fieldWithPath("alsoChanged[].change").optional().type(JsonFieldType.STRING).description("moved"),
         )
 
     private fun documentFields(): Array<FieldDescriptor> =
@@ -776,9 +772,12 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
             fieldWithPath("permission").description(PERMISSION),
         )
 
+    private fun warningFields(): FieldDescriptor =
+        fieldWithPath("warnings").type(JsonFieldType.ARRAY).description("화면 흐름 경고의 blockId와 code. 저장은 성공했다")
+
     private fun writeFields(): Array<FieldDescriptor> =
         arrayOf(
-            fieldWithPath("type").description("문서 유형: doc 또는 flow"),
+            fieldWithPath("type").description("문서 유형. 항상 flow"),
             fieldWithPath("id").description("문서 ID"),
             fieldWithPath("revision").description("마지막 확정 리비전. pending 저장은 확정할 때만 증가한다"),
             fieldWithPath("version").description("현재 내용 버전. 실제 변경마다 증가한다"),
@@ -787,5 +786,6 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
             fieldWithPath("changedBlockIds").description("바뀐 블록 ID"),
             fieldWithPath("merged").description("항상 false. 서버는 오래된 version을 병합하지 않는다"),
             blocksSubsection("blocks"),
+            warningFields(),
         )
 }

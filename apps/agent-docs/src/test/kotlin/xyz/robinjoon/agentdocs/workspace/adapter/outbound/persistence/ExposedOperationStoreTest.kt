@@ -6,6 +6,7 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
@@ -48,7 +49,7 @@ class ExposedOperationStoreTest {
 
     @Test
     fun `label operation snapshots replay the original label and are removed with their document`() {
-        val document = PersistenceFixtures.document(SpaceId(UUID.randomUUID()), "one", emptyList())
+        val document = PersistenceFixtures.document(SpaceId(UUID.randomUUID()), "one")
         val key = OperationKey("writer", "label")
         val label = RevisionLabel(document.id, 2, "Original")
         val record = OperationRecord("revision.name", document.id.value, 2, state = OperationResultState.AVAILABLE, revisionLabel = label)
@@ -87,8 +88,8 @@ class ExposedOperationStoreTest {
     @Test
     fun `document snapshots preserve no op flags blocks lifecycle and related documents`() {
         val space = SpaceId(UUID.randomUUID())
-        val document = PersistenceFixtures.document(space, "one", listOf(PersistenceFixtures.paragraph("block1", "Original")))
-        val related = PersistenceFixtures.document(space, "two", emptyList())
+        val document = PersistenceFixtures.document(space, "one", listOf(PersistenceFixtures.screen("block1", "Original")))
+        val related = PersistenceFixtures.document(space, "two")
         val versioned = Document.restore(document.id, document.header, document.blocks, document.lifecycle.copy(version = 9))
         val result =
             DocumentWrite(
@@ -98,7 +99,7 @@ class ExposedOperationStoreTest {
                 true,
                 true,
                 true,
-                listOf(RelatedWrite(related, RelatedChange.CREATED)),
+                listOf(RelatedWrite(related, RelatedChange.RESTORED)),
                 marks = listOf(BlockMark(document.blocks.first().id, PersistenceFixtures.agent, 1, at)),
                 space = SpaceReference(space, SpaceSlug("original-space"), "Original space"),
                 designWarnings = listOf(FlowWarning(document.blocks.first().id, "orphanedReference", "original target")),
@@ -120,7 +121,7 @@ class ExposedOperationStoreTest {
 
     @Test
     fun `thread snapshots preserve comments edits resolution context and written comment`() {
-        val document = PersistenceFixtures.document(SpaceId(UUID.randomUUID()), "one", emptyList())
+        val document = PersistenceFixtures.document(SpaceId(UUID.randomUUID()), "one")
         val comment = Comment.write(CommentId(UUID.randomUUID()), PersistenceFixtures.agent, "First", at).edit("Edited", at)
         val thread =
             CommentThread.open(
@@ -141,7 +142,7 @@ class ExposedOperationStoreTest {
 
     @Test
     fun `snapshot codecs preserve every anchor form and detached resolution`() {
-        val document = PersistenceFixtures.document(SpaceId(UUID.randomUUID()), "one", emptyList())
+        val document = PersistenceFixtures.document(SpaceId(UUID.randomUUID()), "one")
         val comment = Comment.write(CommentId(UUID.randomUUID()), PersistenceFixtures.person, "First", at)
         val anchors =
             listOf(
@@ -149,7 +150,6 @@ class ExposedOperationStoreTest {
                 Anchor.Whole(BlockId("block1"), "Quote"),
                 Anchor.Whole(BlockId("annot1"), "Quote", BlockId("state1")),
                 Anchor.Text(BlockId("block1"), 0, 5, "Quote"),
-                Anchor.Cell(BlockId("table1"), BlockId("row001"), BlockId("col001"), "Cell"),
             )
         anchors.forEach { anchor ->
             val thread =
@@ -166,6 +166,47 @@ class ExposedOperationStoreTest {
             assertThat(OperationSnapshotCodec.decode(record.copy(threadView = null), requireNotNull(OperationSnapshotCodec.encode(record))))
                 .isEqualTo(record)
         }
+    }
+
+    @Test
+    fun `results kept from writing ordinary documents still load, without the ordinary content`() {
+        val flow = PersistenceFixtures.document(SpaceId(UUID.randomUUID()), "a/b")
+        val write = DocumentWrite(flow, 1, emptyList(), amended = false, unchanged = false)
+        val record = OperationRecord("document.create", flow.id.value, 1, documentWrite = write)
+        val flowKey = OperationKey("writer", "flow")
+        val ordinaryKey = OperationKey("writer", "ordinary")
+        val threadKey = OperationKey("writer", "thread")
+        val thread = threadRecord(thread(listOf(Comment.write(CommentId(UUID.randomUUID()), PersistenceFixtures.person, "First", at))))
+        database.inTransaction {
+            store.save(flowKey, record, at)
+            store.save(ordinaryKey, record, at)
+            store.save(threadKey, thread, at)
+            // 화면 흐름을 만들 때 함께 만든 빈 상위 문서와, 일반 문서를 직접 쓴 결과다.
+            rewrite(flowKey) { it.replace(""""related":[]""", ORDINARY_PARENT) }
+            rewrite(ordinaryKey) { it.replace(""""type":"flow"""", """"type":"doc"""") }
+            rewrite(
+                threadKey,
+            ) { it.replace(""""kind":"document"""", """"kind":"cell","block":"table1","row":"row001","column":"col001"""") }
+        }
+
+        assertThat(database.inTransaction { store.findForWrite(flowKey) })
+            .isEqualTo(record.copy(state = OperationResultState.AVAILABLE))
+        assertThat(database.inTransaction { store.findForWrite(ordinaryKey) })
+            .isEqualTo(record.copy(state = OperationResultState.AVAILABLE, documentWrite = null))
+        assertThat(database.inTransaction { store.findForWrite(threadKey) })
+            .isEqualTo(thread.copy(state = OperationResultState.AVAILABLE, threadView = null))
+    }
+
+    private fun rewrite(
+        key: OperationKey,
+        change: (String) -> String,
+    ) {
+        val stored = requireNotNull(payload(key))
+        val changed = change(stored)
+        assertThat(changed).isNotEqualTo(stored)
+        WriteOperationsTable.update({
+            (WriteOperationsTable.writer eq key.writer) and (WriteOperationsTable.operationId eq key.operationId)
+        }) { it[payload] = changed }
     }
 
     @Test
@@ -226,10 +267,10 @@ class ExposedOperationStoreTest {
     @Test
     fun `document removal includes related document and thread snapshots and keeps completion evidence`() {
         val space = SpaceId(UUID.randomUUID())
-        val document = PersistenceFixtures.document(space, "deleted", emptyList())
-        val parent = PersistenceFixtures.document(space, "parent", emptyList())
+        val document = PersistenceFixtures.document(space, "deleted")
+        val parent = PersistenceFixtures.document(space, "parent")
         val write = DocumentWrite(document, 1, emptyList(), false, false)
-        val related = DocumentWrite(parent, 1, emptyList(), false, false, related = listOf(RelatedWrite(document, RelatedChange.CREATED)))
+        val related = DocumentWrite(parent, 1, emptyList(), false, false, related = listOf(RelatedWrite(document, RelatedChange.MOVED)))
         val comment = Comment.write(CommentId(UUID.randomUUID()), PersistenceFixtures.person, "Copied secret", at)
         val affected =
             mapOf(
@@ -342,4 +383,9 @@ class ExposedOperationStoreTest {
                 .where { (WriteOperationsTable.writer eq key.writer) and (WriteOperationsTable.operationId eq key.operationId) }
                 .single()[WriteOperationsTable.payload]
         }
+
+    private companion object {
+        const val ORDINARY_PARENT =
+            """"related":[{"document":{"id":"99999999-9999-4999-8999-999999999999","type":"doc","body":""},"change":"CREATED"}]"""
+    }
 }

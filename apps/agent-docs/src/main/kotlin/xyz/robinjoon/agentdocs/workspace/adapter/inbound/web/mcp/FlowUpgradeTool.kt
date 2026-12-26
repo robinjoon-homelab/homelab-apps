@@ -1,9 +1,7 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp
 
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.EditStatisticsRecorder
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.McpToolResult
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.RevisionMetadataJson
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.countConflict
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentUseCase
@@ -11,7 +9,6 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 
 class FlowUpgradeTool(
     private val documents: DocumentUseCase,
-    private val recorder: EditStatisticsRecorder,
 ) : McpTool {
     override val definition =
         ToolDefinition(
@@ -35,11 +32,6 @@ class FlowUpgradeTool(
     ): McpToolResult {
         val id = DocumentId(arguments.uuid("document"))
         val version = arguments.optionalInt("baseVersion") ?: throw InvalidRequestException("baseVersion is required")
-        val result =
-            recorder.countConflict(context.access, id) {
-                documents.upgradeFlow(RevisionMetadataJson.context(context, arguments.node), id, version)
-            }
-        recorder.agent(context.access, id)
-        return WriteResults.of(result, all = false)
+        return WriteResults.of(documents.upgradeFlow(RevisionMetadataJson.context(context, arguments.node), id, version), all = false)
     }
 }

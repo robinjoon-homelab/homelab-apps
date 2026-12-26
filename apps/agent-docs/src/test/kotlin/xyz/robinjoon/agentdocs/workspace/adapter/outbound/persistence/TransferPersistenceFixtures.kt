@@ -7,7 +7,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetId
 import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetMediaType
 import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetOrigin
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
-import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.MarkdownReader
+import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.space.Space
 import xyz.robinjoon.agentdocs.workspace.domain.thread.Anchor
 import xyz.robinjoon.agentdocs.workspace.domain.thread.Comment
@@ -37,13 +37,15 @@ internal class TransferPersistenceFixtures(
         return database.inTransaction { insertAsset(asset) }
     }
 
+    // 설명에 이 마크다운을 적은 화면 하나짜리 문서다. 설명 속 첨부 링크도 문서의 참조로 센다.
     fun document(
         space: Space,
         path: String,
-        markdown: String,
+        description: String,
         history: Boolean = true,
     ): Document {
-        val doc = PersistenceFixtures.document(space.id, path, MarkdownReader.readBlocks(markdown).map { it.block })
+        val screen = PersistenceFixtures.screen("page01", "Page").let { it.withFields(it.fields + ("description" to description)) }
+        val doc = PersistenceFixtures.document(space.id, path, listOf(screen))
         val revision = if (history) PersistenceFixtures.revisionOf(doc) else null
         return database.inTransaction { insertDocument(doc, revision) }
     }
@@ -52,14 +54,20 @@ internal class TransferPersistenceFixtures(
         document: Document,
         before: String,
         after: String?,
+    ): CommentThread = comment(document.id, before, after)
+
+    fun comment(
+        document: DocumentId,
+        before: String,
+        after: String? = null,
     ): CommentThread {
         val comment = Comment.write(CommentId(UUID.randomUUID()), PersistenceFixtures.person, before, PersistenceFixtures.at)
         val thread =
             CommentThread.open(
                 ThreadId(UUID.randomUUID()),
                 ThreadLocation(
-                    document.spaceId,
-                    document.id,
+                    source.id,
+                    document,
                     Anchor.Document,
                     1,
                 ),

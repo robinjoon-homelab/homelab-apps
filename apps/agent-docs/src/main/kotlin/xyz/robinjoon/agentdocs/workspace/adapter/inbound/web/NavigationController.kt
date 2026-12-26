@@ -54,13 +54,6 @@ class NavigationController(
         navigation.favorite(CallerAccess.write(principal, body.opId, null), DocumentId(id), body.enabled)
         return ResponseEntity.noContent().build()
     }
-
-    @GetMapping("/api/navigation/documents/{id}/backlinks")
-    fun backlinks(
-        @PathVariable id: UUID,
-        @RequestParam(defaultValue = "20") limit: Int,
-        principal: Principal?,
-    ) = NavigationJson.page(navigation.backlinks(CallerAccess.of(principal), DocumentId(id), limit))
 }
 
 data class FavoriteRequest(

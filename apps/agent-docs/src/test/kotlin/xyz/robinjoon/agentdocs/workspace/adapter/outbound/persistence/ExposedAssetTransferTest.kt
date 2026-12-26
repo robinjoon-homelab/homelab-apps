@@ -24,6 +24,23 @@ class ExposedAssetTransferTest {
     }
 
     @Test
+    fun `an asset a removed template still refers to moves with its document`() {
+        val original = fixture.asset(fixture.source)
+        val template = UUID.randomUUID()
+        database.execute(
+            """
+            INSERT INTO document_templates (id, space_id, template_version, template_name, body)
+            VALUES ('$template', '${fixture.source.id}', 1, '양식', '[]');
+            INSERT INTO template_asset_references (template_id, asset_id) VALUES ('$template', '${original.id}');
+            """.trimIndent(),
+        )
+
+        val moved = database.inTransaction { assets.update(original.moveTo(fixture.target.id)) }
+
+        assertThat(moved.spaceId).isEqualTo(fixture.target.id)
+    }
+
+    @Test
     fun `a shared copy keeps source metadata and shares immutable bytes`() {
         val original = fixture.asset(fixture.source)
         val copy = database.inTransaction { assets.add(original.copyTo(AssetId(UUID.randomUUID()), fixture.target.id)) }

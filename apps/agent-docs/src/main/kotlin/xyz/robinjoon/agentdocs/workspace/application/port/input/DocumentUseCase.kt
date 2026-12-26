@@ -6,15 +6,13 @@ import xyz.robinjoon.agentdocs.workspace.application.model.DocumentWrite
 import xyz.robinjoon.agentdocs.workspace.application.model.HeaderChange
 import xyz.robinjoon.agentdocs.workspace.application.model.RevisionLabel
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
-import xyz.robinjoon.agentdocs.workspace.domain.Access
 import xyz.robinjoon.agentdocs.workspace.domain.document.Block
-import xyz.robinjoon.agentdocs.workspace.domain.document.Document
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.document.edit.EditOperation
 import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
 import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadId
 
-// 쓰기는 문서를 잠그고 편집 권한을 요구한다. 내용 버전과 바뀌지 않는 이력은 따로 올라간다.
+// 화면 흐름 문서만 쓴다. 쓰기는 문서를 잠그고 편집 권한을 요구한다. 내용 버전과 바뀌지 않는 이력은 따로 올라간다.
 interface DocumentUseCase {
     fun upgradeFlow(
         context: WriteContext,
@@ -91,7 +89,7 @@ interface DocumentUseCase {
         request: BlockRestore,
     ): DocumentWrite
 
-    // 휴지통에 30일 동안 있던 화면 흐름 문서를 지우고, 지운 개수를 돌려준다. 일반 문서는 지우지 않는다.
+    // 휴지통에 30일 동안 있던 문서를 지우고, 지운 개수를 돌려준다.
     fun purgeExpiredTrash(): Int
 
     fun finalizeEdits(
@@ -107,8 +105,4 @@ interface DocumentUseCase {
     // 문서를 잠그고 확정 전 편집이 아직 만료 상태일 때만 확정한다. 확정했으면 true다. 다른 쓰기가 문서를 잠그고 있으면
     // 기다리지 않고 false를 돌려주며, 다음 차례에 다시 고른다.
     fun finalizeExpiredEdit(id: DocumentId): Boolean
-
-    // 문서가 없는 폴더 경로마다 소유자 로그인을 가진 사람 이름으로 빈 문서를 만들고, 만든 문서를 돌려준다. 이미
-    // 문서가 있는 경로는 건드리지 않으므로 다시 돌려도 더 만들지 않는다.
-    fun fillMissingParents(owner: Access): List<Document>
 }

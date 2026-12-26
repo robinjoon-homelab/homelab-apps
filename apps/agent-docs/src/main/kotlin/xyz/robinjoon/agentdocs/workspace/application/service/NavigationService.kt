@@ -1,7 +1,6 @@
 package xyz.robinjoon.agentdocs.workspace.application.service
 
 import org.springframework.transaction.annotation.Transactional
-import xyz.robinjoon.agentdocs.workspace.application.model.NavigationDocument
 import xyz.robinjoon.agentdocs.workspace.application.model.NavigationPage
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationRecord
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationResultState
@@ -95,15 +94,6 @@ class NavigationService(
         if (record.state != OperationResultState.COMPLETED) throw LegacyOperationException(record)
     }
 
-    override fun backlinks(
-        access: Access,
-        id: DocumentId,
-        limit: Int,
-    ): NavigationPage {
-        readable(access, id)
-        return page(catalog.linkingTo(id, visibleSpaces(access)), limit)
-    }
-
     private fun visibleSpaces(access: Access): Set<SpaceId> =
         spaces
             .findAll()
@@ -125,11 +115,6 @@ class NavigationService(
             }
         if (space == null || !access.sees(space)) throw DocumentNotFoundException(id)
     }
-
-    private fun page(
-        entries: List<NavigationDocument>,
-        limit: Int,
-    ): NavigationPage = NavigationPage(entries.take(pageSize(limit)), entries.size)
 
     private fun pageSize(limit: Int): Int = limit.coerceIn(1, MAX_PAGE)
 

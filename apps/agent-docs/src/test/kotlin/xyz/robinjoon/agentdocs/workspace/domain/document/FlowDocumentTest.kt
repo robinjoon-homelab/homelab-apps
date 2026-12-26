@@ -3,6 +3,9 @@ package xyz.robinjoon.agentdocs.workspace.domain.document
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.edit.BlockPosition
 import xyz.robinjoon.agentdocs.workspace.domain.document.edit.DocumentEditor
@@ -31,7 +34,7 @@ class FlowDocumentTest {
     private fun document(content: List<Block> = blocks): Document =
         Document.create(
             DocumentId(UUID.randomUUID()),
-            DocumentHeader(SpaceId(UUID.randomUUID()), DocumentPath("flow"), "Flow", DocumentProperties.initial, "flow"),
+            DocumentHeader(SpaceId(UUID.randomUUID()), DocumentPath("flow"), "Flow", DocumentProperties.initial),
             content,
             Instant.EPOCH,
         )
@@ -39,7 +42,7 @@ class FlowDocumentTest {
     @Test
     fun `flow markdown preserves strings identifiers and hashes exactly`() {
         val written = BlockMarkdown.write(blocks, true)
-        val parsed = MarkdownReader.readBlocks(written, "flow").map { it.block }
+        val parsed = MarkdownReader.readBlocks(written).map { it.block }
         assertThat(parsed).isEqualTo(blocks)
         assertThat(BlockMarkdown.write(parsed, true)).isEqualTo(written)
         assertThat(parsed.map(BlockMarkdown::hash)).isEqualTo(blocks.map(BlockMarkdown::hash))
@@ -60,12 +63,11 @@ class FlowDocumentTest {
             initial.take(1),
             listOf(initial[0], element, first),
             initial + first.copy(id = BlockId("copy1")),
-            initial + Paragraph(BlockId("paragraph1"), InlineText("text")),
         ).forEach { invalid ->
             assertThatThrownBy { document(invalid) }.isInstanceOf(InvalidDocumentException::class.java)
         }
         val created = document()
-        assertThatThrownBy { created.revise(created.header.copy(type = "doc"), emptyList(), Instant.EPOCH) }
+        assertThatThrownBy { created.revise(created.header.copy(type = "doc"), created.blocks, Instant.EPOCH) }
             .isInstanceOf(InvalidDocumentException::class.java)
     }
 
@@ -99,7 +101,7 @@ class FlowDocumentTest {
     @Test
     fun `insertion allocates a screen id and missing coordinates within its frame`() {
         val screenText = BlockMarkdown.of(second).replace("## M-12", "## ")
-        val screenInput = MarkdownReader.readBlocks(screenText, "flow").single()
+        val screenInput = MarkdownReader.readBlocks(screenText).single()
         val created =
             DocumentEditor.apply(
                 initial,
@@ -119,7 +121,7 @@ class FlowDocumentTest {
                 ).lineSequence()
                 .filterNot { it.startsWith("- x:") || it.startsWith("- y:") }
                 .joinToString("\n")
-        val parsed = MarkdownReader.readBlocks(elementText, "flow").single()
+        val parsed = MarkdownReader.readBlocks(elementText).single()
         val inserted =
             DocumentEditor.apply(
                 initial,
@@ -151,7 +153,7 @@ class FlowDocumentTest {
     fun `whitespace descriptions and empty strings round trip`() {
         val screen = first.copy(name = "", desc = "   ")
         val written = BlockMarkdown.write(listOf(screen), true)
-        assertThat(MarkdownReader.readBlocks(written, "flow").single().block).isEqualTo(screen)
+        assertThat(MarkdownReader.readBlocks(written).single().block).isEqualTo(screen)
     }
 
     @Test
@@ -232,7 +234,7 @@ class FlowDocumentTest {
                     if (kind == "path") "" else null,
                 )
             val block = element.copy(appearance = appearance)
-            assertThat(MarkdownReader.readBlocks(BlockMarkdown.write(listOf(block), true), "flow").single().block).isEqualTo(block)
+            assertThat(MarkdownReader.readBlocks(BlockMarkdown.write(listOf(block), true)).single().block).isEqualTo(block)
         }
     }
 
@@ -259,25 +261,36 @@ class FlowDocumentTest {
         val input = element.copy(text = FlowDescription("이름 · 버튼", special, "- leading #tag <x>"))
         val markdown = BlockMarkdown.write(listOf(input), true)
         assertThat(markdown).contains("- value: $special").contains("이름 \\m 버튼")
-        assertThat(MarkdownReader.readBlocks(markdown, "flow").single().block).isEqualTo(input)
+        assertThat(MarkdownReader.readBlocks(markdown).single().block).isEqualTo(input)
         listOf("　", " \t　", "\n\r", "　 ").forEach { whitespace ->
             val block = first.copy(name = whitespace, entry = whitespace, desc = whitespace)
             val written = BlockMarkdown.write(listOf(block), true)
-            assertThat(MarkdownReader.readBlocks(written, "flow").single().block).isEqualTo(block)
-            assertThat(BlockMarkdown.write(MarkdownReader.readBlocks(written, "flow").map { it.block }, true)).isEqualTo(written)
+            assertThat(MarkdownReader.readBlocks(written).single().block).isEqualTo(block)
+            assertThat(BlockMarkdown.write(MarkdownReader.readBlocks(written).map { it.block }, true)).isEqualTo(written)
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["plain text", "# Title", "- item", "| a |\n| --- |", "```kotlin\nval x = 1\n```", "---"])
+    fun `markdown that is not a flow block is refused with the line that caused it`(source: String) {
+        listOf(source, BlockMarkdown.write(WorkspaceFixtures.flow(), true) + "\n\n" + source).forEach { markdown ->
+            assertThatThrownBy { MarkdownReader.readBlocks(markdown) }
+                .isInstanceOf(InvalidDocumentException::class.java)
+                .hasMessageContaining("not \"${source.lines().first()}\"")
         }
     }
 
     @Test
-    fun `ordinary markdown never interprets flow-looking headings or attributes`() {
-        val source = "## M-01 Name\n- entry: path\n- frame: phone"
-        assertThat(MarkdownReader.readBlocks(source).map { it.block }).noneMatch { FlowRules.isFlow(it) }
-        assertThat(MarkdownReader.readBlocks(source).first().block).isInstanceOf(Heading::class.java)
+    fun `a repeated annotation id is a copy and the copy gets a new id`() {
+        val parsed = MarkdownReader.readBlocks("<!-- b:screen9 h:0 -->\n## M-01 A\n\n<!-- b:screen9 h:0 -->\n## M-02 B").map { it.block }
+
+        assertThat(parsed.first().id).isEqualTo(BlockId("screen9"))
+        assertThat(parsed.last().id).isNotEqualTo(BlockId("screen9"))
     }
 
     @Test
     fun `replace keeps an omitted screen id and element position`() {
-        val parsedScreen = MarkdownReader.readBlocks(BlockMarkdown.of(first).replace("## M-01", "## "), "flow").single()
+        val parsedScreen = MarkdownReader.readBlocks(BlockMarkdown.of(first).replace("## M-01", "## ")).single()
         val screenResult =
             DocumentEditor.apply(
                 blocks,
@@ -297,7 +310,7 @@ class FlowDocumentTest {
                 .lines()
                 .filterNot { it.startsWith("- x:") || it.startsWith("- y:") }
                 .joinToString("\n")
-        val parsedElement = MarkdownReader.readBlocks(source, "flow").single()
+        val parsedElement = MarkdownReader.readBlocks(source).single()
         val result =
             DocumentEditor.apply(
                 blocks,
@@ -340,7 +353,7 @@ class FlowDocumentTest {
 
     @Test
     fun `omitted attributes take kind defaults and write back in full`() {
-        val parsed = MarkdownReader.readBlocks("### 상자 · box · 모양만\n- w: 120\n- h: 40\n\n## M-02 빈 화면", "flow").map { it.block }
+        val parsed = MarkdownReader.readBlocks("### 상자 · box · 모양만\n- w: 120\n- h: 40\n\n## M-02 빈 화면").map { it.block }
         val box = parsed[0] as FlowElement
         assertThat(box.appearance.look).isEqualTo("white")
         assertThat(box.text.value).isEmpty()
@@ -353,7 +366,7 @@ class FlowDocumentTest {
         assertThat(screen.frame).isEqualTo(FlowFrame())
         val written = BlockMarkdown.write(parsed, true)
         assertThat(written).contains("- look: white", "- pinned: false", "- frameW:")
-        assertThat(MarkdownReader.readBlocks(written, "flow").map { it.block }).isEqualTo(parsed)
+        assertThat(MarkdownReader.readBlocks(written).map { it.block }).isEqualTo(parsed)
     }
 
     @Test
@@ -368,8 +381,8 @@ class FlowDocumentTest {
                 FlowBehavior.of(FlowControls(true, "g1", true), emptyList(), emptyList()),
             )
         val source = listOf(initial[0], screen, path)
-        val parsedScreen = MarkdownReader.readBlocks("## M-01 새 이름", "flow").single()
-        val parsedPath = MarkdownReader.readBlocks("### 경로 · path\n- w: 200\n- h: 46\n\nnew", "flow").single()
+        val parsedScreen = MarkdownReader.readBlocks("## M-01 새 이름").single()
+        val parsedPath = MarkdownReader.readBlocks("### 경로 · path\n- w: 200\n- h: 46\n\nnew").single()
         val result =
             DocumentEditor.apply(
                 source,
@@ -386,10 +399,10 @@ class FlowDocumentTest {
 
     @Test
     fun `parse errors name the block that failed`() {
-        assertThatThrownBy { MarkdownReader.readBlocks("### 저장 · button\n- w: wide\n- h: 40", "flow") }
+        assertThatThrownBy { MarkdownReader.readBlocks("### 저장 · button\n- w: wide\n- h: 40") }
             .hasMessageContaining("invalid flow integer w")
             .hasMessageContaining("### 저장 · button")
-        assertThatThrownBy { MarkdownReader.readBlocks("### 상자 · box\n- look:\n- w: 20\n- h: 20", "flow") }
+        assertThatThrownBy { MarkdownReader.readBlocks("### 상자 · box\n- look:\n- w: 20\n- h: 20") }
             .hasMessageContaining("invalid flow appearance in block \"### 상자 · box\"")
     }
 

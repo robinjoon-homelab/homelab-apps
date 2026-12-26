@@ -19,7 +19,11 @@ internal object FlowTextEdit {
             }
         if (operation.find.isEmpty()) throw InvalidEditException("find must not be empty")
         val count = texts.sumOf { text -> text.windowed(operation.find.length).count { it == operation.find } }
-        if (count == 0) throw EditConflictException(listOf(BlockConflict(target.id, BlockMarkdown.hash(target), BlockMarkdown.of(target))))
+        if (count ==
+            0
+        ) {
+            throw EditConflictException(listOf(BlockConflict(target.id, BlockMarkdown.hash(target), BlockMarkdown.of(target), target)))
+        }
         if (count != 1) throw InvalidEditException("find must occur exactly once")
         val changed = replacement(target, operation)
         return blocks.map { if (it.id == target.id) changed else it }

@@ -52,7 +52,7 @@ class ConnectionServiceTest {
         val issued =
             service.issue(
                 owner,
-                ScriptTokenRequest(" backup script ", AccountGrant(mapOf(space to ConnectionScope.READ), false), 30),
+                ScriptTokenRequest(" backup script ", AccountGrant(mapOf(space to ConnectionScope.READ)), 30),
             )
 
         assertThat(issued.token).isEqualTo("adt_s_secret")
@@ -67,7 +67,7 @@ class ConnectionServiceTest {
     fun `only a person manages connections, never an agent`() {
         assertThatThrownBy { service.list(agentCaller) }.isInstanceOf(OwnerOnlyException::class.java)
         assertThatThrownBy {
-            service.issue(agentCaller, ScriptTokenRequest("x", AccountGrant(emptyMap(), false), 1))
+            service.issue(agentCaller, ScriptTokenRequest("x", AccountGrant(emptyMap()), 1))
         }.isInstanceOf(OwnerOnlyException::class.java)
     }
 
@@ -86,20 +86,16 @@ class ConnectionServiceTest {
                 active.owner.userId,
                 "Claude",
                 setOf("client"),
-                AccountGrant(
-                    mapOf(space to ConnectionScope.EDIT),
-                    false,
-                ),
+                AccountGrant(mapOf(space to ConnectionScope.EDIT)),
             )
         every { accounts.list(active.owner.userId) } returns listOf(account)
         val saved = io.mockk.slot<AccountGrant>()
         every { accounts.save(account, capture(saved)) } just runs
-        service.change(owner, account.id, AccountGrant(emptyMap(), false))
+        service.change(owner, account.id, AccountGrant(emptyMap()))
 
         assertThat(revoked.term.revokedAt).isEqualTo(now)
         assertThat(again).isEqualTo(revoked)
         assertThat(saved.captured.spaces).isEmpty()
-        assertThat(saved.captured.manageGlobalLibrary).isFalse()
     }
 
     @Test
@@ -108,7 +104,7 @@ class ConnectionServiceTest {
         every { connections.findByIdForUpdate(missing) } returns null
 
         assertThatThrownBy { service.revoke(owner, missing) }.isInstanceOf(ConnectionNotFoundException::class.java)
-        assertThatThrownBy { service.issue(owner, ScriptTokenRequest("x", AccountGrant(emptyMap(), false), 366)) }
+        assertThatThrownBy { service.issue(owner, ScriptTokenRequest("x", AccountGrant(emptyMap()), 366)) }
             .isInstanceOf(InvalidAccessException::class.java)
             .hasMessage("a connection lasts 1 to 365 days")
     }

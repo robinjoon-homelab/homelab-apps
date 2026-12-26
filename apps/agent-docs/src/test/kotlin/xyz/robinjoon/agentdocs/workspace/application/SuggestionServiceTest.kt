@@ -44,7 +44,9 @@ class SuggestionServiceTest {
     private val inbox = mockk<InboxRepository>()
     private val designs = mockk<FlowDesignValidator>()
     private val service = SuggestionService(threads, documents, WriteJournal(activity, operations, WorkspaceFixtures.clock), inbox, designs)
-    private val block = WorkspaceFixtures.paragraph("intro1", "hello world")
+    private val block =
+        WorkspaceFixtures.screen("intro1", "Intro").let { it.withFields(it.fields + ("description" to "hello world")) }
+    private val proposal = SuggestionRequest(AnchorRequest.Whole(block.id), BlockMarkdown.hash(block), "hello world", "hello friend")
     private var document = WorkspaceFixtures.document(listOf(block), 3)
     private val now = WorkspaceFixtures.now
     private val owner = WorkspaceFixtures.owner
@@ -78,25 +80,18 @@ class SuggestionServiceTest {
         }
         every { activity.record(any()) } just runs
         every { inbox.addAll(any()) } just runs
+        every { designs.writingTheme(any()) } returns mapOf("systemId" to "homelab", "version" to "0.4.0")
+        every { designs.validate(any(), any()) } returns emptyList()
     }
 
     @Test
-    fun `accept applies one range and connects the decision and immutable revision`() {
+    fun `accept applies the description and connects the decision and immutable revision`() {
         val context = WorkspaceFixtures.context(WorkspaceFixtures.ownerAccess)
         val proposed =
-            service.suggest(
-                context,
-                thread.id,
-                SuggestionRequest(
-                    AnchorRequest.Text(block.id, "world", 6),
-                    BlockMarkdown.hash(block),
-                    "world",
-                    "friend",
-                ),
-            )
+            service.suggest(context, thread.id, proposal)
         val comment = requireNotNull(proposed.written)
         val accepted = service.decide(context, comment, true)
-        assertThat(document.blocks.single().plainText()).isEqualTo("hello friend")
+        assertThat((document.blocks.last() as FlowDesignBlock).string("description")).isEqualTo("hello friend")
         assertThat(document.revision).isEqualTo(4)
         assertThat(accepted.thread.progress.linkedRevisions).containsExactly(4)
         assertThat(
@@ -112,7 +107,7 @@ class SuggestionServiceTest {
         val legacy = FlowRules.initial("phone", "M")
         val screen = (legacy.last() as FlowScreen).copy(desc = "before")
         val source = listOf(legacy.first(), screen)
-        document = Document.restore(document.id, document.header.copy(type = "flow"), source, document.lifecycle)
+        document = Document.restore(document.id, document.header, source, document.lifecycle)
         val context = WorkspaceFixtures.context(WorkspaceFixtures.ownerAccess)
         val proposal = SuggestionRequest(AnchorRequest.Whole(screen.id), BlockMarkdown.hash(screen), "before", "after")
         val comment = requireNotNull(service.suggest(context, thread.id, proposal).written)
@@ -160,21 +155,12 @@ class SuggestionServiceTest {
     fun `reject changes no document content and agents cannot decide`() {
         val context = WorkspaceFixtures.context(WorkspaceFixtures.ownerAccess)
         val proposed =
-            service.suggest(
-                context,
-                thread.id,
-                SuggestionRequest(
-                    AnchorRequest.Whole(block.id),
-                    BlockMarkdown.hash(block),
-                    "hello world",
-                    "new",
-                ),
-            )
+            service.suggest(context, thread.id, proposal)
         val comment = requireNotNull(proposed.written)
         val agent = WorkspaceFixtures.context(WorkspaceFixtures.agentAccess(Permission.EDIT, setOf(document.spaceId)))
         assertThatThrownBy { service.decide(agent, comment, true) }.isInstanceOf(PermissionDeniedException::class.java)
         val rejected = service.decide(context, comment, false)
-        assertThat(document.blocks).containsExactly(block)
+        assertThat(document.blocks).containsExactly(WorkspaceFixtures.settings, block)
         assertThat(document.revision).isEqualTo(3)
         assertThat(
             rejected.thread.collaboration.suggestions
@@ -190,7 +176,7 @@ class SuggestionServiceTest {
             service.suggest(
                 WorkspaceFixtures.context(WorkspaceFixtures.memberAccess(mapOf(document.spaceId to Permission.COMMENT))),
                 thread.id,
-                SuggestionRequest(AnchorRequest.Text(block.id, "world", 6), BlockMarkdown.hash(block), "world", "friend"),
+                proposal,
             )
         val comment = requireNotNull(proposed.written)
         val commenter = WorkspaceFixtures.context(WorkspaceFixtures.memberAccess(mapOf(document.spaceId to Permission.COMMENT)))
@@ -199,9 +185,9 @@ class SuggestionServiceTest {
         assertThatThrownBy { service.decide(commenter, comment, true) }
             .isInstanceOf(PermissionDeniedException::class.java)
             .hasMessage("deciding suggestions needs edit permission")
-        assertThat(document.blocks).containsExactly(block)
+        assertThat(document.blocks).containsExactly(WorkspaceFixtures.settings, block)
         val accepted = service.decide(editor, comment, true)
-        assertThat(document.blocks.single().plainText()).isEqualTo("hello friend")
+        assertThat((document.blocks.last() as FlowDesignBlock).string("description")).isEqualTo("hello friend")
         assertThat(
             accepted.thread.collaboration.suggestions
                 .single()

@@ -12,18 +12,17 @@ internal object FlowEditor {
     fun apply(
         blocks: List<Block>,
         operation: EditOperation,
-        index: Int,
     ): List<Block> {
         val result =
             when (operation) {
                 is EditOperation.DesignField -> throw InvalidEditException("a design field patch requires a v4 design")
                 is EditOperation.Delete -> delete(blocks, operation.target)
                 is EditOperation.Move -> move(blocks, operation)
-                is EditOperation.Insert -> insert(blocks, operation, index)
-                is EditOperation.Replace -> replace(blocks, operation, index)
+                is EditOperation.Insert -> insert(blocks, operation)
+                is EditOperation.Replace -> replace(blocks, operation)
                 is EditOperation.ReplaceText -> FlowTextEdit.apply(blocks, operation)
             }
-        FlowRules.validate("flow", result)
+        FlowRules.validate(result)
         return FlowRules.normalize(result, blocks)
     }
 
@@ -40,13 +39,11 @@ internal object FlowEditor {
     private fun replace(
         blocks: List<Block>,
         operation: EditOperation.Replace,
-        index: Int,
     ): List<Block> {
         val target = find(blocks, operation.target)
         val replacement = operation.blocks.singleOrNull() ?: throw InvalidEditException("replace one flow block at a time")
         if (target::class != replacement::class) throw InvalidEditException("a flow replacement must keep its block type")
-        val kept = keepOmitted(target, replacement, operation.flowDefaults)
-        return DocumentEditor.applyOrdinary(blocks, operation.copy(blocks = listOf(kept)), index)
+        return DocumentEditor.replace(blocks, target.id, keepOmitted(target, replacement, operation.flowDefaults))
     }
 
     private fun keepOmitted(
@@ -63,7 +60,6 @@ internal object FlowEditor {
     private fun insert(
         blocks: List<Block>,
         operation: EditOperation.Insert,
-        index: Int,
     ): List<Block> {
         val first = operation.blocks.firstOrNull() ?: throw InvalidEditException("insert needs blocks")
         if (first is FlowElement && operation.blocks.any { it !is FlowElement }) {
@@ -77,16 +73,8 @@ internal object FlowEditor {
                 at,
                 operation.flowDefaults,
             )
-        if (at == blocks.size) return append(blocks, added, index)
-        val adjusted = EditOperation.Insert(BlockPosition.Before(blocks[at].id), added)
-        return DocumentEditor.applyOrdinary(blocks, adjusted, index)
+        return DocumentEditor.insertAt(blocks, at, added)
     }
-
-    private fun append(
-        blocks: List<Block>,
-        added: List<Block>,
-        index: Int,
-    ): List<Block> = DocumentEditor.applyOrdinary(blocks, EditOperation.Insert(BlockPosition.End, added), index)
 
     private fun move(
         blocks: List<Block>,

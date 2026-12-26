@@ -23,8 +23,8 @@ class AgentAccountsTest {
     private val repository = mockk<AgentAccountRepository>(relaxUnitFun = true)
     private val accounts = AgentAccounts(repository)
     private val user = UserId(owner.userId)
-    private val read = AccountGrant(mapOf(space to ConnectionScope.READ), false)
-    private val none = AccountGrant(emptyMap(), false)
+    private val read = AccountGrant(mapOf(space to ConnectionScope.READ))
+    private val none = AccountGrant(emptyMap())
     private val existing = AgentAccount(UUID.randomUUID(), user, "Claude", setOf("https://claude.ai/id"), read)
 
     init {
@@ -35,7 +35,7 @@ class AgentAccountsTest {
 
     @Test
     fun `a new session cannot overwrite the current account or pick a foreign account`() {
-        val newGrant = ApprovalRequest(existing.id, AccountGrant(mapOf(space to ConnectionScope.EDIT), true), 90)
+        val newGrant = ApprovalRequest(existing.id, AccountGrant(mapOf(space to ConnectionScope.EDIT)), 90)
         val reuse = ApprovalRequest(existing.id, none, 90)
         accounts.connect(owner, "https://claude.ai/id", "Claude", reuse)
         assertThatThrownBy { accounts.connect(owner, "adc_new", "Claude", ApprovalRequest(null, none, 90)) }
@@ -61,13 +61,12 @@ class AgentAccountsTest {
     }
 
     @Test
-    fun `members can only grant their current spaces and never library management`() {
+    fun `members can only grant their current spaces`() {
         val member = Caller(owner.userId, owner.login, false, null, mapOf(space to CallerScope.COMMENT), CallerScope.COMMENT)
         assertThat(accounts.list(member).single().grant).isEqualTo(read)
         for (invalid in listOf(
-            AccountGrant(mapOf(space to ConnectionScope.EDIT), false),
-            AccountGrant(mapOf(UUID.randomUUID() to ConnectionScope.READ), false),
-            AccountGrant(emptyMap(), true),
+            AccountGrant(mapOf(space to ConnectionScope.EDIT)),
+            AccountGrant(mapOf(UUID.randomUUID() to ConnectionScope.READ)),
         )) {
             assertThatThrownBy { accounts.replace(member, existing.id, invalid) }.isInstanceOf(InvalidAccessException::class.java)
             assertThatThrownBy { accounts.connect(member, "adc_new", "Claude", ApprovalRequest(null, invalid, 30)) }

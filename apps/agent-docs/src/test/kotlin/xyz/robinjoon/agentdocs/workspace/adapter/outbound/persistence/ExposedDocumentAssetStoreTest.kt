@@ -3,16 +3,15 @@ package xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence
 import org.assertj.core.api.Assertions.assertThat
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
-import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentAssetBinding
-import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetId
 import xyz.robinjoon.agentdocs.workspace.domain.asset.AssetMediaType
 import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
+import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowAppearance
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowBehavior
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowControls
@@ -39,7 +38,12 @@ class ExposedDocumentAssetStoreTest {
         val edited = fixture.asset(fixture.source)
         val literal = fixture.asset(fixture.source)
         val doc = fixture.document(fixture.source, "one", "![old](asset:${historical.id})")
-        database.inTransaction { DocumentsTable.update({ DocumentsTable.id eq doc.id.value }) { it[body] = "No current attachment" } }
+        database.inTransaction {
+            DocumentsTable.update({ DocumentsTable.id eq doc.id.value }) {
+                it[body] =
+                    BlockMarkdown.write(PersistenceFixtures.flow(PersistenceFixtures.screen("page01", "Page")), true)
+            }
+        }
         fixture.comment(
             doc,
             "[old](asset:${comment.id})",
@@ -49,17 +53,19 @@ class ExposedDocumentAssetStoreTest {
     }
 
     @Test
-    fun `a drawing's SVG and scene both count as references, in the current body and in history`() {
+    fun `a drawing's SVG and scene both count as references of an ordinary document, in its latest body and in history`() {
         val svg = fixture.asset(fixture.source, AssetMediaType.SVG)
         val scene = fixture.asset(fixture.source, AssetMediaType.EXCALIDRAW)
         val oldSvg = fixture.asset(fixture.source, AssetMediaType.SVG)
         val oldScene = fixture.asset(fixture.source, AssetMediaType.EXCALIDRAW)
-        val current = fixture.document(fixture.source, "current", "![흐름](asset:${svg.id} \"excalidraw asset:${scene.id}\")")
-        val past = fixture.document(fixture.source, "past", "![흐름](asset:${oldSvg.id} \"excalidraw asset:${oldScene.id}\")")
-        database.inTransaction { DocumentsTable.update({ DocumentsTable.id eq past.id.value }) { it[body] = "No current attachment" } }
+        val current = ordinary("current", "![흐름](asset:${svg.id} \"excalidraw asset:${scene.id}\")")
+        val past = ordinary("past", "![흐름](asset:${oldSvg.id} \"excalidraw asset:${oldScene.id}\")")
+        database.inTransaction { DocumentsTable.update({ DocumentsTable.id eq past.value }) { it[body] = "No current attachment" } }
 
-        assertThat(database.inTransaction { store.references(current.id) }).containsExactlyInAnyOrder(svg.id, scene.id)
-        assertThat(database.inTransaction { store.references(past.id) }).containsExactlyInAnyOrder(oldSvg.id, oldScene.id)
+        assertThat(database.inTransaction { store.references(current) }).containsExactlyInAnyOrder(svg.id, scene.id)
+        assertThat(database.inTransaction { store.references(past) }).containsExactlyInAnyOrder(oldSvg.id, oldScene.id)
+        assertThat(database.inTransaction { store.spaceOf(current) }).isEqualTo(fixture.source.id)
+        assertThat(database.inTransaction { store.spaceOf(DocumentId(UUID.randomUUID())) }).isNull()
     }
 
     @Test
@@ -78,7 +84,6 @@ class ExposedDocumentAssetStoreTest {
         database.inTransaction {
             DocumentsTable.update({ DocumentsTable.id eq doc.id.value }) {
                 it[DocumentsTable.body] = body
-                it[DocumentsTable.type] = "flow"
             }
         }
 
@@ -115,60 +120,42 @@ class ExposedDocumentAssetStoreTest {
     @Test
     fun `a design icon counts as a document asset reference`() {
         val icon = fixture.asset(fixture.source, AssetMediaType.SVG)
-        val draft = PersistenceFixtures.document(fixture.source.id, "icons", emptyList())
+        val draft = PersistenceFixtures.document(fixture.source.id, "icons")
         val settings = FlowDesignBlock.parse(BlockId("settings"), """{"kind":"settings","id":"defaults","modelVersion":4}""")
         val screen =
             FlowDesignBlock.parse(
                 BlockId("screen01"),
                 """{"kind":"screen","id":"home","code":"F-01","root":{"kind":"icon","id":"search","icon":{"svgAsset":"${icon.id}"}}}""",
             )
-        val flow = Document.create(draft.id, draft.header.copy(type = "flow"), listOf(settings, screen), PersistenceFixtures.at)
+        val flow = Document.create(draft.id, draft.header, listOf(settings, screen), PersistenceFixtures.at)
         database.inTransaction { insertDocument(flow) }
 
         assertThat(database.inTransaction { store.references(flow.id) }).containsExactly(icon.id)
     }
 
     @Test
-    fun `sharing includes template assets from the current body and earlier opId results`() {
-        val original = fixture.asset(fixture.source)
-        val latest = fixture.asset(fixture.source)
+    fun `an asset an ordinary document shows or once showed is shared, so moving a screen flow copies it`() {
+        val shown = fixture.asset(fixture.source)
+        val earlier = fixture.asset(fixture.source)
+        val commented = fixture.asset(fixture.source)
         val exclusive = fixture.asset(fixture.source)
         val moving = fixture.document(fixture.source, "moving", "![첨부](asset:${exclusive.id})")
-        database.inTransaction { insertTemplateReferences(original.id, latest.id) }
+        val staying = ordinary("staying", "![예전](asset:${earlier.id})")
+        database.inTransaction {
+            DocumentsTable.update({ DocumentsTable.id eq staying.value }) { it[body] = "<!-- b:imag01 h:0 -->\n![지금](asset:${shown.id})" }
+        }
+        fixture.comment(staying, "[근거](asset:${commented.id})")
 
-        val seen = database.inTransaction { store.sharedOutside(setOf(original.id, latest.id, exclusive.id), setOf(moving.id)) }
-        assertThat(seen).containsExactlyInAnyOrder(original.id, latest.id)
+        val candidates = setOf(shown.id, earlier.id, commented.id, exclusive.id)
+        val seen = database.inTransaction { store.sharedOutside(candidates, setOf(moving.id)) }
+
+        assertThat(seen).containsExactlyInAnyOrder(shown.id, earlier.id, commented.id)
     }
 
-    private fun insertTemplateReferences(
-        original: AssetId,
-        latest: AssetId,
-    ) {
-        val template = UUID.randomUUID()
-        DocumentTemplatesTable.insert {
-            it[id] = template
-            it[spaceId] = fixture.source.id.value
-            it[version] = 2
-            it[name] = "양식"
-            it[body] = """[{"id":"photo","type":"image","assetId":"$latest"}]"""
-        }
-        TemplateSaveResultsTable.insert {
-            it[id] = template
-            it[spaceId] = fixture.source.id.value
-            it[version] = 1
-            it[name] = "양식"
-            it[body] = """[{"id":"photo","type":"image","assetId":"$original"}]"""
-        }
-        TemplateAssetReferencesTable.insert {
-            it[templateId] = template
-            it[assetId] = latest.value
-        }
-        TemplateSavedAssetReferencesTable.insert {
-            it[templateId] = template
-            it[version] = 1
-            it[assetId] = original.value
-        }
-    }
+    private fun ordinary(
+        path: String,
+        body: String,
+    ): DocumentId = database.inTransaction { insertOrdinaryDocument(fixture.source.id, path, body) }
 
     @Test
     fun `binding replacement preserves logical identity and document purge cascades its bindings`() {

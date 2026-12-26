@@ -6,19 +6,17 @@ import java.util.UUID
 
 class AccountGrant(
     spaces: Map<UUID, ConnectionScope>,
-    val manageGlobalLibrary: Boolean,
 ) {
     val spaces: Map<UUID, ConnectionScope> = Collections.unmodifiableMap(LinkedHashMap(spaces))
 
     fun limitedTo(ceiling: Map<UUID, ConnectionScope>): AccountGrant {
         val allowed = spaces.filterKeys(ceiling::containsKey).mapValues { (space, scope) -> minOf(scope, ceiling.getValue(space)) }
-        return AccountGrant(allowed, false)
+        return AccountGrant(allowed)
     }
 
-    override fun equals(other: Any?): Boolean =
-        other is AccountGrant && spaces == other.spaces && manageGlobalLibrary == other.manageGlobalLibrary
+    override fun equals(other: Any?): Boolean = other is AccountGrant && spaces == other.spaces
 
-    override fun hashCode(): Int = 31 * spaces.hashCode() + manageGlobalLibrary.hashCode()
+    override fun hashCode(): Int = spaces.hashCode()
 
-    fun isEmpty(): Boolean = spaces.isEmpty() && !manageGlobalLibrary
+    fun isEmpty(): Boolean = spaces.isEmpty()
 }

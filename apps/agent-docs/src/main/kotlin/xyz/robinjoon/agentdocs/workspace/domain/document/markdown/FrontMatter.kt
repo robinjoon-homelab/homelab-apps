@@ -1,40 +1,36 @@
 package xyz.robinjoon.agentdocs.workspace.domain.document.markdown
 
-import java.util.Collections
+import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentHeader
+import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
+import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
 
-// The "key: value" lines between the leading "---" fences. Values are plain words, double-quoted strings, or
-// bracketed lists, which covers every field the platform writes.
+// The "key: value" lines between the leading "---" fences of every document an agent reads. The content version stays
+// stable when pending input is confirmed without changing the body.
 class FrontMatter(
-    entries: List<Pair<String, String>>,
+    private val id: DocumentId,
+    private val header: DocumentHeader,
+    private val version: Int,
 ) {
-    val entries: List<Pair<String, String>> = Collections.unmodifiableList(entries.toList())
+    fun render(
+        space: SpaceSlug,
+        frame: String? = null,
+        idPrefix: String? = null,
+    ): String =
+        listOfNotNull(
+            "id" to id.toString(),
+            "space" to space.value,
+            "path" to header.path.value,
+            "title" to quote(header.title),
+            "type" to header.type,
+            frame?.let { "frame" to it },
+            idPrefix?.let { "idPrefix" to quote(it) },
+            "status" to
+                header.properties.status.name
+                    .lowercase(),
+            "tags" to header.properties.tags.joinToString(", ", "[", "]"),
+            header.properties.assignee?.let { "assignee" to it },
+            "version" to version.toString(),
+        ).joinToString("\n", "---\n", "\n---\n\n") { (key, value) -> "$key: $value" }
 
-    fun text(key: String): String? = entries.firstOrNull { it.first == key }?.second?.let(::unquote)
-
-    fun list(key: String): List<String>? =
-        entries
-            .firstOrNull { it.first == key }
-            ?.second
-            ?.trim()
-            ?.removePrefix("[")
-            ?.removeSuffix("]")
-            ?.split(',')
-            ?.map { unquote(it.trim()) }
-            ?.filter { it.isNotEmpty() }
-
-    fun render(): String = if (entries.isEmpty()) "" else entries.joinToString("\n", "---\n", "\n---") { (key, value) -> "$key: $value" }
-
-    companion object {
-        val empty = FrontMatter(emptyList())
-
-        fun quote(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-
-        fun list(values: List<String>): String = values.joinToString(", ", "[", "]")
-
-        private fun unquote(value: String): String {
-            val trimmed = value.trim()
-            if (trimmed.length < 2 || !trimmed.startsWith("\"") || !trimmed.endsWith("\"")) return trimmed
-            return trimmed.substring(1, trimmed.length - 1).replace("\\\"", "\"").replace("\\\\", "\\")
-        }
-    }
+    private fun quote(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }

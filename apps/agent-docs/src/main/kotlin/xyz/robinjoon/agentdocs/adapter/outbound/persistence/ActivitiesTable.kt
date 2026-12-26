@@ -26,11 +26,3 @@ internal object ActivitiesTable : Table("activities") {
 
     override val primaryKey = PrimaryKey(id)
 }
-
-// The logins an entry's created comment mentioned. Rows go with their entry when the log is pruned.
-internal object ActivityMentionsTable : Table("activity_mentions") {
-    val activityId = long("activity_id")
-    val login = varchar("login", 39)
-
-    override val primaryKey = PrimaryKey(activityId, login)
-}

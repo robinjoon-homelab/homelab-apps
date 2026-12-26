@@ -55,11 +55,6 @@ class SignInService(
         return caller
     }
 
-    override fun confirmedOwner(login: String): Caller? {
-        if (allowlist.roleOf(login) != UserRole.OWNER) return null
-        return users.findByLogin(login)?.let { Callers.person(it, UserRole.OWNER) }
-    }
-
     private fun saved(
         existing: User?,
         account: GitHubAccount,

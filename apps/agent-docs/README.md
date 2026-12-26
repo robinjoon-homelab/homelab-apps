@@ -1,11 +1,11 @@
 # Agent Docs
 
-사람과 AI 에이전트가 같은 문서를 읽고 고치고 댓글로 주고받는 홈랩 문서 서비스. Kotlin · Spring Boot · Exposed 템플릿에서 시작했다.
+사람과 AI 에이전트가 같은 화면 흐름 문서를 읽고 고치고 댓글로 주고받는 홈랩 문서 서비스. 예전에 쓴 일반 문서는 에이전트가 MCP로 읽기만 한다. Kotlin · Spring Boot · Exposed 템플릿에서 시작했다.
 
 ## 작업 시작
 
 - 에이전트는 [AGENTS.md](AGENTS.md)에서 작업에 필요한 절을 선택한다.
-- 저장소 루트에서 [서버 실행·검증](docs/development.md#실행과-검증)과 [CLI 설치](cli/README.md)를 진행한다.
+- 저장소 루트에서 [서버 실행·검증](docs/development.md#실행과-검증)을 진행한다.
 - 검토자는 변경된 동작·선택 근거·검증 결과·남은 제약을 코드와 테스트에서 확인한다.
 
 ## 사용 범위

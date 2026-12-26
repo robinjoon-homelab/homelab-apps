@@ -56,15 +56,20 @@ class NavigationServiceTest {
     }
 
     @Test
-    fun `missing target cannot expose backlink list or count`() {
-        val id = DocumentId(UUID.randomUUID())
-        every { documents.findHead(id) } returns null
-        assertThatThrownBy { service.backlinks(ownerAccess, id, 20) }.isInstanceOf(DocumentNotFoundException::class.java)
+    fun `a document that is missing, trashed or out of sight has no favorite state`() {
+        val document = WorkspaceFixtures.document(listOf(WorkspaceFixtures.screen("page01", "Page")), 1)
+        every { documents.findHead(document.id) } returns null
+        assertThatThrownBy { service.isFavorite(ownerAccess, document.id) }.isInstanceOf(DocumentNotFoundException::class.java)
+        every { documents.findHead(document.id) } returns WorkspaceFixtures.head(requireNotNull(document.trash(now)))
+        assertThatThrownBy { service.isFavorite(ownerAccess, document.id) }.isInstanceOf(DocumentNotFoundException::class.java)
+        every { documents.findHead(document.id) } returns WorkspaceFixtures.head(document)
+        val elsewhere = WorkspaceFixtures.agentAccess(Permission.READ, setOf(WorkspaceFixtures.otherSpaceId))
+        assertThatThrownBy { service.isFavorite(elsewhere, document.id) }.isInstanceOf(DocumentNotFoundException::class.java)
     }
 
     @Test
     fun `a repeated favorite does not undo a later removal and still requires access to the original document`() {
-        val document = WorkspaceFixtures.document(emptyList(), 1)
+        val document = WorkspaceFixtures.document(listOf(WorkspaceFixtures.screen("page01", "Page")), 1)
         val context = WorkspaceFixtures.context(ownerAccess, operationId = "mark")
         val key = OperationKey(ownerAccess.actor.userId.toString(), "mark")
         val record = OperationRecord("navigation.favorite", document.id.value, null, state = OperationResultState.COMPLETED)
@@ -105,5 +110,6 @@ class NavigationServiceTest {
             space.profile.name,
             title,
             title,
+            "flow",
         )
 }

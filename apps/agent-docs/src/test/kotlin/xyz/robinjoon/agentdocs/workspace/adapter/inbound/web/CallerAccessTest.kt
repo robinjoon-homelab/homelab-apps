@@ -31,32 +31,26 @@ class CallerAccessTest {
         assertThat(member.access.actor.isAgent).isFalse()
         assertThat(member.access.permissionIn(spaceId)).isEqualTo(Permission.COMMENT)
         assertThat(member.access.permissionIn(elsewhere)).isNull()
-        assertThat(member.access.canManageGlobalLibrary).isFalse()
     }
 
     @Test
-    fun `CLI origin and global library delegation are independent of each other and of space permissions`() {
-        val agent = CallerAgent(connectionId, "adocs", cli = true)
-        val delegated = agent.copy(cli = false, manageGlobalLibrary = true)
+    fun `an agent writes through REST with exactly the permissions of its spaces`() {
         val other = SpaceId(UUID.randomUUID())
         val grants = mapOf(spaceId.value to CallerScope.READ, other.value to CallerScope.COMMENT)
+        val caller = Caller(userId, "robinjoon", false, CallerAgent(connectionId, "Claude Code"), grants, CallerScope.EDIT)
 
-        for (identity in listOf(agent, delegated)) {
-            val caller = Caller(userId, "robinjoon", false, identity, grants, CallerScope.EDIT)
-            val write = CallerAccess.write(authenticated(caller), "write-1", "summary")
+        val write = CallerAccess.write(authenticated(caller), "write-1", "summary")
 
-            assertThat(write.source).isEqualTo(if (identity.cli) ChangeSource.CLI else ChangeSource.REST)
-            assertThat(write.operationId).isEqualTo("write-1")
-            assertThat(write.summary).isEqualTo("summary")
-            assertThat(write.access.actor).isEqualTo(Actor.agent(userId, "robinjoon", AgentIdentity(connectionId, "adocs")))
-            assertThat(write.access.isOwner).isFalse()
-            assertThat(write.access.canManageGlobalLibrary).isEqualTo(identity.manageGlobalLibrary)
-            assertThat(write.access.permission).isEqualTo(Permission.EDIT)
-            assertThat(write.access.permissionIn(spaceId)).isEqualTo(Permission.READ)
-            assertThat(write.access.permissionIn(other)).isEqualTo(Permission.COMMENT)
-            assertThat(write.access.permissionIn(SpaceId(UUID.randomUUID()))).isNull()
-            assertThat(CallerAccess.of(authenticated(caller))).isEqualTo(write.access)
-        }
+        assertThat(write.source).isEqualTo(ChangeSource.REST)
+        assertThat(write.operationId).isEqualTo("write-1")
+        assertThat(write.summary).isEqualTo("summary")
+        assertThat(write.access.actor).isEqualTo(Actor.agent(userId, "robinjoon", AgentIdentity(connectionId, "Claude Code")))
+        assertThat(write.access.isOwner).isFalse()
+        assertThat(write.access.permission).isEqualTo(Permission.EDIT)
+        assertThat(write.access.permissionIn(spaceId)).isEqualTo(Permission.READ)
+        assertThat(write.access.permissionIn(other)).isEqualTo(Permission.COMMENT)
+        assertThat(write.access.permissionIn(SpaceId(UUID.randomUUID()))).isNull()
+        assertThat(CallerAccess.of(authenticated(caller))).isEqualTo(write.access)
     }
 
     @Test

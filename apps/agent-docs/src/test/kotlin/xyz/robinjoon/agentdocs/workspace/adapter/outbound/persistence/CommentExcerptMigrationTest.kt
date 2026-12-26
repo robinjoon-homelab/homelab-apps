@@ -143,7 +143,7 @@ class CommentExcerptMigrationTest {
 
     // Seed the V24 schema directly; current document adapters require later columns.
     private fun legacyDocument(fixture: TransferPersistenceFixtures): xyz.robinjoon.agentdocs.workspace.domain.document.Document {
-        val document = PersistenceFixtures.document(fixture.source.id, "doc", emptyList())
+        val document = PersistenceFixtures.document(fixture.source.id, "doc")
         database.execute(
             "INSERT INTO documents (id, space_id, doc_path, active_path, title, status, tags, body, search_text, " +
                 "revision, content_version, created_at, updated_at) VALUES " +

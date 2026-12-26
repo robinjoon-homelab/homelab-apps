@@ -8,16 +8,19 @@ data class DocumentHeader(
     val path: DocumentPath,
     val title: String,
     val properties: DocumentProperties,
-    val type: String = "doc",
+    val type: String = FLOW,
 ) {
     init {
-        if (type !in setOf("doc", "flow")) throw InvalidDocumentException("unknown document type")
+        if (type != FLOW && type != ORDINARY) throw InvalidDocumentException("unknown document type")
         if (title.isBlank() || title.length > MAX_TITLE_LENGTH || title != title.trim() || title.contains('\n')) {
             throw InvalidDocumentException("title must be one trimmed line of 1 to $MAX_TITLE_LENGTH characters")
         }
     }
 
     companion object {
+        // 만들고 고치는 문서는 모두 화면 흐름이다. 일반 문서는 에이전트가 읽기만 하도록 저장된 채로 남아 있다.
+        const val FLOW = "flow"
+        const val ORDINARY = "doc"
         const val MAX_TITLE_LENGTH = 200
     }
 }

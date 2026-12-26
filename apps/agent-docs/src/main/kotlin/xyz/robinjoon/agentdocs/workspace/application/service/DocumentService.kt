@@ -31,11 +31,9 @@ import xyz.robinjoon.agentdocs.workspace.domain.Access
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.Block
-import xyz.robinjoon.agentdocs.workspace.domain.document.ChangeSource
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentHeader
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
-import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentProperties
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDesignBlock
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowRules
@@ -78,7 +76,6 @@ class DocumentService(
     ): DocumentWrite {
         journal.replayed(context, UPGRADE_FLOW)?.let { return replay(context.access, it) }
         val document = lockForEdit(context.access, id)
-        if (document.header.type != "flow") throw InvalidRequestException("only a flow document can be upgraded")
         if (document.blocks.firstOrNull() is FlowDesignBlock) {
             return remember(context, UPGRADE_FLOW, unchanged(document))
         }
@@ -97,13 +94,12 @@ class DocumentService(
         journal.replayed(context, CREATE)?.let { return replay(context.access, it) }
         val target = spaces.findBySlug(space)?.takeIf { context.access.sees(it.id) } ?: throw SpaceNotFoundException(space)
         Permissions.require(context.access, target.id, Permission.EDIT, "writing documents")
-        requirePathFree(target.id, draft.path, null)
+        if (documents.liveIdsAt(target.id, listOf(draft.path)).isNotEmpty()) throw PathTakenException(draft.path)
         val now = journal.now()
-        val header = DocumentHeader(target.id, draft.path, draft.title.trim(), draft.properties, draft.type)
-        val blocks = if (draft.type == "flow") designs.forWriting(FlowRules.normalize(draft.blocks)) else draft.blocks
+        val header = DocumentHeader(target.id, draft.path, draft.title.trim(), draft.properties)
+        val blocks = designs.forWriting(FlowRules.normalize(draft.blocks))
         val document = Document.create(DocumentId(UUID.randomUUID()), header, blocks, now)
         val warnings = designs.validateContent(document.id, document.blocks)
-        val parents = tree.fillParents(context, target.id, draft.path)
         val change = RevisionChange.of(originOf(context, target.id), context.summary ?: "문서 생성", document.blocks.map { it.id }, now)
         val saved = documents.add(document, Revision.of(document, change))
         journal.confirmed(saved, change)
@@ -115,7 +111,6 @@ class DocumentService(
                 change.changedBlocks,
                 amended = false,
                 unchanged = false,
-                related = parents,
                 space = SpaceReference(target.id, target.slug, target.profile.name),
                 designWarnings = warnings,
             )
@@ -172,11 +167,10 @@ class DocumentService(
         val header = headerWith(document.header, change)
         val content = Content(header, document.blocks)
         if (header.path == document.header.path) return remember(context, HEADER, write(context, document, content, WriteMode.TYPING))
-        // 새 경로로는 아래 문서도 함께 가고 그곳에 상위 문서도 있어야 하므로, 쓰기 전에 전체를 먼저 확인한다.
+        // 새 경로로는 아래 문서도 함께 가므로, 쓰기 전에 전체를 먼저 확인한다.
         val moves = tree.planMove(document, header.path)
-        val parents = tree.fillParents(context, document.spaceId, header.path)
         val written = write(context, document, content, WriteMode.TYPING)
-        return remember(context, HEADER, written.copy(related = parents + tree.moveAlong(context, moves)))
+        return remember(context, HEADER, written.copy(related = tree.moveAlong(context, moves)))
     }
 
     @Transactional
@@ -192,7 +186,7 @@ class DocumentService(
         return remember(context, Transition.TRASH.operation, written.copy(related = tree.trashAlong(context, document, now)))
     }
 
-    // 이 문서와 함께 휴지통에 들어간 문서와, 필요한 상위 문서를 함께 되살린다.
+    // 이 문서와 함께 휴지통에 들어간 문서와, 휴지통에 있는 상위 문서를 함께 되살린다.
     @Transactional
     override fun untrash(
         context: WriteContext,
@@ -325,7 +319,7 @@ class DocumentService(
     @Transactional
     override fun purgeExpiredTrash(): Int {
         val cutoff = journal.now().minus(trashRetention)
-        val expired = documents.trashedBefore(cutoff, EXPIRING_TYPE)
+        val expired = documents.trashedBefore(cutoff)
         var deleted = 0
         expired.forEach { id ->
             val document =
@@ -338,14 +332,6 @@ class DocumentService(
             deleted++
         }
         return deleted
-    }
-
-    @Transactional
-    override fun fillMissingParents(owner: Access): List<Document> {
-        Permissions.requireOwner(owner, "backfilling parent documents")
-        val missing = DocumentTree.missingParents(documents.livePaths())
-        val context = WriteContext(owner, ChangeSource.SYSTEM, null, null)
-        return missing.flatMap { tree.fillFolder(context, it) }
     }
 
     private fun transition(
@@ -464,7 +450,7 @@ class DocumentService(
         val properties = header.properties
         val assignee = if (change.assignee == null) properties.assignee else change.assignee.login?.ifBlank { null }
         val next = DocumentProperties.of(change.tags ?: properties.tags, change.status ?: properties.status, assignee)
-        return DocumentHeader(header.spaceId, change.path ?: header.path, change.title?.trim() ?: header.title, next, header.type)
+        return DocumentHeader(header.spaceId, change.path ?: header.path, change.title?.trim() ?: header.title, next)
     }
 
     private fun lockForEdit(
@@ -492,15 +478,6 @@ class DocumentService(
         document: Document,
         id: ThreadId,
     ): CommentThread = threads.findByIdForUpdate(id)?.takeIf { it.location.documentId == document.id } ?: throw ThreadNotFoundException(id)
-
-    private fun requirePathFree(
-        space: SpaceId,
-        path: DocumentPath,
-        self: DocumentId?,
-    ) {
-        val holder = documents.findByPath(space, path)
-        if (holder != null && holder.id != self) throw PathTakenException(path)
-    }
 
     private fun remember(
         context: WriteContext,
@@ -534,7 +511,7 @@ class DocumentService(
                 val space = spaces.findById(spaceId) ?: throw DocumentNotFoundException(spaceId)
                 CodeReferences.resolve(context.codeReferences, space.profile.links)
             }
-        return ChangeOrigin(context.access.actor, context.source, references, context.importProvenance)
+        return ChangeOrigin(context.access.actor, context.source, references)
     }
 
     private fun subjectOf(document: Document): ActivitySubject =
@@ -550,7 +527,7 @@ class DocumentService(
             designs: FlowDesignValidator,
             mode: WriteMode,
         ): Content {
-            if (header.type != "flow" || blocks == previous) return this
+            if (blocks == previous) return this
             val normalized = FlowRules.normalize(blocks, previous)
             return copy(blocks = designs.forWriting(normalized, previous, mode == WriteMode.RESTORE))
         }
@@ -571,8 +548,5 @@ class DocumentService(
         // 한 주기에 확정할 문서 수다. 남은 문서는 다음 주기가 이어서 확정한다.
         const val EXPIRED_EDIT_BATCH = 100
         val trashRetention: Duration = Duration.ofDays(30)
-
-        // 일반 문서는 에이전트가 나중에 다시 읽을 수 있게 보존하므로 자동으로 지우지 않는다.
-        const val EXPIRING_TYPE = "flow"
     }
 }

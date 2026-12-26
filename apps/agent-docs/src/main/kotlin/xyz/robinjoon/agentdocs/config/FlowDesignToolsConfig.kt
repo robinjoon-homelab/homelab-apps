@@ -3,7 +3,6 @@ package xyz.robinjoon.agentdocs.config
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.DesignSystems
-import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.EditStatisticsRecorder
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.FlowDesignActions
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.DesignSystemsTool
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.FlowDesignPatchTool
@@ -25,9 +24,8 @@ class FlowDesignToolsConfig {
     fun flowDesignActions(
         queries: DocumentQueryUseCase,
         documents: DocumentUseCase,
-        recorder: EditStatisticsRecorder,
         properties: AgentDocsProperties,
-    ): FlowDesignActions = FlowDesignActions(queries, documents, recorder, properties.publicUrl)
+    ): FlowDesignActions = FlowDesignActions(queries, documents, properties.publicUrl)
 
     @Bean
     fun flowDesignReadTool(actions: FlowDesignActions): McpTool = FlowDesignReadTool(actions)

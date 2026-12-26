@@ -31,10 +31,4 @@ interface NavigationUseCase {
         id: DocumentId,
         enabled: Boolean,
     )
-
-    fun backlinks(
-        access: Access,
-        id: DocumentId,
-        limit: Int,
-    ): NavigationPage
 }

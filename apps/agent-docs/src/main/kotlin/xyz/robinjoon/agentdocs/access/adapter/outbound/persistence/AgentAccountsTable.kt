@@ -8,7 +8,10 @@ internal object AgentAccountsTable : Table("agent_accounts") {
     val id = javaUUID("id")
     val user = javaUUID("user_id")
     val name = varchar("display_name", 100)
+
+    // 없어진 전역 라이브러리 권한이다. 기본값이 없는 NOT NULL 열이라 새 계정을 넣을 때만 채우고, 읽거나 고치지 않는다.
     val library = bool("manage_global_library")
+
     override val primaryKey = PrimaryKey(id)
 }
 

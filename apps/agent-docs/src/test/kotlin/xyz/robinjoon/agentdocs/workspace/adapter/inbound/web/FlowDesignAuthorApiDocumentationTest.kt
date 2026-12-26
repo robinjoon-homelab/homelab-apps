@@ -33,7 +33,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.FlowWarning
 class FlowDesignAuthorApiDocumentationTest : RestDocsWebTest() {
     private val queries = mockk<DocumentQueryUseCase>()
     private val documents = mockk<DocumentUseCase>()
-    private val actions = FlowDesignAuthorActions(queries, documents, mockk(relaxed = true), "https://docs.example")
+    private val actions = FlowDesignAuthorActions(queries, documents, "https://docs.example")
     private val mvc = restDocsMockMvc(FlowDesignAuthorController(actions), WorkspaceExceptionHandler())
     private val json = JsonMapper.builder().build()
     private val id = WebFixtures.documentId

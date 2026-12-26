@@ -20,16 +20,21 @@ import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.spaceId
 import xyz.robinjoon.agentdocs.workspace.application.port.input.PermissionDeniedException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SpaceNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
+import xyz.robinjoon.agentdocs.workspace.application.port.output.OrdinaryDocumentCatalog
 import xyz.robinjoon.agentdocs.workspace.application.port.output.SpaceRepository
 import xyz.robinjoon.agentdocs.workspace.application.service.ActivityService
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
+import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import java.time.Instant
+import java.util.UUID
 
 class ActivityServiceTest {
     private val catalog = mockk<ActivityCatalog>()
     private val spaces = mockk<SpaceRepository>()
     private val documents = mockk<DocumentRepository>()
-    private val service = ActivityService(catalog, spaces, documents)
+    private val hidden = DocumentId(UUID.randomUUID())
+    private val ordinary = mockk<OrdinaryDocumentCatalog> { every { ids() } returns setOf(hidden) }
+    private val service = ActivityService(catalog, spaces, documents, ordinary)
 
     @Test
     fun `an agent's feed continues from a moment and keeps only its spaces`() {
@@ -38,7 +43,13 @@ class ActivityServiceTest {
         val outside = entry(2, ActivitySubject(null, null, null, null), now.minusSeconds(200))
         every {
             catalog.find(
-                ActivityQuery(setOf(spaceId.value), null, 50, oldestFirst = true, filter = ActivityFilter(since = since)),
+                ActivityQuery(
+                    setOf(spaceId.value),
+                    50,
+                    oldestFirst = true,
+                    filter = ActivityFilter(since = since),
+                    hiddenDocuments = setOf(hidden.value),
+                ),
             )
         } returns
             listOf(visible, outside)
@@ -75,17 +86,41 @@ class ActivityServiceTest {
     fun `101 equal timestamp changes continue through 100 and one then an empty page without skipping`() {
         val since = now.minusSeconds(1)
         val entries = (1L..101L).map { entry(it, ActivitySubject(spaceId.value, null, null, null), now) }
-        every { catalog.find(ActivityQuery(setOf(spaceId.value), null, 100, true, filter = ActivityFilter(since = since))) } returns
+        every {
+            catalog.find(
+                ActivityQuery(
+                    setOf(spaceId.value),
+                    100,
+                    true,
+                    filter = ActivityFilter(since = since),
+                    hiddenDocuments = setOf(hidden.value),
+                ),
+            )
+        } returns
             entries.take(100)
         every {
             catalog.find(
-                ActivityQuery(setOf(spaceId.value), null, 100, true, afterId = 100, filter = ActivityFilter(since = since)),
+                ActivityQuery(
+                    setOf(spaceId.value),
+                    100,
+                    true,
+                    afterId = 100,
+                    filter = ActivityFilter(since = since),
+                    hiddenDocuments = setOf(hidden.value),
+                ),
             )
         } returns
             entries.drop(100)
         every {
             catalog.find(
-                ActivityQuery(setOf(spaceId.value), null, 100, true, afterId = 101, filter = ActivityFilter(since = since)),
+                ActivityQuery(
+                    setOf(spaceId.value),
+                    100,
+                    true,
+                    afterId = 101,
+                    filter = ActivityFilter(since = since),
+                    hiddenDocuments = setOf(hidden.value),
+                ),
             )
         } returns
             emptyList()
@@ -115,11 +150,21 @@ class ActivityServiceTest {
         val since = now.minusSeconds(10)
         val firstEntry = entry(1, ActivitySubject(spaceId.value, null, null, null), now.minusSeconds(5))
         val secondEntry = entry(2, ActivitySubject(spaceId.value, null, null, null), now)
-        every { catalog.find(ActivityQuery(setOf(spaceId.value), null, 1, true, filter = ActivityFilter(since = since))) } returns
+        every {
+            catalog.find(
+                ActivityQuery(setOf(spaceId.value), 1, true, filter = ActivityFilter(since = since), hiddenDocuments = setOf(hidden.value)),
+            )
+        } returns
             listOf(firstEntry)
         every {
             catalog.find(
-                ActivityQuery(setOf(spaceId.value), null, 1, true, filter = ActivityFilter(since = firstEntry.record.at)),
+                ActivityQuery(
+                    setOf(spaceId.value),
+                    1,
+                    true,
+                    filter = ActivityFilter(since = firstEntry.record.at),
+                    hiddenDocuments = setOf(hidden.value),
+                ),
             )
         } returns
             listOf(secondEntry)

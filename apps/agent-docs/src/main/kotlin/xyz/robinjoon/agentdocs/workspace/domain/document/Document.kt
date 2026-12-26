@@ -15,7 +15,8 @@ data class Document private constructor(
     val lifecycle: DocumentLifecycle,
 ) {
     init {
-        FlowRules.validate(header.type, blocks)
+        if (header.type != DocumentHeader.FLOW) throw InvalidDocumentException("only screen flows are documents that can change")
+        FlowRules.validate(blocks)
         if (blocks.size > MAX_BLOCKS && blocks.firstOrNull() !is FlowDesignBlock) {
             throw InvalidDocumentException("a document has at most $MAX_BLOCKS blocks")
         }
@@ -79,7 +80,6 @@ data class Document private constructor(
         if (header.spaceId != spaceId) {
             throw InvalidDocumentException("a revision cannot move the document to another space")
         }
-        if (header.type != this.header.type) throw InvalidDocumentException("document type cannot change")
         return copy(header = header, blocks = snapshot(FlowRules.normalize(blocks, this.blocks)), lifecycle = lifecycle)
     }
 

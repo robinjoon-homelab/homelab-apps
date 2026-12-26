@@ -3,7 +3,6 @@ package xyz.robinjoon.agentdocs.workspace.application.port.output
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentFilter
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentListing
-import xyz.robinjoon.agentdocs.workspace.application.model.DocumentLocation
 import xyz.robinjoon.agentdocs.workspace.application.model.PendingRevision
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
@@ -12,7 +11,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.Revision
 import java.time.Instant
 
-// 문서는 리비전 이력과 함께 저장한다. 모든 쓰기는 그 쓰기가 만든 리비전을 함께 넘기므로 현재 상태와 이력이 어긋날 수
+// 화면 흐름 문서만 다룬다. 일반 문서의 ID는 없는 ID와 같다. 문서는 리비전 이력과 함께 저장한다. 모든 쓰기는 그 쓰기가 만든 리비전을 함께 넘기므로 현재 상태와 이력이 어긋날 수
 // 없다.
 interface DocumentRepository {
     fun nameRevision(
@@ -79,24 +78,12 @@ interface DocumentRepository {
     // findByIdForUpdate와 같지만, 다른 트랜잭션이 이미 잠근 문서는 기다리지 않고 null을 돌려준다.
     fun lockIfFree(id: DocumentId): Document?
 
-    fun findByPath(
-        space: SpaceId,
-        path: DocumentPath,
-    ): Document?
-
-    // 그 경로들을 쓰고 있는 휴지통 밖 문서의 ID를 한 번에 찾는다. 잠그지 않고 본문도 읽지 않는다. 아무도 쓰지 않는
-    // 경로는 결과에 없다.
+    // 그 경로들을 쓰고 있는 휴지통 밖 문서의 ID를 한 번에 찾는다. 경로는 문서 유형과 관계없이 하나씩이라 일반 문서의
+    // ID도 나온다. 잠그지 않고 본문도 읽지 않는다. 아무도 쓰지 않는 경로는 결과에 없다.
     fun liveIdsAt(
         space: SpaceId,
         paths: Collection<DocumentPath>,
     ): Map<DocumentPath, DocumentId>
-
-    // 주어진 경로에 있는 휴지통 밖 문서를 잠가서 돌려준다. 어떤 문서 아래에 쓰려면 먼저 그 문서를 잠그므로, 다른
-    // 쓰기가 옮기거나 휴지통에 넣고 있는 상위 문서 아래에는 아무것도 추가되지 않는다.
-    fun lockLiveAt(
-        space: SpaceId,
-        paths: List<DocumentPath>,
-    ): List<Document>
 
     // 그 경로 아래에 있는 휴지통 밖 문서를 잠가서 돌려준다. 그 경로의 문서 자체는 빼고, 얕은 경로부터 돌려준다.
     fun lockLiveUnder(
@@ -118,20 +105,14 @@ interface DocumentRepository {
         path: DocumentPath,
     ): Document?
 
-    // 모든 스페이스에서 휴지통 밖 문서가 각각 어디에 있는지 돌려준다.
-    fun livePaths(): List<DocumentLocation>
-
-    // 최근 변경부터 돌려준다.
+    // 최근 변경부터 돌려준다. 일반 문서는 필터가 청할 때만 함께 나온다.
     fun list(
         spaces: Set<SpaceId>,
         filter: DocumentFilter,
         limit: Int,
     ): List<DocumentListing>
 
-    fun trashedBefore(
-        cutoff: Instant,
-        type: String,
-    ): List<DocumentId>
+    fun trashedBefore(cutoff: Instant): List<DocumentId>
 
     // 문서와 그 리비전, 이 문서에만 딸린 나머지를 모두 지운다. 첨부는 남긴다.
     fun delete(id: DocumentId)

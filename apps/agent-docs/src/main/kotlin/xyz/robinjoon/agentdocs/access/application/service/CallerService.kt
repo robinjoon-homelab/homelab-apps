@@ -15,14 +15,13 @@ class CallerService(
     private val connections: ConnectionRepository,
     private val access: AgentAccess,
     private val clock: Clock,
-    private val cliClientId: String? = null,
 ) : CallerUseCase {
     @Transactional
     override fun callerFor(token: String): Caller? {
         if (!token.startsWith(Tokens.ACCESS) && !token.startsWith(Tokens.SCRIPT)) return null
         val now = clock.instant()
         val connection = connections.findByAccessHash(TokenHash.of(token))?.takeIf { it.acceptsAccessAt(now) } ?: return null
-        val caller = access.resolve(connection, cliClientId) ?: return null
+        val caller = access.resolve(connection) ?: return null
         if (connection.used(now) != null) connections.recordUse(connection.id, now)
         return caller
     }
@@ -30,6 +29,6 @@ class CallerService(
     override fun callerForUpload(token: String): Caller? {
         val id = UploadToken.connectionOf(token) ?: return null
         val connection = connections.findById(ConnectionId(id))?.takeIf { it.isActiveAt(clock.instant()) } ?: return null
-        return access.resolve(connection, cliClientId)
+        return access.resolve(connection)
     }
 }

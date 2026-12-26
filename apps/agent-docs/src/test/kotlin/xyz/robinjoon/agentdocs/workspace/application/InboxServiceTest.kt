@@ -5,6 +5,7 @@ import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.agent
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.agentAccess
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.document
@@ -45,7 +46,8 @@ class InboxServiceTest {
         every { inbox.claim("robin", WorkspaceFixtures.ownerId) } returns 0
         every { inbox.list(WorkspaceFixtures.ownerId, true, 200, SpaceScope.AllSpaces) } returns
             listOf(kept, item(spaceId, deletedDocument))
-        every { documents.findHeads(listOf(documentId, deletedDocument)) } returns listOf(head(document(emptyList(), revision = 1)))
+        every { documents.findHeads(listOf(documentId, deletedDocument)) } returns
+            listOf(head(document(listOf(WorkspaceFixtures.screen("page01", "Page")), revision = 1)))
         every { spaces.findByIds(setOf(spaceId)) } returns listOf(space)
 
         val views = service.list(ownerAccess, unreadOnly = true)

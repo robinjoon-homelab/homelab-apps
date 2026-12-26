@@ -1,11 +1,15 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence
 
 import org.assertj.core.api.Assertions.assertThat
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.agent
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.at
+import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.document
+import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceScope
@@ -88,14 +92,45 @@ class ExposedInboxRepositoryTest {
             .containsExactly(hidden.id)
     }
 
+    @Test
+    fun `items about ordinary documents are neither listed nor counted nor changed`() {
+        val visible = item("robin", 0)
+        val docs = database.inTransaction { insertSpace(space("docs")) }
+        val ordinary = item("robin", 60, docs.id, database.inTransaction { insertOrdinaryDocument(docs.id, "old", "본문") })
+        database.inTransaction { repository.addAll(listOf(visible, ordinary)) }
+
+        assertThat(database.inTransaction { repository.claim("robin", robin) }).isEqualTo(1)
+        database.inTransaction { InboxItemsTable.update({ InboxItemsTable.id eq ordinary.id.value }) { it[recipientUserId] = robin } }
+
+        // 더 최근 항목이어도 개수를 자르기 전에 빠진다.
+        assertThat(
+            database.inTransaction { repository.list(robin, false, 1, SpaceScope.AllSpaces) }.map { it.id },
+        ).containsExactly(visible.id)
+        assertThat(database.inTransaction { repository.countUnread(robin, SpaceScope.AllSpaces) }).isEqualTo(1)
+        assertThat(database.inTransaction { repository.findForRead(ordinary.id, robin, SpaceScope.AllSpaces) }).isNull()
+        assertThat(database.inTransaction { repository.markAllRead(robin, at, SpaceScope.AllSpaces) }).isEqualTo(1)
+        assertThat(database.inTransaction { repository.findById(ordinary.id) }?.delivery).isEqualTo(ordinary.delivery)
+    }
+
     private fun item(
         recipient: String,
         offset: Long,
     ): InboxItem {
+        val document =
+            database.inTransaction { insertDocument(document(insertSpace(space("inbox-${UUID.randomUUID()}")).id, "notes")) }
+        return item(recipient, offset, document.spaceId, document.id)
+    }
+
+    private fun item(
+        recipient: String,
+        offset: Long,
+        space: SpaceId,
+        document: DocumentId,
+    ): InboxItem {
         val target =
             NoticeTarget(
-                SpaceId(UUID.randomUUID()),
-                DocumentId(UUID.randomUUID()),
+                space,
+                document,
                 ThreadId(UUID.randomUUID()),
                 CommentId(UUID.randomUUID()),
             )

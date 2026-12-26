@@ -10,15 +10,8 @@ data class DocumentPlacement(
     val title: String?,
 )
 
-data class DocumentStartingChoices(
-    val template: VersionedTemplate?,
-    val lifecycle: LifecycleSelection?,
-)
-
 data class DocumentCreationDraft(
     val placement: DocumentPlacement,
     val properties: DocumentProperties,
     val blocks: List<Block>,
-    val type: String,
-    val choices: DocumentStartingChoices,
 )

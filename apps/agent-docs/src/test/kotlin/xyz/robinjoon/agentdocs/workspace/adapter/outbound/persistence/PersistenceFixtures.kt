@@ -11,8 +11,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentHeader
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentProperties
-import xyz.robinjoon.agentdocs.workspace.domain.document.InlineText
-import xyz.robinjoon.agentdocs.workspace.domain.document.Paragraph
+import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDesignBlock
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.ChangeOrigin
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.Revision
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.RevisionChange
@@ -30,20 +29,27 @@ object PersistenceFixtures {
 
     fun space(slug: String): Space = Space.create(SpaceId(UUID.randomUUID()), SpaceSlug(slug), SpaceProfile.of(slug, "", emptyList()), at)
 
-    fun paragraph(
+    // 모든 화면 흐름 문서의 첫 블록이다.
+    val settings = FlowDesignBlock.parse(BlockId("config"), """{"kind":"settings","id":"config","modelVersion":4,"nextScreen":100}""")
+
+    // 이름이 text인 화면이다. 모델 ID와 화면 기호는 블록 ID를 따른다.
+    fun screen(
         id: String,
         text: String,
-    ): Paragraph = Paragraph(BlockId(id), InlineText(text))
+    ): FlowDesignBlock = FlowDesignBlock.parse(BlockId(id), """{"kind":"screen","id":"$id","code":"M-$id","name":"$text","frame":"note"}""")
 
+    fun flow(vararg screens: Block): List<Block> = listOf(settings) + screens
+
+    // 설정 블록 뒤에 이 화면들이 있는 문서다.
     fun document(
         space: SpaceId,
         path: String,
-        blocks: List<Block>,
+        screens: List<Block> = listOf(screen("page01", "Page")),
     ): Document =
         Document.create(
             DocumentId(UUID.randomUUID()),
             DocumentHeader(space, DocumentPath(path), "Title of $path", DocumentProperties.initial),
-            blocks,
+            listOf(settings) + screens,
             at,
         )
 

@@ -14,7 +14,6 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
 class FlowDesignActions(
     private val queries: DocumentQueryUseCase,
     private val documents: DocumentUseCase,
-    private val recorder: EditStatisticsRecorder,
     private val publicUrl: String,
 ) {
     fun read(
@@ -30,11 +29,7 @@ class FlowDesignActions(
     ): Map<String, Any?> {
         val request = DesignRequest(body)
         val patch = request.patch()
-        val written =
-            recorder.countConflict(context.access, id) {
-                documents.edit(context, id, listOf(EditOperation.DesignField(patch)), null)
-            }
-        if (context.access.actor.isAgent) recorder.agent(context.access, written.document.id)
+        val written = documents.edit(context, id, listOf(EditOperation.DesignField(patch)), null)
         val view = queries.open(context.access, written.document.id)
         val target = written.designPatch ?: PatchedDesignTarget(patch.screen, patch.state, patch.target, patch.field.vertex)
         return mapOf(

@@ -10,6 +10,7 @@ import xyz.robinjoon.agentdocs.workspace.application.model.ChangeFeed
 import xyz.robinjoon.agentdocs.workspace.application.port.input.ActivityUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SpaceNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
+import xyz.robinjoon.agentdocs.workspace.application.port.output.OrdinaryDocumentCatalog
 import xyz.robinjoon.agentdocs.workspace.application.port.output.SpaceRepository
 import xyz.robinjoon.agentdocs.workspace.domain.Access
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
@@ -24,6 +25,7 @@ class ActivityService(
     private val catalog: ActivityCatalog,
     private val spaces: SpaceRepository,
     private val documents: DocumentRepository,
+    private val ordinary: OrdinaryDocumentCatalog,
 ) : ActivityUseCase {
     override fun recent(
         access: Access,
@@ -31,7 +33,14 @@ class ActivityService(
         limit: Int,
         filter: ActivityFilter,
     ): List<ActivityView> {
-        val query = ActivityQuery(visibleSpaceIds(access, space), null, limit.coerceIn(1, MAX_LIMIT), oldestFirst = false, filter = filter)
+        val query =
+            ActivityQuery(
+                visibleSpaceIds(access, space),
+                limit.coerceIn(1, MAX_LIMIT),
+                oldestFirst = false,
+                filter = filter,
+                hiddenDocuments = hiddenDocuments(),
+            )
         return viewsOf(access, catalog.find(query))
     }
 
@@ -46,11 +55,11 @@ class ActivityService(
         val query =
             ActivityQuery(
                 listed,
-                null,
                 limit.coerceIn(1, MAX_LIMIT),
                 oldestFirst = true,
                 afterId = cursor,
                 filter = ActivityFilter(since = since),
+                hiddenDocuments = hiddenDocuments(),
             )
         val entries = catalog.find(query)
         val visible =
@@ -60,6 +69,9 @@ class ActivityService(
             }
         return ChangeFeed(viewsOf(access, visible), entries.lastOrNull()?.record?.at ?: since, entries.lastOrNull()?.id ?: cursor, since)
     }
+
+    // 일반 문서에 딸린 기록은 자르기 전에 뺀다. 이미 영구 삭제된 문서는 유형이 남아 있지 않아 가릴 수 없다.
+    private fun hiddenDocuments(): Set<UUID> = ordinary.ids().map { it.value }.toSet()
 
     private fun visibleSpaceIds(
         access: Access,

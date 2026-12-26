@@ -23,6 +23,7 @@ import xyz.robinjoon.agentdocs.config.AgentDocsProperties
 import xyz.robinjoon.agentdocs.config.McpConfig
 import xyz.robinjoon.agentdocs.support.web.RestDocsWebTest
 import xyz.robinjoon.agentdocs.support.web.documented
+import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agent
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.agentAccess
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.at
@@ -30,7 +31,15 @@ import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.connect
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.documentId
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.ownerAccess
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.spaceId
+import xyz.robinjoon.agentdocs.workspace.application.model.DocumentFilter
+import xyz.robinjoon.agentdocs.workspace.application.model.DocumentListing
+import xyz.robinjoon.agentdocs.workspace.application.model.DocumentListingPage
+import xyz.robinjoon.agentdocs.workspace.application.model.DocumentRef
+import xyz.robinjoon.agentdocs.workspace.application.model.DownloadedImage
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
+import xyz.robinjoon.agentdocs.workspace.application.model.SearchHit
+import xyz.robinjoon.agentdocs.workspace.application.model.SearchHitKind
+import xyz.robinjoon.agentdocs.workspace.application.model.SearchRange
 import xyz.robinjoon.agentdocs.workspace.application.model.ThreadQuery
 import xyz.robinjoon.agentdocs.workspace.application.model.ThreadView
 import xyz.robinjoon.agentdocs.workspace.application.model.UploadPass
@@ -86,10 +95,10 @@ class McpArgumentsApiDocumentationTest : RestDocsWebTest() {
             CommentsWriteTool(threads, mockk()),
             DocsReadTool(queries, mockk()),
             DocsListTool(queries),
-            DocsCreateTool(documents, mockk(relaxed = true), mockk()),
-            DocsEditTool(documents, mockk(relaxed = true), queries),
-            DocsMoveTool(documents, mockk(relaxed = true)),
-            DocsHistoryTool(queries, documents, mockk(relaxed = true)),
+            DocsCreateTool(documents, mockk()),
+            DocsEditTool(documents, queries),
+            DocsMoveTool(documents),
+            DocsHistoryTool(queries, documents),
             DocsSearchTool(search),
             NavigationTool(navigation),
             config.docsUploadTool(assets, uploads, properties, documentAssets),
@@ -117,7 +126,7 @@ class McpArgumentsApiDocumentationTest : RestDocsWebTest() {
 
     @Test
     fun `docs_search accepts an explicit all spaces search`() {
-        every { search.search(agentAccess, "설계", null, allSpaces = true) } returns emptyList()
+        every { search.search(agentAccess, "설계", SearchRange(null, allSpaces = true, ordinary = true)) } returns emptyList()
 
         call("docs_search", """{"query":"설계","allSpaces":true}""")
             .andExpect(status().isOk)
@@ -139,13 +148,31 @@ class McpArgumentsApiDocumentationTest : RestDocsWebTest() {
             )
     }
 
+    @Test
+    fun `docs_list and docs_search return ordinary documents marked by their type`() {
+        val head = WebFixtures.head().let { it.copy(header = it.header.copy(type = "doc")) }
+        val filter = DocumentFilter(null, null, null, trashed = true, ordinary = true)
+        every { queries.list(agentAccess, SpaceSlug("agent-docs"), filter) } returns
+            DocumentListingPage(listOf(DocumentListing(head.id, head.header, head.lifecycle, agentAccess.actor)), null)
+        val ref = DocumentRef(head.id, head.header.path, head.header.title, head.header.type)
+        every { search.search(agentAccess, "설계", SearchRange(null, ordinary = true)) } returns
+            listOf(SearchHit(SearchHitKind.BLOCK, WebFixtures.space, ref, null, null, "재시도 설계 본문"))
+
+        call("docs_list", """{"space":"agent-docs","trashed":true}""")
+            .andExpect(jsonPath("$.result.isError").value(false))
+            .andExpect(jsonPath("$.result.content[0].text", containsString("\"type\":\"doc\"")))
+        call("docs_search", """{"query":"설계"}""")
+            .andExpect(jsonPath("$.result.isError").value(false))
+            .andExpect(jsonPath("$.result.content[0].text", containsString("\"type\":\"doc\"")))
+    }
+
     @ParameterizedTest
     @MethodSource("singleSpaceSearches")
     fun `docs_search accepts a default or named single space search`(
         arguments: String,
         slug: String?,
     ) {
-        every { search.search(agentAccess, "설계", slug?.let(::SpaceSlug), allSpaces = false) } returns emptyList()
+        every { search.search(agentAccess, "설계", SearchRange(slug?.let(::SpaceSlug), ordinary = true)) } returns emptyList()
 
         call("docs_search", arguments)
             .andExpect(status().isOk)
@@ -156,7 +183,7 @@ class McpArgumentsApiDocumentationTest : RestDocsWebTest() {
     @Test
     fun `docs_search returns the scope correction as a tool error`() {
         val fix = "Choose a space or set allSpaces=true"
-        every { search.search(agentAccess, "설계", SpaceSlug("agent-docs"), allSpaces = true) } throws
+        every { search.search(agentAccess, "설계", SearchRange(SpaceSlug("agent-docs"), allSpaces = true, ordinary = true)) } throws
             InvalidRequestException("space and allSpaces=true cannot be combined", fix)
 
         call("docs_search", """{"query":"설계","space":"agent-docs","allSpaces":true}""")
@@ -260,6 +287,23 @@ class McpArgumentsApiDocumentationTest : RestDocsWebTest() {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.result.isError").value(false))
             .andExpect(jsonPath("$.result.content[0].text", containsString("![first](asset:${asset.id})")))
+    }
+
+    @Test
+    fun `docs_upload downloads a public image once and keeps it under the retry key`() {
+        val context = WriteContext(agentAccess, ChangeSource.MCP, "import", null)
+        val url = "https://example.com/flow.png"
+        val content = AssetContent.of(AssetMediaType.PNG, byteArrayOf(1))
+        val asset = Asset.upload(AssetId(UUID.randomUUID()), spaceId, content, AssetOrigin("flow.png", url, agentAccess.actor, at))
+        val image = DownloadedImage(asset.content, asset.origin)
+        every { assets.replayedImport(context, SpaceSlug("agent-docs")) } returns null
+        every { assets.download(context, url) } returns image
+        every { assets.keepImport(context, SpaceSlug("agent-docs"), image, "흐름") } returns UploadedAsset(asset, "흐름")
+
+        call("docs_upload", """{"space":"agent-docs","url":"$url","alt":"흐름","opId":"import"}""")
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.result.isError").value(false))
+            .andExpect(jsonPath("$.result.content[0].text", containsString("![흐름](asset:${asset.id})")))
     }
 
     @Test
@@ -402,10 +446,13 @@ class McpArgumentsApiDocumentationTest : RestDocsWebTest() {
                     "markAnswered",
                 ),
                 TestArguments.of("comments_write", """{"action":"link","revision":"1"}""", "revision"),
-                TestArguments.of("docs_read", """{"blocks":"para01"}""", "blocks"),
+                TestArguments.of("docs_read", """{"blocks":"screen01"}""", "blocks"),
                 TestArguments.of("docs_read", """{"cursor":"1"}""", "cursor"),
                 TestArguments.of("docs_list", """{"trashed":"true"}""", "trashed"),
                 TestArguments.of("docs_create", """{"tags":[1]}""", "tags"),
+                TestArguments.of("docs_create", """{"space":"agent-docs","type":"doc"}""", "type"),
+                TestArguments.of("docs_create", """{"space":"agent-docs","template":{}}""", "template"),
+                TestArguments.of("docs_navigation", """{"action":"backlinks","document":"$documentId"}""", "action"),
                 TestArguments.of("docs_edit", """{"answering":true}""", "answering"),
                 TestArguments.of("docs_move", """{"tags":"tag"}""", "tags"),
                 TestArguments.of("docs_move", """{"baseVersion":"1"}""", "baseVersion"),

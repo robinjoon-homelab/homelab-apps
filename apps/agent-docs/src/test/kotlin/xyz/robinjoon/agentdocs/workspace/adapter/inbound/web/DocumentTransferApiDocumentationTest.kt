@@ -29,8 +29,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 
 class DocumentTransferApiDocumentationTest : RestDocsWebTest() {
     private val transfers = mockk<DocumentTransferUseCase>()
-    private val statistics = mockk<EditStatisticsRecorder>()
-    private val mvc = restDocsMockMvc(DocumentTransferController(transfers, statistics), WorkspaceExceptionHandler())
+    private val mvc = restDocsMockMvc(DocumentTransferController(transfers), WorkspaceExceptionHandler())
     private val request = DocumentTransfer(space.slug, DocumentPath("moved"), 4)
 
     @Test
@@ -52,7 +51,6 @@ class DocumentTransferApiDocumentationTest : RestDocsWebTest() {
                 false,
                 space = SpaceReference(space.id, space.slug, space.profile.name),
             )
-        every { statistics.agent(WebFixtures.ownerAccess, documentId) } returns true
         mvc
             .perform(
                 post("/api/documents/{id}/transfer", documentId)
@@ -81,7 +79,7 @@ class DocumentTransferApiDocumentationTest : RestDocsWebTest() {
                         fieldWithPath("version").description("새 version"),
                         fieldWithPath("revision").description("확정 revision"),
                         fieldWithPath("unchanged").description("실제 변경 없음"),
-                        subsectionWithPath("alsoChanged").description("함께 이동한 하위와 생성한 목적 상위의 ID·경로·제목·version·revision·change"),
+                        subsectionWithPath("alsoChanged").description("함께 이동한 하위 화면 흐름 문서의 ID·경로·제목·version·revision·change"),
                     ),
                 ),
             )

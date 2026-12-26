@@ -15,28 +15,28 @@ import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentQueryUse
 import xyz.robinjoon.agentdocs.workspace.application.port.input.RevisionNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SpaceNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
-import xyz.robinjoon.agentdocs.workspace.application.port.output.MarkdownTokenCounter
+import xyz.robinjoon.agentdocs.workspace.application.port.output.OrdinaryDocumentCatalog
 import xyz.robinjoon.agentdocs.workspace.application.port.output.RevisionCatalog
 import xyz.robinjoon.agentdocs.workspace.application.port.output.SpaceRepository
 import xyz.robinjoon.agentdocs.workspace.application.port.output.ThreadRepository
 import xyz.robinjoon.agentdocs.workspace.domain.Access
+import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.Revision
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.RevisionDiff
+import xyz.robinjoon.agentdocs.workspace.domain.space.Space
 import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
 
 @Transactional(readOnly = true)
-class DocumentQueryService(
+class DocumentQueryService internal constructor(
     private val documents: DocumentRepository,
     private val revisions: RevisionCatalog,
     private val spaces: SpaceRepository,
     private val threads: ThreadRepository,
-    tokens: MarkdownTokenCounter,
-    publicUrl: String? = null,
+    private val ordinary: OrdinaryDocumentCatalog,
+    private val pages: MarkdownPages,
 ) : DocumentQueryUseCase {
-    private val markdownPages = MarkdownPages(tokens, publicUrl)
-
     override fun open(
         access: Access,
         id: DocumentId,
@@ -106,12 +106,33 @@ class DocumentQueryService(
         access: Access,
         id: DocumentId,
         request: MarkdownRequest,
+    ): MarkdownChunk = chunk(access, readable(access, id), request)
+
+    override fun markdownOfAny(
+        access: Access,
+        id: DocumentId,
+        request: MarkdownRequest,
     ): MarkdownChunk {
-        val document = readable(access, id)
-        val space = spaces.findById(document.spaceId) ?: throw DocumentNotFoundException(id)
-        val source = request.revision?.let { markdownRevision(document, it) } ?: document
-        return markdownPages.chunk(source, space.slug, request)
+        documents.findById(id)?.let { return chunk(access, it, request) }
+        val document = ordinary.find(id) ?: throw DocumentNotFoundException(id)
+        return pages.chunk(document, visibleSpace(access, id, document.head.spaceId).slug, request)
     }
+
+    private fun chunk(
+        access: Access,
+        document: Document,
+        request: MarkdownRequest,
+    ): MarkdownChunk {
+        val space = visibleSpace(access, document.id, document.spaceId)
+        val source = request.revision?.let { markdownRevision(document, it) } ?: document
+        return pages.chunk(source, space.slug, request)
+    }
+
+    private fun visibleSpace(
+        access: Access,
+        id: DocumentId,
+        space: SpaceId,
+    ): Space = space.takeIf(access::sees)?.let(spaces::findById) ?: throw DocumentNotFoundException(id)
 
     private fun markdownRevision(
         document: Document,

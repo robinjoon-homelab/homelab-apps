@@ -4,9 +4,9 @@ enum class MarkdownFormat {
     // Front matter and a "<!-- b:id h:hash -->" annotation before each block, for agents that edit.
     ANNOTATED,
 
-    // The same markdown without annotations, for reading and export.
+    // The same markdown without annotations, for reading.
     PLAIN,
 
-    // Headings and one line per block with its id, type, and size, for finding a section in a large document.
+    // One line per block with its id, type, and size, for finding a screen in a large document.
     OUTLINE,
 }

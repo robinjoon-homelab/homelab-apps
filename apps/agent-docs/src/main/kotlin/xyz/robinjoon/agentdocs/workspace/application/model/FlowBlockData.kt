@@ -13,7 +13,6 @@ object FlowBlockData {
             is FlowSettings -> "flowSettings"
             is FlowScreen -> "flowScreen"
             is FlowElement -> "flowElement"
-            else -> error("not a flow block")
         }
 
     fun fields(block: Block): Map<String, Any?> =
@@ -40,10 +39,6 @@ object FlowBlockData {
 
             is FlowElement -> {
                 element(block)
-            }
-
-            else -> {
-                error("not a flow block")
             }
         }
 

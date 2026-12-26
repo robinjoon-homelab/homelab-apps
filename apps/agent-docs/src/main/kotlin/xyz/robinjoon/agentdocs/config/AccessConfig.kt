@@ -55,8 +55,7 @@ class AccessConfig {
         ports: AccessPorts,
         json: ObjectMapper,
         clock: Clock,
-        settings: AccessSettings,
-    ): ClientDirectory = ClientDirectory(ports.clients, HttpClientMetadataSource(json), ports.secrets, clock, settings.issuer)
+    ): ClientDirectory = ClientDirectory(ports.clients, HttpClientMetadataSource(json), ports.secrets, clock)
 
     @Bean
     fun signInUseCase(
@@ -113,13 +112,7 @@ class AccessConfig {
         ports: AccessPorts,
         settings: AccessSettings,
         clock: Clock,
-    ): CallerUseCase =
-        CallerService(
-            ports.connections,
-            agentAccess(ports, settings),
-            clock,
-            settings.issuer.trimEnd('/') + "/oauth/clients/adocs",
-        )
+    ): CallerUseCase = CallerService(ports.connections, agentAccess(ports, settings), clock)
 
     @Bean
     fun connectionUseCase(

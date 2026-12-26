@@ -28,7 +28,6 @@ internal object Callers {
         connection: Connection,
         login: String,
         grant: AccountGrant,
-        cliClientId: String? = null,
     ): Caller {
         val spaces = grant.spaces.mapValues { CallerScope.valueOf(it.value.name) }
         val scope = spaces.values.maxOrNull() ?: CallerScope.READ
@@ -37,12 +36,7 @@ internal object Callers {
         val client = connection.owner.client
         val label = client.host?.let { "${client.name} ($it)" } ?: client.name
         val agent =
-            CallerAgent(
-                connection.id.value,
-                label.take(MAX_LABEL_LENGTH),
-                cliClientId != null && client.clientId == cliClientId,
-                grant.manageGlobalLibrary,
-            )
+            CallerAgent(connection.id.value, label.take(MAX_LABEL_LENGTH))
         return Caller(connection.owner.userId.value, login, false, agent, spaces, scope)
     }
 

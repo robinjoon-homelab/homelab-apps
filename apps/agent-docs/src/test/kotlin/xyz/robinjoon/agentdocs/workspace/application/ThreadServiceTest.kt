@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.application.port.output.ActivityReporter
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.agentAccess
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.context
-import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.document
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.documentId
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.member
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.memberAccess
@@ -18,7 +17,6 @@ import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.now
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.otherSpaceId
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.owner
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.ownerAccess
-import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.paragraph
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.spaceId
 import xyz.robinjoon.agentdocs.workspace.application.model.AnchorRequest
@@ -49,7 +47,10 @@ import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.Block
 import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
 import xyz.robinjoon.agentdocs.workspace.domain.document.ChangeSource
-import xyz.robinjoon.agentdocs.workspace.domain.document.CodeBlock
+import xyz.robinjoon.agentdocs.workspace.domain.document.Document
+import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentLifecycle
+import xyz.robinjoon.agentdocs.workspace.domain.document.FlowScreen
+import xyz.robinjoon.agentdocs.workspace.domain.document.FlowSettings
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
 import xyz.robinjoon.agentdocs.workspace.domain.thread.Anchor
 import xyz.robinjoon.agentdocs.workspace.domain.thread.AnchorResolution
@@ -60,7 +61,9 @@ import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadActionException
 import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadId
 import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadLocation
 import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadStatus
+import java.time.Instant
 import java.util.UUID
+import kotlin.math.absoluteValue
 
 class ThreadServiceTest {
     private val threads = mockk<ThreadRepository>()
@@ -72,8 +75,8 @@ class ThreadServiceTest {
     private val revisions = mockk<RevisionCatalog>()
     private val service =
         ThreadService(threads, documents, spaces, inbox, revisions, WriteJournal(activity, operations, WorkspaceFixtures.clock))
-    private val intro = paragraph("intro1", "retry after a delay, then retry again")
-    private val current = document(listOf(paragraph("title1", "Overview"), intro, paragraph("outro1", "Done")), revision = 5)
+    private val intro = screen("intro1", "retry after a delay, then retry again")
+    private val current = document(listOf(screen("title1", "Overview"), intro, screen("outro1", "Done")), revision = 5)
     private val threadId = ThreadId(UUID.fromString("66666666-6666-4666-8666-666666666666"))
     private val agentAccess = agentAccess(Permission.EDIT, setOf(spaceId))
 
@@ -88,7 +91,7 @@ class ThreadServiceTest {
 
     @Test
     fun `trash rejects ThreadService writes even for the owner`() {
-        every { documents.findByIdForUpdate(documentId) } returns document(emptyList(), 4, WorkspaceFixtures.now)
+        every { documents.findByIdForUpdate(documentId) } returns document(listOf(intro), 4, WorkspaceFixtures.now)
         assertThatThrownBy { service.open(context(ownerAccess), documentId, AnchorRequest.Text(intro.id, "a delay", null), "How long?") }
             .hasMessageContaining("trash")
     }
@@ -98,7 +101,7 @@ class ThreadServiceTest {
         val opened = thread(owner)
         val comment = opened.comments.first().id
         every { threads.findByComment(comment) } returns opened
-        every { documents.findByIdForUpdate(documentId) } returns document(emptyList(), 4, WorkspaceFixtures.now)
+        every { documents.findByIdForUpdate(documentId) } returns document(listOf(intro), 4, WorkspaceFixtures.now)
         assertThatThrownBy { service.reply(context(ownerAccess), threadId, "reply", false) }.hasMessageContaining("trash")
         assertThatThrownBy { service.editComment(context(ownerAccess), comment, "edit") }.hasMessageContaining("trash")
         assertThatThrownBy { service.deleteComment(context(ownerAccess), comment) }.hasMessageContaining("trash")
@@ -119,13 +122,13 @@ class ThreadServiceTest {
 
     @Test
     fun `a thread on a whole block keeps the start of the block's text as its quote`() {
-        val diagram = CodeBlock(BlockId("diag01"), "mermaid", "flowchart LR\n" + "  A --> B\n".repeat(40))
-        every { documents.findByIdForUpdate(documentId) } returns document(listOf(intro, diagram), revision = 5)
+        val wordy = screen("wordy1", "설명").copy(desc = "A 다음에 B를 연다. ".repeat(40))
+        every { documents.findByIdForUpdate(documentId) } returns document(listOf(intro, wordy), revision = 5)
         every { threads.add(any()) } answers { firstArg() }
 
-        val view = service.open(context(ownerAccess), documentId, AnchorRequest.Whole(diagram.id), "Is the order right?")
+        val view = service.open(context(ownerAccess), documentId, AnchorRequest.Whole(wordy.id), "Is the order right?")
 
-        assertThat(view.thread.location.anchor).isEqualTo(Anchor.Whole(diagram.id, diagram.code.take(200)))
+        assertThat(view.thread.location.anchor).isEqualTo(Anchor.Whole(wordy.id, wordy.plainText().take(200)))
     }
 
     @Test
@@ -206,9 +209,9 @@ class ThreadServiceTest {
 
         val view = service.query(agentAccess, query(spaces = null)).single()
 
-        assertThat(view.context?.anchorBlock).isEqualTo("<!-- b:intro1 h:${hashOf(intro)} -->\nretry after a delay, then retry again")
+        assertThat(view.context?.anchorBlock).isEqualTo("<!-- b:intro1 h:${hashOf(intro)} -->\n${BlockMarkdown.of(intro)}")
         assertThat(view.context?.previousBlock).startsWith("<!-- b:title1 ")
-        assertThat(view.context?.nextBlock).endsWith("\nDone")
+        assertThat(view.context?.nextBlock).contains(" Done\n")
     }
 
     @Test
@@ -262,7 +265,7 @@ class ThreadServiceTest {
         every { operations.findForWrite(any()) } returns OperationRecord("thread.open", threadId.value, null, threadView = first)
         every { threads.findById(threadId) } returns
             original.reply(Comment.write(CommentId(UUID.randomUUID()), owner, "Later reply", now), now)
-        every { documents.findById(documentId) } returns document(emptyList(), revision = 6)
+        every { documents.findById(documentId) } returns document(listOf(intro), revision = 6)
 
         val replayed = service.open(context(ownerAccess, operationId = "same"), documentId, AnchorRequest.Document, "Ignored")
 
@@ -485,7 +488,7 @@ class ThreadServiceTest {
         val original =
             xyz.robinjoon.agentdocs.workspace.domain.document.Document.create(
                 documentId,
-                current.header.copy(type = "flow"),
+                current.header,
                 blocks,
                 now,
             )
@@ -527,7 +530,7 @@ class ThreadServiceTest {
         val first = blocks[1] as xyz.robinjoon.agentdocs.workspace.domain.document.FlowScreen
         val original =
             xyz.robinjoon.agentdocs.workspace.domain.document.Document
-                .create(documentId, current.header.copy(type = "flow"), blocks, now)
+                .create(documentId, current.header, blocks, now)
         val changed = original.revise(original.header, listOf(blocks[0], first.copy(name = "Changed")), now.plusSeconds(1))
         val comment = Comment.write(CommentId(UUID.randomUUID()), owner, "Review", now)
         val whole =
@@ -576,4 +579,22 @@ class ThreadServiceTest {
         val location = ThreadLocation(spaceId, documentId, Anchor.Text(BlockId("intro1"), 12, 19, "a delay"), 5)
         return CommentThread.open(threadId, location, Comment.write(CommentId(UUID.randomUUID()), opener, "How long?", now), now)
     }
+
+    // 글 일부에 다는 댓글은 이전 형식의 화면과 요소에만 있다.
+    private fun screen(
+        id: String,
+        name: String,
+    ): FlowScreen = FlowScreen(BlockId(id), "M-${id.hashCode().absoluteValue + 10}", name)
+
+    private fun document(
+        screens: List<Block>,
+        revision: Int,
+        trashedAt: Instant? = null,
+    ): Document =
+        Document.restore(
+            documentId,
+            WorkspaceFixtures.header,
+            listOf(FlowSettings(BlockId("config"), "phone", "M", 9)) + screens,
+            DocumentLifecycle(revision, now.minusSeconds(3_600), now.minusSeconds(60), trashedAt),
+        )
 }

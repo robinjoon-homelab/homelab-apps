@@ -25,7 +25,7 @@ internal object FlowOutline {
                 }
             // One rendering serves both the hash and the size.
             val markdown = BlockMarkdown.of(block)
-            "- $details (b:${block.id} h:${BlockMarkdown.hash(block, markdown)} ${markdown.length}자)\n"
+            "- $details (b:${block.id} h:${BlockMarkdown.hash(markdown)} ${markdown.length}자)\n"
         }
     }
 

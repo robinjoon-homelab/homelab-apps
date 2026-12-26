@@ -2,7 +2,6 @@ package xyz.robinjoon.agentdocs.workspace.application.service
 
 import org.springframework.transaction.annotation.Transactional
 import xyz.robinjoon.agentdocs.application.model.ActivitySubject
-import xyz.robinjoon.agentdocs.application.model.CreatedComment
 import xyz.robinjoon.agentdocs.workspace.application.model.AnchorRequest
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationRecord
@@ -83,7 +82,7 @@ class ThreadService(
                 "thread.opened",
                 subjectOf(thread, target.revision),
                 "${target.header.title}: ${comment.body.take(EXCERPT)}",
-                createdComment(thread, comment, target),
+                comment.id,
             ),
         )
         return remembered(context, OperationRecord(OPEN, thread.id.value, null), viewOf(thread, target).copy(written = comment.id))
@@ -110,7 +109,7 @@ class ThreadService(
                 "comment.added",
                 subjectOf(saved, document.revision),
                 "${document.header.title}: ${comment.body.take(EXCERPT)}",
-                createdComment(saved, comment, document),
+                comment.id,
             ),
         )
         return remembered(context, OperationRecord(REPLY, comment.id.value, null), viewOf(saved, document).copy(written = comment.id))
@@ -255,7 +254,7 @@ class ThreadService(
     ): List<ThreadView> {
         val target = documents.findById(document)?.takeIf { access.sees(it.spaceId) } ?: throw DocumentNotFoundException(document)
         val views = threads.findByDocument(target.id).map { viewOf(it, target) }
-        if (!flowTargets || target.header.type != "flow") return views
+        if (!flowTargets) return views
         val targets = FlowCommentTargets(revisions)
         return views.map { targets.of(it, target) }
     }
@@ -277,7 +276,7 @@ class ThreadService(
         return found.mapNotNull { thread ->
             val document = byId[thread.location.documentId] ?: return@mapNotNull null
             spacesById[document.spaceId]?.let { contextualView(thread, document, it) }?.let { view ->
-                if (!query.flowTargets || document.header.type != "flow") view else targets.of(view, document)
+                if (!query.flowTargets) view else targets.of(view, document)
             }
         }
     }
@@ -311,17 +310,6 @@ class ThreadService(
         val known = threads.findByComment(id)?.takeIf { access.sees(it.location.spaceId) } ?: throw CommentNotFoundException(id)
         return lockThread(access, known.id)
     }
-
-    private fun createdComment(
-        thread: CommentThread,
-        comment: Comment,
-        document: Document,
-    ): CreatedComment =
-        CreatedComment(
-            comment.id.value,
-            InboxRecipients.of(thread, comment, document.header.properties.assignee)
-                [xyz.robinjoon.agentdocs.workspace.domain.inbox.InboxKind.MENTION].orEmpty(),
-        )
 
     private fun notify(
         thread: CommentThread,
@@ -429,7 +417,6 @@ class ThreadService(
         val blockId =
             when (anchor) {
                 is Anchor.Text -> anchor.blockId
-                is Anchor.Cell -> anchor.blockId
                 is Anchor.Whole -> anchor.blockId
                 Anchor.Document -> return -1
             }

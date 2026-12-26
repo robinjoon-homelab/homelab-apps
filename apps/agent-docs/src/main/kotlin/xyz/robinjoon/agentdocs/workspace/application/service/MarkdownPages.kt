@@ -1,10 +1,12 @@
 package xyz.robinjoon.agentdocs.workspace.application.service
 
+import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
 import xyz.robinjoon.agentdocs.workspace.application.model.FlowQuery
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.application.model.MarkdownChunk
 import xyz.robinjoon.agentdocs.workspace.application.model.MarkdownFormat
 import xyz.robinjoon.agentdocs.workspace.application.model.MarkdownRequest
+import xyz.robinjoon.agentdocs.workspace.application.model.OrdinaryDocument
 import xyz.robinjoon.agentdocs.workspace.application.port.output.MarkdownTokenCounter
 import xyz.robinjoon.agentdocs.workspace.domain.document.Block
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
@@ -12,9 +14,10 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDesignBlock
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowElement
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowScreen
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowSettings
-import xyz.robinjoon.agentdocs.workspace.domain.document.Heading
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.DocumentMarkdown
+import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.FrontMatter
+import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.OrdinaryMarkdown
 import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
 
 // Both transports page exactly the same canonical text. Cursors never cut a UTF-16 surrogate pair. publicUrl, when set,
@@ -30,8 +33,32 @@ internal class MarkdownPages(
     ): MarkdownChunk {
         request.flowQuery?.let { return targets(document, space, request, it) }
         val selected = select(document, request)
-        return page(document, bodyParts(document, space, request.format, selected), request.cursor, selected.size)
+        return page(headOf(document), bodyParts(document, space, request.format, selected), request.cursor, selected.size)
     }
+
+    // 일반 문서는 저장된 최신 본문을 앞에서부터 나눠 읽기만 한다.
+    fun chunk(
+        document: OrdinaryDocument,
+        space: SpaceSlug,
+        request: MarkdownRequest,
+    ): MarkdownChunk {
+        if (request.revision != null) {
+            throw InvalidRequestException("only the latest content of an ordinary document can be read", "omit revision")
+        }
+        if (request.format == MarkdownFormat.OUTLINE || request.section != null || request.blocks != null) {
+            throw InvalidRequestException(
+                "an ordinary document is read from start to end",
+                "omit format outline, section, blocks and flowQuery, and follow nextCursor",
+            )
+        }
+        val head = document.head
+        val annotated = request.format == MarkdownFormat.ANNOTATED
+        val body = if (annotated) document.body else OrdinaryMarkdown.withoutAnnotations(document.body)
+        val parts = sequenceOf(FrontMatter(head.id, head.header, head.version).render(space), body, "\n")
+        return page(head, parts, request.cursor, OrdinaryMarkdown.blockCount(document.body))
+    }
+
+    private fun headOf(document: Document): DocumentHead = DocumentHead(document.id, document.header, document.lifecycle)
 
     private fun targets(
         document: Document,
@@ -39,12 +66,9 @@ internal class MarkdownPages(
         request: MarkdownRequest,
         query: FlowQuery,
     ): MarkdownChunk {
-        if (document.header.type != "flow") {
-            throw InvalidRequestException("flowQuery is only for flow documents", "read this document without flowQuery")
-        }
         val links = if (request.revision == null) linkTo(document, space) else null
         val targets = FlowTargets.list(document, query, links)
-        return page(document, targets.parts, request.cursor, targets.matches)
+        return page(headOf(document), targets.parts, request.cursor, targets.matches)
     }
 
     private fun bodyParts(
@@ -55,12 +79,12 @@ internal class MarkdownPages(
     ): Sequence<String> =
         when {
             format != MarkdownFormat.OUTLINE -> DocumentMarkdown.parts(document, space, format == MarkdownFormat.ANNOTATED, selected)
-            document.header.type == "flow" && document.blocks.firstOrNull() is FlowSettings -> FlowOutline.parts(document, selected)
-            else -> outlineParts(selected)
+            document.blocks.firstOrNull() is FlowSettings -> FlowOutline.parts(document, selected)
+            else -> outlineParts(selected.filterIsInstance<FlowDesignBlock>())
         }
 
     private fun page(
-        document: Document,
+        document: DocumentHead,
         parts: Sequence<String>,
         cursor: Int,
         total: Int,
@@ -83,7 +107,7 @@ internal class MarkdownPages(
         return { screen, element -> "$path?flowScreen=${screen.id}" + element?.let { "&flowElement=${it.id}" }.orEmpty() }
     }
 
-    private fun outlineParts(blocks: List<Block>): Sequence<String> =
+    private fun outlineParts(blocks: List<FlowDesignBlock>): Sequence<String> =
         blocks.asSequence().mapIndexed { index, block ->
             (if (index == 0) "" else "\n\n") + outline(block)
         } + sequenceOf("\n")
@@ -138,12 +162,12 @@ internal class MarkdownPages(
             else -> document.blocks
         }
 
-    // A heading and everything after it up to the next heading of the same or a higher level.
+    // A screen with its elements, or with the design blocks that name it as their screen.
     private fun section(
         document: Document,
-        headingId: String,
+        screenId: String,
     ): List<Block> {
-        val start = document.blocks.indexOfFirst { it.id.value == headingId }
+        val start = document.blocks.indexOfFirst { it.id.value == screenId }
         val selected = document.blocks.getOrNull(start)
         if (selected is FlowScreen) {
             return listOf(selected) +
@@ -153,28 +177,13 @@ internal class MarkdownPages(
             return listOf(selected) +
                 document.blocks.filterIsInstance<FlowDesignBlock>().filter { it.string("screen") == selected.designId }
         }
-        val heading = selected as? Heading ?: missing(headingId)
-        val rest = document.blocks.drop(start + 1)
-        val end = rest.indexOfFirst { it is Heading && it.level <= heading.level }.let { if (it < 0) rest.size else it }
-        return listOf(heading) + rest.take(end)
+        missing(screenId)
     }
 
-    private fun outline(block: Block): String {
+    private fun outline(block: FlowDesignBlock): String {
         val markdown = BlockMarkdown.of(block)
-        val hash = BlockMarkdown.hash(block, markdown)
-        if (block is Heading) return "${preview(markdown)} (b:${block.id} h:$hash ${markdown.length}자)"
-        if (block is FlowDesignBlock) {
-            val label = listOfNotNull(block.string("code"), block.string("name")).joinToString(" ")
-            return "- ${block.kind} ${block.designId} ${preview(label)} (b:${block.id} h:$hash ${markdown.length}자)"
-        }
-        val preview = preview(block.plainText())
-        val type =
-            block::class
-                .simpleName
-                .orEmpty()
-                .removeSuffix("Block")
-                .lowercase()
-        return "- $type b:${block.id} h:$hash ${markdown.length}자: $preview"
+        val label = listOfNotNull(block.string("code"), block.string("name")).joinToString(" ")
+        return "- ${block.kind} ${block.designId} ${preview(label)} (b:${block.id} h:${BlockMarkdown.hash(markdown)} ${markdown.length}자)"
     }
 
     private fun preview(text: String): String = text.substring(0, boundary(text, minOf(text.length, PREVIEW_LENGTH))).replace('\n', ' ')

@@ -78,9 +78,9 @@ class AssetServiceTest {
     }
 
     @Test
-    fun `MCP uploads require current edit rights even with delegated global library management`() {
+    fun `MCP uploads require current edit rights`() {
         val file = UploadedFile("flow.png", "image/png", png)
-        val reduced = agentAccess(Permission.COMMENT, setOf(spaceId)).copy(globalLibraryDelegated = true)
+        val reduced = agentAccess(Permission.COMMENT, setOf(spaceId))
         val removed = agentAccess(Permission.EDIT, emptySet())
 
         assertThatThrownBy { service.upload(context(reduced, ChangeSource.MCP), space.slug, file) }

@@ -3,17 +3,21 @@ package xyz.robinjoon.agentdocs.workspace.application.service
 import org.springframework.transaction.annotation.Transactional
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentRef
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
+import xyz.robinjoon.agentdocs.workspace.application.model.OrdinaryDocument
 import xyz.robinjoon.agentdocs.workspace.application.model.SearchHit
 import xyz.robinjoon.agentdocs.workspace.application.model.SearchHitKind
+import xyz.robinjoon.agentdocs.workspace.application.model.SearchRange
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SearchUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SpaceNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
+import xyz.robinjoon.agentdocs.workspace.application.port.output.OrdinaryDocumentCatalog
 import xyz.robinjoon.agentdocs.workspace.application.port.output.SearchCatalog
 import xyz.robinjoon.agentdocs.workspace.application.port.output.SpaceRepository
 import xyz.robinjoon.agentdocs.workspace.domain.Access
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentHeader
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
+import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.OrdinaryMarkdown
 import xyz.robinjoon.agentdocs.workspace.domain.space.Space
 import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
 
@@ -23,19 +27,25 @@ import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
 class SearchService(
     private val catalog: SearchCatalog,
     private val documents: DocumentRepository,
+    private val ordinary: OrdinaryDocumentCatalog,
     private val spaces: SpaceRepository,
 ) : SearchUseCase {
     override fun search(
         access: Access,
         term: String,
-        space: SpaceSlug?,
-        allSpaces: Boolean,
+        range: SearchRange,
     ): List<SearchHit> {
         val needle = termOf(term)
-        val scope = scopeOf(access, space, allSpaces).associateBy { it.id }
+        val scope = scopeOf(access, range.space, range.allSpaces).associateBy { it.id }
         if (scope.isEmpty()) return emptyList()
-        val found = documents.findByIds(catalog.documents(scope.keys, needle, LIMIT))
-        val documentHits = found.flatMap { document -> scope[document.spaceId]?.let { hitsIn(document, it, needle) }.orEmpty() }
+        val found = catalog.documents(scope.keys, needle, LIMIT, range.ordinary)
+        val flows = documents.findByIds(found).associateBy { it.id }
+        val readable = if (range.ordinary) ordinary.findAll(found - flows.keys).associateBy { it.head.id } else emptyMap()
+        val documentHits =
+            found.flatMap { id ->
+                flows[id]?.let { hitsIn(it, scope.getValue(it.spaceId), needle) }
+                    ?: readable[id]?.let { hitsIn(it, scope.getValue(it.head.spaceId), needle) }.orEmpty()
+            }
         val comments = catalog.comments(scope.keys, needle, LIMIT)
         val commented = documents.findHeads(comments.map { it.documentId }.distinct()).associateBy { it.id }
         val commentHits =
@@ -65,17 +75,35 @@ class SearchService(
         needle: String,
     ): List<SearchHit> {
         val ref = refOf(document.id, document.header)
-        val title =
-            document.header.title.takeIf { it.contains(needle, ignoreCase = true) }?.let {
-                SearchHit(SearchHitKind.TITLE, space, ref, null, null, it)
-            }
         val blocks =
             document.blocks
                 .filter { it.plainText().contains(needle, ignoreCase = true) }
                 .take(BLOCKS_PER_DOCUMENT)
                 .map { SearchHit(SearchHitKind.BLOCK, space, ref, it.id, null, snippet(it.plainText(), needle)) }
-        return listOfNotNull(title) + blocks
+        return listOfNotNull(titleHit(ref, space, needle)) + blocks
     }
+
+    // 일반 문서의 본문은 블록으로 나누지 않으므로 맞은 곳 하나만 보여 준다. 서식을 건너 이어진 글은 검색용 글에서만 맞는다.
+    private fun hitsIn(
+        document: OrdinaryDocument,
+        space: Space,
+        needle: String,
+    ): List<SearchHit> {
+        val ref = refOf(document.head.id, document.head.header)
+        val title = titleHit(ref, space, needle)
+        val body = OrdinaryMarkdown.withoutAnnotations(document.body)
+        val matched = body.takeIf { it.contains(needle, ignoreCase = true) } ?: document.searchText.takeIf { title == null }
+        return listOfNotNull(title, matched?.let { SearchHit(SearchHitKind.BLOCK, space, ref, null, null, snippet(it, needle)) })
+    }
+
+    private fun titleHit(
+        document: DocumentRef,
+        space: Space,
+        needle: String,
+    ): SearchHit? =
+        document.title.takeIf { it.contains(needle, ignoreCase = true) }?.let {
+            SearchHit(SearchHitKind.TITLE, space, document, null, null, it)
+        }
 
     private fun scopeOf(
         access: Access,
