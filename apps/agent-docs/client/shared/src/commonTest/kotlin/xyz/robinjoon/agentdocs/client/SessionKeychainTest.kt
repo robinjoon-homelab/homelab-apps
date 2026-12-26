@@ -14,6 +14,8 @@ import kotlinx.coroutines.test.runTest
 import okio.FileSystem
 import kotlin.test.*
 import kotlin.uuid.Uuid
+import kotlinx.serialization.json.JsonArray
+import xyz.robinjoon.agentdocs.client.editor.flow.newFlow
 
 class SessionKeychainTest {
     private val origin = "https://docs.example"
@@ -71,7 +73,7 @@ class SessionKeychainTest {
                 "/api/documents/doc" -> respond(DOC)
                 "/api/documents/doc/content" -> {
                     assertEquals(HttpMethod.Put, request.method)
-                    respond("""{"version":2,"revision":2,"blocks":[]}""")
+                    respond("""{"version":2,"revision":2,"blocks":$BLOCKS}""")
                 }
                 "/api/documents/doc/events" -> respond("event:invalidate\ndata:{}\n\n", headers = headersOf("Content-Type", "text/event-stream"))
                 "/api/inbox/read-all", "/logout" -> respond("", HttpStatusCode.NoContent)
@@ -106,8 +108,8 @@ class SessionKeychainTest {
             repeat(3) {
                 store.home()
                 store.markAllRead()
-                val doc = store.open("doc")
-                assertEquals(2L, store.save(doc.copy(blocks = emptyList())).version)
+                val doc = store.openFlow("doc")
+                assertEquals(2L, store.saveFlow(doc, doc.blocks).version)
                 assertEquals("invalidate", store.documentEvents("doc").first().type)
             }
             assertEquals(SessionRestore.RESTORED, store.restoreSession())
@@ -165,7 +167,7 @@ class SessionKeychainTest {
             resume.complete(Unit)
             assertTrue(stale.await().exceptionOrNull() is SessionChanged)
             assertNull(older.login)
-            assertFails { older.create("local", "경합", "경합") }
+            assertFails { older.markAllRead() }
             assertTrue(!systemFiles.exists(root / "workspace.json"))
             assertEquals(listOf(2, 0, 0, 1), vault.counts())
             assertNull(vault.raw)
@@ -224,7 +226,7 @@ class SessionKeychainTest {
             latest.complete(latest.startLogin(origin, redirect))
             val replacement = vault.raw
             assertFailsWith<SessionChanged> { old.markAllRead() }
-            assertFails { old.create("local", "경합", "경합") }
+            assertFails { old.markAllRead() }
             old.logout()
             assertTrue(vault.raw == replacement && replacement != first)
             assertEquals(listOf(1, 0, 1, 0), vault.counts())
@@ -236,6 +238,7 @@ class SessionKeychainTest {
     }
 
     private companion object {
-        const val DOC = """{"id":"doc","path":"p","title":"문서","permission":"edit","status":"draft","version":1,"revision":1,"blocks":[{"id":"test","type":"paragraph","text":"문단"}],"tags":[],"space":{"slug":"s"}}"""
+        val BLOCKS = JsonArray(newFlow("phone", "M")).toString()
+        val DOC = """{"id":"doc","type":"flow","path":"p","title":"문서","permission":"edit","status":"draft","version":1,"revision":1,"blocks":$BLOCKS,"tags":[],"space":{"slug":"s"}}"""
     }
 }

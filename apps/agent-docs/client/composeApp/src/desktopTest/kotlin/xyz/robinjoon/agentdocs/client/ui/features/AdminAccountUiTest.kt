@@ -11,7 +11,6 @@ import kotlinx.coroutines.*
 import org.jetbrains.skia.EncodedImageFormat
 import xyz.robinjoon.agentdocs.client.*
 import xyz.robinjoon.agentdocs.client.ui.AppState
-import xyz.robinjoon.agentdocs.client.ui.Route
 import xyz.robinjoon.agentdocs.client.ui.FakeSessionStore
 import xyz.robinjoon.agentdocs.client.ui.common.Load
 import xyz.robinjoon.agentdocs.client.ui.common.LoadHandle
@@ -61,7 +60,6 @@ class AdminAccountUiTest {
     fun onlyNewRegistrationCanExplicitlyChooseAnOAuthAccount() = runComposeUiTest {
         setContent { Column { ApprovalForm(state, request, spaces, accounts, adminAction()) } }
         onNodeWithText("새 계정 만들기").assertExists()
-        onNodeWithText("전역 라이브러리 관리").assertDoesNotExist()
         onNodeWithText("문서 내용이 모델 제공자에게 전달될 수 있습니다.", substring = true).assertExists()
         onNodeWithContentDescription("에이전트 계정").performClick()
         onNodeWithText("script:check", substring = true).assertDoesNotExist()
@@ -117,19 +115,6 @@ class AdminAccountUiTest {
         onNodeWithText("계정 권한 변경").assertDoesNotExist()
         onAllNodesWithText("—").assertCountEquals(3)
         onNodeWithText("desktop").assertExists()
-    }
-
-    @Test
-    fun localSampleCannotOpenPersonalConnectionsOrApproval() = runComposeUiTest {
-        val local = AppState(FakeSessionStore().store, scope)
-        setContent {
-            Column {
-                AdminScreen(local, Route.Feature("agents"))
-                AdminScreen(local, Route.Feature("authorize"))
-            }
-        }
-        onAllNodesWithText("찾을 수 없습니다").assertCountEquals(2)
-        onNodeWithText("스크립트 토큰 발급").assertDoesNotExist()
     }
 
     @Test

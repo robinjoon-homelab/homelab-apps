@@ -17,7 +17,6 @@ import xyz.robinjoon.agentdocs.client.ui.featureAllowed
 import xyz.robinjoon.agentdocs.client.ui.common.*
 import xyz.robinjoon.agentdocs.client.ui.theme.*
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -51,7 +50,6 @@ fun AdminScreen(state: AppState, route: Route.Feature) {
             "space-settings" -> AdminSettings(state, route.space.orEmpty())
             "agents" -> AdminAgents(state, route.id)
             "authorize" -> AdminApproval(state, route.id.orEmpty())
-            "webhooks" -> AdminWebhooks(state)
         }
     }
 }
@@ -292,16 +290,6 @@ internal fun AdminSelect(label: String, options: Map<String, String>, value: Str
 }
 
 @Composable
-internal fun AdminCheck(label: String, checked: Boolean, note: String = "", toggle: () -> Unit) {
-    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) { toggle() }.padding(vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Checkbox(checked, null, Modifier.size(16.dp))
-        Text(label, fontSize = 14.sp)
-        if (note.isNotEmpty()) AdminHint(note)
-    }
-}
-
-@Composable
 internal fun AdminDialog(
     title: String,
     close: () -> Unit,
@@ -353,18 +341,15 @@ internal fun AdminCopy(value: String, label: String, done: String, report: (Stri
 }
 
 @Composable
-internal fun AdminSecret(title: String, value: String, description: String, token: Boolean = false, close: () -> Unit) {
+internal fun AdminSecret(title: String, value: String, description: String, close: () -> Unit) {
     var feedback by remember { mutableStateOf("") }
     AdminDialog(title, close, "복사했습니다", adminAction(), cancel = null, submit = close) {
-        AdminWarning(if (token) "이 토큰은 다시 표시되지 않습니다. 지금 복사해 안전한 곳에 보관하세요."
-            else "서명 비밀은 다시 표시되지 않습니다. 지금 복사해 받는 쪽에 설정하세요.")
+        AdminWarning("이 토큰은 다시 표시되지 않습니다. 지금 복사해 안전한 곳에 보관하세요.")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BasicTextField(value, {}, Modifier.weight(1f).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
                 .padding(8.dp), readOnly = true, singleLine = true,
                 textStyle = MonoStyle.copy(color = MaterialTheme.colorScheme.onSurface))
-            AdminCopy(value, if (token) "토큰 복사" else "비밀 복사", if (token) "토큰을 복사했습니다" else "서명 비밀을 복사했습니다") {
-                feedback = it
-            }
+            AdminCopy(value, "토큰 복사", "토큰을 복사했습니다") { feedback = it }
         }
         if (feedback.isNotBlank()) AdminHint(feedback)
         AdminHint(description)

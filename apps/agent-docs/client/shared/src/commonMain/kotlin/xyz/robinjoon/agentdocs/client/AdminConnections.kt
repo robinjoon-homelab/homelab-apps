@@ -36,7 +36,6 @@ data class AdminAccount(
     val name: String,
     val clients: List<String>,
     val spaces: Map<String, String>,
-    val manageGlobalLibrary: Boolean = false,
 ) {
     init {
         require(spaces.values.all { it in scopes }) { "알 수 없는 스페이스 권한입니다." }
@@ -54,20 +53,17 @@ fun accountFor(accounts: List<AdminAccount>, connection: AdminConnection): Admin
 
 data class AdminGrant(
     val spaces: Map<String, String> = emptyMap(),
-    val global: Boolean = false,
     val days: String = "90",
     val accountId: String? = null,
 ) {
-    internal fun permissions(owner: Boolean): JsonObject {
-        require(!global || owner) { "전역 라이브러리 관리는 소유자만 위임할 수 있습니다." }
+    internal fun permissions(): JsonObject {
         require(spaces.all { (id, scope) -> id.isNotBlank() && scope in scopes }) { "스페이스 권한을 확인하세요." }
         return buildJsonObject {
             put("spaces", Json.encodeToJsonElement(spaces))
-            put("manageGlobalLibrary", global)
         }
     }
 
-    internal fun payload(owner: Boolean, name: String? = null): JsonObject {
+    internal fun payload(name: String? = null): JsonObject {
         if (name != null) {
             require(name.isNotBlank()) { "이름을 입력하세요." }
             require(accountId == null) { "스크립트 토큰은 독립된 계정을 사용합니다." }
@@ -75,11 +71,11 @@ data class AdminGrant(
         if (accountId == null) {
             require(spaces.isNotEmpty()) { "허용할 스페이스를 하나 이상 고르세요." }
         } else {
-            require(accountId.isNotBlank() && spaces.isEmpty() && !global) { "기존 계정의 권한은 별도로 변경하세요." }
+            require(accountId.isNotBlank() && spaces.isEmpty()) { "기존 계정의 권한은 별도로 변경하세요." }
         }
         val duration = days.toIntOrNull()
         require(duration != null && duration in 1..365) { "만료 기간은 1~365일이어야 합니다." }
-        val permissions = permissions(owner)
+        val permissions = permissions()
         return buildJsonObject {
             if (name != null) put("name", name.trim())
             if (accountId != null) put("accountId", accountId)
@@ -109,7 +105,7 @@ private suspend fun Server.accounts() = list("/api/connections/accounts").map { 
 suspend fun ClientStore.adminAccounts(): List<AdminAccount> = withRemote { accounts() }
 
 suspend fun ClientStore.issueAdminToken(name: String, grant: AdminGrant): AdminIssued<AdminConnection> = withRemote {
-    val body = grant.payload(owner, name)
+    val body = grant.payload(name)
     checkCeiling(grant, owner)
     val issued = requestJson("/api/connections", HttpMethod.Post, body).jsonObject
     AdminIssued(issued.getValue("connection").adminValue(), issued.required("token"))
@@ -117,7 +113,7 @@ suspend fun ClientStore.issueAdminToken(name: String, grant: AdminGrant): AdminI
 
 suspend fun ClientStore.updateAdminAccount(id: String, grant: AdminGrant) = withRemote<Unit> {
     require(grant.accountId == null || grant.accountId == id) { "선택한 계정이 다릅니다." }
-    val body = grant.permissions(owner)
+    val body = grant.permissions()
     checkCeiling(grant, owner)
     requestJson("/api/connections/accounts/${adminKey(id)}", HttpMethod.Patch, body)
 }
@@ -178,7 +174,7 @@ suspend fun ClientStore.decideAdminRequest(request: AdminRequest, approval: Admi
     check(Instant.parse(request.expiresAt) > Clock.System.now()) { "연결 요청이 만료되었습니다." }
     val operation = if (approval == null) "deny" else "approve"
     val path = "/api/oauth/requests/${adminKey(request.id)}/$operation"
-    val body = approval?.payload(owner)
+    val body = approval?.payload()
     if (approval != null) {
         validateAccount(request, approval)
         checkCeiling(approval, owner)

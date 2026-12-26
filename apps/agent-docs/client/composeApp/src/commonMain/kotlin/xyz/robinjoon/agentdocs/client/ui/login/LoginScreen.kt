@@ -70,11 +70,12 @@ fun serverProblem(address: String): String? = when {
  * on the device, so the app opens on the same account next time until it runs out or the user logs out.
  *
  * Why the user is here (a login that ran out) and why the last attempt failed sit between the text and the
- * button, as S-01 places them. When the login ended while the app was open, logging out is offered beside it.
+ * button, as S-01 places them. A saved login that is still unchecked and a logout that did not finish can be
+ * tried again below it.
  */
 @Composable
 fun LoginScreen(state: AppState) {
-    var server by remember { mutableStateOf(state.server ?: DEFAULT_SERVER) }
+    var server by remember { mutableStateOf(DEFAULT_SERVER) }
     var inputError by remember { mutableStateOf<String?>(null) }
     var loggingOut by remember { mutableStateOf(false) }
     val flow = remember {
@@ -93,7 +94,7 @@ fun LoginScreen(state: AppState) {
         if (inputError == null && !loggingOut && !flow.busy) flow.start(address)
     }
 
-    var showAddress by remember { mutableStateOf(server != DEFAULT_SERVER) }
+    var showAddress by remember { mutableStateOf(false) }
     val web = LocalWebColors.current
     val inset = (LocalShell.current.maxWidth * 0.06f).coerceIn(16.dp, 32.dp)
     Box(Modifier.fillMaxSize().background(web.surface)) {
@@ -143,7 +144,12 @@ fun LoginScreen(state: AppState) {
                         fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 }
                 LoginProgress(status, onCancel = flow::cancel)
-                if (state.sessionLost) {
+                if (state.sessionCheck.skipped) {
+                    MutedSmall("저장된 로그인을 아직 확인하지 못했습니다. 로그인 정보는 이 기기에 그대로 있습니다.")
+                    OutlinedButton(enabled = !flow.busy, onClick = state.sessionCheck::start) { Text("저장된 로그인 다시 확인") }
+                }
+                state.logoutProblem?.let { problem ->
+                    LoginReason(problem)
                     OutlinedButton(
                         enabled = !flow.busy && !loggingOut,
                         onClick = {
@@ -156,7 +162,7 @@ fun LoginScreen(state: AppState) {
                                 }
                             }
                         },
-                    ) { Text(if (loggingOut) "로그아웃하는 중…" else "로그아웃하고 로컬 샘플 열기") }
+                    ) { Text(if (loggingOut) "로그아웃하는 중…" else "다시 로그아웃") }
                 }
             }
         }
@@ -172,7 +178,6 @@ private fun LoginHeader(state: AppState, editable: Boolean, address: () -> Unit)
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        if (!state.sessionLost && state.canGoBack) WebIconButton(AppIcons.Back, "뒤로", state::back)
         Box(Modifier.weight(1f))
         WebIconButton(AppIcons.Settings, "서버 주소 설정", address, enabled = editable)
         WebIconButton(

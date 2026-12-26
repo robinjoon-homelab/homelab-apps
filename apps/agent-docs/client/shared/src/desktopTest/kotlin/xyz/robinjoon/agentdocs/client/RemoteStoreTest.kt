@@ -10,9 +10,11 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonObject
 import okio.ByteString.Companion.encodeUtf8
-import xyz.robinjoon.agentdocs.client.editor.EditorBlock
+import xyz.robinjoon.agentdocs.client.editor.flow.newFlow
+import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,7 +26,7 @@ import kotlin.test.assertTrue
 
 class RemoteStoreTest {
     @Test
-    fun userSessionAndSaveDoNotLeakIntoLocalWorkspace() = runTest {
+    fun userSessionAndSaveStayOutOfTheAppDirectory() = runTest {
         var challenge = ""
         val engine = MockEngine { request ->
             assertEquals("docs.example", request.url.host)
@@ -59,8 +61,8 @@ class RemoteStoreTest {
                 "/api/documents/doc/content" -> {
                     val payload = request.body.toByteArray().decodeToString()
                     assertEquals(HttpMethod.Put, request.method)
-                    assertEquals("""{"baseVersion":3,"blocks":[$BLOCK]}""", payload)
-                    respond("""{"version":4,"revision":2,"blocks":[$BLOCK]}""")
+                    assertEquals("""{"baseVersion":3,"blocks":$BLOCKS}""", payload)
+                    respond("""{"version":4,"revision":2,"blocks":$BLOCKS}""")
                 }
                 "/api/documents/doc/trash" -> respond("""{"code":"conflict"}""", HttpStatusCode.Conflict)
                 "/api/documents/doc/untrash" -> respond("""{"code":"taken"}""", HttpStatusCode.Conflict)
@@ -69,6 +71,8 @@ class RemoteStoreTest {
             }
         }
         val directory = Files.createTempDirectory("native-http").toFile()
+        // 1.2 이하 버전이 남긴 로컬 문서 파일이다. 읽지도 지우지도 않는다.
+        val leftover = File(directory, "workspace.json").apply { writeText("{malformed") }
         val store = Store(directory.absolutePath, HttpClient(engine) { followRedirects = false }, MemorySessionVault())
         try {
             val login = store.startLogin("https://docs.example", CALLBACK)
@@ -76,18 +80,17 @@ class RemoteStoreTest {
             store.completeLogin(login, "$CALLBACK?code=$CODE&state=${login.state}")
             assertEquals("sample", store.login)
             assertFalse(store.owner)
-            val doc = store.open(store.documents("demo").single().id)
-            val block = EditorBlock("sample0001", "paragraph", BLOCK)
-            val saved = store.save(doc.copy(blocks = listOf(block)))
+            val doc = store.openFlow(store.documents("demo").single().id)
+            val saved = store.saveFlow(doc, doc.blocks)
             assertEquals(4L, saved.version)
-            assertEquals(block, saved.blocks.single())
-            assertFailsWith<ClientConflict> { store.save(saved) }
+            assertEquals(doc.blocks, saved.blocks)
             assertFailsWith<ClientConflict> { store.trash(doc.id) }
             assertFailsWith<IllegalStateException> { store.untrash(doc.id) }
             store.logout()
             assertNull(store.login)
-            assertTrue(directory.listFiles().orEmpty().isEmpty())
-            assertEquals("local", store.home().single().slug)
+            assertFails { store.home() }
+            assertEquals(listOf(leftover), directory.listFiles().orEmpty().toList())
+            assertEquals("{malformed", leftover.readText())
         } finally {
             store.close()
             directory.deleteRecursively()
@@ -159,36 +162,36 @@ class RemoteStoreTest {
     }
 
     @Test
-    fun remoteRetriesNeverWriteLocalDataUntilExplicitLogout() = runTest {
+    fun aLostSessionRefusesEveryCallUntilTheNextLogin() = runTest {
         for (changed in listOf(false, true)) {
-            val directory = Files.createTempDirectory("session-retry").toFile()
             val vault = MemorySessionVault(SavedSession("https://docs.example", "first").encode())
+            var requests = 0
             val engine = MockEngine { request ->
+                requests++
                 if (request.url.encodedPath == "/api/me") {
-                    respond("""{"login":"sample","owner":false}""", headers = headersOf("Set-Cookie", "XSRF-TOKEN=fresh"))
+                    respond("""{"login":"sample","owner":true}""", headers = headersOf("Set-Cookie", "XSRF-TOKEN=fresh"))
                 } else {
                     respond("", HttpStatusCode.Unauthorized)
                 }
             }
-            val store = Store(directory.absolutePath, HttpClient(engine) { followRedirects = false }, vault)
+            val store = Store("unused", HttpClient(engine) { followRedirects = false }, vault)
             try {
-                val local = store.create("local", "테스트", "기존 제목")
                 assertEquals(SessionRestore.RESTORED, store.restoreSession())
                 val newer = SavedSession("https://other.example", "second").encode()
                 if (changed) vault.saved = newer
                 assertFails { store.home() }
                 assertNull(store.login)
-                assertFails { store.save(local.copy(summary = local.summary.copy(title = "잘못된 제목"))) }
-                assertFails { store.create("local", "재시도", "재시도") }
-                assertFails { store.trash(local.id) }
-                assertFails { store.documents("local") }
+                assertFalse(store.owner)
+                val sent = requests
+                assertFails { store.createFlow("demo", "재시도", "retry", newFlow("phone", "M"), "op") }
+                assertFails { store.trash("doc") }
+                assertFails { store.documents("demo") }
+                assertEquals(sent, requests, "끊긴 세션으로는 요청을 보내지 않는다")
                 store.logout()
-                assertEquals("기존 제목", store.open(local.id).title)
-                assertTrue(store.documents("local").none { it.path == "재시도" })
+                assertFails { store.documents("demo") }
                 assertTrue(vault.saved == if (changed) newer else null)
             } finally {
                 store.close()
-                directory.deleteRecursively()
             }
         }
     }
@@ -197,7 +200,7 @@ class RemoteStoreTest {
         const val CALLBACK = "xyz.robinjoon.agentdocs.client://oauth/callback"
         const val CODE = "0123456789012345678901234567890123456789012"
         const val TICKET = """{"issuer":"https://docs.example","requestId":"$CODE"}"""
-        const val DOC = """{"id":"doc","path":"path","title":"title","type":"doc","permission":"edit","status":"draft","version":3,"revision":1,"blocks":[],"tags":[],"space":{"slug":"demo"}}"""
-        const val BLOCK = """{"id":"sample0001","type":"paragraph","text":"텍스트","unknown":true}"""
+        val BLOCKS = JsonArray(newFlow("phone", "M")).toString()
+        val DOC = """{"id":"doc","path":"path","title":"title","type":"flow","permission":"edit","status":"draft","version":3,"revision":1,"blocks":$BLOCKS,"tags":[],"space":{"slug":"demo"}}"""
     }
 }

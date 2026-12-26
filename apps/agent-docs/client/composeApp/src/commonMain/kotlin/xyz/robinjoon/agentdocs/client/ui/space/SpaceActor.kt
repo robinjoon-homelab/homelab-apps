@@ -17,7 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import xyz.robinjoon.agentdocs.client.activityAvatar
-import xyz.robinjoon.agentdocs.client.editor.media.decodeMedia
+import xyz.robinjoon.agentdocs.client.ui.common.decodeMedia
 import xyz.robinjoon.agentdocs.client.ui.AppState
 import xyz.robinjoon.agentdocs.client.ui.common.ActorChip
 
@@ -49,7 +49,7 @@ internal fun SpaceActor(state: AppState, name: String, login: String, agent: Boo
     val account = login.ifBlank { name }.removePrefix("@")
     key(state.session, account) {
         val avatar by produceState<ImageBitmap?>(null) {
-            if (state.isLocal || login.isBlank()) return@produceState
+            if (login.isBlank()) return@produceState
             value = try {
                 state.store.activityAvatar(account)?.let { withContext(Dispatchers.Default) { decodeMedia(it) } }
             } catch (cancel: CancellationException) {

@@ -69,7 +69,6 @@ internal fun FlowHeader(session: FlowSession, favorite: Boolean?, toggleFavorite
                     FlowTab("편집", editing, "edit", writable) { setMode(true) }
                 }
                 StatusControl(session, writable)
-                DocumentLifecycle(app, document.header) { app.launch { app.refreshDocuments(document.space) } }
                 if (document.editable) {
                     val saved = !dirty && !saving && !conflict
                     Text(when {

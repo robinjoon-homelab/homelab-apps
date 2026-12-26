@@ -20,7 +20,7 @@ class TrashScreenTest {
     fun close() { scope.cancel() }
 
     private fun state(permission: String, owner: Boolean = false): AppState {
-        val base = FakeSessionStore().store
+        val base = FakeSessionStore(saved = "sample-user").store
         val store = object : ClientStore by base {
             override val owner = owner
             override suspend fun home() = listOf(ClientSpace("demo", "예시", permission))
@@ -75,30 +75,6 @@ class TrashScreenTest {
         onNodeWithText("영구 삭제").performClick()
         onNode(hasText("영구 삭제") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
         onNodeWithText("휴지통이 비어 있습니다.").assertExists()
-    }
-
-    @Test
-    fun exportNeverConfirmsDeletionAndSupportsRetry() = runComposeUiTest {
-        var attempt = 0
-        var deleted = false
-        setContent {
-            AgentDocsTheme {
-                DeleteTrashDialog("삭제 확인", true, {
-                    when (++attempt) {
-                        1 -> false
-                        2 -> error("저장 실패")
-                        else -> true
-                    }
-                }, {}, { deleted = true })
-            }
-        }
-        onNodeWithText("삭제 전에 스페이스 내보내기").performClick()
-        onNodeWithText("스페이스를 내보냈습니다.").assertDoesNotExist()
-        onNodeWithText("삭제 전에 스페이스 내보내기").performClick()
-        onNodeWithText("저장 실패").assertExists()
-        onNodeWithText("삭제 전에 스페이스 내보내기").performClick()
-        onNodeWithText("스페이스를 내보냈습니다.").assertExists()
-        assertFalse(deleted)
     }
 
     @Test

@@ -1,9 +1,7 @@
 package xyz.robinjoon.agentdocs.client
 
-import kotlinx.serialization.Serializable
-import xyz.robinjoon.agentdocs.client.editor.EditorBlock
+import xyz.robinjoon.agentdocs.client.editor.flow.FlowBlocks
 
-@Serializable
 data class ClientSpace(
     val slug: String,
     val name: String,
@@ -18,76 +16,50 @@ data class ClientSpace(
     val canEdit get() = permission in setOf("edit", "owner")
 }
 
-@Serializable
 data class ClientSummary(
     val id: String,
     val space: String,
     val path: String,
     val title: String,
-    val type: String = "doc",
     val snippet: String = "",
     val kind: String = "title",
-    val blockId: String? = null,
     val threadId: String? = null,
     val updatedAt: String = "",
     val status: String = "draft",
-    val tags: List<String> = emptyList(),
-    val assignee: String? = null,
-    val revision: Long = 0,
-    val version: Long = 0,
     val updatedBy: String = "",
     val updatedByLogin: String = "",
     val updatedByAgent: Boolean = false,
 )
 
-@Serializable
-data class ClientBlockChange(
-    val blockId: String, val actor: String, val agent: Boolean, val revision: Long, val at: String,
-    /** The person's GitHub login; for an agent, the login it acted for. Empty when unknown. */
-    val actorLogin: String = "",
-)
-
-@Serializable
 data class ClientDocument(
     val summary: ClientSummary,
     val version: Long,
     val revision: Long,
     val permission: String,
-    val blocks: List<@Serializable(with = StoredBlock::class) EditorBlock>,
+    val blocks: FlowBlocks,
     val status: String = "draft",
     val tags: List<String> = emptyList(),
-    val updatedAt: String = "",
-    val updatedBy: String = "",
     val assignee: String? = null,
-    val blockChanges: List<ClientBlockChange> = emptyList(),
-    @kotlinx.serialization.Transient val inputTrace: DataTrace? = null,
 ) {
     val id get() = summary.id
     val title get() = summary.title
-    val canEdit get() = permission in setOf("edit", "owner") && summary.type == "doc"
-    val canComment get() = permission in setOf("comment", "edit", "owner")
 }
 
-@Serializable
 data class ClientComment(
     val author: String, val body: String, val id: String, val createdAt: String = "", val agent: Boolean = false,
-    val own: Boolean = true, val editedAt: String? = null, val deleted: Boolean = false,
-    /** The author's GitHub login; for an agent, the login it wrote for. Empty when unknown, as in the local sample. */
+    val own: Boolean = true, val deleted: Boolean = false,
+    /** The author's GitHub login; for an agent, the login it wrote for. Empty when unknown. */
     val authorLogin: String = "",
 )
 
-@Serializable
 data class ClientThread(
     val id: String, val comments: List<ClientComment>, val status: String,
     val blockId: String? = null, val quote: String? = null, val documentId: String = "",
     val own: Boolean = true, val detached: Boolean = false,
-    val reactions: List<ClientReaction> = emptyList(), val linkedRevisions: List<Long> = emptyList(),
-    val anchor: ClientAnchor = ClientAnchor("document"), val claim: String? = null,
-    val suggestions: List<ClientSuggestion> = emptyList(), val updatedAt: String = "",
+    val anchor: ClientAnchor = ClientAnchor("document"), val updatedAt: String = "",
     val documentTitle: String = "", val documentPath: String = "",
 )
 
-@Serializable
 data class ClientRevision(
     val revision: Long, val author: String, val summary: String, val createdAt: String,
     val agent: Boolean = false, val name: String? = null, val source: String = "",
@@ -96,7 +68,6 @@ data class ClientRevision(
     val actorLogin: String = "",
 )
 
-@Serializable
 data class ClientNotification(
     val id: String, val documentId: String, val threadId: String?, val space: String, val title: String,
     val actor: String, val body: String, val createdAt: String, val read: Boolean,
@@ -133,28 +104,25 @@ interface ClientStore : ClientWorkspace {
 
 interface ClientWorkspace {
     suspend fun home(): List<ClientSpace>
+    suspend fun spaceOverview(slug: String): SpaceOverview
     suspend fun documents(space: String, trashed: Boolean = false): List<ClientSummary>
     suspend fun search(query: String, space: String? = null): List<ClientSummary>
     suspend fun open(id: String): ClientDocument
-    suspend fun create(space: String, path: String, title: String): ClientDocument
-    suspend fun save(document: ClientDocument): ClientDocument
     suspend fun finalizeDocument(document: ClientDocument)
     suspend fun trash(id: String)
     suspend fun untrash(id: String)
     suspend fun threads(id: String): List<ClientThread>
-    suspend fun comment(id: String, body: String, blockId: String? = null)
     suspend fun reply(threadId: String, body: String)
     suspend fun resolve(threadId: String, resolved: Boolean)
-    suspend fun history(id: String): List<ClientRevision>
+    suspend fun revisions(id: String, actor: String? = null, from: String? = null, to: String? = null): List<ClientRevision>
     suspend fun snapshot(id: String, revision: Long): ClientDocument
+    suspend fun diff(id: String, from: Long, to: Long? = null): ClientDiff
     suspend fun restore(document: ClientDocument, revision: Long): ClientDocument
     suspend fun recent(): List<ClientSummary>
     suspend fun favorites(): List<ClientSummary>
     suspend fun isFavorite(id: String): Boolean
     suspend fun favorite(id: String, enabled: Boolean)
     suspend fun recordView(id: String)
-    suspend fun editComment(commentId: String, body: String)
-    suspend fun deleteComment(commentId: String)
     suspend fun inbox(unreadOnly: Boolean): List<ClientNotification>
     suspend fun markRead(id: String)
     suspend fun markAllRead()

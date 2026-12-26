@@ -19,7 +19,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import xyz.robinjoon.agentdocs.client.editor.media.decodeMedia
+import xyz.robinjoon.agentdocs.client.ui.common.decodeMedia
 
 private val roles = mapOf("editor" to "편집자", "commenter" to "댓글 작성자")
 

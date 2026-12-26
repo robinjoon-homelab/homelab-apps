@@ -54,7 +54,6 @@ data class AdminSpace(
     val archivedAt: String? = null,
     val agentGuide: AdminGuide? = null,
     val agentGuideIssue: String? = null,
-    val defaultRepository: String? = null,
     val lastActivityAt: String? = null,
     val createdAt: String = "",
 )
@@ -73,9 +72,6 @@ private suspend fun ClientStore.patchSpace(slug: String, data: JsonObject): Admi
 
 suspend fun ClientStore.setAdminGuide(slug: String, id: String?) =
     patchSpace(slug, buildJsonObject { put("agentGuideDocumentId", id) })
-
-suspend fun ClientStore.setAdminRepository(slug: String, repository: String?) =
-    patchSpace(slug, buildJsonObject { put("defaultRepository", repository) })
 
 suspend fun ClientStore.archiveAdminSpace(slug: String, archived: Boolean) =
     patchSpace(slug, buildJsonObject { put("archived", archived) })

@@ -2,9 +2,18 @@ package xyz.robinjoon.agentdocs.client
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+
+internal fun JsonObject.value(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
+
+internal fun JsonObject.required(key: String) = value(key) ?: error("필수 항목이 누락됐습니다.")
+
+/** A stored block without its hash, so blocks compare by content. */
+internal fun JsonObject.block() = JsonObject(this - "hash")
 
 internal fun JsonObject.actor(key: String): String {
     val actor = this[key] as? JsonObject ?: return ""
@@ -16,14 +25,12 @@ internal fun JsonObject.summary(space: String? = null) = ClientSummary(
     space ?: value("spaceSlug") ?: getValue("space").jsonObject.required("slug"),
     required("path"),
     required("title"),
-    value("type") ?: "doc",
     value("snippet").orEmpty(),
     value("kind") ?: "title",
-    value("blockId"),
     value("threadId"),
     value("trashedAt") ?: value("updatedAt").orEmpty(),
-    value("status") ?: "draft", items("tags").map { it.jsonPrimitive.content }, value("assignee"),
-    value("revision")?.toLong() ?: 0, value("version")?.toLong() ?: 0, actor("updatedBy"),
+    value("status") ?: "draft",
+    actor("updatedBy"),
     updatedByLogin = (this["updatedBy"] as? JsonObject)?.value("login").orEmpty(),
     updatedByAgent = (this["updatedBy"] as? JsonObject)?.value("kind") == "agent",
 )
@@ -33,19 +40,10 @@ internal fun JsonObject.document(): ClientDocument = ClientDocument(
     required("version").toLong(),
     required("revision").toLong(),
     if (value("trashedAt") != null) "read" else value("permission") ?: "read",
-    getValue("blocks").jsonArray.map { it.jsonObject.editorBlock() },
+    getValue("blocks").jsonArray.map { it.jsonObject.block() },
     required("status"),
     getValue("tags").jsonArray.map { it.jsonPrimitive.content },
-    value("updatedAt").orEmpty(),
-    actor("updatedBy"),
     value("assignee"),
-    items("blockChanges").map { it.jsonObject.blockChange() },
-)
-
-private fun JsonObject.blockChange() = ClientBlockChange(
-    required("blockId"), actor("actor"), getValue("actor").jsonObject.value("kind") == "agent",
-    required("revision").toLong(), required("at"),
-    actorLogin = getValue("actor").jsonObject.value("login").orEmpty(),
 )
 
 private fun JsonObject.items(key: String) = (this[key] as? JsonArray).orEmpty()
@@ -74,37 +72,21 @@ internal fun JsonObject.thread(): ClientThread {
     val source = getValue("anchor").jsonObject
     val resolution = this["resolution"] as? JsonObject
     val anchor = ClientAnchor(
-        source.required("kind"), source.value("blockId"), source.value("quote"),
-        (resolution?.value("start") ?: source.value("start"))?.toInt(),
-        (resolution?.value("end") ?: source.value("end"))?.toInt(),
-        source.value("rowId"), source.value("columnId"), source.value("viewedStateId"),
+        source.required("kind"), source.value("blockId"), source.value("quote"), source.value("viewedStateId"),
     )
     return ClientThread(
         required("id"), getValue("comments").jsonArray.map { it.jsonObject.comment() }, required("status"),
         anchor.blockId, anchor.quote, required("documentId"), value("own").toBoolean(),
-        resolution?.value("state") == "detached", items("reactions").map { it.jsonObject.reaction() },
-        items("linkedRevisions").map { it.jsonPrimitive.content.toLong() }, anchor,
-        (this["claim"] as? JsonObject)?.actor("actor"), items("suggestions").map { it.jsonObject.suggestion() },
-        value("updatedAt").orEmpty(),
+        resolution?.value("state") == "detached", anchor, value("updatedAt").orEmpty(),
         (this["context"] as? JsonObject)?.value("title").orEmpty(),
         (this["context"] as? JsonObject)?.value("path").orEmpty(),
-    )
-}
-
-private fun JsonObject.reaction() = ClientReaction(actor("actor"), required("emoji"), value("own").toBoolean())
-
-private fun JsonObject.suggestion(): ClientSuggestion {
-    val decision = this["decision"] as? JsonObject
-    return ClientSuggestion(
-        required("commentId"), required("before"), required("after"),
-        decision?.value("accepted")?.toBooleanStrict(), decision?.actor("actor"), decision?.value("revision")?.toLong(),
     )
 }
 
 private fun JsonObject.comment() = ClientComment(
     actor("author"), value("body").orEmpty(), required("id"), required("createdAt"),
     getValue("author").jsonObject.value("kind") == "agent", value("own").toBoolean(),
-    value("editedAt"), value("deleted").toBoolean(),
+    value("deleted").toBoolean(),
     authorLogin = getValue("author").jsonObject.value("login").orEmpty(),
 )
 

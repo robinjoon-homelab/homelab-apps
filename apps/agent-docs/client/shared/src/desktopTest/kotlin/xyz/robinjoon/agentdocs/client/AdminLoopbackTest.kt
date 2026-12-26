@@ -2,6 +2,7 @@ package xyz.robinjoon.agentdocs.client
 
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.runBlocking
+import xyz.robinjoon.agentdocs.client.editor.flow.newFlow
 import org.junit.Assume.assumeTrue
 import java.io.File
 import java.net.URI
@@ -32,7 +33,6 @@ class AdminLoopbackTest {
                     val space = settings(owner)
                     membership(server, owner, space)
                     connections(owner, space)
-                    webhooks(owner, server.origin)
                     owner.logout()
                 } finally {
                     owner.close()
@@ -73,9 +73,7 @@ class AdminLoopbackTest {
         assertEquals("관리 검증", current.name)
         assertEquals("실제 계약", current.description)
         assertEquals(links.map { it.normalized() }.toSet(), current.links.toSet())
-        assertEquals("sample/second", owner.setAdminRepository(saved.slug, "sample/second").defaultRepository)
-        assertNull(owner.setAdminRepository(saved.slug, null).defaultRepository)
-        val doc = owner.create(saved.slug, "지침", "검증 문서")
+        val doc = owner.createFlow(saved.slug, "검증 문서", "지침", newFlow("phone", "M"), UUID.randomUUID().toString())
         assertEquals(doc.id, owner.setAdminGuide(saved.slug, doc.id).agentGuide?.documentId)
         owner.trash(doc.id)
         assertEquals("trashed", owner.adminSpace(saved.slug).agentGuideIssue)
@@ -105,12 +103,10 @@ class AdminLoopbackTest {
             assertEquals("commenter", owner.changeAdminMember(invite.id, "commenter").role)
             assertFalse(member.home().single().canEdit)
             verifyIsolation(server, owner, member, space, invite.id)
-            assertFailsWith<IllegalStateException> { member.adminWebhooks() }
             // UI와 클라이언트 권한 검사를 통과하지 않아도 서버가 독립적으로 거부해야 한다.
-            for (path in listOf("/api/memberships?space=${space.id}", "/api/webhooks")) {
-                val denied = assertFailsWith<IllegalStateException> { member.withRemote { requestJson(path) } }
-                assertEquals("접근 권한이 없습니다.", denied.message)
-            }
+            val path = "/api/memberships?space=${space.id}"
+            val denied = assertFailsWith<IllegalStateException> { member.withRemote { requestJson(path) } }
+            assertEquals("접근 권한이 없습니다.", denied.message)
             owner.revokeAdminMember(invite.id)
             assertTrue(owner.adminMembers(space.id).isEmpty())
         } finally {
@@ -138,15 +134,11 @@ class AdminLoopbackTest {
         assertFails { member.updateAdminAccount(ownerAccount.id, AdminGrant()) }
         assertFails { owner.updateAdminAccount(account.id, AdminGrant()) }
         assertFails { member.issueAdminToken("초과", grant.copy(spaces = mapOf(space.id to "edit"))) }
-        assertFails { member.updateAdminAccount(account.id, grant.copy(global = true)) }
-        for (excess in listOf(grant.copy(global = true), AdminGrant(mapOf(space.id to "edit")))) {
-            val denied = assertFailsWith<IllegalStateException> {
-                member.withRemote {
-                    requestJson("/api/connections/accounts/${account.id}", HttpMethod.Patch, excess.permissions(owner = true))
-                }
-            }
-            assertEquals("입력한 경로와 내용을 확인하세요.", denied.message)
+        val excess = AdminGrant(mapOf(space.id to "edit"))
+        val denied = assertFailsWith<IllegalStateException> {
+            member.withRemote { requestJson("/api/connections/accounts/${account.id}", HttpMethod.Patch, excess.permissions()) }
         }
+        assertEquals("입력한 경로와 내용을 확인하세요.", denied.message)
         assertEquals(account, member.adminAccounts().single())
         assertEquals(listOf(ownerAccount), owner.adminAccounts())
         assertNull(owner.adminConnections().single().revokedAt)
@@ -182,33 +174,16 @@ class AdminLoopbackTest {
         assertEquals(issued.item.id, id)
         assertEquals("script", issued.item.kind)
         val account = assertNotNull(accountFor(owner.adminAccounts(), issued.item))
-        val changed = grant.copy(spaces = mapOf(space.id to "comment"), global = true)
+        val changed = grant.copy(spaces = mapOf(space.id to "comment"))
         owner.updateAdminAccount(account.id, changed)
         val updated = assertNotNull(accountFor(owner.adminAccounts(), issued.item))
         assertEquals("comment", updated.spaces[space.id])
-        assertTrue(updated.manageGlobalLibrary)
         owner.revokeAdminConnection(id)
         assertNotNull(owner.adminConnections().single { it.id == id }.revokedAt)
         assertEquals(updated, accountFor(owner.adminAccounts(), issued.item))
         owner.updateAdminAccount(account.id, AdminGrant())
         val cleared = assertNotNull(accountFor(owner.adminAccounts(), issued.item))
         assertTrue(cleared.spaces.isEmpty())
-        assertFalse(cleared.manageGlobalLibrary)
         assertFailsWith<IllegalStateException> { owner.adminRequest(UUID.randomUUID().toString()) }
-    }
-
-    private suspend fun webhooks(owner: ClientStore, origin: String) {
-        // 모든 문서 변경이 끝난 뒤 임시 서버 자신의 루프백 주소만 등록한다.
-        assertTrue(owner.adminWebhooks().isEmpty())
-        val issued = owner.registerAdminWebhook("$origin/fixture", setOf("comment.mentioned"))
-        val endpoint = owner.adminWebhooks().single()
-        assertEquals(issued.item.id, endpoint.id)
-        assertTrue(endpoint.active)
-        val rotated = owner.rotateAdminWebhook(endpoint.id)
-        assertTrue(rotated.secret.isNotEmpty() && rotated.secret != issued.secret)
-        assertNotNull(rotated.item.secretRotatedAt)
-        assertFalse(owner.stopAdminWebhook(endpoint.id).active)
-        assertEquals("owner", owner.adminWebhooks().single().stopReason)
-        assertTrue(owner.adminDeliveries(endpoint.id).isEmpty())
     }
 }

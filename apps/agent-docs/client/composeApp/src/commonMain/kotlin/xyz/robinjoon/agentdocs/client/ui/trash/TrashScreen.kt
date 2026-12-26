@@ -16,12 +16,9 @@ import xyz.robinjoon.agentdocs.client.ui.theme.AppIcons
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import xyz.robinjoon.agentdocs.client.ClientSummary
-import xyz.robinjoon.agentdocs.client.exportData
 import xyz.robinjoon.agentdocs.client.ui.AppState
 import xyz.robinjoon.agentdocs.client.ui.NotFoundPage
 import xyz.robinjoon.agentdocs.client.ui.common.*
-import xyz.robinjoon.agentdocs.client.ui.features.NativeFile
-import xyz.robinjoon.agentdocs.client.ui.features.rememberNativeFiles
 import xyz.robinjoon.agentdocs.client.ui.theme.LocalWebColors
 
 @Composable
@@ -43,7 +40,6 @@ private fun TrashContents(state: AppState, slug: String) {
     var selected by remember { mutableStateOf<ClientSummary?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    val files = rememberNativeFiles()
 
     fun change(document: ClientSummary, destroy: Boolean) {
         if (busy || state.space(slug)?.canEdit != true || (destroy && !state.owner)) return
@@ -95,8 +91,6 @@ private fun TrashContents(state: AppState, slug: String) {
         val document = selected?.takeIf { state.owner && it in list } ?: return@LoadContent
         DeleteTrashDialog(
             description = deletionDescription(document, list),
-            allowExport = !state.isLocal,
-            save = { files.save(NativeFile("$slug.zip", "application/zip", state.store.exportData(slug))) },
             dismiss = { selected = null },
             confirm = { change(document, true) },
         )
@@ -120,31 +114,10 @@ internal fun deletionDescription(doc: ClientSummary, entries: List<ClientSummary
 @Composable
 internal fun DeleteTrashDialog(
     description: String,
-    allowExport: Boolean,
-    save: suspend () -> Boolean,
     dismiss: () -> Unit,
     confirm: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var exporting by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
     val web = LocalWebColors.current
-    fun export() {
-        if (exporting) return
-        exporting = true
-        message = null
-        scope.launch {
-            try {
-                if (save()) message = "스페이스를 내보냈습니다."
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (error: Exception) {
-                message = error.userMessage()
-            } finally {
-                exporting = false
-            }
-        }
-    }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         WebCard(Modifier.padding(16.dp, 32.dp).widthIn(max = 520.dp).fillMaxWidth()
             .verticalScroll(rememberScrollState()), padding = 0.dp) {
@@ -153,13 +126,9 @@ internal fun DeleteTrashDialog(
                 WebIconButton(AppIcons.Close, "닫기", dismiss)
             }
             Text(description, Modifier.padding(20.dp, 16.dp, 20.dp, 0.dp), color = web.ink, fontSize = 15.sp, lineHeight = 24.sp)
-            if (allowExport) {
-                WebButton("삭제 전에 스페이스 내보내기", ::export, Modifier.padding(start = 8.dp, top = 8.dp), kind = ButtonKind.PLAIN, small = true, enabled = !exporting)
-                message?.let { MutedSmall(it, Modifier.padding(horizontal = 20.dp)) }
-            }
             Row(Modifier.align(Alignment.End).padding(20.dp, 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WebButton("취소", dismiss)
-                WebButton("영구 삭제", confirm, kind = ButtonKind.DANGER, enabled = !exporting)
+                WebButton("영구 삭제", confirm, kind = ButtonKind.DANGER)
             }
         }
     }

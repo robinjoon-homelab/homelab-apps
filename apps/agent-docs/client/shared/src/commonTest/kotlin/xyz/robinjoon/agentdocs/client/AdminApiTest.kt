@@ -9,7 +9,6 @@ import kotlin.test.*
 
 class AdminApiTest {
     private val connection = """{"id":"c","kind":"script","name":"CI","clientId":null,"createdAt":"2026-01-01T00:00:00Z","expiresAt":"2099-01-01T00:00:00Z"}"""
-    private val hook = """{"id":"h","url":"https://test.example","events":["comment.created"],"active":true,"createdAt":"2026-01-01T00:00:00Z"}"""
     private val member = """{"id":"m","login":"tester","avatarUrl":"https://github.com/tester.png","role":"editor","state":"pending"}"""
     private val space = """{"id":"s","slug":"sample","name":"Sample"}"""
 
@@ -48,7 +47,6 @@ class AdminApiTest {
     fun nonOwnerCannotSendAdminRequests() = runTest {
         fixture(false, { _, _ -> fail("소유자가 아닌 계정으로 관리 요청 전송") }) {
             assertFails { adminSpaces() }
-            assertFails { adminWebhooks() }
             assertFails { adminSpace("sample") }
             assertFails { adminMembers("s") }
             assertFails { inviteAdminMember("s", "tester", "editor") }
@@ -70,7 +68,6 @@ class AdminApiTest {
                             assertEquals("New", json.value("name"))
                         }
                         "agentGuideDocumentId" in json -> assertEquals(JsonNull, json["agentGuideDocumentId"])
-                        "defaultRepository" in json -> assertEquals(JsonNull, json["defaultRepository"])
                         else -> assertEquals(true, json["archived"]?.jsonPrimitive?.boolean)
                     }
                     space
@@ -82,7 +79,6 @@ class AdminApiTest {
             assertEquals(current, adminSpaces().single())
             assertEquals(current, saveAdminSpace(current, current.copy(name = " New ", links = listOf(AdminLink("local_path", " /tmp/demo// ")))))
             assertEquals(current, setAdminGuide("sample", null))
-            assertEquals(current, setAdminRepository("sample", null))
             assertEquals(current, archiveAdminSpace("sample", true))
             assertTrue(adminTrash("sample").isEmpty())
             assertFails { saveAdminSpace(current, current.copy(slug = "-bad")) }
@@ -128,17 +124,16 @@ class AdminApiTest {
                     assertEquals(90, json.getValue("expiresInDays").jsonPrimitive.int)
                     assertEquals(setOf("name", "permissions", "expiresInDays"), json.keys)
                     val permissions = json.getValue("permissions").jsonObject
-                    assertEquals(false, permissions.getValue("manageGlobalLibrary").jsonPrimitive.boolean)
+                    assertEquals(setOf("spaces"), permissions.keys)
                     assertEquals("read", permissions.getValue("spaces").jsonObject.value("s"))
                     """{"connection":$connection,"token":"mock-value"}"""
                 }
                 "PATCH /api/connections/accounts/a" -> {
-                    assertEquals(setOf("spaces", "manageGlobalLibrary"), json.keys)
+                    assertEquals(setOf("spaces"), json.keys)
                     assertEquals("edit", json.getValue("spaces").jsonObject.value("s"))
-                    assertEquals("true", json.value("manageGlobalLibrary"))
                     ""
                 }
-                "GET /api/connections/accounts" -> """[{"id":"a","clients":["script:c"],"name":"CI","spaces":{"s":"edit"},"manageGlobalLibrary":true}]"""
+                "GET /api/connections/accounts" -> """[{"id":"a","clients":["script:c"],"name":"CI","spaces":{"s":"edit"}}]"""
                 "DELETE /api/connections/c" -> ""
                 else -> fail(path)
             }
@@ -148,10 +143,9 @@ class AdminApiTest {
             assertTrue(issued.secret == "mock-value")
             assertFalse(issued.toString().contains(issued.secret))
             assertEquals(issued.item, adminConnections().single())
-            updateAdminAccount("a", grant.copy(spaces = mapOf("s" to "edit"), global = true))
+            updateAdminAccount("a", grant.copy(spaces = mapOf("s" to "edit")))
             val account = assertNotNull(accountFor(adminAccounts(), issued.item))
             assertEquals("edit", account.spaces["s"])
-            assertTrue(account.manageGlobalLibrary)
             revokeAdminConnection("c")
             assertFails { issueAdminToken("CI", grant.copy(days = "366")) }
             assertFails { issueAdminToken("CI", grant.copy(days = "0")) }
@@ -195,41 +189,6 @@ class AdminApiTest {
     }
 
     @Test
-    fun webhookRegistrationRotationStopAndDeliveries() = runTest {
-        fixture(answer = { path, json ->
-            when (path) {
-                "GET /api/webhooks" -> "[$hook]"
-                "POST /api/webhooks" -> {
-                    assertEquals("https://test.example", json.value("url"))
-                    assertEquals("""["comment.created"]""", json["events"].toString())
-                    """{"endpoint":$hook,"secret":"initial"}"""
-                }
-                "POST /api/webhooks/h/secret" -> """{"endpoint":$hook,"secret":"rotated"}"""
-                "POST /api/webhooks/h/stop" -> hook.replace("true", "false")
-                "GET /api/webhooks/h/deliveries?limit=50" ->
-                    """[{"webhookId":"w","event":"comment.created","occurredAt":"2026-01-01T00:00:00Z","state":"pending","attempts":1,"maxAttempts":8,"lastError":"timeout"}]"""
-                "POST /api/webhooks/missing/secret" -> "403 private-response"
-                else -> fail(path)
-            }
-        }) {
-            val events = setOf("comment.created")
-            val issued = registerAdminWebhook(" https://test.example ", events)
-            assertEquals("initial", issued.secret)
-            assertEquals(issued.item, adminWebhooks().single())
-            assertEquals("rotated", rotateAdminWebhook("h").secret)
-            assertFalse(stopAdminWebhook("h").active)
-            val delivery = adminDeliveries("h").single()
-            assertEquals("재시도 대기 · 마지막 15초 안에 응답 없음 · 1/8회", delivery.status(true))
-            assertEquals("엔드포인트가 중지되어 보내지 않음", delivery.status(false))
-            assertEquals("실패 · 수신처가 410으로 거부 · 1/8회", delivery.copy(state = "failed", lastStatus = 410).status(false))
-            assertFails { registerAdminWebhook("https://user:pass@test.example", events) }
-            assertFails { registerAdminWebhook("https://test.example#frag", events) }
-            assertFails { registerAdminWebhook("https://test.example", emptySet()) }
-            assertFalse(assertFails { rotateAdminWebhook("missing") }.message.orEmpty().contains("private-response"))
-        }
-    }
-
-    @Test
     fun memberCanDelegateWithinEachSpaceAndClearAll() = runTest {
         fixture(false, { path, json ->
             when (path) {
@@ -240,7 +199,7 @@ class AdminApiTest {
                     """{"connection":$connection,"token":"fixture"}"""
                 }
                 "PATCH /api/connections/accounts/a" -> {
-                    assertEquals("""{"spaces":{},"manageGlobalLibrary":false}""", json.toString())
+                    assertEquals("""{"spaces":{}}""", json.toString())
                     ""
                 }
                 else -> fail(path)
@@ -252,8 +211,6 @@ class AdminApiTest {
             for (invalid in listOf("s" to "edit", "r" to "comment", "missing" to "read", "s" to "owner")) {
                 assertFailsWith<IllegalArgumentException> { issueAdminToken("CI", AdminGrant(mapOf(invalid))) }
             }
-            assertFailsWith<IllegalArgumentException> { updateAdminAccount("a", grant.copy(global = true)) }
-            assertFailsWith<IllegalArgumentException> { issueAdminToken("CI", grant.copy(global = true)) }
         }
     }
 
@@ -270,7 +227,7 @@ class AdminApiTest {
                 "POST /api/oauth/requests/r/approve" -> {
                     assertEquals(setOf("accountId", "permissions", "expiresInDays"), body.keys)
                     assertEquals("known", body.value("accountId"))
-                    assertEquals("""{"spaces":{},"manageGlobalLibrary":false}""", body["permissions"].toString())
+                    assertEquals("""{"spaces":{}}""", body["permissions"].toString())
                     """{"redirectTo":"http://localhost/callback"}"""
                 }
                 else -> fail(path)

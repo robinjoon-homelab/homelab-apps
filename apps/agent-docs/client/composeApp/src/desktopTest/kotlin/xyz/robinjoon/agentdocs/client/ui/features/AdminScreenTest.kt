@@ -15,7 +15,7 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class AdminScreenTest {
     @Test
-    fun archivedGrantCanBeRemovedAndGlobalDelegationIsIndependent() = runComposeUiTest {
+    fun archivedGrantCanBeRemovedAndIsNotOfferedAgain() = runComposeUiTest {
         var grant by mutableStateOf(AdminGrant(mapOf("a" to "comment")))
         val spaces = listOf(
             ClientSpace("old", "기존 공간", "owner", "a", archivedAt = "2025-01-01T00:00:00Z"),
@@ -30,12 +30,11 @@ class AdminScreenTest {
         onNodeWithContentDescription("기존 공간 권한").performClick()
         onNodeWithText("허용 안 함").performClick()
         onNodeWithContentDescription("기존 공간 권한").assertDoesNotExist()
-        onNodeWithText("전역 라이브러리 관리").performClick()
-        runOnIdle { assertEquals(AdminGrant(mapOf("b" to "edit"), true), grant) }
+        runOnIdle { assertEquals(AdminGrant(mapOf("b" to "edit")), grant) }
     }
 
     @Test
-    fun membersCanManageTheirOwnAgentsButCannotDelegateGlobalAccess() = runComposeUiTest {
+    fun membersCanManageTheirOwnAgentsWithinTheirPermission() = runComposeUiTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val member = object : ClientStore by FakeSessionStore().store {
             override val login = "member"
@@ -48,32 +47,10 @@ class AdminScreenTest {
             state.sessionCheck.start()
             setContent { AdminScreen(state, Route.Feature("agents")) }
             onNodeWithText("스크립트 토큰 발급").performClick()
-            onNodeWithText("전역 라이브러리 관리").assertDoesNotExist()
             onNodeWithContentDescription("공간 권한").performClick()
             onNodeWithText("편집").assertDoesNotExist()
             onNodeWithText("댓글").performClick()
             onNodeWithText("댓글").assertExists()
-        } finally {
-            scope.cancel()
-        }
-    }
-
-    @Test
-    fun webhookRegistrationStartsWithAllEventsAndCancelDiscardsDraft() = runComposeUiTest {
-        val owner = object : ClientStore by FakeSessionStore().store {
-            override val login = "owner"
-        }
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        try {
-            val state = AppState(owner, scope)
-            setContent { AdminScreen(state, Route.Feature("webhooks")) }
-            onNodeWithText("Webhook 등록").performClick()
-            onNodeWithText("멘션").assertIsOn().performClick()
-            onNodeWithText("댓글 생성").assertIsOn()
-            onNodeWithText("문서 변경(리비전 확정)").assertIsOn()
-            onNodeWithText("취소").performClick()
-            onNodeWithText("Webhook 등록").performClick()
-            onNodeWithText("멘션").assertIsOn()
         } finally {
             scope.cancel()
         }
@@ -88,10 +65,10 @@ class AdminScreenTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val state = AppState(member, scope)
-            val route = Route.Feature("webhooks")
+            val route = Route.Feature("space-settings", "team")
             state.navigateTop(route)
             setContent { AdminScreen(state, route) }
-            onNodeWithText("Webhook 등록").assertDoesNotExist()
+            onNodeWithText("스페이스 설정").assertDoesNotExist()
             onNodeWithText("찾을 수 없습니다").assertExists()
             onNodeWithText("홈으로").performClick()
             runOnIdle { assertEquals(Route.Home, state.route) }
@@ -109,7 +86,7 @@ class AdminScreenTest {
         onNodeWithText("mock-test-value").assertExists()
         onNodeWithText("복사했습니다").performClick()
         onNodeWithText("mock-test-value").assertDoesNotExist()
-        onNodeWithText("비밀 복사").assertDoesNotExist()
+        onNodeWithText("토큰 복사").assertDoesNotExist()
     }
 
     @Test

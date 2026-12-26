@@ -1,7 +1,6 @@
 package xyz.robinjoon.agentdocs.client.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -15,14 +14,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.input.pointer.PointerInputScope
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
@@ -51,22 +48,17 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import xyz.robinjoon.agentdocs.client.activityAvatar
-import xyz.robinjoon.agentdocs.client.editor.media.decodeMedia
 import xyz.robinjoon.agentdocs.client.ui.common.AvatarSource
 import xyz.robinjoon.agentdocs.client.ui.common.LocalAvatarSource
 import xyz.robinjoon.agentdocs.client.ui.common.MutedSmall
-import xyz.robinjoon.agentdocs.client.ui.document.LocalCommentDrafts
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import xyz.robinjoon.agentdocs.client.ui.common.PageMaxWidth
 import xyz.robinjoon.agentdocs.client.ui.common.WebButton
 import xyz.robinjoon.agentdocs.client.ui.common.WebIconButton
 import xyz.robinjoon.agentdocs.client.ui.common.WebPage
+import xyz.robinjoon.agentdocs.client.ui.common.decodeMedia
 import xyz.robinjoon.agentdocs.client.ui.features.AdminScreen
-import xyz.robinjoon.agentdocs.client.ui.features.DataScreen
 import xyz.robinjoon.agentdocs.client.ui.features.FlowScreen
-import xyz.robinjoon.agentdocs.client.ui.features.LibraryNewDocument
-import xyz.robinjoon.agentdocs.client.ui.features.LibraryScreen
+import xyz.robinjoon.agentdocs.client.ui.features.NewDocumentDialog
 import xyz.robinjoon.agentdocs.client.ui.theme.LocalWebColors
 import xyz.robinjoon.agentdocs.client.ui.theme.ThemeMode
 import androidx.compose.foundation.layout.Arrangement
@@ -154,7 +146,6 @@ import xyz.robinjoon.agentdocs.client.ui.login.SessionCheckScreen
 import xyz.robinjoon.agentdocs.client.ui.login.SessionCheckStatus
 import xyz.robinjoon.agentdocs.client.ui.navigation.Sidebar
 import xyz.robinjoon.agentdocs.client.ui.search.SearchScreen
-import xyz.robinjoon.agentdocs.client.ui.space.NewDocumentDialog
 import xyz.robinjoon.agentdocs.client.ui.space.SpaceScreen
 import xyz.robinjoon.agentdocs.client.ui.theme.AppIcons
 import xyz.robinjoon.agentdocs.client.ui.trash.TrashScreen
@@ -165,8 +156,6 @@ enum class WidthClass { COMPACT, MEDIUM, EXPANDED }
 @Immutable
 data class ShellInfo(
     val width: WidthClass,
-    /** 1280 and wider: comments sit beside the document instead of a sheet. */
-    val sideNotes: Boolean,
     val maxWidth: Dp,
     val openDrawer: () -> Unit,
     /** The top bar is on screen (below 1024 or with the sidebar folded), so screens add no menu button. */
@@ -175,7 +164,7 @@ data class ShellInfo(
     val drawer: Boolean get() = width != WidthClass.EXPANDED
 }
 
-val LocalShell = staticCompositionLocalOf { ShellInfo(WidthClass.COMPACT, false, 400.dp, {}) }
+val LocalShell = staticCompositionLocalOf { ShellInfo(WidthClass.COMPACT, 400.dp, {}) }
 
 /** Reading width of documents and lists, the web's --hl-measure-document. */
 val MeasureDocument = 760.dp
@@ -187,7 +176,7 @@ fun AppRoot(state: AppState) {
     val avatars = remember(state, state.session, state.avatarsEnabled) {
         if (state.avatarsEnabled) sessionAvatars(state) else null
     }
-    CompositionLocalProvider(LocalAvatarSource provides avatars, LocalCommentDrafts provides state.commentDrafts) {
+    CompositionLocalProvider(LocalAvatarSource provides avatars) {
         AppScreens(state)
     }
     CloseDialogs(state)
@@ -196,19 +185,19 @@ fun AppRoot(state: AppState) {
 @Composable
 private fun AppScreens(state: AppState) {
     when {
-        // Nothing of the local sample or an earlier account shows until the saved login has been checked.
+        // Nothing of an earlier account shows until the saved login has been checked.
         state.sessionCheck.status !is SessionCheckStatus.Ready -> SessionCheckScreen(state.sessionCheck)
-        // The store holds back document calls until the user logs in again or logs out.
-        state.sessionLost -> BoxWithConstraints(Modifier.fillMaxSize()) {
-            val alone = ShellInfo(WidthClass.EXPANDED, sideNotes = false, maxWidth = maxWidth, openDrawer = {})
+        // Every document lives on the server, so there is nothing but the login screen without one.
+        state.login == null -> BoxWithConstraints(Modifier.fillMaxSize()) {
+            val alone = ShellInfo(WidthClass.EXPANDED, maxWidth = maxWidth, openDrawer = {})
             CompositionLocalProvider(LocalShell provides alone) { LoginScreen(state) }
             SnackbarHost(
                 state.snackbar,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp).widthIn(max = 560.dp),
-            )
+            ) { data -> WebToast(data) }
         }
-        // The web serves /login and /oauth/authorize outside its app shell: no sidebar and no top bar.
-        standalone(state.route) -> Standalone(state)
+        // The web serves /oauth/authorize outside its app shell: no sidebar and no top bar.
+        (state.route as? Route.Feature)?.key == FeatureKeys.AUTHORIZE -> Standalone(state)
         else -> Shell(state)
     }
 }
@@ -218,8 +207,7 @@ private fun AppScreens(state: AppState) {
  * The store already refuses a picture once the account or server changed.
  */
 private fun sessionAvatars(state: AppState) = SessionAvatars(state.scope) { login ->
-    if (state.isLocal) null
-    else state.store.activityAvatar(login)?.let { withContext(Dispatchers.Default) { decodeMedia(it) } }
+    state.store.activityAvatar(login)?.let { withContext(Dispatchers.Default) { decodeMedia(it) } }
 }
 
 /**
@@ -261,9 +249,6 @@ internal class SessionAvatars(
         }
 }
 
-private fun standalone(route: Route): Boolean =
-    route == Route.Login || (route as? Route.Feature)?.key == FeatureKeys.AUTHORIZE
-
 @Composable
 private fun Standalone(state: AppState) {
     LaunchedEffect(state.session) { state.refreshSpaces() }
@@ -280,14 +265,10 @@ private fun Standalone(state: AppState) {
             maxWidth < 1024.dp -> WidthClass.MEDIUM
             else -> WidthClass.EXPANDED
         }
-        val alone = ShellInfo(width, sideNotes = false, maxWidth = maxWidth, openDrawer = {})
+        val alone = ShellInfo(width, maxWidth = maxWidth, openDrawer = {})
         Surface(color = LocalWebColors.current.paper, contentColor = LocalWebColors.current.ink, modifier = Modifier.fillMaxSize()) {
             CompositionLocalProvider(LocalShell provides alone) {
-                when (val route = state.route) {
-                    Route.Login -> LoginScreen(state)
-                    is Route.Feature -> if (featureAllowed(state, route.key)) AdminScreen(state, route) else NotFoundPage(state)
-                    else -> Unit
-                }
+                (state.route as? Route.Feature)?.let { AdminScreen(state, it) }
             }
         }
         SnackbarHost(
@@ -329,7 +310,6 @@ private fun Shell(state: AppState) {
             val folded = !narrow && state.sidebarCollapsed
             val shell = ShellInfo(
                 width = width,
-                sideNotes = maxWidth >= 1280.dp,
                 maxWidth = maxWidth,
                 openDrawer = { if (narrow) scope.launch { drawerState.open() } else state.sidebarCollapsed = false },
                 bar = narrow || folded,
@@ -382,11 +362,7 @@ private fun Shell(state: AppState) {
             }
         }
     }
-    state.newDocument?.let { request ->
-        // The server's dialog offers templates and lifecycles, so the library owner draws it; local keeps the simple one.
-        if (state.isLocal) NewDocumentDialog(state, request, onDismiss = { state.newDocument = null })
-        else LibraryNewDocument(state, request)
-    }
+    state.newDocument?.let { request -> NewDocumentDialog(state, request) { state.newDocument = null } }
     if (state.paletteOpen) CommandPalette(state, onDismiss = { state.paletteOpen = false })
 }
 
@@ -395,8 +371,8 @@ private val SIDEBAR_DRAWER_WIDTH = 260.dp
 
 /**
  * App-wide keys: Cmd+K opens the palette like the web; Cmd+[ and Cmd+] go back and forward like a Mac browser,
- * also from inside the editor, which uses Tab and Shift+Tab for indenting. Cmd+\\ folds the sidebar. A dialog,
- * menu or the palette has the keys to itself while it is open, so none of these reach the screen behind it.
+ * also from inside a text field. Cmd+\\ folds the sidebar. A dialog, menu or the palette has the keys to itself
+ * while it is open, so none of these reach the screen behind it.
  */
 private fun shellShortcut(state: AppState, event: KeyEvent): Boolean {
     if (event.type != KeyEventType.KeyDown || !(event.isMetaPressed || event.isCtrlPressed)) return false
@@ -417,7 +393,7 @@ private fun shellShortcut(state: AppState, event: KeyEvent): Boolean {
 
 /**
  * Cmd+Left and Cmd+Right go back and forward like a Mac browser. They run only after the focused field passed on
- * the key, so in text and the editor they still move the cursor to the line start or end.
+ * the key, so in text they still move the cursor to the line start or end.
  */
 private fun historyKey(state: AppState, event: KeyEvent): Boolean {
     if (event.type != KeyEventType.KeyDown) return false
@@ -544,17 +520,14 @@ internal fun ScrollAwayBar(
     val scroll = remember { BarScroll() }
     scroll.enabled = scrollAway
     LaunchedEffect(resetKey, scrollAway) { scroll.offset = 0f }
-    // Each pointer event first counts as the page's; a side panel marked with LocalKeepTopBar then claims it.
-    val keep = remember(scroll) { Modifier.pointerInput(scroll) { watchPointer { scroll.paused = true } } }
     Layout(
         content = {
             Box { bar() }
-            Box { CompositionLocalProvider(LocalKeepTopBar provides keep) { content() } }
+            Box { content() }
         },
         modifier = modifier
             .clipToBounds()
-            .nestedScroll(scroll)
-            .pointerInput(scroll) { watchPointer { scroll.paused = false } },
+            .nestedScroll(scroll),
     ) { measurables, constraints ->
         val barPlaceable = measurables[0].measure(constraints.copy(minHeight = 0))
         scroll.height = barPlaceable.height.toFloat()
@@ -569,38 +542,19 @@ internal fun ScrollAwayBar(
     }
 }
 
-/**
- * Put on a side panel inside [ScrollAwayBar] content, such as the comment rail: its own scrolling leaves the
- * folded bar alone, as on the web where only the page scroll moves it. Nothing outside a scroll-away bar.
- */
-val LocalKeepTopBar = staticCompositionLocalOf<Modifier> { Modifier }
-
-/** Runs [onEvent] for every pointer event in the initial pass, before anything inside handles it. */
-private suspend fun PointerInputScope.watchPointer(onEvent: () -> Unit) {
-    awaitPointerEventScope {
-        while (true) {
-            awaitPointerEvent(PointerEventPass.Initial)
-            onEvent()
-        }
-    }
-}
-
 /** How far the bar has moved up, 0 to its height, driven by the content's scrolling. */
 private class BarScroll : NestedScrollConnection {
     var enabled = true
     var height = 0f
     var offset by mutableFloatStateOf(0f)
 
-    /** The last pointer was over a side panel, so the scroll is the panel's own. */
-    var paused = false
-
     // Scrolling down hides the bar before the content moves, as if both were one page.
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-        if (enabled && !paused && available.y < 0f) move(available.y) else Offset.Zero
+        if (enabled && available.y < 0f) move(available.y) else Offset.Zero
 
     // Scrolling up shows it only with what the content could not use, so at the top.
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-        if (enabled && !paused && available.y > 0f) move(available.y) else Offset.Zero
+        if (enabled && available.y > 0f) move(available.y) else Offset.Zero
 
     private fun move(dy: Float): Offset {
         val before = offset
@@ -683,32 +637,16 @@ private fun MobileBar(state: AppState, shell: ShellInfo) {
     }
 }
 
-/** The web's toast: ink background, paper text, 14px, an optional action. */
+/** The web's toast: ink background, paper text, 14px. */
 @Composable
 private fun WebToast(data: SnackbarData) {
     val web = LocalWebColors.current
-    Row(
-        Modifier
-            .background(web.ink, RoundedCornerShape(10.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            data.visuals.message,
-            color = web.paper,
-            style = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        data.visuals.actionLabel?.let { label ->
-            Text(
-                label,
-                color = web.paper,
-                style = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.W600),
-                modifier = Modifier.clickable(role = Role.Button) { data.performAction() },
-            )
-        }
-    }
+    Text(
+        data.visuals.message,
+        color = web.paper,
+        style = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
+        modifier = Modifier.background(web.ink, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+    )
 }
 
 /**
@@ -719,29 +657,6 @@ private fun WebToast(data: SnackbarData) {
 @Composable
 private fun CloseDialogs(state: AppState) {
     val lifecycle = state.lifecycle
-    if (lifecycle.unsentHeld) {
-        val drafts = state.commentDrafts
-        @Suppress("DEPRECATION") // LocalClipboardManager is the only plain-text clipboard in common code.
-        val clipboard = LocalClipboardManager.current
-        AlertDialog(
-            onDismissRequest = lifecycle::cancelClose,
-            title = { Text("보내지 않은 댓글이 있습니다") },
-            text = {
-                Text("작성 중인 댓글 ${drafts.count}개를 아직 보내지 않았습니다. 창을 닫으면 사라지니 필요한 입력은 복사해 두세요.")
-            },
-            confirmButton = { TextButton(onClick = lifecycle::cancelClose) { Text("계속 쓰기") } },
-            dismissButton = {
-                FlowRow(horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { clipboard.setText(AnnotatedString(drafts.bodies.joinToString("\n\n"))) }) {
-                        Text("댓글 복사")
-                    }
-                    TextButton(onClick = lifecycle::closeDespiteUnsent) {
-                        Text("보내지 않고 닫기", color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            },
-        )
-    }
     if (lifecycle.closing) {
         // A quick save closes the window before this appears.
         var visible by remember { mutableStateOf(false) }
@@ -797,7 +712,6 @@ private fun RouteContent(state: AppState, pages: SaveableStateHolder?) {
 private fun RouteScreen(state: AppState) {
     when (val route = state.route) {
         Route.Home -> HomeScreen(state)
-        Route.Login -> LoginScreen(state)
         Route.Inbox -> InboxScreen(state)
         Route.Settings -> SettingsScreen(state)
         is Route.Space -> key(route.slug) { SpaceScreen(state, route.slug) }
@@ -811,7 +725,7 @@ private fun RouteScreen(state: AppState) {
 }
 
 /**
- * Feature screens owned by the library, admin, data and flow owners; the shell only routes to them, after the
+ * Feature screens owned by the admin and flow owners; the shell only routes to them, after the
  * web's route guards. The guard reads the account on screen each time, so a link, the history or an account
  * switch never shows an owner page to someone else.
  */
@@ -822,9 +736,7 @@ private fun FeatureContent(state: AppState, route: Route.Feature) {
         return
     }
     when (route.key) {
-        FeatureKeys.TEMPLATES, FeatureKeys.LIFECYCLES, FeatureKeys.BOARD -> LibraryScreen(state, route)
-        FeatureKeys.SPACE_SETTINGS, FeatureKeys.AGENTS, FeatureKeys.AUTHORIZE, FeatureKeys.WEBHOOKS -> AdminScreen(state, route)
-        FeatureKeys.DATA -> DataScreen(state, route)
+        FeatureKeys.SPACE_SETTINGS, FeatureKeys.AGENTS, FeatureKeys.AUTHORIZE -> AdminScreen(state, route)
         FeatureKeys.FLOW, FeatureKeys.DESIGN -> FlowScreen(state, route)
         else -> WebPage("페이지를 찾을 수 없습니다") {
             MutedSmall("이 앱에서 열 수 없는 주소입니다.")

@@ -79,12 +79,6 @@ fun hitKindLabel(kind: String) = when (kind) {
 /** The web's normalizeQuery: trimmed, inner whitespace collapsed. */
 fun normalizeQuery(query: String): String = query.trim().replace(Regex("\\s+"), " ")
 
-/** Where a hit opens: its thread, else its block, else the document, like the web's hitHref. */
-fun hitRoute(state: AppState, hit: ClientSummary): Route = when {
-    hit.threadId != null -> state.documentRoute(hit, hit.threadId)
-    else -> state.documentRoute(hit, blockId = hit.blockId)
-}
-
 /**
  * S-07 in the web's narrow page: the query box, 이 스페이스 or 모든 스페이스 with a space picker, then the hits
  * in one bordered list. Query and scope go back into the route so going back returns to the same results.
@@ -209,7 +203,7 @@ private fun SpacePicker(state: AppState, selected: String, onPick: (String) -> U
 @Composable
 private fun HitRow(state: AppState, hit: ClientSummary, query: String, last: Boolean) {
     val web = LocalWebColors.current
-    WebListRow(last = last, onClick = { state.navigate(hitRoute(state, hit)) }) {
+    WebListRow(last = last, onClick = { state.navigate(state.documentRoute(hit, hit.threadId)) }) {
         WebBadge(hitKindLabel(hit.kind), if (hit.kind == "comment") BadgeTone.WARNING else BadgeTone.NEUTRAL)
         Column(Modifier.weight(1f)) {
             Text(

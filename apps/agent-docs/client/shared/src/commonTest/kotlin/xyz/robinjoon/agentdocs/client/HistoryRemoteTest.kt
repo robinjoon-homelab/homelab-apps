@@ -26,7 +26,7 @@ class HistoryRemoteTest {
                 "/api/documents/doc/diff" -> {
                     assertEquals("2", parameters["from"])
                     assertEquals("3", parameters["to"])
-                    respond("""{"from":2,"to":3,"unified":"+diff","changes":[{"blockId":"block","change":"modified","changedCells":[{"rowId":"r","columnId":"c"}]}]}""")
+                    respond("""{"from":2,"to":3,"unified":"+diff","changes":[{"blockId":"block","change":"modified","before":{"id":"block","type":"flowScreen","name":"이전","hash":"h1"},"after":{"id":"block","type":"flowScreen","name":"이후","hash":"h2"}}]}""")
                 }
                 "/api/documents/doc/revisions/2/name" -> {
                     val body = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
@@ -50,7 +50,7 @@ class HistoryRemoteTest {
     }
 
     @Test
-    fun keepsDelegatingLoginSeparateFromAgentAndReadsTableDiff() = runTest {
+    fun keepsDelegatingLoginSeparateFromAgentAndReadsFlowDiff() = runTest {
         val store = store()
         try {
             val revision = store.revisions("doc", "agent", from, to).single()
@@ -60,7 +60,9 @@ class HistoryRemoteTest {
             assertEquals(listOf("thread"), revision.threadIds)
             val diff = store.diff("doc", 2, 3)
             assertEquals("+diff", diff.unified)
-            assertEquals(listOf(ClientCellRef("r", "c")), diff.changes.single().changedCells)
+            val change = diff.changes.single()
+            assertEquals("이전" to "이후", change.before?.value("name") to change.after?.value("name"))
+            assertEquals(setOf("id", "type", "name"), change.after?.keys, "해시는 내용 비교에 쓰지 않는다")
         } finally { store.close() }
     }
 

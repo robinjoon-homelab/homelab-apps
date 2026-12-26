@@ -6,7 +6,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okio.FileSystem
 import okio.Path.Companion.toPath
+
+internal expect val systemFiles: FileSystem
+internal expect fun lockDirectory(directory: String): AutoCloseable
 
 @Serializable
 internal class SavedSession(val origin: String, val cookie: String) {

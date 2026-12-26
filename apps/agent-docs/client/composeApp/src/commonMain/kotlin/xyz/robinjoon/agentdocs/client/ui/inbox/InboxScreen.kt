@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.sp
 import xyz.robinjoon.agentdocs.client.ClientNotification
 import xyz.robinjoon.agentdocs.client.ui.AppState
 import xyz.robinjoon.agentdocs.client.ui.MeasureDocument
-import xyz.robinjoon.agentdocs.client.ui.Route
 import xyz.robinjoon.agentdocs.client.ui.common.BadgeTone
 import xyz.robinjoon.agentdocs.client.ui.common.Load
 import xyz.robinjoon.agentdocs.client.ui.common.WebBadge
@@ -92,11 +91,7 @@ fun InboxScreen(state: AppState) {
                 }
             }
             state.refreshUnread()
-            val summary = state.documents[item.space]?.firstOrNull { it.id == item.documentId }
-            state.navigate(
-                if (summary != null) state.documentRoute(summary, item.threadId)
-                else Route.Document(item.documentId, threadId = item.threadId),
-            )
+            state.navigate(state.flowRoute(item.space, item.documentId, item.threadId))
         }
     }
 
@@ -127,7 +122,7 @@ fun InboxScreen(state: AppState) {
                     }
                 },
                 small = true,
-                enabled = hasUnread && !state.isLocal,
+                enabled = hasUnread,
             )
         },
     ) {
@@ -135,8 +130,6 @@ fun InboxScreen(state: AppState) {
             Load.Loading -> WebLoading()
             is Load.Failed -> WebErrorBox(current.error.userMessage(), onRetry = items::reload)
             is Load.Ready -> when {
-                // The web has no device-only mode; the local sample says why the list stays empty.
-                state.isLocal -> WebEmptyState("로컬 샘플에는 알림이 없습니다", "서버에 로그인하면 멘션과 답글 알림을 받습니다.")
                 current.value.isEmpty() -> WebEmptyState(
                     if (unreadOnly) "읽지 않은 알림이 없습니다" else "알림이 없습니다",
                     "멘션, 내 스레드의 답글, 담당 문서의 새 댓글이 여기에 모입니다.",

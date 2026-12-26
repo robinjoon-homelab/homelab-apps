@@ -18,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,7 +27,6 @@ import xyz.robinjoon.agentdocs.client.ui.MeasureDocument
 import xyz.robinjoon.agentdocs.client.ui.Route
 import xyz.robinjoon.agentdocs.client.ui.common.ActorChip
 import xyz.robinjoon.agentdocs.client.ui.common.BadgeTone
-import xyz.robinjoon.agentdocs.client.ui.common.ButtonKind
 import xyz.robinjoon.agentdocs.client.ui.common.ConfirmDialog
 import xyz.robinjoon.agentdocs.client.ui.common.WebBadge
 import xyz.robinjoon.agentdocs.client.ui.common.WebButton
@@ -42,8 +40,8 @@ import xyz.robinjoon.agentdocs.client.ui.theme.LocalWebColors
 import xyz.robinjoon.agentdocs.client.ui.theme.ThemeMode
 
 /**
- * App settings, which the web has no page for: the connection and the theme. Space settings, agent connections,
- * data and webhooks have their own screens in the sidebar, like the web's settings section.
+ * App settings, which the web has no page for: the connection and the theme. Space settings and agent connections
+ * have their own screens in the sidebar, like the web's settings section.
  */
 @Composable
 fun SettingsScreen(state: AppState) {
@@ -54,24 +52,10 @@ fun SettingsScreen(state: AppState) {
         WebSectionTitle("연결")
         WebCard(Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state.isLocal) {
-                    Text("로컬 샘플", color = web.ink, style = body.copy(fontWeight = FontWeight.W700))
-                    Text("이 기기에만 저장되는 샘플 공간입니다. 서버에 로그인하면 웹과 같은 문서를 편집합니다.", color = web.muted, style = body)
-                    if (state.sessionCheck.localFallback) {
-                        Text("저장된 로그인을 아직 확인하지 못했습니다. 로그인 정보는 이 기기에 그대로 있습니다.", color = web.danger, style = body)
-                        WebButton("저장된 로그인 다시 확인", state::recheckSession)
-                    }
-                    state.logoutProblem?.let { problem ->
-                        Text(problem, color = web.danger, style = body)
-                        WebButton("다시 로그아웃", { logout(state) })
-                    }
-                    WebButton("서버에 로그인", { state.navigate(Route.Login) }, kind = ButtonKind.PRIMARY)
-                } else {
-                    ActorChip(state.login.orEmpty())
-                    Text(state.server.orEmpty(), color = web.muted, style = body)
-                    if (state.owner) WebBadge("계정 소유자", BadgeTone.NEUTRAL)
-                    WebButton("로그아웃", { confirmLogout = true }, icon = AppIcons.Logout)
-                }
+                ActorChip(state.login.orEmpty())
+                Text(state.server.orEmpty(), color = web.muted, style = body)
+                if (state.owner) WebBadge("계정 소유자", BadgeTone.NEUTRAL)
+                WebButton("로그아웃", { confirmLogout = true }, icon = AppIcons.Logout)
             }
         }
         WebSectionTitle("화면 테마", Modifier.padding(top = 32.dp))
@@ -84,20 +68,16 @@ fun SettingsScreen(state: AppState) {
     if (confirmLogout) {
         ConfirmDialog(
             title = "로그아웃할까요?",
-            body = "서버 세션을 끝내고 이 기기에 보관한 로그인도 지운 뒤 로컬 샘플로 돌아갑니다. 서버의 문서는 그대로 남습니다.",
+            body = "서버 세션을 끝내고 이 기기에 보관한 로그인도 지웁니다. 서버의 문서는 그대로 남습니다.",
             confirm = "로그아웃",
             onConfirm = {
                 confirmLogout = false
-                logout(state)
+                // Runs in the app's scope, so leaving the screen does not stop it half way.
+                state.launch { state.logout() }
             },
             onDismiss = { confirmLogout = false },
         )
     }
-}
-
-/** Logs out in the app's scope, so leaving the screen does not stop it half way. */
-private fun logout(state: AppState) {
-    state.launch { state.logout() }
 }
 
 private val SLUG = Regex("[a-z0-9]+(-[a-z0-9]+)*")

@@ -3,12 +3,10 @@ package xyz.robinjoon.agentdocs.client
 import io.ktor.http.HttpMethod
 import io.ktor.http.encodeURLParameter
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 
 internal class RemoteWorkspace(
     val server: Server,
@@ -24,6 +22,16 @@ internal class RemoteWorkspace(
     private fun navigation(id: String) = "/api/navigation/documents/${key(id)}"
 
     override suspend fun home() = server.list("/api/spaces").map { it.space() }
+
+    override suspend fun spaceOverview(slug: String): SpaceOverview {
+        val data = server.get("/api/spaces/${slug.encodeURLParameter()}")
+        val links = (data["links"] as? JsonArray).orEmpty().map {
+            SpaceHomeLink(it.jsonObject.required("kind"), it.jsonObject.required("value"))
+        }
+        val space = data.space()
+        val fallback = data.value("permission") == null && owner
+        return SpaceOverview(if (fallback) space.copy(permission = "owner") else space, links)
+    }
 
     override suspend fun createSpace(name: String, slug: String, description: String): ClientSpace {
         val data = buildJsonObject {
@@ -48,48 +56,6 @@ internal class RemoteWorkspace(
 
     override suspend fun open(id: String) = server.get(path(id)).document()
 
-    override suspend fun create(space: String, path: String, title: String): ClientDocument {
-        val data = buildJsonObject {
-            put("path", path)
-            put("title", title)
-            put("blocks", JsonArray(emptyList()))
-        }
-        return server.send("/api/spaces/${key(space)}/documents", data).document()
-    }
-
-    override suspend fun save(document: ClientDocument): ClientDocument {
-        val previous = open(document.id)
-        if (previous.version != document.version) throw ClientConflict()
-        require(previous.canEdit && previous.summary.space == document.summary.space) { "문서를 편집할 수 없습니다." }
-        val patch = buildJsonObject {
-            put("baseVersion", previous.version)
-            if (previous.title != document.title) put("title", document.title)
-            if (previous.summary.path != document.summary.path) put("path", document.summary.path)
-            if (previous.status != document.status) put("status", document.status)
-            if (previous.tags != document.tags) put("tags", JsonArray(document.tags.map(::JsonPrimitive)))
-            if (previous.assignee != document.assignee) put("assignee", document.assignee)
-        }
-        val current = if (patch.size == 1) previous else {
-            val header = buildJsonObject {
-                patch.forEach { (key, value) -> put(key, value) }
-                document.inputTrace?.let { put("inputTrace", it.payload()) }
-            }
-            server.send(path(document.id), header, HttpMethod.Patch).document()
-        }
-        if (previous.blocks == document.blocks) return current
-        val data = buildJsonObject {
-            put("baseVersion", current.version)
-            put("blocks", JsonArray(document.blocks.map { it.payload() }))
-            if (patch.size == 1) document.inputTrace?.let { put("inputTrace", it.payload()) }
-        }
-        val result = server.send(path(document.id) + "/content", data, HttpMethod.Put)
-        return current.copy(
-            version = result.required("version").toLong(),
-            revision = result.required("revision").toLong(),
-            blocks = result.getValue("blocks").jsonArray.map { it.jsonObject.editorBlock() },
-        )
-    }
-
     override suspend fun finalizeDocument(document: ClientDocument) {
         server.send(path(document.id) + "/finalize?baseVersion=${document.version}")
     }
@@ -108,17 +74,6 @@ internal class RemoteWorkspace(
 
     override suspend fun threads(id: String) = server.list(path(id) + "/threads").map { it.thread() }
 
-    override suspend fun comment(id: String, body: String, blockId: String?) {
-        val data = buildJsonObject {
-            put("body", body)
-            putJsonObject("anchor") {
-                put("kind", if (blockId == null) "document" else "block")
-                if (blockId != null) put("blockId", blockId)
-            }
-        }
-        server.send(path(id) + "/threads", data)
-    }
-
     override suspend fun reply(threadId: String, body: String) {
         server.send("/api/threads/${key(threadId)}/comments", buildJsonObject { put("body", body) })
     }
@@ -128,15 +83,8 @@ internal class RemoteWorkspace(
         server.send("/api/threads/${key(threadId)}", data, HttpMethod.Patch)
     }
 
-    override suspend fun editComment(commentId: String, body: String) {
-        server.send("/api/comments/${key(commentId)}", buildJsonObject { put("body", body) }, HttpMethod.Patch)
-    }
-
-    override suspend fun deleteComment(commentId: String) {
-        server.send("/api/comments/${key(commentId)}", verb = HttpMethod.Delete)
-    }
-
-    override suspend fun history(id: String) = server.list(path(id) + "/revisions").map { it.toRevision() }
+    override suspend fun revisions(id: String, actor: String?, from: String?, to: String?) =
+        server.list(path(id) + "/revisions" + query("actor" to actor, "from" to from, "to" to to)).map { it.toRevision() }
 
     override suspend fun snapshot(id: String, revision: Long): ClientDocument {
         val current = open(id)
@@ -145,9 +93,15 @@ internal class RemoteWorkspace(
             summary = current.summary.copy(title = snapshot.required("title"), path = snapshot.required("path")),
             revision = snapshot.required("revision").toLong(),
             permission = "read",
-            updatedBy = snapshot.actor("actor"),
-            updatedAt = snapshot.required("createdAt"),
-            blocks = snapshot.getValue("blocks").jsonArray.map { it.jsonObject.editorBlock() },
+            blocks = snapshot.getValue("blocks").jsonArray.map { it.jsonObject.block() },
+        )
+    }
+
+    override suspend fun diff(id: String, from: Long, to: Long?): ClientDiff {
+        val result = server.get(path(id) + "/diff" + query("from" to from.toString(), "to" to to?.toString()))
+        return ClientDiff(
+            result.required("from").toLong(), result.required("to").toLong(), result.required("unified"),
+            result.getValue("changes").jsonArray.map { it.jsonObject.blockDiff() },
         )
     }
 

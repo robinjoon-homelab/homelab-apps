@@ -14,7 +14,7 @@ import xyz.robinjoon.agentdocs.client.SessionUnlockRequired
 const val EXPIRED_NOTICE = "로그인이 만료됐습니다. 다시 로그인하세요."
 
 /** Shown when the login ended while the app was open: it ran out, or another window logged out or in. */
-const val LOST_NOTICE = "로그인이 만료됐거나 다른 창에서 로그인 상태가 바뀌었습니다. 다시 로그인하거나, 로그아웃한 뒤 이 기기의 로컬 샘플을 여세요."
+const val LOST_NOTICE = "로그인이 만료됐거나 다른 창에서 로그인 상태가 바뀌었습니다. 다시 로그인하세요."
 
 /** Message for a saved-login check that could not finish; the login itself stays on the device. */
 fun sessionCheckFailure(message: String?): String {
@@ -23,7 +23,7 @@ fun sessionCheckFailure(message: String?): String {
 }
 
 sealed interface SessionCheckStatus {
-    /** Reading the saved login and asking the server about it. Nothing local or remote is shown yet. */
+    /** Reading the saved login and asking the server about it. No document is shown yet. */
     data object Checking : SessionCheckStatus
 
     /** Waiting for the user to answer the system's own keychain prompt, the only place the password is typed. */
@@ -39,14 +39,13 @@ sealed interface SessionCheckStatus {
      */
     data class Locked(val declined: Boolean = false) : SessionCheckStatus
 
-    /** The check finished with [result], or the user chose the local sample after a failure when null. */
+    /** The check finished with [result], or the user went on to the login screen after a failure when null. */
     data class Ready(val result: SessionRestore?) : SessionCheckStatus
 }
 
 /**
- * Checks the saved login before any screen opens, so neither the local sample nor someone else's documents show
- * or get written while the answer is out. [apply] moves the screens to the restored account, or to the login
- * screen when the login ran out, before they appear.
+ * Checks the saved login before any screen opens, so no document shows or gets written while the answer is out.
+ * [apply] moves the screens to the restored account, or to the login screen without one, before they appear.
  *
  * [restore] must not show any system prompt: it runs on launch and on every retry. Only [unlockSaved] may ask the
  * system for permission, and it runs once per press of the unlock button, never by itself.
@@ -62,8 +61,8 @@ class SessionCheck(
 
     private var job: Job? = null
 
-    /** The user is on the local sample because the check failed, with the saved login still unchecked. */
-    val localFallback: Boolean get() = status == SessionCheckStatus.Ready(null)
+    /** The user is on the login screen because the check failed, with the saved login still unchecked. */
+    val skipped: Boolean get() = status == SessionCheckStatus.Ready(null)
 
     /** Checks now without any system prompt; ignored while a check runs and once a check has answered. */
     fun start() {
@@ -102,11 +101,16 @@ class SessionCheck(
     }
 
     /**
-     * After a failed or locked check, opens the local sample. The saved login is not read, changed or deleted, and
-     * is checked again next time.
+     * After a failed or locked check, opens the login screen. The saved login is not read, changed or deleted, and
+     * is checked again next time unless a new login replaces it.
      */
-    fun useLocal() {
+    fun skip() {
         val current = status
         if (current is SessionCheckStatus.Failed || current is SessionCheckStatus.Locked) status = SessionCheckStatus.Ready(null)
+    }
+
+    /** A login finished since the check was skipped, so the unchecked one is no longer offered. */
+    fun settle() {
+        if (skipped) status = SessionCheckStatus.Ready(SessionRestore.NONE)
     }
 }

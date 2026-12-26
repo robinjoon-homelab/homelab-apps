@@ -1,7 +1,6 @@
 package xyz.robinjoon.agentdocs.client.editor.flow
 
 import kotlinx.serialization.json.*
-import xyz.robinjoon.agentdocs.client.editor.EditorEngine
 
 typealias FlowBlocks = List<JsonObject>
 
@@ -18,7 +17,17 @@ val JsonObject.flowId get() = str("id")
 val JsonObject.design get() = obj("design")
 val JsonObject.kind get() = str("kind")
 fun FlowBlocks.models(kind: String) = filter { it.design.kind == kind }
-fun FlowBlocks.newFlowId() = EditorEngine().newId(flatMap { listOf(it.flowId, it.design.flowId) }.toSet())
+fun FlowBlocks.newFlowId() = freshId(flatMap { listOf(it.flowId, it.design.flowId) }.toSet())
+
+// 서버의 블록 ID 형식인 소문자와 숫자 10자다.
+internal fun freshId(taken: Set<String>): String {
+    val alphabet = ('a'..'z') + ('0'..'9')
+    while (true) {
+        val id = CharArray(10) { alphabet.random() }.concatToString()
+        if (id !in taken) return id
+    }
+}
+
 fun flowBlock(model: JsonObject, storage: String = model.flowId) = buildJsonObject {
     put("id", storage)
     put("type", "flowDesign")

@@ -7,11 +7,9 @@ import androidx.compose.foundation.layout.Column
 import xyz.robinjoon.agentdocs.client.ui.common.Load
 import xyz.robinjoon.agentdocs.client.ui.common.LoadHandle
 import androidx.compose.ui.test.v2.runComposeUiTest
-import kotlin.io.path.createTempDirectory
 import kotlin.test.*
 import kotlinx.coroutines.*
 import xyz.robinjoon.agentdocs.client.*
-import xyz.robinjoon.agentdocs.client.editor.EditorBlock
 import xyz.robinjoon.agentdocs.client.ui.*
 import xyz.robinjoon.agentdocs.client.ui.theme.AgentDocsTheme
 import java.time.LocalDate
@@ -19,28 +17,24 @@ import java.time.ZoneId
 
 @OptIn(ExperimentalTestApi::class)
 class HistoryScreenTest {
-    private val folder = createTempDirectory("history-ui").toFile()
-    private val local = ClientStore(folder.absolutePath)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-    private val store = object : ClientStore by NoSavedLogin(local) {
+    private val store = object : ClientStore by FakeSessionStore(saved = "sample-user").store {
         override suspend fun open(id: String) = snapshot(id, 3)
-        override suspend fun history(id: String) = listOf(3L, 2L, 1L).map {
+        override suspend fun revisions(id: String, actor: String?, from: String?, to: String?) = listOf(3L, 2L, 1L).map {
             ClientRevision(it, "example", "예시 $it", "2026-01-01T01:00:00Z", source = "web")
         }
-        override suspend fun snapshot(id: String, revision: Long) = ClientDocument(
-            ClientSummary(id, "sample", "example", "테스트 문서"), revision, revision, "edit",
-            listOf(EditorBlock("a", "paragraph", """{"type":"paragraph","id":"a","text":"본문 $revision"}""")),
-        )
-        override suspend fun threads(id: String) = emptyList<ClientThread>()
+        override suspend fun snapshot(id: String, revision: Long) =
+            document(listOf(screenBlock("a", "화면 $revision")), revision)
+        override suspend fun diff(id: String, from: Long, to: Long?): ClientDiff {
+            val target = to ?: 3
+            val change = ClientBlockDiff("a", "modified", screenBlock("a", "화면 $from"), screenBlock("a", "화면 $target"))
+            return ClientDiff(from, target, "+새 문장", listOf(change))
+        }
         override suspend fun restore(document: ClientDocument, revision: Long): ClientDocument = throw ClientConflict()
     }
 
     @AfterTest
-    fun cleanup() {
-        scope.cancel()
-        local.close()
-        folder.deleteRecursively()
-    }
+    fun cleanup() = scope.cancel()
 
     @Test
     fun localCalendarBoundariesIncludeEntireFinalDay() {
@@ -75,14 +69,10 @@ class HistoryScreenTest {
 
     @Test
     fun blockRestoreIsHiddenForMarkdownAndReadOnlyComparison() = runComposeUiTest {
-        val remote = object : ClientStore by store {
-            override val login = "test"
-        }
-        val state = AppState(remote, scope)
+        val state = AppState(store, scope)
         val doc = store.open("doc")
         val before = store.snapshot("doc", 1).blocks
-        val change = ClientBlockDiff("a", "modified", before.single(), doc.blocks.single(), emptyList())
-        val diff = ClientDiff(1, 3, "+새 문장", listOf(change))
+        val diff = store.diff("doc", 1, null)
         val comparison = LoadHandle<HistoryComparison?>().apply { this.state = Load.Ready(HistoryComparison(diff, before, doc.blocks)) }
         val threads = LoadHandle<List<ClientThread>>().apply { this.state = Load.Ready(emptyList()) }
         var editable by androidx.compose.runtime.mutableStateOf(true)
@@ -94,6 +84,9 @@ class HistoryScreenTest {
             }
         }
         onNodeWithText("이 블록만 복원").assertExists()
+        onNodeWithText("화면 3").assertExists()
+        onNodeWithText("▶ 이전 내용").performClick()
+        onNodeWithText("화면 1").assertExists()
         onNodeWithText("마크다운").performClick()
         onNodeWithText("+새 문장", substring = true).assertExists()
         onNodeWithText("이 블록만 복원").assertDoesNotExist()
@@ -102,5 +95,15 @@ class HistoryScreenTest {
         runOnIdle { editable = false }
         onNodeWithText("이 버전으로 복원").assertDoesNotExist()
         onNodeWithText("이 블록만 복원").assertDoesNotExist()
+    }
+
+    @Test
+    fun returningOpensTheFlowScreenInPlace() = runComposeUiTest {
+        val state = AppState(store, scope)
+        state.sessionCheck.start()
+        state.navigate(Route.History("d1"))
+        setContent { AgentDocsTheme { HistoryScreen(state, "d1") } }
+        onNodeWithText("문서로 돌아가기").performClick()
+        runOnIdle { assertEquals(listOf(Route.Home, state.flowRoute("team", "d1")), state.backStack) }
     }
 }

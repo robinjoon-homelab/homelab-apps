@@ -57,16 +57,19 @@ class SessionRestoreTest {
         assertEquals(SessionCheckStatus.Checking, state.sessionCheck.status)
         val refused = assertFailsWith<IllegalStateException> { state.store.home() }
         assertEquals(SESSION_UNCHECKED, refused.message)
-        assertFailsWith<IllegalStateException> { state.store.create("local", "memo", "메모") }
+        assertFailsWith<IllegalStateException> { state.store.trash("d1") }
         state.refreshSpaces()
-        assertTrue(state.spaces.isEmpty(), "the sample must not show before the check")
+        assertTrue(state.spaces.isEmpty(), "nothing shows before the check")
         assertEquals(emptyList(), fake.calls, "neither a read nor a write reached the store")
 
         fake.restoreGate!!.complete(Unit)
         advanceUntilIdle()
         assertEquals(SessionCheckStatus.Ready(SessionRestore.NONE), state.sessionCheck.status)
-        assertTrue(state.isLocal, "a first launch opens the local sample as before")
-        assertEquals("local", state.store.home().single().slug)
+        assertNull(state.login, "a first launch asks for a login")
+        assertNull(state.loginNotice, "nothing went wrong, so there is no reason to show")
+        assertFalse(state.owner)
+        assertEquals(SESSION_MOVED, assertFailsWith<IllegalStateException> { state.store.home() }.message)
+        assertEquals(emptyList(), fake.calls, "without a login no document call reaches the store")
     }
 
     @Test
@@ -97,17 +100,14 @@ class SessionRestoreTest {
     }
 
     @Test
-    fun `an expired login asks to log in again and leaves the local sample behind it`() = runTest {
+    fun `an expired login asks to log in again`() = runTest {
         val fake = FakeSessionStore(saved = "tester").apply { savedExpired = true }
         val state = open(fake)
         advanceUntilIdle()
 
         assertEquals(SessionCheckStatus.Ready(SessionRestore.EXPIRED), state.sessionCheck.status)
         assertNull(state.login)
-        assertEquals(listOf(Route.Home, Route.Login), state.backStack.toList())
         assertEquals(EXPIRED_NOTICE, state.loginNotice)
-        assertFalse(state.sessionLost)
-        assertEquals("local", state.store.home().single().slug)
 
         fake.signIn("tester")
         state.onSessionChanged()
@@ -141,59 +141,42 @@ class SessionRestoreTest {
     }
 
     @Test
-    fun `the local sample after a failed check writes only locally and can check again`() = runTest {
+    fun `the login screen after a failed check keeps the saved login and can check again`() = runTest {
         val fake = FakeSessionStore(saved = "tester").apply { restoreFailure = STORAGE_DOWN }
         val state = open(fake)
         advanceUntilIdle()
-        state.sessionCheck.useLocal()
+        state.sessionCheck.skip()
 
-        assertTrue(state.sessionCheck.localFallback)
-        assertTrue(state.isLocal)
-        state.store.create("local", "memo", "메모")
-        assertEquals(listOf("local:create:local"), fake.calls)
+        assertTrue(state.sessionCheck.skipped)
+        assertNull(state.login)
+        assertFailsWith<IllegalStateException> { state.store.home() }
+        assertEquals(emptyList(), fake.calls)
         assertEquals("tester", fake.saved)
 
         fake.restoreFailure = null
-        state.navigate(Route.Settings)
-        state.recheckSession()
+        state.sessionCheck.start()
         advanceUntilIdle()
         assertEquals(SessionCheckStatus.Ready(SessionRestore.RESTORED), state.sessionCheck.status)
         assertEquals("tester", state.login)
         assertEquals(listOf<Route>(Route.Home), state.backStack.toList())
-        assertFalse(state.sessionCheck.localFallback)
+        assertFalse(state.sessionCheck.skipped)
     }
 
     @Test
-    fun `checking again from the local sample saves open input first`() = runTest {
+    fun `a new login after a skipped check ends the offer to check the old one`() = runTest {
         val fake = FakeSessionStore(saved = "tester").apply { restoreFailure = STORAGE_DOWN }
         val state = open(fake)
         advanceUntilIdle()
-        state.sessionCheck.useLocal()
-        fake.restoreFailure = null
+        state.sessionCheck.skip()
 
-        state.inputGuard = guard(saves = false)
-        state.recheckSession()
-        advanceUntilIdle()
-        assertEquals(1, fake.restoreCalls, "unsaved input holds the check back")
-        assertNotNull(state.pendingLeave)
-        assertTrue(state.sessionCheck.localFallback)
+        fake.signIn("other")
+        state.onSessionChanged()
+        assertEquals("other", state.login)
+        assertFalse(state.sessionCheck.skipped)
 
-        state.forceLeave()
-        advanceUntilIdle()
-        assertEquals(2, fake.restoreCalls)
-        assertEquals("tester", state.login)
-
-        val saves = mutableListOf<Int>()
-        val other = FakeSessionStore(saved = "tester").apply { restoreFailure = STORAGE_DOWN }
-        val second = open(other)
-        advanceUntilIdle()
-        second.sessionCheck.useLocal()
-        other.restoreFailure = null
-        second.inputGuard = guard(saves = true) { saves += other.restoreCalls }
-        second.recheckSession()
-        advanceUntilIdle()
-        assertEquals(listOf(1), saves, "the input was saved before the second check")
-        assertEquals("tester", second.login)
+        state.logout()
+        assertNull(state.login)
+        assertFalse(state.sessionCheck.skipped, "the login screen has no unchecked login to offer")
     }
 
     @Test
@@ -209,7 +192,7 @@ class SessionRestoreTest {
         fake.restoreGate!!.complete(Unit)
         advanceUntilIdle()
         state.sessionCheck.start()
-        state.sessionCheck.useLocal()
+        state.sessionCheck.skip()
         advanceUntilIdle()
         assertEquals(1, fake.restoreCalls)
         assertEquals(SessionCheckStatus.Ready(SessionRestore.RESTORED), state.sessionCheck.status)
@@ -232,24 +215,23 @@ class SessionRestoreTest {
     }
 
     @Test
-    fun `a login lost while in use moves to the login screen and nothing goes to the sample`() = runTest {
+    fun `a login lost while in use moves to the login screen and no later call goes out`() = runTest {
         val fake = FakeSessionStore(saved = "tester")
         val state = open(fake)
         advanceUntilIdle()
         state.navigate(Route.Space("team"))
 
         fake.expireOnNextCall = true
-        assertFailsWith<IllegalStateException> { state.store.save(document(listOf(paragraph("b1", "새 글")))) }
+        assertFailsWith<IllegalStateException> { state.store.finalizeDocument(document()) }
         advanceUntilIdle()
 
-        assertTrue(state.sessionLost)
         assertNull(state.login)
-        assertEquals(listOf<Route>(Route.Login), state.backStack.toList())
+        assertEquals(listOf<Route>(Route.Home), state.backStack.toList(), "the next login starts over")
         assertEquals(LOST_NOTICE, state.loginNotice)
-        assertEquals(SESSION_MOVED, assertFailsWith<IllegalStateException> { state.store.create("local", "memo", "메모") }.message)
+        assertEquals(SESSION_MOVED, assertFailsWith<IllegalStateException> { state.store.trash("d1") }.message)
         state.refreshSpaces()
         assertTrue(state.spaces.isEmpty())
-        assertTrue(fake.calls.none { it.startsWith("local:") }, "nothing was read from or written to the sample: ${fake.calls}")
+        assertTrue(fake.calls.none { it.startsWith("none:") }, "no call reached the store without a login: ${fake.calls}")
     }
 
     @Test
@@ -263,12 +245,12 @@ class SessionRestoreTest {
         fake.expireOnNextCall = true
         assertFailsWith<IllegalStateException> { state.store.open("d1") }
         advanceUntilIdle()
-        assertFalse(state.sessionLost, "the document stays until the user decides about the input")
+        assertEquals("tester", state.login, "the document stays until the user decides about the input")
         assertNotNull(state.pendingLeave)
         assertEquals(Route.Document("d1"), state.route)
 
         state.stay()
-        assertEquals(SESSION_MOVED, assertFailsWith<IllegalStateException> { state.store.save(document(emptyList())) }.message)
+        assertEquals(SESSION_MOVED, assertFailsWith<IllegalStateException> { state.store.finalizeDocument(document()) }.message)
         advanceUntilIdle()
         assertNull(state.pendingLeave, "staying is not asked again on every save")
         assertEquals("tester", state.login)
@@ -276,8 +258,8 @@ class SessionRestoreTest {
         state.inputGuard = null
         assertFailsWith<IllegalStateException> { state.store.home() }
         advanceUntilIdle()
-        assertTrue(state.sessionLost)
-        assertEquals(listOf<Route>(Route.Login), state.backStack.toList())
+        assertNull(state.login)
+        assertEquals(LOST_NOTICE, state.loginNotice)
     }
 
     @Test
@@ -292,13 +274,13 @@ class SessionRestoreTest {
         advanceUntilIdle()
 
         state.forceLeave()
-        assertTrue(state.sessionLost)
+        assertNull(state.login)
         assertNull(state.inputGuard)
-        assertEquals(listOf<Route>(Route.Login), state.backStack.toList())
+        assertEquals(LOST_NOTICE, state.loginNotice)
     }
 
     @Test
-    fun `logout deletes the saved login and opens the local sample`() = runTest {
+    fun `logout deletes the saved login and starts over`() = runTest {
         val fake = FakeSessionStore(saved = "tester")
         val state = open(fake)
         advanceUntilIdle()
@@ -308,8 +290,8 @@ class SessionRestoreTest {
         assertNull(state.login)
         assertNull(fake.saved)
         assertNull(state.logoutProblem)
+        assertNull(state.loginNotice, "the user asked for it, so the login screen gives no reason")
         assertEquals(listOf<Route>(Route.Home), state.backStack.toList())
-        assertEquals("local", state.store.home().single().slug)
     }
 
     @Test
@@ -319,33 +301,15 @@ class SessionRestoreTest {
         advanceUntilIdle()
 
         state.logout()
-        assertNull(state.login, "the store is on the sample, so the screens are too")
+        assertNull(state.login, "the store is signed out, so the screens are too")
         assertEquals("로그아웃을 끝내지 못했습니다. 기기의 보안 저장소에 접근하지 못했습니다. 잠시 후 다시 시도하세요.", state.logoutProblem)
         assertEquals("tester", fake.saved)
 
-        state.navigate(Route.Settings)
         fake.logoutFailure = null
         state.logout()
         assertNull(state.logoutProblem)
         assertNull(fake.saved)
-        assertEquals(Route.Settings, state.route, "a retry from the sample stays where the user is")
-    }
-
-    @Test
-    fun `logging out of a lost login opens the local sample`() = runTest {
-        val fake = FakeSessionStore(saved = "tester")
-        val state = open(fake)
-        advanceUntilIdle()
-        fake.expireOnNextCall = true
-        assertFailsWith<IllegalStateException> { state.store.home() }
-        advanceUntilIdle()
-        assertTrue(state.sessionLost)
-
-        state.logout()
-        assertFalse(state.sessionLost)
-        assertNull(state.loginNotice)
-        assertEquals(listOf<Route>(Route.Home), state.backStack.toList())
-        assertEquals("local", state.store.home().single().slug)
+        assertEquals(2, fake.logoutCalls)
     }
 
     @Test
@@ -359,24 +323,22 @@ class SessionRestoreTest {
 
         fake.signIn("tester")
         state.onSessionChanged()
-        assertFalse(state.sessionLost)
         assertNull(state.loginNotice)
         assertEquals("tester", state.login)
         assertEquals("team", state.store.home().single().slug)
     }
 
     @Test
-    fun `a sample screen racing a finishing login is refused without ending the new login`() = runTest {
+    fun `a call racing a finishing login is refused without ending the new login`() = runTest {
         val fake = FakeSessionStore()
         val state = open(fake)
         advanceUntilIdle()
-        state.navigate(Route.Login)
 
         fake.signIn("tester")
-        assertEquals(SESSION_MOVED, assertFailsWith<IllegalStateException> { state.store.create("local", "memo", "메모") }.message)
+        assertEquals(SESSION_MOVED, assertFailsWith<IllegalStateException> { state.store.trash("d1") }.message)
         advanceUntilIdle()
-        assertFalse(state.sessionLost)
-        assertTrue(fake.calls.isEmpty(), "the sample write reached neither store: ${fake.calls}")
+        assertNull(state.loginNotice)
+        assertTrue(fake.calls.isEmpty(), "the call did not reach the store: ${fake.calls}")
 
         state.onSessionChanged()
         assertEquals("tester", state.login)

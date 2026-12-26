@@ -25,19 +25,16 @@ internal class Store(
 
     @Volatile
     private var closed = false
-    private val local = LocalFile(directory)
     private val storage = SessionStorage(directory, vault)
     private var baseline: SessionSnapshot? = null
     private var observed = false
-    // 원격 화면에서 시작된 재시도가 로컬 문서를 만들지 않도록 명시적 전환을 기다린다.
-    private var disconnected = false
     private val mutex = Mutex()
     private var pending: LoginAttempt? = null
     @Volatile
     private var remote: RemoteWorkspace? = null
 
     override val login get() = remote?.login
-    override val owner get() = remote?.owner ?: true
+    override val owner get() = remote?.owner ?: false
     override val server get() = remote?.server?.origin
 
     override suspend fun restoreSession() = restore(interactive = false)
@@ -73,7 +70,6 @@ internal class Store(
     }
 
     private fun disconnect() {
-        disconnected = true
         remote = null
         baseline = null
     }
@@ -83,7 +79,6 @@ internal class Store(
         val saved = storage.replace(expected, workspace.server.saved())
         check(!closed) { "저장소가 닫혔습니다." }
         baseline = saved
-        disconnected = false
         remote = workspace
     }
 
@@ -126,7 +121,6 @@ internal class Store(
         pending = null
         val previous = remote
         remote = null
-        disconnected = false
         val stored = if (observed) baseline else storage.read()
         observed = true
         baseline = stored
@@ -159,12 +153,10 @@ internal class Store(
             }
         }
 
-    private suspend fun <T> access(operation: suspend ClientWorkspace.() -> T): T {
-        val expected = remote
+    private suspend fun <T> access(operation: suspend RemoteWorkspace.() -> T): T {
+        val expected = checkNotNull(remote) { "서버 로그인이 필요합니다." }
         return locked {
             check(expected === remote) { "로그인 상태가 변경됐습니다." }
-            check(!disconnected) { "로그인 상태가 변경됐습니다. 다시 로그인하거나 로그아웃 후 로컬 문서를 여세요." }
-            if (expected == null) return@locked local.access(operation)
             try {
                 val snapshot = checkNotNull(baseline)
                 storage.verify(snapshot)
@@ -172,7 +164,6 @@ internal class Store(
                 activate(expected, snapshot)
                 result
             } catch (expired: SessionExpired) {
-                disconnected = true
                 remote = null
                 forgetSession(baseline)
                 throw expired
@@ -183,16 +174,14 @@ internal class Store(
         }
     }
 
-    override suspend fun <T> execute(operation: RemoteOperation<T>): T {
-        check(remote != null) { "서버 로그인이 필요합니다." }
-        return access {
-            val workspace = this as? RemoteWorkspace ?: error("서버 로그인이 필요합니다.")
-            operation.block(workspace.server)
-        }
-    }
+    override suspend fun <T> execute(operation: RemoteOperation<T>): T =
+        access { operation.block(server) }
 
     override suspend fun home(): List<ClientSpace> =
         access { home() }
+
+    override suspend fun spaceOverview(slug: String): SpaceOverview =
+        access { spaceOverview(slug) }
 
     override suspend fun documents(space: String, trashed: Boolean): List<ClientSummary> =
         access { documents(space, trashed) }
@@ -202,12 +191,6 @@ internal class Store(
 
     override suspend fun open(id: String): ClientDocument =
         access { open(id) }
-
-    override suspend fun create(space: String, path: String, title: String): ClientDocument =
-        access { create(space, path, title) }
-
-    override suspend fun save(document: ClientDocument): ClientDocument =
-        access { save(document.forStorage()) }
 
     override suspend fun finalizeDocument(document: ClientDocument) =
         access { finalizeDocument(document) }
@@ -221,20 +204,20 @@ internal class Store(
     override suspend fun threads(id: String): List<ClientThread> =
         access { threads(id) }
 
-    override suspend fun comment(id: String, body: String, blockId: String?) =
-        access { comment(id, body, blockId) }
-
     override suspend fun reply(threadId: String, body: String) =
         access { reply(threadId, body) }
 
     override suspend fun resolve(threadId: String, resolved: Boolean) =
         access { resolve(threadId, resolved) }
 
-    override suspend fun history(id: String): List<ClientRevision> =
-        access { history(id) }
+    override suspend fun revisions(id: String, actor: String?, from: String?, to: String?): List<ClientRevision> =
+        access { revisions(id, actor, from, to) }
 
     override suspend fun snapshot(id: String, revision: Long): ClientDocument =
         access { snapshot(id, revision) }
+
+    override suspend fun diff(id: String, from: Long, to: Long?): ClientDiff =
+        access { diff(id, from, to) }
 
     override suspend fun restore(document: ClientDocument, revision: Long): ClientDocument =
         access { restore(document, revision) }
@@ -254,12 +237,6 @@ internal class Store(
     override suspend fun recordView(id: String) =
         access { recordView(id) }
 
-    override suspend fun editComment(commentId: String, body: String) =
-        access { editComment(commentId, body) }
-
-    override suspend fun deleteComment(commentId: String) =
-        access { deleteComment(commentId) }
-
     override suspend fun inbox(unreadOnly: Boolean): List<ClientNotification> =
         access { inbox(unreadOnly) }
 
@@ -274,5 +251,4 @@ internal class Store(
 
     override suspend fun destroy(id: String) =
         access { destroy(id) }
-
 }

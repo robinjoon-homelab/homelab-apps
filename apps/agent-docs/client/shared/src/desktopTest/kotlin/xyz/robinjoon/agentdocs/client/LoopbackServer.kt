@@ -17,9 +17,7 @@ import java.time.Duration
 import java.util.concurrent.TimeUnit
 
 // GitHub 토큰과 프로필만 루프백으로 대체한다. 사용자 등록과 세션 발급은 실제 서버가 수행한다.
-internal class LoopbackServer(private val jar: File, postgresCompatibility: Boolean = false) : AutoCloseable {
-    // 편집 통계 저장소의 insertIgnore는 H2 기본 모드에서 지원되지 않는다.
-    private val mode = if (postgresCompatibility) ";MODE=PostgreSQL" else ""
+internal class LoopbackServer(private val jar: File) : AutoCloseable {
     private val github = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val provider = "http://127.0.0.1:${github.address.port}"
     private val browser = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
@@ -35,7 +33,7 @@ internal class LoopbackServer(private val jar: File, postgresCompatibility: Bool
             File(System.getProperty("java.home"), "bin/java").absolutePath, "-jar", jar.absolutePath,
             "--server.address=127.0.0.1", "--server.port=$port",
             "--agent-docs.owner=fixture", "--agent-docs.public-url=$origin",
-            "--spring.datasource.url=jdbc:h2:mem:app_contract$mode;DB_CLOSE_DELAY=-1",
+            "--spring.datasource.url=jdbc:h2:mem:app_contract;DB_CLOSE_DELAY=-1",
             "--spring.security.oauth2.client.provider.github.authorization-uri=$provider/authorize",
             "--spring.security.oauth2.client.provider.github.token-uri=$provider/token",
             "--spring.security.oauth2.client.provider.github.user-info-uri=$provider/user",

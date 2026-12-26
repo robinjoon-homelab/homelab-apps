@@ -29,7 +29,7 @@ import xyz.robinjoon.agentdocs.client.ui.theme.LocalStatusColors
 
 /**
  * First screen while the saved login is checked. A check that fails for now keeps the login on the device and
- * offers a retry, or the local sample in the meantime. When the keychain needs permission, only the unlock button
+ * offers a retry, or a new login instead. When the keychain needs permission, only the unlock button
  * lets the system ask, and the password goes into the system's own window, never into this app.
  */
 @Composable
@@ -87,13 +87,13 @@ fun SessionCheckScreen(check: SessionCheck) {
                         }
                         Text(
                             "버튼을 누르면 macOS가 직접 암호를 묻습니다. 암호는 그 창에만 입력하세요. 허용하지 않아도 로그인 " +
-                                "정보는 이 기기에 그대로 있고, 그동안 이 기기에만 저장되는 로컬 샘플을 열 수 있습니다.",
+                                "정보는 이 기기에 그대로 있습니다.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
                         Button(onClick = check::unlock, modifier = Modifier.fillMaxWidth()) { Text("키체인 접근 허용") }
-                        OutlinedButton(onClick = check::useLocal, modifier = Modifier.fillMaxWidth()) { Text("로컬 샘플 열기") }
+                        OutlinedButton(onClick = check::skip, modifier = Modifier.fillMaxWidth()) { Text("새로 로그인") }
                     }
                     is SessionCheckStatus.Failed -> {
                         Surface(
@@ -104,14 +104,13 @@ fun SessionCheckScreen(check: SessionCheck) {
                             Text(status.message, style = MaterialTheme.typography.bodyMedium, modifier = live.padding(12.dp))
                         }
                         Text(
-                            "로그인 정보는 이 기기에 그대로 있습니다. 연결을 확인하고 다시 시도하거나, 그동안 이 기기에만 " +
-                                "저장되는 로컬 샘플을 열 수 있습니다. 로컬 샘플에 쓴 내용은 서버로 올라가지 않습니다.",
+                            "로그인 정보는 이 기기에 그대로 있습니다. 연결을 확인하고 다시 시도하거나 새로 로그인하세요.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
                         Button(onClick = check::start, modifier = Modifier.fillMaxWidth()) { Text("다시 시도") }
-                        OutlinedButton(onClick = check::useLocal, modifier = Modifier.fillMaxWidth()) { Text("로컬 샘플 열기") }
+                        OutlinedButton(onClick = check::skip, modifier = Modifier.fillMaxWidth()) { Text("새로 로그인") }
                     }
                     is SessionCheckStatus.Ready -> Unit
                 }

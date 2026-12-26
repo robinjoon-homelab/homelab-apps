@@ -28,32 +28,19 @@ class AppLifecycle {
     internal var held by mutableStateOf(false)
         private set
 
-    /** Comments typed but not sent hold the close back until the user lets them go, like the web's leave warning. */
-    internal var unsentHeld by mutableStateOf(false)
-        private set
-
-    /** The user let the unsent comments go for this close; asked again after the close is cancelled. */
-    private var unsentAccepted = false
-
     /**
      * Saves pending input, waiting for a save already on its way, and calls [onSaved] only once everything
      * is saved. When saving fails [onSaved] is not called: the input stays on screen and the app explains why.
      * A second request while one is waiting replaces its callback.
      */
     fun requestClose(onSaved: () -> Unit) {
-        if (closing || unsentHeld) {
+        if (closing) {
             request = onSaved
             return
         }
         val current = host
-        if (current != null && !unsentAccepted && current.unsent() > 0) {
-            request = onSaved
-            unsentHeld = true
-            return
-        }
         val guard = current?.guard?.invoke()
         if (current == null || guard == null) {
-            unsentAccepted = false
             onSaved()
             return
         }
@@ -74,7 +61,6 @@ class AppLifecycle {
             val callback = request ?: return@launch
             if (saved) {
                 request = null
-                unsentAccepted = false
                 callback()
             } else {
                 held = true
@@ -93,7 +79,7 @@ class AppLifecycle {
     fun requestForward(): Boolean = requestHistory(forward = true)
 
     private fun requestHistory(forward: Boolean): Boolean {
-        if (closing || held || unsentHeld) return false
+        if (closing || held) return false
         return host?.history?.invoke(forward) ?: false
     }
 
@@ -115,17 +101,6 @@ class AppLifecycle {
         request = null
         closing = false
         held = false
-        unsentHeld = false
-        unsentAccepted = false
-    }
-
-    /** Goes on closing although comments are unsent: open input is still saved first. */
-    internal fun closeDespiteUnsent() {
-        val callback = request ?: return
-        unsentHeld = false
-        request = null
-        unsentAccepted = true
-        requestClose(callback)
     }
 
     /** Closes although the input is not saved, after the user chose to discard it. */
@@ -136,16 +111,15 @@ class AppLifecycle {
     }
 
     /**
-     * Called by [App]: [guard] returns the open screen's unsaved input, if any, [unsent] how many comment boxes
-     * hold text that was not sent, and [history] moves back or forward, saying whether it did.
+     * Called by [App]: [guard] returns the open screen's unsaved input, if any, and [history] moves back or
+     * forward, saying whether it did.
      */
     internal fun attach(
         scope: CoroutineScope,
-        unsent: () -> Int = { 0 },
         history: (forward: Boolean) -> Boolean = { false },
         guard: () -> InputGuard?,
     ): () -> Unit {
-        val attached = Host(scope, guard, unsent, history)
+        val attached = Host(scope, guard, history)
         host = attached
         return {
             if (host === attached) host = null
@@ -156,7 +130,6 @@ class AppLifecycle {
     private class Host(
         val scope: CoroutineScope,
         val guard: () -> InputGuard?,
-        val unsent: () -> Int,
         val history: (Boolean) -> Boolean,
     )
 }
