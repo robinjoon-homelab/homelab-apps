@@ -23,4 +23,17 @@ class DocumentMetaTest {
             DocumentMeta.of(opened.copy(path = "mine", tags = listOf("내태그")).applyTo(current, opened)),
         )
     }
+
+    @Test
+    fun `an edited field that changed elsewhere to another value overlaps`() {
+        val opened = DocumentMeta("제목", "guides/doc", "draft", listOf("하나"))
+        val edited = opened.copy(title = "내 제목", tags = listOf("둘"))
+
+        assertEquals(emptyList(), edited.overlaps(opened, opened))
+        assertEquals(emptyList(), edited.overlaps(opened.copy(path = "moved", status = "confirmed"), opened), "left alone here")
+        assertEquals(emptyList(), edited.overlaps(opened.copy(title = "내 제목"), opened), "already what was asked for")
+        assertEquals(listOf("제목 남의 제목", "태그 없음"), edited.overlaps(opened.copy(title = "남의 제목", tags = emptyList()), opened))
+        assertEquals(listOf("경로 b", "상태 확정"),
+            opened.copy(path = "a", status = "in_review").overlaps(opened.copy(path = "b", status = "confirmed"), opened))
+    }
 }

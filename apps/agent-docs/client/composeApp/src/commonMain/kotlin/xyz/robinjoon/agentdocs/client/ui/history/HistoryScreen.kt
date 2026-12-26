@@ -194,7 +194,7 @@ internal fun HistoryDetail(
     LoadContent(comparison) { value ->
         if (value != null) key(value) {
             if (markdown) HistoryMarkdown(value.diff.unified)
-            else HistoryBlocks(value, changed && !initial, initial, if (restore && !busy) ::applyRestore else null)
+            else HistoryBlocks(value, changed && !initial, initial, range?.to == null, if (restore && !busy) ::applyRestore else null)
         }
     }
     if (confirm && restore && result != null) {

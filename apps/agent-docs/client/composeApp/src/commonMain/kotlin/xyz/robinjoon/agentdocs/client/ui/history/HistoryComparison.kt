@@ -1,5 +1,7 @@
 package xyz.robinjoon.agentdocs.client.ui.history
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import xyz.robinjoon.agentdocs.client.*
 import xyz.robinjoon.agentdocs.client.editor.flow.*
@@ -27,11 +29,16 @@ internal fun comparisonRange(pair: List<Long>?, reply: Long?, selected: Long?): 
     else -> null
 }
 
-internal data class HistoryRow(val block: JsonObject, val change: ClientBlockDiff?, val previous: JsonObject?) {
+internal class HistoryRow(
+    val block: JsonObject, val change: ClientBlockDiff?, val previous: JsonObject?,
+    val text: BlockText,
+) {
     val restorable get() = previous != null && change?.change in setOf("modified", "removed")
 }
 
 internal class HistoryComparison(val diff: ClientDiff, before: FlowBlocks, after: FlowBlocks) {
+    private val was = HistoryNames(before)
+    private val now = HistoryNames(after)
     private val prior = before.associateBy { it.flowId }
     private val changes = diff.changes.associateBy { it.blockId }
     // 삭제한 블록은 이전 순서에서 살아 있는 가장 가까운 앞 블록 뒤에 붙인다.
@@ -44,12 +51,15 @@ internal class HistoryComparison(val diff: ClientDiff, before: FlowBlocks, after
                 anchor = block.flowId
             } else {
                 val change = changes[block.flowId] ?: ClientBlockDiff(block.flowId, "removed", block, null)
-                removed.getOrPut(anchor) { mutableListOf() }.add(HistoryRow(change.before ?: block, change, block))
+                val gone = change.before ?: block
+                removed.getOrPut(anchor) { mutableListOf() }.add(HistoryRow(gone, change, block, describeBlock("removed", gone, null, was, now)))
             }
         }
         addAll(removed[null].orEmpty())
         after.forEach { block ->
-            add(HistoryRow(block, changes[block.flowId], prior[block.flowId]))
+            val change = changes[block.flowId]
+            val previous = prior[block.flowId]
+            add(HistoryRow(block, change, previous, describeBlock(change?.change, block, change?.before ?: previous, was, now)))
             addAll(removed[block.flowId].orEmpty())
         }
     }
@@ -61,11 +71,10 @@ internal class HistoryComparison(val diff: ClientDiff, before: FlowBlocks, after
     }
 }
 
-/** The words a flow block shows in a list: its name or label. */
-internal fun blockText(block: JsonObject) = block.str("name").ifEmpty { block.str("label") }
-
 internal suspend fun ClientStore.compareHistory(id: String, range: HistoryRange): HistoryComparison {
     val before = snapshot(id, range.from).blocks
     val after = (range.to?.let { snapshot(id, it) } ?: open(id)).blocks
-    return HistoryComparison(diff(id, range.from, range.to), before, after)
+    val diff = diff(id, range.from, range.to)
+    // 블록이 크면 비교가 오래 걸리므로 화면을 그리는 스레드 밖에서 한다.
+    return withContext(Dispatchers.Default) { HistoryComparison(diff, before, after) }
 }

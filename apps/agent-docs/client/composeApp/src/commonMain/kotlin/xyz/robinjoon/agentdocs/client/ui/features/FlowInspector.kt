@@ -28,10 +28,9 @@ import xyz.robinjoon.agentdocs.client.editor.flow.*
 import xyz.robinjoon.agentdocs.client.flowQuery
 import xyz.robinjoon.agentdocs.client.flowLocation
 import xyz.robinjoon.agentdocs.client.flowThreads
-import xyz.robinjoon.agentdocs.client.flowImage
 import xyz.robinjoon.agentdocs.client.ui.theme.LocalWebColors
 
-private val modes = mapOf(
+internal val flowActionModes = mapOf(
     "same" to "같은 화면", "page" to "페이지 이동", "sheet" to "시트", "sheetClose" to "시트 닫힘",
     "popup" to "팝업", "newWindow" to "새 창", "error" to "오류 표시",
 )
@@ -155,7 +154,7 @@ private fun Overview(session: FlowSession, layer: FlowLayer?) = with(session) {
                 destination == null -> "없는 화면"
                 else -> destination.str("code") + " " + destination.str("name") + (targetState?.let { " · " + it.design.str("name") } ?: "")
             }
-            FlowButton(action.str("when") + " · " + modes[action.str("mode")].orEmpty() + " · " + label,
+            FlowButton(action.str("when") + " · " + flowActionModes[action.str("mode")].orEmpty() + " · " + label,
                 enabled = destination != null) { follow(action) }
         }
         (model["legacyStateNames"] as? JsonArray)?.forEach { Text(it.jsonPrimitive.content) }
@@ -303,7 +302,7 @@ private fun ElementProperties(session: FlowSession, layer: FlowLayer) = with(ses
             val location = focus
             session.run {
                 val file = files.pick() ?: return@run
-                val asset = app.store.flowImage(document, file.name, file.mediaType, file.bytes)
+                val asset = uploadImage(file)
                 check(location == focus && current == blocks && editing) { "편집 중 이미지가 바뀌었습니다. 다시 확인하세요." }
                 if (node.kind == "image") update("asset", JsonPrimitive(asset))
                 else change(scope.picture(blocks, target, layer.title, asset))
@@ -401,7 +400,7 @@ private fun FlowActions(session: FlowSession, actions: FlowBlocks, edit: (FlowBl
         val states = session.blocks.models("state").filter { it.design.str("screen") == to.str("screen") }
             .associate { it.design.flowId to it.design.str("name") }
         FlowInput(if (index == 0) "첫 이동 조건" else "조건", action.str("when")) { replace(action.field("when", it)) }
-        FlowMenu(modes[action.str("mode")].orEmpty(), modes) { replace(action.field("mode", it)) }
+        FlowMenu(flowActionModes[action.str("mode")].orEmpty(), flowActionModes) { replace(action.field("mode", it)) }
         FlowMenu(screens[to.str("screen")] ?: "목적 화면", mapOf("" to "목적지 없음") + screens) { dest ->
             replace(action.field("to", if (dest.isEmpty()) null else buildJsonObject { put("screen", dest) }))
         }

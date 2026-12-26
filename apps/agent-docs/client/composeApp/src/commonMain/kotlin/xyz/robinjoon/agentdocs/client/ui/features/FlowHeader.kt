@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import xyz.robinjoon.agentdocs.client.editor.flow.*
 import xyz.robinjoon.agentdocs.client.ui.Route
 import xyz.robinjoon.agentdocs.client.ui.common.*
+import xyz.robinjoon.agentdocs.client.ui.document.DocumentMeta
 import xyz.robinjoon.agentdocs.client.ui.theme.AppIcons
 import xyz.robinjoon.agentdocs.client.ui.theme.LocalWebColors
 
@@ -150,7 +151,8 @@ private fun StatusControl(session: FlowSession, writable: Boolean) = with(sessio
             labels.forEach { (status, label) ->
                 DropdownMenuItem(text = { Text(label) }, onClick = {
                     dropdown = false
-                    session.run { updateHeader { it.copy(status = status) } }
+                    val shown = DocumentMeta.of(document.header)
+                    session.run { updateHeader(shown, shown.copy(status = status)) }
                 })
             }
         }

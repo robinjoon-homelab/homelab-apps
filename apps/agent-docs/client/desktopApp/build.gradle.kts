@@ -30,7 +30,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             packageName = "Agent Docs"
-            packageVersion = "1.3.0"
+            packageVersion = "1.3.1"
             modules("java.net.http", "jdk.crypto.ec", "java.management", "jdk.unsupported", "jdk.httpserver")
             macOS {
                 bundleID = "xyz.robinjoon.agentdocs.client"
