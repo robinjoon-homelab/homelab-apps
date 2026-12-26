@@ -2,10 +2,12 @@ package xyz.robinjoon.agentdocs.client.ui.history
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,7 +84,7 @@ private fun HistoryPage(state: AppState, document: ClientDocument, refresh: () -
                     thread = { state.navigate(state.flowRoute(space, id, it)) },
                 )
             }
-            Column(Modifier.fillMaxSize().then(if (narrow) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
+            val header: @Composable () -> Unit = {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Row(Modifier.heightIn(min = 21.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -99,18 +101,21 @@ private fun HistoryPage(state: AppState, document: ClientDocument, refresh: () -
                     !single -> "비교 전용입니다. 현재 버전과 비교할 때만 복원할 수 있습니다."
                     else -> "복원하면 현재 경로를 유지합니다. 내용이 달라질 때만 새 리비전이 생깁니다. 수정·삭제된 블록은 블록 보기에서 복원할 수 있습니다."
                 }, Modifier.padding(top = 26.dp, bottom = 16.dp))
-                if (narrow) {
-                    Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) { sidebar() }
-                    Spacer(Modifier.height(24.dp))
-                }
+            }
+            Column(Modifier.fillMaxSize()) {
+                if (!narrow) header()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     if (!narrow) Column(Modifier.width(300.dp).verticalScroll(rememberScrollState())) { sidebar() }
-                    Column(Modifier.weight(1f).then(if (narrow) Modifier else Modifier.verticalScroll(rememberScrollState()))) {
+                    HistoryDetail(state, document, comparison, threads, range, current, single && editable,
+                        pair != null, refresh, ::returnToDocument, Modifier.weight(1f)) {
+                        if (narrow) {
+                            header()
+                            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) { sidebar() }
+                            Spacer(Modifier.height(24.dp))
+                        }
                         if (revision != null) key(revision.revision, revision.name) {
                             RevisionMetadata(state, id, revision, editable, revisions::reload)
                         }
-                        HistoryDetail(state, document, comparison, threads, range, current, single && editable,
-                            pair != null, refresh, ::returnToDocument)
                     }
                 }
             }
@@ -118,11 +123,23 @@ private fun HistoryPage(state: AppState, document: ClientDocument, refresh: () -
     }
 }
 
+/** Keeps the list item it is in while it is out of sight, with the input and the requests under way in it. */
+@Composable
+private fun KeepItem() {
+    val item = LocalPinnableContainer.current
+    DisposableEffect(item) {
+        val pinned = item?.pin()
+        onDispose { pinned?.release() }
+    }
+}
+
+/** The comparison and its controls, scrolling together with what stands above them in [lead]. */
 @Composable
 internal fun HistoryDetail(
     state: AppState, document: ClientDocument, comparison: LoadHandle<HistoryComparison?>,
     threads: LoadHandle<List<ClientThread>>, range: HistoryRange?, current: Long, canRestore: Boolean,
     pair: Boolean, refresh: () -> Unit, done: () -> Unit,
+    modifier: Modifier = Modifier, lead: @Composable () -> Unit = {},
 ) {
     val web = LocalWebColors.current
     val scope = rememberCoroutineScope()
@@ -135,6 +152,9 @@ internal fun HistoryDetail(
     val diff = result?.diff
     val initial = !pair && range?.to == 1L
     val restore = canRestore && range != null && range.from != maxOf(current, diff?.to ?: 0L)
+    val onlyChanged = changed && !initial
+    val rows = remember(result, onlyChanged) { result?.rows.orEmpty().filter { !onlyChanged || it.change != null } }
+    val opened = remember(result) { OpenedBlocks() }
 
     fun applyRestore(blockId: String?) {
         if (busy || !restore || result == null) return
@@ -167,35 +187,44 @@ internal fun HistoryDetail(
             })
         }
     }
-    if (!confirm) {
-        problem()
-        if (busy) MutedSmall("블록을 복원하고 있습니다.")
-    }
-    FlowRow(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        Text(when {
-            range == null -> if (pair) "비교할 리비전 두 개를 고르세요" else "리비전을 고르세요"
-            initial -> "rev 1 · 첫 리비전"
-            range.to == null -> "rev ${range.from} → 현재 (rev ${diff?.to ?: current})"
-            else -> "rev ${range.from} → rev ${range.to}"
-        }, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        if (diff != null) HistoryCounts(diff)
-        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            itemVerticalAlignment = Alignment.CenterVertically) {
-            HistoryCheck("변경만", changed && !initial, !initial) { changed = !changed }
-            WebSegmented(listOf(false to "블록", true to "마크다운"), markdown, { markdown = it })
-            if (restore) WebButton("이 버전으로 복원", { confirm = true; failure = null }, small = true,
-                enabled = result != null && threads.value != null && !busy, icon = AppIcons.History)
+    LazyColumn(modifier) {
+        item {
+            KeepItem()
+            Column {
+                lead()
+                if (!confirm) {
+                    problem()
+                    if (busy) MutedSmall("블록을 복원하고 있습니다.")
+                }
+                FlowRow(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(when {
+                        range == null -> if (pair) "비교할 리비전 두 개를 고르세요" else "리비전을 고르세요"
+                        initial -> "rev 1 · 첫 리비전"
+                        range.to == null -> "rev ${range.from} → 현재 (rev ${diff?.to ?: current})"
+                        else -> "rev ${range.from} → rev ${range.to}"
+                    }, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    if (diff != null) HistoryCounts(diff)
+                    FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        itemVerticalAlignment = Alignment.CenterVertically) {
+                        HistoryCheck("변경만", onlyChanged, !initial) { changed = !changed }
+                        WebSegmented(listOf(false to "블록", true to "마크다운"), markdown, { markdown = it })
+                        if (restore) WebButton("이 버전으로 복원", { confirm = true; failure = null }, small = true,
+                            enabled = result != null && threads.value != null && !busy, icon = AppIcons.History)
+                    }
+                }
+                HorizontalDivider(color = web.line)
+                Spacer(Modifier.height(16.dp))
+                if (restore && threads.state is Load.Failed) LoadContent(threads) {}
+                LoadContent(comparison) { value ->
+                    if (value != null) key(value) {
+                        if (markdown) HistoryMarkdown(value.diff.unified)
+                        else if (rows.isEmpty()) Text(if (initial) "첫 리비전에 본문이 없습니다." else "두 버전의 본문이 같습니다.", color = web.muted)
+                    }
+                }
+            }
         }
-    }
-    HorizontalDivider(color = web.line)
-    Spacer(Modifier.height(16.dp))
-    if (restore && threads.state is Load.Failed) LoadContent(threads) {}
-    LoadContent(comparison) { value ->
-        if (value != null) key(value) {
-            if (markdown) HistoryMarkdown(value.diff.unified)
-            else HistoryBlocks(value, changed && !initial, initial, range?.to == null, if (restore && !busy) ::applyRestore else null)
-        }
+        if (!markdown) historyBlocks(rows, opened, range?.to == null, if (restore && !busy) ::applyRestore else null)
     }
     if (confirm && restore && result != null) {
         AlertDialog(

@@ -2,6 +2,8 @@ package xyz.robinjoon.agentdocs.client.ui.history
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
@@ -57,38 +59,45 @@ internal fun HistoryMarkdown(text: String) {
     }
 }
 
-@Composable
-internal fun HistoryBlocks(comparison: HistoryComparison, changed: Boolean, initial: Boolean, current: Boolean, restore: ((String) -> Unit)?) {
-    val web = LocalWebColors.current
-    val rows = if (changed) comparison.rows.filter { it.change != null } else comparison.rows
-    if (rows.isEmpty()) {
-        Text(if (initial) "첫 리비전에 본문이 없습니다." else "두 버전의 본문이 같습니다.", color = web.muted)
-        return
+/** A block, the item in it, and the side of that item. */
+internal typealias ValueKey = Triple<String, Int, String>
+
+/**
+ * What the reader opened in one comparison. A block scrolled out of sight is not kept, so this is remembered outside of
+ * it. Only opened values are held; keeping one for every value would grow with the document.
+ */
+internal class OpenedBlocks {
+    val items = mutableStateMapOf<String, Int>()
+    val values = mutableStateMapOf<ValueKey, Int>()
+}
+
+/** The blocks of a comparison. Only those in sight are drawn: a comparison can hold over a thousand changed ones. */
+internal fun LazyListScope.historyBlocks(rows: List<HistoryRow>, opened: OpenedBlocks, current: Boolean, restore: ((String) -> Unit)?) {
+    itemsIndexed(rows, key = { _, row -> row.block.flowId }) { index, row ->
+        HistoryBlock(row, opened, if (current) "지금" else "이후", restore, Modifier.padding(top = if (index == 0) 0.dp else 4.dp))
     }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        rows.forEach { row ->
-            key(row.block.flowId) {
-                val change = row.change
-                val (marker, fg, bg) = when (change?.change) {
-                    "added" -> Triple("+", web.ok, web.okBg)
-                    "modified" -> Triple("~", web.warn, web.warnBg)
-                    "removed" -> Triple("−", web.danger, web.dangerBg)
-                    "moved" -> Triple("↕", web.ink, Color.Transparent)
-                    else -> Triple("", web.ink, Color.Transparent)
-                }
-                Row(Modifier.fillMaxWidth().background(bg, RoundedCornerShape(6.dp)).padding(top = 4.dp, end = 8.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(marker, Modifier.width(24.dp), color = fg, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    Column(Modifier.weight(1f).alpha(if (marker == "−") .65f else 1f)) {
-                        if (restore != null && row.restorable) WebButton("이 블록만 복원", { restore(row.block.flowId) }, small = true)
-                        BlockHeading(row.text.title, marker == "−")
-                        if (row.text.fields.isNotEmpty()) Column(Modifier.padding(top = 6.dp).stripe(fg).padding(10.dp, 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (row.text.note.isNotEmpty()) Text(row.text.note, color = web.muted, fontSize = 13.sp, lineHeight = 20.sp)
-                            BlockFields(row.text.fields, if (current) "지금" else "이후")
-                        }
-                    }
-                }
+}
+
+@Composable
+private fun HistoryBlock(row: HistoryRow, opened: OpenedBlocks, afterLabel: String, restore: ((String) -> Unit)?, modifier: Modifier) {
+    val web = LocalWebColors.current
+    val (marker, fg, bg) = when (row.change?.change) {
+        "added" -> Triple("+", web.ok, web.okBg)
+        "modified" -> Triple("~", web.warn, web.warnBg)
+        "removed" -> Triple("−", web.danger, web.dangerBg)
+        "moved" -> Triple("↕", web.ink, Color.Transparent)
+        else -> Triple("", web.ink, Color.Transparent)
+    }
+    Row(modifier.fillMaxWidth().background(bg, RoundedCornerShape(6.dp)).padding(top = 4.dp, end = 8.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(marker, Modifier.width(24.dp), color = fg, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        Column(Modifier.weight(1f).alpha(if (marker == "−") .65f else 1f)) {
+            if (restore != null && row.restorable) WebButton("이 블록만 복원", { restore(row.block.flowId) }, small = true)
+            BlockHeading(row.text.title, marker == "−")
+            if (row.text.fields.isNotEmpty()) Column(Modifier.padding(top = 6.dp).stripe(fg).padding(10.dp, 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (row.text.note.isNotEmpty()) Text(row.text.note, color = web.muted, fontSize = 13.sp, lineHeight = 20.sp)
+                BlockFields(row.block.flowId, row.text.fields, afterLabel, opened)
             }
         }
     }
@@ -109,9 +118,9 @@ private fun BlockHeading(title: BlockTitle, removed: Boolean) {
 
 /** Draws a limited number of items at a time, since a rewritten screen can change thousands of them. */
 @Composable
-private fun BlockFields(fields: List<BlockField>, afterLabel: String) {
+private fun BlockFields(block: String, fields: List<BlockField>, afterLabel: String, opened: OpenedBlocks) {
     val web = LocalWebColors.current
-    var shown by remember(fields) { mutableIntStateOf(30) }
+    val shown = opened.items[block] ?: 30
     fields.take(shown).forEachIndexed { index, field ->
         if (field.layer.isNotEmpty() && field.layer != fields.getOrNull(index - 1)?.layer) {
             Text(field.layer.take(300), fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
@@ -119,26 +128,26 @@ private fun BlockFields(fields: List<BlockField>, afterLabel: String) {
         val folded = remember(field) { listOf(foldedText(field.before.orEmpty(), field.after), foldedText(field.after, field.before)) }
         Column {
             Text(field.label.take(300), color = web.muted, fontSize = 12.sp, lineHeight = 19.sp)
-            if (field.before != null) FieldValue("이전", field.before, folded[0], web.danger)
-            FieldValue(if (field.before != null) afterLabel else null, field.after, folded[1], web.ok)
+            if (field.before != null) FieldValue("이전", field.before, folded[0], web.danger, opened, ValueKey(block, index, "이전"))
+            FieldValue(if (field.before != null) afterLabel else null, field.after, folded[1], web.ok, opened, ValueKey(block, index, afterLabel))
         }
     }
     val rest = fields.size - shown
-    if (rest > 0) FieldToggle("▼ 항목 ${rest}개 더 보기") { shown += 100 }
+    if (rest > 0) FieldToggle("▼ 항목 ${rest}개 더 보기") { opened.items[block] = shown + 100 }
 }
 
 @Composable
-private fun FieldValue(side: String?, text: String, folded: String, color: Color) {
-    var pieces by remember(text) { mutableIntStateOf(0) }
+private fun FieldValue(side: String?, text: String, folded: String, color: Color, opened: OpenedBlocks, key: ValueKey) {
+    val pieces = opened.values[key] ?: 0
     val drawn = if (pieces == 0) folded else text.take(text.boundary(5_000 * pieces))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (side != null) Text(side, color = color, fontSize = 12.sp, lineHeight = 21.sp)
         Column(Modifier.weight(1f)) {
             Text(drawn, fontSize = 14.sp, lineHeight = 21.sp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (pieces == 0 && folded != text) FieldToggle("▶ 펼치기") { pieces = 1 }
-                if (pieces > 0 && drawn.length < text.length) FieldToggle("▼ ${text.length - drawn.length}자 더 보기") { pieces++ }
-                if (pieces > 0) FieldToggle("▲ 접기") { pieces = 0 }
+                if (pieces == 0 && folded != text) FieldToggle("▶ 펼치기") { opened.values[key] = 1 }
+                if (pieces > 0 && drawn.length < text.length) FieldToggle("▼ ${text.length - drawn.length}자 더 보기") { opened.values[key] = pieces + 1 }
+                if (pieces > 0) FieldToggle("▲ 접기") { opened.values.remove(key) }
             }
         }
     }
