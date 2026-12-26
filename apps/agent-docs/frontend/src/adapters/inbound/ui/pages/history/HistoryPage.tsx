@@ -7,7 +7,7 @@ import type { Comparison } from '../../../../../application/document/documentUse
 import { isNotVisible } from '../../../../../application/shared/ports/errors';
 import type { AgentDocument, Revision } from '../../../../../domain/document/document';
 import { documentHref, historyHref, threadHref } from '../../../../../domain/document/document';
-import { buildDiffRows, DIFF_MARKER, diffCounts } from '../../../../../domain/document/diffView';
+import { diffCounts } from '../../../../../domain/document/diffView';
 import type { RevisionActorFilter } from '../../../../../domain/document/history';
 import {
   defaultRevision,
@@ -29,6 +29,7 @@ import { ErrorBox, errorMessage, Loading, LoadError, NoAccessDocument } from '..
 import { useLoad } from '../../hooks/useLoad';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import './history.css';
+import { HistoryBlocks } from './HistoryBlocks';
 import { RevisionDetails, RevisionLinks } from './RevisionDetails';
 import { useSession } from '../../app/SessionContext';
 
@@ -123,56 +124,6 @@ function UnifiedDiff({ text }: { text: string }) {
         );
       })}
     </pre>
-  );
-}
-
-/** Rows say which blocks changed and let one be restored; they do not draw a flow block's own content. */
-function DiffBlocks({
-  comparison,
-  onlyChanged,
-  initialRevision,
-  onRestore,
-}: {
-  comparison: Comparison;
-  onlyChanged: boolean;
-  initialRevision: boolean;
-  onRestore?: (blockId: string) => void;
-}) {
-  const rows = buildDiffRows(comparison.fromBlocks, comparison.toBlocks, comparison.diff);
-  const visible = onlyChanged ? rows.filter((row) => row.marker !== null) : rows;
-  if (visible.length === 0)
-    return (
-      <p className="muted">
-        {initialRevision ? '첫 리비전에 본문이 없습니다.' : '두 버전의 본문이 같습니다.'}
-      </p>
-    );
-  return (
-    <div className="history-diff">
-      {visible.map((row) => (
-        <div
-          key={`${row.block.id}:${row.marker ?? 'same'}`}
-          className={`history-row history-row-${row.marker ?? 'same'}`}
-        >
-          <span className="history-marker" aria-label={row.marker ?? undefined}>
-            {row.marker === null ? '' : DIFF_MARKER[row.marker]}
-          </span>
-          <div className="history-row-body">
-            {onRestore === undefined ||
-            (row.marker !== 'modified' && row.marker !== 'removed') ||
-            !comparison.fromBlocks.some((block) => block.id === row.block.id) ? null : (
-              <button type="button" className="btn btn-small" onClick={() => onRestore(row.block.id)}>
-                이 블록만 복원
-              </button>
-            )}
-            {row.marker === 'modified' && row.before !== null ? (
-              <details className="history-before">
-                <summary>이전 내용</summary>
-              </details>
-            ) : null}
-          </div>
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -514,10 +465,11 @@ function HistoryView({ spaceSlug, document }: { spaceSlug: string; document: Age
             view === 'markdown' ? (
               <UnifiedDiff text={comparison.data.diff.unified} />
             ) : (
-              <DiffBlocks
+              <HistoryBlocks
                 comparison={comparison.data}
                 onlyChanged={onlyChanged && !initialRevision}
                 initialRevision={initialRevision}
+                againstCurrent={range?.to === null}
                 onRestore={
                   mode === 'current' && !linkedReply && editable && !blockBusy
                     ? (blockId) => void restoreBlock(blockId)

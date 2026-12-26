@@ -1,0 +1,438 @@
+import { describe, expect, it } from 'vitest';
+import type { Block } from '../document/block';
+import type { DesignJson, DesignObject } from '../document/designBlock';
+import { isDesignObject } from '../document/designBlock';
+import { describeBlock } from './blockHistory';
+import { newElement } from './flow';
+import { historyNames } from './historyNames';
+
+function design(id: string, fields: DesignObject): Block {
+  return { id, type: 'flowDesign', design: { id, ...fields } };
+}
+
+function text(id: string, name: string, value: DesignJson, fields: DesignObject = {}): DesignObject {
+  return { id, kind: 'text', name, text: value, ...fields };
+}
+
+function box(id: string, name: string, children: readonly DesignObject[]): DesignObject {
+  return { id, kind: 'box', name, layout: { mode: 'free' }, children };
+}
+
+function screen(children: readonly DesignObject[], fields: DesignObject = {}): Block {
+  return design('login', {
+    kind: 'screen',
+    code: 'L-01',
+    name: '로그인',
+    ...fields,
+    root: box('canvas', '화면', children),
+  });
+}
+
+function state(changes: readonly DesignObject[]): Block {
+  return design('failed', { kind: 'state', screen: 'login', name: '실패', changes });
+}
+
+const button = design('button', {
+  kind: 'component',
+  name: '버튼',
+  props: [{ id: 'p1', name: '표시할 글자', type: 'text' }],
+  root: box('body', '몸통', [text('caption', '글자', { prop: 'p1' })]),
+});
+
+function detail(before: Block | null, after: Block | null, others: readonly Block[] = []) {
+  const block = after ?? before;
+  if (block === null) throw new Error('a row needs a block');
+  const marker = before === null ? 'added' : after === null ? 'removed' : 'modified';
+  return describeBlock(
+    { block, marker, before },
+    historyNames(before === null ? others : [...others, before]),
+    historyNames(after === null ? others : [...others, after]),
+  );
+}
+
+/** Each change as one line, in the order the page shows them. */
+function lines(before: Block, after: Block, others: readonly Block[] = []): string[] {
+  return detail(before, after, others).changes.map(
+    (change) =>
+      `${[change.layer, change.field].filter(Boolean).join(' / ')}: ${change.before} → ${change.after}`,
+  );
+}
+
+describe('the title', () => {
+  it('names the kind of every block format, with the code of the screen it belongs to', () => {
+    const settings = { id: 'settings01', type: 'flowSettings', frame: 'phone', idPrefix: 'M', nextScreen: 2 };
+    const legacyScreen = {
+      id: 'screen0001',
+      type: 'flowScreen',
+      screenId: 'M-01',
+      name: '메모',
+      entry: '',
+      frame: null,
+      frameW: null,
+      frameH: null,
+      desc: '',
+    };
+    const blocks = [
+      settings,
+      legacyScreen,
+      { ...newElement('element001', 'button', 390, 844), label: '저장' },
+      design('s', { kind: 'settings' }),
+      design('t', { kind: 'tokens', entries: [] }),
+      button,
+      screen([]),
+      state([]),
+      design('a', { kind: 'annotation', screen: 'login', name: '안내', target: {} }),
+    ] as Block[];
+    const names = historyNames(blocks);
+
+    expect(
+      blocks.map((block) => {
+        const { kind, code, name, facts, changes, sources } = describeBlock(
+          { block, marker: null, before: null },
+          names,
+          names,
+        );
+        expect([facts, changes, sources]).toEqual([[], [], []]);
+        return [kind, code, name].filter(Boolean).join(' ');
+      }),
+    ).toEqual([
+      '구형 설정',
+      '구형 화면 M-01 메모',
+      '구형 요소 M-01 저장',
+      '설정',
+      '토큰',
+      '공통 부품 버튼',
+      '화면 L-01 로그인',
+      '상태 L-01 실패',
+      '주석 L-01 안내',
+    ]);
+  });
+});
+
+describe('an added or removed block', () => {
+  it('says what a person reads on a screen and how many layers it holds', () => {
+    const added = screen([box('card', '카드', [text('guide', '안내', '로그인하세요.')])], {
+      entry: '첫 화면',
+      description: '초대받은 사람만 들어온다.',
+      frame: 'phone',
+    });
+    const facts = [
+      { label: '진입 경로', value: '첫 화면' },
+      { label: '설명', value: '초대받은 사람만 들어온다.' },
+      { label: '기기 틀', value: '휴대폰' },
+      { label: '레이어', value: '3개' },
+    ];
+    expect(detail(null, added)).toMatchObject({ facts, changes: [], sources: [] });
+    expect(detail(added, null)).toMatchObject({ facts, changes: [], sources: [] });
+  });
+
+  it('names the screen, layer and destination of an annotation instead of their ids', () => {
+    const annotation = design('note', {
+      kind: 'annotation',
+      screen: 'login',
+      name: '계속하기',
+      description: '',
+      target: { owner: 'login', node: 'go' },
+      actions: [{ when: '누르면', to: { screen: 'login' }, mode: 'page' }],
+    });
+    expect(detail(annotation, null, [screen([text('go', '계속 버튼', '계속')])]).facts).toEqual([
+      { label: '화면', value: 'L-01 로그인' },
+      { label: '대상 레이어', value: '계속 버튼' },
+      { label: '이동', value: '조건: 누르면, 이동할 곳: (화면: L-01 로그인), 방식: 페이지 이동' },
+    ]);
+  });
+});
+
+describe('a changed block', () => {
+  it('lists changed fields of the block and of the layer they belong to', () => {
+    expect(
+      lines(
+        screen([text('guide', '안내', '로그인하세요.', { size: { x: { mode: 'fixed', px: 354 } } })]),
+        screen([text('guide', '안내', '초대받은 계정으로.', { size: { x: { mode: 'fill' } } })], {
+          description: '새 설명',
+          frame: 'desktop',
+        }),
+      ),
+    ).toEqual([
+      '설명: 없음 → 새 설명',
+      '기기 틀: 문서 기본값 → 데스크톱',
+      '안내 / 문구: 로그인하세요. → 초대받은 계정으로.',
+      '안내 / 크기 · 가로: 고정 354px → 영역 채우기',
+    ]);
+  });
+
+  it('keeps the stored name of a field it has no word for', () => {
+    expect(
+      lines(
+        screen([text('guide', '안내', '글', { futureField: 1 })]),
+        screen([text('guide', '안내', '글', { futureField: 2 })]),
+      ),
+    ).toEqual(['안내 / futureField: 1 → 2']);
+  });
+
+  it('reports an added, removed, moved and reordered layer once each', () => {
+    const before = screen([
+      box('old', '예전 카드', [text('old-text', '예전 글', '글')]),
+      box('card', '카드', [text('moved', '옮긴 글', '글')]),
+      text('last', '끝', '글'),
+    ]);
+    const after = screen([
+      text('moved', '옮긴 글', '글'),
+      text('last', '끝', '글'),
+      box('card', '카드', []),
+      box('new', '새 카드', [text('a', '가', '글'), box('b', '나', [text('c', '다', '글')])]),
+    ]);
+    expect(lines(before, after)).toEqual([
+      '옮긴 글 / 상위 레이어: 카드 → 화면',
+      '새 카드 / 레이어: 없음 → 상자 · 하위 레이어 3개',
+      '예전 카드 / 레이어: 상자 · 하위 레이어 1개 → 없음',
+      '화면 / 하위 레이어 순서: 카드, 끝 → 끝, 카드',
+    ]);
+  });
+
+  it('adds the id to a layer name that another layer shares', () => {
+    expect(
+      lines(
+        screen([text('one', '글', '가'), text('two', '글', '나')]),
+        screen([text('one', '글', '가'), text('two', '글', '다')]),
+      ),
+    ).toEqual(['글 (two) / 문구: 나 → 다']);
+  });
+
+  it('names what a state changes on its screen', () => {
+    const target = { owner: 'login', node: 'guide' };
+    const at = { parent: { owner: 'login', node: 'canvas' }, edge: 'last' };
+    expect(
+      lines(
+        state([
+          { op: 'leaf', target, path: 'text', value: '다시 시도하세요.' },
+          { op: 'hide', target },
+        ]),
+        state([
+          { op: 'leaf', target, path: 'text', value: '비밀번호를 확인하세요.' },
+          { op: 'insert', at, node: text('alert', '경고', '실패') },
+        ]),
+        [screen([text('guide', '안내', '로그인하세요.')])],
+      ),
+    ).toEqual([
+      '경고 / 레이어: 없음 → 텍스트 · 실패',
+      '안내 / 문구: 다시 시도하세요. → 비밀번호를 확인하세요.',
+      '경고 / 넣은 위치: 화면과 같음 → 상위 레이어: 화면, 자리: 맨 뒤',
+      '안내 / 표시: 숨김 → 화면과 같음',
+    ]);
+  });
+
+  it('shows a new order of state changes even when they edit the same layer', () => {
+    const target = { owner: 'login', node: 'guide' };
+    const edits: DesignObject[] = [
+      { op: 'leaf', target, path: 'text', value: '다시 시도하세요.' },
+      { op: 'hide', target },
+    ];
+    const { changes } = detail(state(edits), state([...edits].reverse()), [
+      screen([text('guide', '안내', '로그인하세요.')]),
+    ]);
+    expect(changes.map(({ field }) => field)).toEqual(['상태 변경 순서']);
+    expect(changes[0]?.before).not.toBe(changes[0]?.after);
+  });
+
+  it('names the inputs and the inner layers an instance changes', () => {
+    const instance = (label: string, overrides: readonly DesignObject[]) =>
+      screen([
+        { id: 'go', kind: 'instance', name: '계속', component: 'button', inputs: { p1: label }, overrides },
+      ]);
+    const target = { owner: 'button', node: 'caption' };
+    expect(
+      lines(instance('계속', []), instance('계속하기', [{ op: 'set', target, fields: { visible: false } }]), [
+        button,
+      ]),
+    ).toEqual(['계속 / 입력값 · 표시할 글자: 계속 → 계속하기', '계속 › 글자 / 표시: 원본과 같음 → 아니요']);
+  });
+
+  it('follows tokens by id and list entries without an id by position', () => {
+    const tokens = (entries: readonly DesignObject[]) => design('tokens', { kind: 'tokens', entries });
+    expect(
+      lines(
+        tokens([
+          { id: 'ink', name: '본문', type: 'color', value: '#000' },
+          { id: 'old', name: '예전', type: 'color', value: '#111' },
+        ]),
+        tokens([{ id: 'ink', name: '본문', type: 'color', value: '#222' }]),
+      ),
+    ).toEqual(['토큰 본문 · 값: #000 → #222', '토큰 예전: 이름: 예전, 유형: color, 값: #111 → 없음']);
+
+    const actions = (...to: readonly string[]) =>
+      design('note', {
+        kind: 'annotation',
+        screen: 'login',
+        name: '계속',
+        target: {},
+        actions: to.map((when) => ({ when, mode: 'same' })),
+      });
+    expect(lines(actions('누르면', '길게 누르면'), actions('밀면', '누르면', '길게 누르면'))).toEqual([
+      '이동 1: 없음 → 조건: 밀면, 방식: 같은 화면',
+    ]);
+  });
+
+  it('compares a legacy element by the words of its editor', () => {
+    const before = { ...newElement('element001', 'button', 390, 844), label: '저장' };
+    expect(
+      lines(before, {
+        ...before,
+        kind: 'link',
+        x: before.x + 8,
+        pinned: true,
+        actions: [{ when: '누르면', to: 'M-02', mode: 'page' }],
+      }),
+    ).toEqual([
+      '종류: 버튼 → 링크',
+      `가로 위치: ${before.x} → ${before.x + 8}`,
+      '위치 잠금: 아니요 → 예',
+      '누르면 1: 없음 → 조건: 누르면, 이동할 곳: M-02, 방식: 페이지 이동',
+    ]);
+  });
+
+  it('compares what both formats can say when a legacy screen became a design screen', () => {
+    const legacy: Block = {
+      id: 'login',
+      type: 'flowScreen',
+      screenId: 'L-01',
+      name: '로그인',
+      entry: '첫 화면',
+      frame: null,
+      frameW: null,
+      frameH: null,
+      desc: '예전 설명',
+    };
+    const upgraded = screen([], { entry: '첫 화면', description: '새 설명' });
+    const shown = detail(legacy, upgraded);
+    expect(shown.changes.map(({ field, before, after }) => [field, before, after])).toEqual([
+      ['종류', '구형 화면', '화면'],
+      ['설명', '예전 설명', '새 설명'],
+      ['레이어', '없음', '1개'],
+    ]);
+    expect(shown.sources.map(({ block }) => block)).toEqual([legacy, upgraded]);
+  });
+
+  it('tells apart two values that read the same', () => {
+    const annotation = (node: string) =>
+      design('note', { kind: 'annotation', screen: 'login', name: '글', target: { owner: 'login', node } });
+    const [line] = lines(annotation('one'), annotation('two'), [
+      screen([text('one', '글', '가'), text('two', '글', '나')]),
+    ]);
+    expect(line).toBe('대상 레이어: {"owner":"login","node":"one"} → {"owner":"login","node":"two"}');
+  });
+});
+
+describe('a block it cannot read', () => {
+  it('offers the source of an unknown kind and of a screen without its layers', () => {
+    const future = design('future', { kind: 'constructor', steps: [] });
+    expect(detail(null, future)).toMatchObject({
+      kind: '알 수 없는 종류 constructor',
+      sources: [{ block: future }],
+    });
+    const broken = design('login', { kind: 'screen', code: 'L-01', name: '로그인' });
+    expect(detail(screen([]), broken).sources).toHaveLength(2);
+    const names = historyNames([future]);
+    expect(describeBlock({ block: future, marker: null, before: null }, names, names).sources).toHaveLength(
+      1,
+    );
+  });
+
+  it('offers both sources when the server marks a block whose values are equal', () => {
+    expect(detail(screen([]), screen([]))).toMatchObject({ changes: [], sources: [{}, {}] });
+  });
+});
+
+/** Every copy of the value with one leaf changed or one field or entry left out. */
+function mutations(value: DesignJson): DesignJson[] {
+  if (Array.isArray(value)) {
+    const items = value as readonly DesignJson[];
+    return items.flatMap((item, index) => [
+      items.filter((_, at) => at !== index),
+      ...mutations(item).map((next) => items.map((other, at) => (at === index ? next : other))),
+    ]);
+  }
+  if (isDesignObject(value))
+    return Object.entries(value).flatMap(([key, item]) => [
+      Object.fromEntries(Object.entries(value).filter(([name]) => name !== key)),
+      ...mutations(item).map((next) => ({ ...value, [key]: next })),
+    ]);
+  if (typeof value === 'string') return [`${value}~`];
+  return typeof value === 'number' ? [value + 1] : [!value];
+}
+
+it('never hides a change: any single edit of a readable design is listed', () => {
+  const target = { owner: 'login', node: 'guide' };
+  const fill = { id: 'f1', kind: 'solid', color: '#fff' };
+  const designs: Block[] = [
+    screen([
+      text('guide', '안내', { runs: [{ id: 'r1', text: '굵게', style: { weight: 700 } }] }),
+      text('plain', '글', '글', {
+        position: { mode: 'absolute', x: { start: 18 }, y: { start: { percent: 10 } } },
+        style: { fills: [fill], radius: { topLeft: 8 }, text: { color: { token: 'ink' }, size: 14 } },
+      }),
+      {
+        id: 'go',
+        kind: 'instance',
+        name: '계속',
+        component: 'button',
+        inputs: { p1: '계속', items: [{ itemKey: 'k1', fields: { text: '가' } }] },
+        slots: { icon: [text('slot-text', '슬롯 글', '글')] },
+        overrides: [
+          { op: 'set', target, fields: { visible: false } },
+          { op: 'slot', target, prop: 'icon', assignment: { children: [text('o', '덮은 글', '글')] } },
+        ],
+      },
+      {
+        id: 'mask',
+        kind: 'mask',
+        name: '가림',
+        source: text('m', '원본', '글'),
+        children: [text('n', '속', '글')],
+      },
+    ]),
+    state([
+      { op: 'set', target, fields: { visible: true, size: { x: { mode: 'hug', max: 10 } } } },
+      { op: 'mask', target, path: 'style.fill' },
+      { op: 'run', target, run: 'r1', fields: { text: '글' } },
+      { op: 'detailSet', target, parts: [{ collection: 'fills', id: 'f1' }], field: 'color', value: '#000' },
+      { op: 'itemInsert', target, prop: 'items', at: { edge: 'last' }, item: { itemKey: 'k2', fields: {} } },
+      { op: 'move', target, at: { parent: target, edge: 'first' } },
+      {
+        op: 'insert',
+        at: { parent: target, edge: 'last' },
+        node: box('in', '상자', [text('x', '속', '글')]),
+      },
+    ]),
+    design('note', {
+      kind: 'annotation',
+      screen: 'login',
+      name: '글',
+      description: '설명',
+      target: { ...target, via: [{ owner: 'login', instance: 'go', component: 'button' }] },
+      actions: [{ when: '누르면', to: { screen: 'login', state: 'failed' }, mode: 'page' }],
+      legacyStateNames: ['오류'],
+    }),
+    design('button', {
+      kind: 'component',
+      name: '버튼',
+      props: [{ id: 'p1', name: '글자', type: 'choice', choices: [{ id: 'a', name: '가' }] }],
+      variants: [{ when: { prop: 'p1', choice: 'a' }, target, set: { style: { opacity: 0.5 } } }],
+      root: box('body', '몸통', [text('caption', '글자', '글')]),
+    }),
+  ];
+  const silent = designs.flatMap((before) => {
+    if (before.type !== 'flowDesign') return [];
+    const { kind, root, changes: edits } = before.design;
+    return mutations(before.design)
+      .filter((next): next is DesignObject => isDesignObject(next))
+      .filter((next) => next.kind === kind && !root === !next.root && !edits === !next.changes)
+      .filter((next) => {
+        const { changes } = detail(before, { ...before, design: next }, designs);
+        const equalSides = changes.some((change) => change.before === change.after);
+        return equalSides || changes.length === 0;
+      })
+      .map((next) => JSON.stringify(next));
+  });
+  expect(silent).toEqual([]);
+});
