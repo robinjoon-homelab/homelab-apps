@@ -4,11 +4,13 @@ import kotlinx.serialization.json.*
 import xyz.robinjoon.agentdocs.client.editor.flow.*
 
 private const val SOURCE = "원문"
+private const val NO_CHANGES = "항목별로 보여 줄 차이가 없습니다. 저장된 원문을 비교하세요."
+private const val NEW_FORMAT = "형식이 바뀐 블록이라 겹침 순서나 모양처럼 여기에 나오지 않은 차이가 있을 수 있습니다. 나머지는 원문에서 확인하세요."
 
 internal data class BlockTitle(val kind: String, val code: String, val name: String)
 
-/** What the history shows for one block: its title, then what a reader needs to judge the change. */
-internal data class BlockText(val title: BlockTitle, val fields: List<BlockField>)
+/** What the history shows for one block: its title, then what a reader needs to judge the change. [note] says what [fields] leave out. */
+internal data class BlockText(val title: BlockTitle, val fields: List<BlockField>, val note: String = "")
 
 private fun JsonObject.legacy() = str("type") != "flowDesign"
 private val JsonObject.form get() = if (legacy()) str("type") else design.kind
@@ -63,17 +65,17 @@ private fun formatChanges(before: JsonObject, after: JsonObject, was: HistoryNam
 /** Describes a row of the comparison. [was] and [now] name the ids of the earlier and the later revision. */
 internal fun describeBlock(change: String?, block: JsonObject, before: JsonObject?, was: HistoryNames, now: HistoryNames): BlockText {
     val names = if (change == "removed") was else now
-    return BlockText(title(block, names), when {
-        change == "modified" && before != null -> {
-            val sources = BlockField("", SOURCE, before.toString(), block.toString())
-            when {
-                !readable(before) || !readable(block) -> listOf(sources)
-                before.form != block.form -> formatChanges(before, block, was, now) + sources
-                else -> blockChanges(block.form, before.stored, block.stored, was, now).ifEmpty { listOf(sources) }
-            }
-        }
+    val title = title(block, names)
+    if (change == "modified" && before != null) {
+        val source = BlockField("", SOURCE, before.toString(), block.toString())
+        if (!readable(before) || !readable(block)) return BlockText(title, listOf(source), NO_CHANGES)
+        if (before.form != block.form) return BlockText(title, formatChanges(before, block, was, now) + source, NEW_FORMAT)
+        val changes = blockChanges(block.form, before.stored, block.stored, was, now)
+        return if (changes.isEmpty()) BlockText(title, listOf(source), NO_CHANGES) else BlockText(title, changes)
+    }
+    return BlockText(title, when {
         !readable(block) -> listOf(BlockField("", SOURCE, null, block.toString()))
-        change == "added" || change == "removed" || change == "modified" -> facts(block, names)
+        change in setOf("added", "removed", "modified") -> facts(block, names)
         else -> emptyList()
     })
 }

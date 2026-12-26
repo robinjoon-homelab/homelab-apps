@@ -86,7 +86,7 @@ internal class HistoryNames(blocks: FlowBlocks) {
     private val designs = blocks.map { it.design }.filter { it.isNotEmpty() }.associateBy { it.flowId }
     private val references = mutableMapOf<String, String>()
     private val legacyCodes = mutableMapOf<String, String>()
-    private val elements = mutableMapOf<String, Int>()
+    private val elements = mutableMapOf<String, MutableList<JsonObject>>()
     private val layers = mutableMapOf<String, Map<String, HistoryLayer>>()
 
     init {
@@ -97,7 +97,7 @@ internal class HistoryNames(blocks: FlowBlocks) {
                 screen = block
                 references[block.str("screenId")] = (block.str("screenId") + " " + block.str("name")).trim()
             }
-            if (type == "flowElement") elements[screen.flowId] = elements(screen.flowId) + 1
+            if (type == "flowElement") elements.getOrPut(screen.flowId) { mutableListOf() }.add(block)
             if (type == "flowScreen" || type == "flowElement") legacyCodes[block.flowId] = screen.str("screenId")
         }
         for (design in designs.values) {
@@ -106,8 +106,8 @@ internal class HistoryNames(blocks: FlowBlocks) {
         }
     }
 
-    /** How many elements follow a legacy screen. */
-    fun elements(screen: String) = elements[screen] ?: 0
+    /** The elements that follow a legacy screen, in drawing order. */
+    fun elements(screen: String): List<JsonObject> = elements[screen].orEmpty()
     fun design(id: String) = designs[id]
 
     /** The code of the screen a block is, or belongs to. */
@@ -118,6 +118,34 @@ internal class HistoryNames(blocks: FlowBlocks) {
 
     fun layer(owner: String, id: String): JsonObject? =
         designs[owner]?.let { design -> layers.getOrPut(owner) { blockLayers(design) }[id]?.node }
+
+    /** The variants an instance picks with its inputs, as changes of the layers they set. */
+    private fun variants(instance: JsonObject): List<JsonObject> {
+        val component = designs[instance.str("component")] ?: return emptyList()
+        return component.rows("variants").filter { rule ->
+            val prop = rule.obj("when").str("prop")
+            val picked = instance.obj("inputs")[prop] ?: component.rows("props").firstOrNull { it.flowId == prop }?.get("initial")
+            picked == rule.obj("when")["choice"]
+        }.map { rule -> JsonObject(mapOf("op" to JsonPrimitive("set"), "target" to rule.obj("target"), "fields" to rule.obj("set"))) }
+    }
+
+    /**
+     * The layer a change edits, as it is without the change: its definition with what the instances around it set.
+     * [holder] is the instance whose own list of changes is being read.
+     */
+    fun original(target: JsonObject, holder: JsonObject?): JsonObject {
+        val hops = target.rows("via")
+        fun JsonObject.changedBy(changes: List<JsonObject>, depth: Int): JsonObject {
+            val key = targetKey(flowTarget(target.str("owner"), target.str("node"), hops.drop(depth)))
+            return settledChanges(changes, "")[key]?.edits.orEmpty().values.fold(this) { node, edit -> editInside(node, edit.path, edit.value) as JsonObject }
+        }
+        var layer = layer(target.str("owner"), target.str("node")) ?: JsonObject(emptyMap())
+        for (index in hops.indices.reversed()) {
+            val instance = layer(hops[index].str("owner"), hops[index].str("instance")) ?: continue
+            layer = layer.changedBy(variants(instance) + instance.rows("overrides"), index + 1)
+        }
+        return if (holder == null) layer else layer.changedBy(variants(holder), 0)
+    }
 
     fun input(component: String, prop: String) =
         designs[component]?.rows("props")?.firstOrNull { it.flowId == prop }?.str("name", prop) ?: prop

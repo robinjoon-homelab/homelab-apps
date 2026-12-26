@@ -107,6 +107,9 @@ class HistoryBlockTextTest {
         assertEquals(listOf("토큰 본문 · 값: #000 → #222", "토큰 예전: 이름: 예전, 유형: color, 값: #111 → 없음"),
             lines(tokens(ink, """{"id":"old","name":"예전","type":"color","value":"#111"}"""), tokens(ink.replace("#000", "#222"))))
 
+        fun filled(id: String) = screen(text("guide", "안내", "글", ""","style":{"fills":[{"id":"$id","color":"#111"}]}"""))
+        assertEquals(listOf("안내 / 모양 · 채움 1: 없음 → 색: #111", "안내 / 모양 · 채움 1 (a): 색: #111 → 없음"), lines(filled("a"), filled("b")))
+
         fun actions(vararg times: String) = design("""{"id":"note","kind":"annotation","screen":"login","name":"계속","target":{},
             "actions":[${times.joinToString(",") { """{"when":"$it","mode":"same"}""" }}]}""")
         assertEquals(listOf("이동 1: 없음 → 조건: 밀면, 방식: 같은 화면"), lines(actions("누르면", "길게 누르면"), actions("밀면", "누르면", "길게 누르면")))
@@ -146,12 +149,14 @@ class HistoryBlockTextTest {
 
     private val guide = """"target":{"owner":"login","node":"guide"}"""
     private val canvas = """"parent":{"owner":"login","node":"canvas"}"""
-    private val base = listOf(button, screen(text("guide", "안내", "로그인하세요."), text("note", "도움말", "글"),
-        """{"id":"go","kind":"instance","name":"계속","component":"button","inputs":{"p1":"계속"}}"""), state())
+    private val base = listOf(button, screen(text("guide", "안내", "로그인하세요.", ""","size":{"x":{"mode":"fixed","px":354},"y":{"mode":"hug"}},
+        "position":{"mode":"absolute","x":{"start":18},"y":{"start":40}},"style":{"fills":[{"id":"f1","kind":"solid","color":"#fff"}]}"""), text("note", "도움말", "글"),
+        """{"id":"go","kind":"instance","name":"계속","component":"button","inputs":{"p1":"계속","items":[{"itemKey":"k1","fields":{"text":"가"}}]}}""",
+        """{"id":"rich","kind":"text","name":"서식 글","text":{"runs":[{"id":"r1","text":"조각"}]}}"""), state())
     private fun edits(before: List<String>, after: List<String>) =
         lines(state(*before.toTypedArray()), state(*after.toTypedArray()), base).also { assertTrue(it.isNotEmpty()) }.filterNot { it.startsWith("원문") }
 
-    private fun leaf(path: String, value: String) = """{"op":"leaf",$guide,"path":"$path","value":$value}"""
+    private fun change(path: String, value: String) = """{"op":"leaf",$guide,"path":"$path","value":$value}"""
 
     /** What the history tells after the app's own editor made [earlier] and then [later], each a layer, a path and a value. */
     private fun edited(scope: FlowScope, block: String, earlier: List<Triple<JsonObject, String, String?>>, later: List<Triple<JsonObject, String, String?>>): List<String> {
@@ -190,6 +195,59 @@ class HistoryBlockTextTest {
     }
 
     @Test
+    fun anInnerEditIsComparedAtTheDepthOfTheWholeValueThatReplacedIt() {
+        val state = FlowScope("login", "failed")
+        val guide = flowTarget("login", "guide")
+        val note = Triple(flowTarget("login", "note"), "text", "\"다른 글\"")
+        fun set(path: String, value: String) = Triple(guide, path, value)
+        val width = set("size.x.px", "358")
+        val whole = set("size.x", """{"mode":"fixed","px":240}""")
+        assertEquals(listOf("안내 / 크기 · 가로: 고정 358px → 고정 240px"), edited(state, "failed", listOf(width), listOf(whole)))
+        assertEquals(listOf("안내 / 크기 · 가로: 고정 358px → 고정 240px"), edited(state, "failed", listOf(width, note), listOf(whole)))
+        assertEquals(listOf("안내 / 크기 · 가로: 고정 240px → 고정 358px"), lines(state(change("size.x", """{"mode":"fixed","px":240}""")), state(change("size.x.px", "358")), base))
+        assertEquals(emptyList(), edits(listOf(change("size.x.px", "240")), listOf(change("size.x", """{"mode":"fixed","px":240}"""))), "the same size either way")
+        assertEquals(listOf("안내 / 위치 · 가로 · 시작: 30 → 없음", "안내 / 위치 · 가로 · 끝: 없음 → 5"),
+            edited(state, "failed", listOf(set("position.x.start", "30")), listOf(set("position.x", """{"end":5}"""))).sortedDescending())
+
+        val sized = """{"op":"leaf","target":{"owner":"button","node":"caption"},"path":"size.x","value":{"mode":"fixed","px":100}}"""
+        val placed = listOf(button, screen("""{"id":"go","kind":"instance","name":"계속","component":"button","overrides":[$sized]}"""))
+        fun caption(path: String, value: String) = state("""{"op":"leaf","target":{"owner":"button","node":"caption","via":[{"owner":"login","instance":"go",
+            "component":"button"}]},"path":"$path","value":$value}""")
+        assertEquals(listOf("계속 › 글자 / 크기 · 가로: 고정 358px → 고정 240px"),
+            lines(caption("size.x.px", "358"), caption("size.x", """{"mode":"fixed","px":240}"""), placed), "the instance already gives the size")
+
+        val paint = """{"op":"detailSet",${this.guide},"parts":[{"collection":"fills","id":"f1"}],"field":"color","value":"#111"}"""
+        assertEquals(listOf("안내 / 모양 · 채움 1 · 색: #111 → #222"),
+            edits(listOf(paint), listOf(paint, change("style.fills", """[{"id":"f1","kind":"solid","color":"#222"}]"""))))
+        assertEquals(listOf("안내 / 모양 · 채움 1 · 색: #111 → #fff", "안내 / 모양 · 채움 2: 없음 → 종류: solid, 색: #222"), edits(listOf(paint), listOf(
+            """{"op":"set",${this.guide},"fields":{"style":{"fills":[{"id":"f1","kind":"solid","color":"#fff"},{"id":"f2","kind":"solid","color":"#222"}]}}}""")))
+
+        val removed = """{"op":"detailRemove",${this.guide},"parts":[{"collection":"fills","id":"f1"}]}"""
+        assertEquals(listOf("안내 / 모양 · 채움 f1: 종류: solid, 색: #111 → 삭제"), edits(listOf(paint), listOf(paint, removed)))
+        assertEquals(listOf("안내 / 크기: 가로: 고정 358px, 세로: 내용에 맞춤 → 값 지움"), edits(listOf(change("size.x.px", "358")), listOf("""{"op":"mask",${this.guide},"path":"size"}""")))
+
+        val go = """"target":{"owner":"login","node":"go"}"""
+        val row = """{"op":"itemSet",$go,"prop":"items","itemKey":"k1","field":"text","value":"나"}"""
+        val rows = """{"op":"input",$go,"prop":"items","value":[{"itemKey":"k1","fields":{"text":"다"}}]}"""
+        assertEquals(listOf("계속 / 입력값 · items 1 · 항목 값 · 문구: 나 → 다"), edits(listOf(row), listOf(row, rows)))
+        val run = """{"op":"run","target":{"owner":"login","node":"rich"},"run":"r1","fields":{"text":"새 조각"}}"""
+        val words = """{"op":"leaf","target":{"owner":"login","node":"rich"},"path":"text","value":"새 문구"}"""
+        assertEquals(listOf("서식 글 / 문구: 글자 구간: (문구: 새 조각) → 새 문구"), edits(listOf(run), listOf(run, words)))
+    }
+
+    @Test
+    fun partsNobodyEditedAreReadFromTheComponentAndItsInstance() {
+        val chip = design("""{"id":"chip","kind":"component","name":"칩","props":[{"id":"look","name":"모양","type":"choice","initial":"plain"}],
+            "variants":[{"when":{"prop":"look","choice":"wide"},"target":{"owner":"chip","node":"in"},"set":{"size":{"y":{"mode":"fixed","px":50}}}}],
+            "root":${box("out", "바깥", text("in", "글자", "글", ""","size":{"x":{"mode":"fixed","px":10},"y":{"mode":"hug"}}"""))}}""")
+        val owner = screen("""{"id":"one","kind":"instance","name":"칩 하나","component":"chip","inputs":{"look":"wide"}}""")
+        fun inner(path: String, value: String) = state("""{"op":"leaf","target":{"owner":"chip","node":"in","via":[{"owner":"login","instance":"one",
+            "component":"chip"}]},"path":"$path","value":$value}""")
+        assertEquals(listOf("칩 하나 › 글자 / 크기 · 가로: 고정 20px → 고정 30px"), lines(inner("size.x.px", "20"),
+            inner("size", """{"x":{"mode":"fixed","px":30},"y":{"mode":"fixed","px":50}}"""), listOf(chip, owner)))
+    }
+
+    @Test
     fun entriesOfAListAreFollowedByTheirId() {
         fun fill(id: String, color: String) =
             """{"op":"detailInsert",$guide,"parents":[],"collection":"fills","at":{"edge":"last"},"item":{"id":"$id","kind":"solid","color":"$color"}}"""
@@ -202,7 +260,7 @@ class HistoryBlockTextTest {
             edits(listOf(fill("a", "#111")), listOf(fill("a", "#111"), fill("b", "#222"), remove("a"))))
         assertEquals(listOf("안내 / 모양 · 채움 f1: 화면과 같음 → 삭제"), edits(emptyList(), listOf(remove("f1"))))
         assertEquals(listOf("안내 / 모양: 화면과 같음 → 채움 색: #333, 채움: (종류: solid, 색: #111)"),
-            edits(emptyList(), listOf(leaf("style", """{"fill":"#333"}"""), fill("a", "#111"))), "an entry added to a style that was replaced as a whole")
+            edits(emptyList(), listOf(change("style", """{"fill":"#333"}"""), fill("a", "#111"))), "an entry added to a style that was replaced as a whole")
         assertEquals(listOf("안내 / 입력값 · items a: itemKey: a, 항목 값: (문구: a) → 없음", "안내 / 입력값 · items a · 자리: 맨 뒤 → 없음"),
             edits(listOf(row("a"), row("b")), listOf(row("b"))))
         val paint = """{"op":"detailSet",$guide,"parts":[{"collection":"fills","id":"a"}],"field":"color","value":"#333"}"""
@@ -255,8 +313,9 @@ class HistoryBlockTextTest {
                 "legacyStateNames":["저장 중"],"actions":[{"when":"누르면","to":{"screen":"memo"},"mode":"same"},
                 {"when":"실패하면","to":{"screen":{"unresolvedName":"M-09"}},"mode":"error"},{"when":"길게 누르면","mode":"same"}]}"""),
         )
-        fun changed(before: FlowBlocks, after: FlowBlocks) = before.indices.map { index ->
-            val fields = describeBlock("modified", after[index], before[index], HistoryNames(before), HistoryNames(after)).fields
+        fun changed(before: FlowBlocks, after: FlowBlocks) = after.indices.map { index ->
+            val (_, fields, note) = describeBlock("modified", after[index], before[index], HistoryNames(before), HistoryNames(after))
+            assertTrue("원문에서 확인" in note, "what only one format has, such as the drawing order, is left to the source")
             assertEquals(BlockField("", "원문", before[index].toString(), after[index].toString()), fields.last())
             fields.dropLast(1).map { "${it.label}: ${it.before} → ${it.after}" }
         }
@@ -265,6 +324,23 @@ class HistoryBlockTextTest {
         assertEquals(listOf("블록 종류: 주석 → 구형 요소"), changed(same, legacy)[2])
         assertEquals(listOf(listOf("블록 종류: 구형 설정 → 설정"), listOf("블록 종류: 구형 화면 → 화면", "틀 높이: 700 → 800"),
             listOf("블록 종류: 구형 요소 → 주석", "화면 글자: 저장하기 → 보관하기")), changed(legacy, converted("보관하기", 800)))
+
+        fun part(words: String) = same.map { Json.parseToJsonElement(it.toString().replace(""""component":"wire:button"""", """"component":"part"""")
+            .replace(""""inputs":{"label":"저장","value":"저장하기","look":"primary"}""", """"library":{"component":"wa-button","text":"$words"}""")).jsonObject }
+        assertEquals(listOf("블록 종류: 구형 요소 → 주석", "종류: 버튼 → 인스턴스", "모양: primary → 없음"), changed(legacy, part("저장하기"))[2])
+        assertTrue("화면 글자: 저장하기 → 보내기" in changed(legacy, part("보내기"))[2])
+        val renamed = same.map { Json.parseToJsonElement(it.toString().replace(""""name":"저장"""", """"name":"보관"""")).jsonObject }
+        assertEquals(listOf(listOf("블록 종류: 구형 화면 → 화면"), listOf("블록 종류: 구형 요소 → 주석", "이름: 저장 → 보관")), changed(legacy, renamed).drop(1))
+        fun link(id: String, name: String) = json("""{"id":"$id","type":"flowElement","kind":"link","label":"$name"}""")
+        val swapped = same.map { block ->
+            if (block.design.kind != "screen") block else block.field("design", block.design.field("root", block.design.obj("root").let { root ->
+                root.field("children", JsonArray(listOf(json(text("new", "새 글", "글")), json("""{"id":"open","kind":"instance","name":"열기","component":"wire:link"}""")) + root.rows("children")))
+            }))
+        }
+        assertEquals(listOf("블록 종류: 구형 화면 → 화면", "요소 새 글: 없음 → 이름: 새 글", "요소 사라짐: 이름: 사라짐 → 없음", "요소 순서: 저장, 열기 → 열기, 저장"),
+            changed(legacy + link("open", "열기") + link("gone", "사라짐"), swapped)[1])
+        val sparse = legacy.map { JsonObject(it - setOf("items", "date", "group")) }
+        assertEquals(changed(legacy, same), changed(sparse, same), "a field that is left out is the same as an empty one")
     }
 
     @Test

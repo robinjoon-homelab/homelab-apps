@@ -83,7 +83,10 @@ internal fun HistoryBlocks(comparison: HistoryComparison, changed: Boolean, init
                         if (restore != null && row.restorable) WebButton("이 블록만 복원", { restore(row.block.flowId) }, small = true)
                         BlockHeading(row.text.title, marker == "−")
                         if (row.text.fields.isNotEmpty()) Column(Modifier.padding(top = 6.dp).stripe(fg).padding(10.dp, 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) { BlockFields(row.text.fields, if (current) "지금" else "이후") }
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (row.text.note.isNotEmpty()) Text(row.text.note, color = web.muted, fontSize = 13.sp, lineHeight = 20.sp)
+                            BlockFields(row.text.fields, if (current) "지금" else "이후")
+                        }
                     }
                 }
             }

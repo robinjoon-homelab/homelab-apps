@@ -72,7 +72,12 @@ private class ChangeList(private val was: HistoryNames, private val now: History
         val old = oldKeys.zip(before).toMap()
         val current = newKeys.zip(after.mapIndexed { index, row -> name(row, index) }).toMap()
         after.forEachIndexed { index, row -> value(place.row(name(row, index)), old[newKeys[index]], row) }
-        before.forEachIndexed { index, row -> if (oldKeys[index] !in current) value(place.row(name(row, index)), row, null) }
+        val taken = current.values.toSet()
+        before.forEachIndexed { index, row ->
+            // 번호로 부르는 항목은 그 자리에 들어온 다른 항목과 번호가 같을 수 있다.
+            val label = name(row, index).let { if (it in taken) "$it (${oldKeys[index]})" else it }
+            if (oldKeys[index] !in current) value(place.row(label), row, null)
+        }
         order(place, oldKeys, newKeys) { current.getValue(it) }
     }
 
@@ -99,16 +104,19 @@ private class ChangeList(private val was: HistoryNames, private val now: History
         put(place.row("순서"), moved(left, word), moved(right, word))
     }
 
-    /** Changes a state makes to its screen, or an instance makes to its component. */
-    fun overrides(prefix: String, missing: String, owner: String, before: List<JsonObject>, after: List<JsonObject>) {
+    /** Changes a state makes to its screen, or an instance makes to its component; [holders] are the two sides of the instance. */
+    fun overrides(prefix: String, missing: String, owner: String, before: List<JsonObject>, after: List<JsonObject>,
+        holders: Pair<JsonObject?, JsonObject?> = null to null) {
         val old = settledChanges(before, owner)
         val current = settledChanges(after, owner)
         val name = targetNames(old, current)
         fun layer(key: JsonElement) = if (prefix.isEmpty()) name(key) else "$prefix › ${name(key)}"
         for (key in current.keys + old.keys) {
-            val left = old[key]?.edits.orEmpty()
-            val right = current[key]?.edits.orEmpty()
             val target = (current[key] ?: old.getValue(key)).target
+            val earlier = old[key]?.edits.orEmpty()
+            val later = current[key]?.edits.orEmpty()
+            val left = earlier.levelledWith(later) { was.original(target, holders.first) }
+            val right = later.levelledWith(earlier) { now.original(target, holders.second) }
             // 상태가 넣은 레이어는 화면에 짝이 없고, 그 레이어를 만든 원본을 따른다.
             val inner = target.rows("via").firstOrNull()?.str("owner") ?: target.str("owner")
             val fallback = if (owner.isNotEmpty() && inner == owner) "원본과 같음" else missing
@@ -195,7 +203,7 @@ private class ChangeList(private val was: HistoryNames, private val now: History
         for (prop in old.keys + new.keys) {
             value(Place(label, listOf("inputs", prop), listOf(fieldLabel("inputs"), now.input(after.node.str("component"), prop))), old[prop], new[prop])
         }
-        overrides(label, "원본과 같음", "", before.node.rows("overrides"), after.node.rows("overrides"))
+        overrides(label, "원본과 같음", "", before.node.rows("overrides"), after.node.rows("overrides"), before.node to after.node)
         fun held(layer: HistoryLayer) = layer.parent?.let { name(it) + holderText(layer.place) } ?: "최상위"
         if (before.parent?.id != after.parent?.id || before.place != after.place) {
             put(Place(label, labels = listOf(fieldLabel("parent"))), held(before), held(after))

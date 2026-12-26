@@ -15,12 +15,29 @@ internal class FormatSide(val form: String, val block: JsonObject, val fields: J
 internal fun sharedFields(before: FormatSide, after: FormatSide): Triple<String, JsonObject, JsonObject>? {
     val form = legacyForms[before.form] ?: before.form
     if (form != (legacyForms[after.form] ?: after.form)) return null
-    return Triple(form, before.legacyFields(), after.legacyFields())
+    val old = before.legacyFields()
+    val new = after.legacyFields()
+    if (form != "flowScreen") return Triple(form, old, new)
+    // 이름이 바뀐 요소는 그 요소의 블록에서 알리므로 여기서는 양쪽을 같은 이름으로 부른다.
+    val names = (old.rows("elements") + new.rows("elements")).filter { it.str("name").isNotEmpty() }.associate { it.flowId to it.str("name") }
+    return Triple(form, old.withElements(new, names), new.withElements(old, names))
+}
+
+/** The layers of a legacy screen are never inside one another, so an inner layer counts only if it once was an element. */
+private fun JsonObject.withElements(other: JsonObject, names: Map<String, String>): JsonObject {
+    val known = other.rows("elements").mapTo(mutableSetOf()) { it.flowId }
+    return field("elements", JsonArray(rows("elements").filter { it.str("nested") != "true" || it.flowId in known }.map { element(it.flowId, names[it.flowId] ?: "이름 없음") }))
+}
+
+private fun element(id: String, name: String, nested: Boolean = false) = buildJsonObject {
+    put("id", id)
+    put("name", name)
+    if (nested) put("nested", true)
 }
 
 private fun FormatSide.legacyFields() = when (form) {
     "flowScreen" -> JsonObject((if (fields.str("frame") == "custom") fields else fields - setOf("frameW", "frameH")) +
-        ("elements" to JsonPrimitive(names.elements(block.flowId))))
+        ("elements" to JsonArray(names.elements(block.flowId).map { element(it.flowId, it.str("label")) })))
     "settings" -> JsonObject(fields.filterKeys { it in setOf("frame", "idPrefix", "nextScreen", "theme") })
     "screen" -> screenFields()
     "annotation" -> elementFields()
@@ -38,7 +55,7 @@ private fun FormatSide.screenFields() = buildJsonObject {
         put("frameW", frame["width"] ?: JsonNull)
         put("frameH", frame["height"] ?: JsonNull)
     } else frame?.let { put("frame", it) }
-    put("elements", fields.obj("root").rows("children").size)
+    put("elements", JsonArray(blockLayers(fields).values.filter { it.parent != null }.map { element(it.id, it.node.str("name"), it.parent!!.parent != null) }))
     fields["themeMode"]?.let { put("themeMode", it) }
 }
 
@@ -48,7 +65,10 @@ private fun FormatSide.elementFields() = buildJsonObject {
     names.layer(target.str("owner"), target.str("node"))?.let { layer ->
         val inputs = layer.obj("inputs")
         val kind = layer.str("component").takeIf { layer.kind == "instance" && it.startsWith("wire:") }?.removePrefix("wire:")
-        if (kind == null) put("kind", layerKinds[layer.kind] ?: layer.kind) else {
+        if (kind == null) {
+            put("kind", layerKinds[layer.kind] ?: layer.kind)
+            put("value", layer.obj("library").str("text", layer.str("text")))
+        } else {
             put("kind", kind)
             put("value", inputs.str("value"))
             for (key in listOf("look", "date")) inputs[key]?.takeIf { it.isText() }?.let { put(key, it) }

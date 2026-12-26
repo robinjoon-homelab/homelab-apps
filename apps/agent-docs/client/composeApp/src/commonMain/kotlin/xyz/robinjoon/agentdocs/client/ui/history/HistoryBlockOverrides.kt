@@ -168,6 +168,36 @@ internal fun settledChanges(changes: List<JsonObject>, owner: String): Map<JsonE
     return targets
 }
 
+private fun valueAt(node: JsonObject, path: List<String>) = path.fold(node as JsonElement?) { value, step ->
+    when {
+        !step.isEntry() -> (value as? JsonObject)?.get(step)
+        value is JsonArray -> value.firstOrNull { it is JsonObject && entryOf(it) == step }
+        else -> (value as? JsonObject)?.takeIf { entryOf(it) == step }
+    }
+}
+
+/**
+ * These edits at the depth of the [other] side, which can set as a whole what is edited here in part: a width in pixels
+ * and the whole size, or one fill and all of them. The parts are told as the whole they make of what the [original]
+ * layer has there; apart they would read as two unrelated changes.
+ */
+internal fun Map<List<String>, SettledEdit>.levelledWith(other: Map<List<String>, SettledEdit>, original: () -> JsonObject): Map<List<String>, SettledEdit> {
+    val levelled = linkedMapOf<List<String>, SettledEdit>()
+    for (edit in values) {
+        val outer = (1 until edit.path.size).map { edit.path.subList(0, it) }.firstOrNull { it in other && it !in this }
+        val rest = edit.path.drop(outer?.size ?: 0)
+        // 항목의 자리는 항목 값에 들지 않는다. 다른 쪽에도 자리가 있을 때만 따로 비교한다.
+        if (outer == null || rest == listOf(POSITION) && edit.path in other) {
+            levelled[edit.path] = edit
+            continue
+        }
+        val held = if (outer in levelled) levelled.getValue(outer).value
+            else valueAt(original(), outer) ?: if (rest.first().isEntry()) JsonArray(emptyList()) else null
+        levelled[outer] = SettledEdit(outer, if (rest == listOf(POSITION)) held else editInside(held, rest, edit.value), false)
+    }
+    return levelled
+}
+
 /**
  * Where placed entries end up around the ones that were there before. Two orders of the same changes can come to the
  * same arrangement, so this and not the order of the changes tells whether anything moved.
