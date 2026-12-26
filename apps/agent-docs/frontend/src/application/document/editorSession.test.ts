@@ -5,7 +5,7 @@ import type { AgentDocument } from '../../domain/document/document';
 import { document, flowScreen, stored } from '../../test-support/fixtures';
 import type { Clock } from '../shared/ports/Clock';
 import { StaleDocumentError } from './ports/DocumentGateway';
-import { ApiError } from '../shared/ports/errors';
+import { ApiError, PathTakenError } from '../shared/ports/errors';
 import type { DocumentGateway, MetaPatch, SavedContent, SaveContentResult } from './ports/DocumentGateway';
 import { DocumentEditorSession } from './editorSession';
 
@@ -160,6 +160,18 @@ describe('DocumentEditorSession', () => {
     await session.saveContent([flowScreen(A, 'hello')]);
     expect(server.doc.revision).toBe(3);
     expect(session.getState().status).toBe('saved');
+  });
+
+  it('이미 쓰는 경로로 바꾸면 그 경로를 알려 주고 원래 경로로 되돌린다', async () => {
+    const server = new FakeDocumentServer(document({ path: 'guides/login' }));
+    server.patch = (_id, _version, patch) => Promise.reject(new PathTakenError(patch.path ?? ''));
+    const session = open(server);
+    expect(await session.patchMeta({ path: 'notes' })).toBe(false);
+    expect(session.getState()).toMatchObject({
+      status: 'error',
+      errorMessage: '‘notes’ 경로에 이미 다른 문서가 있어 아무것도 바꾸지 않았습니다.',
+      meta: { path: 'guides/login' },
+    });
   });
 
   it('takes the path a move elsewhere gave the document and keeps unsent typing', async () => {

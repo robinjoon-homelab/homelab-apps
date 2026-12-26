@@ -133,7 +133,7 @@ const anchor = (v: unknown, x: boolean) =>
 function imagePaint({ paint, uid, assetUrl }: GeometryPaintProps) {
   const asset = asObject(paint.image).asset;
   if (!validAssetId(asset) || !assetUrl) return null;
-  const href = assetUrl(asset),
+  const href = assetUrl(asset) || undefined,
     p = asObject(paint.placement);
   if (p.kind === 'tile') {
     const size = numbers(p.size, 2),

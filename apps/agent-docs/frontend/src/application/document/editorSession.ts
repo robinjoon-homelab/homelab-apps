@@ -4,7 +4,7 @@ import type { AgentDocument, DocumentMeta, SaveConflict } from '../../domain/doc
 import type { ConflictChoice } from '../../domain/document/merge';
 import { conflictingBlocks, hasOrderConflict, mergeAfterConflict } from '../../domain/document/merge';
 import type { Clock } from '../shared/ports/Clock';
-import { isApiError, isNotVisible } from '../shared/ports/errors';
+import { isApiError, isNotVisible, PathTakenError } from '../shared/ports/errors';
 import { StaleDocumentError } from './ports/DocumentGateway';
 import type { CurrentDocument, DocumentGateway, MetaPatch, SaveWarning } from './ports/DocumentGateway';
 import type { RevocationReason } from '../../domain/document/documentEvents';
@@ -69,6 +69,8 @@ function sameBlocks(a: readonly Block[], b: readonly Block[]): boolean {
 const WRITES_CLOSED = '편집 권한을 확인하는 동안에는 저장하지 않습니다.';
 
 function errorText(error: unknown, fallback: string): string {
+  // 다시 시도해도 풀리지 않는 겹침이고, 그 경로의 문서가 목록에 보이지 않을 수도 있어 경로를 알려 준다.
+  if (error instanceof PathTakenError) return error.message;
   if (isApiError(error, 'conflict'))
     return '다른 변경과 겹쳐 저장하지 못했습니다. 새로고침 후 다시 시도하세요.';
   if (isApiError(error, 'network')) return '서버에 연결할 수 없습니다. 연결 상태를 확인하세요.';
