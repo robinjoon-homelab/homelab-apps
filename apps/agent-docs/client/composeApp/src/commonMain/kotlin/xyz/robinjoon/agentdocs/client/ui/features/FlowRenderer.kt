@@ -24,7 +24,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 import xyz.robinjoon.agentdocs.client.editor.flow.*
 import xyz.robinjoon.agentdocs.client.ui.common.decodeMedia
-import xyz.robinjoon.agentdocs.client.mediaBytes
 
 internal fun paint(raw: String, fallback: Color): Color {
     val hex = raw.removePrefix("#")
@@ -358,13 +357,18 @@ internal class FlowRenderer(
     @Composable
     private fun Picture(node: JsonObject) {
         val id = node.str("asset")
-        val image by produceState<ImageBitmap?>(null, id, session.document.id) {
-            if (id.isNotBlank()) try {
-                value = decodeMedia(session.app.store.mediaBytes(session.document.id, id))
+        var loaded by remember { mutableStateOf("") }
+        // 저장 전의 이미지는 서버가 주지 않는다. 읽지 못했으면 문서가 저장돼 버전이 바뀔 때 다시 읽는다.
+        val retry = if (loaded == id) 0 else session.document.version
+        val image by produceState<ImageBitmap?>(null, id, session.document.id, retry) {
+            if (id.isNotBlank() && loaded != id) try {
+                value = decodeMedia(session.imageBytes(id))
+                loaded = id
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
                 value = null
+                loaded = ""
             }
         }
         image?.let { Image(it, node.str("alt"), Modifier.fillMaxSize(), contentScale = if (node.str("fit") == "cover") ContentScale.Crop else ContentScale.Fit) }

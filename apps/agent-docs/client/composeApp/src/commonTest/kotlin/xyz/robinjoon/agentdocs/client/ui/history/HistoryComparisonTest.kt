@@ -2,10 +2,9 @@ package xyz.robinjoon.agentdocs.client.ui.history
 
 import kotlin.test.*
 import xyz.robinjoon.agentdocs.client.*
+import xyz.robinjoon.agentdocs.client.editor.flow.field
 import xyz.robinjoon.agentdocs.client.editor.flow.flowId
 import xyz.robinjoon.agentdocs.client.ui.screenBlock
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 class HistoryComparisonTest {
     @Test
@@ -46,9 +45,19 @@ class HistoryComparisonTest {
     }
 
     @Test
-    fun blocksShowTheirNameOrLabel() {
-        assertEquals("로그인", blockText(screenBlock("a", "로그인")))
-        assertEquals("확인", blockText(buildJsonObject { put("id", "b"); put("type", "flowElement"); put("label", "확인") }))
-        assertEquals("", blockText(buildJsonObject { put("id", "c"); put("type", "flowSettings") }))
+    fun onlyBlocksThatChangedShowMoreThanTheirTitle() {
+        val before = listOf("a", "b", "c", "d").map { screenBlock(it, "과거 $it").field("entry", "홈") }
+        val after = listOf(before[1], before[0], before[2].field("name", "현재 c"), screenBlock("e", "새 화면").field("entry", "메뉴"))
+        val diff = ClientDiff(1, 2, "", listOf(
+            ClientBlockDiff("a", "moved", before[0], before[0]), ClientBlockDiff("c", "modified", before[2], after[2]),
+            ClientBlockDiff("d", "removed", before[3], null), ClientBlockDiff("e", "added", null, after[3]),
+        ))
+        val rows = HistoryComparison(diff, before, after).rows.associateBy { it.block.flowId }
+        assertEquals(listOf("과거 b", "과거 a", "현재 c", "과거 d", "새 화면"), rows.values.map { it.text.title.name })
+        assertEquals(emptyList(), rows.getValue("a").text.fields)
+        assertEquals(emptyList(), rows.getValue("b").text.fields)
+        assertEquals(listOf(BlockField("", "이름", "과거 c", "현재 c")), rows.getValue("c").text.fields)
+        assertEquals(listOf(BlockField("", "진입 경로", null, "홈")), rows.getValue("d").text.fields)
+        assertEquals(listOf(BlockField("", "진입 경로", null, "메뉴")), rows.getValue("e").text.fields)
     }
 }

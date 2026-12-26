@@ -56,7 +56,8 @@ function textPaint(p: DesignObject, assetUrl?: AssetUrl) {
   }
   if (p.kind === 'image') {
     const id = asObject(p.image).asset;
-    return validAssetId(id) && assetUrl ? `url(${quoted(assetUrl(id))})` : undefined;
+    const url = validAssetId(id) ? assetUrl?.(id) : undefined;
+    return url ? `url(${quoted(url)})` : undefined;
   }
   const coords = numbers(p.matrix, 6) ?? [1, 0, 0, 1, 0, 0];
   const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = coords;

@@ -194,22 +194,115 @@
   color: var(--diff-removed);
 }
 
-.history-row-removed .history-row-body {
-  opacity: 0.65;
+.history-row-removed .history-block-title {
   text-decoration: line-through;
 }
 
-.history-before {
-  margin-top: 6px;
-  padding: 6px 10px;
-  border-left: 2px solid var(--diff-modified);
+.history-row-body {
+  min-width: 0;
+}
+
+.history-block-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+
+.history-block-title {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.history-block-kind {
   color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.history-facts {
+  margin: 4px 0;
   font-size: 14px;
 }
 
-.history-before summary {
-  cursor: pointer;
-  font-size: 12px;
+.history-facts > div {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.history-facts dt,
+.history-change dt,
+.history-side {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.history-facts dd,
+.history-change dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.history-layer {
+  margin: 6px 0;
+}
+
+.history-layer h3 {
+  margin: 8px 0 2px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.history-change {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 12px;
+  margin: 0;
+  padding: 4px 0;
+  font-size: 14px;
+}
+
+.history-change dt {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+.history-change dd {
+  padding-left: 8px;
+  border-left: 2px solid var(--diff-removed);
+}
+
+.history-change .history-change-after {
+  border-left-color: var(--diff-added);
+}
+
+.history-side {
+  margin-right: 6px;
+}
+
+.history-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.history-source pre {
+  max-height: 400px;
+  margin: 4px 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--radius-small);
+  background: var(--bg-sunken);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .history-unified {
@@ -246,6 +339,18 @@
     max-height: 320px;
   }
 }
+
+@media (max-width: 560px) {
+  .history-facts > div,
+  .history-change {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .history-facts > div {
+    gap: 0;
+  }
+}
+
 .history-code-links {
   display: flex;
   flex-wrap: wrap;

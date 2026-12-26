@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { ServicesProvider, type Services } from '../../../../../config/ServicesContext';
 import type { DocumentUseCases, Comparison } from '../../../../../application/document/documentUseCases';
 import type { RevisionFilter } from '../../../../../application/document/ports/DocumentGateway';
 import type { Revision } from '../../../../../domain/document/document';
-import { agent, document, human } from '../../../../../test-support/fixtures';
+import type { Block } from '../../../../../domain/document/block';
+import { newElement } from '../../../../../domain/flow/flow';
+import { agent, document, flowBody, human, stored } from '../../../../../test-support/fixtures';
 import { SessionProvider } from '../../app/SessionContext';
 import { HistoryPage } from './HistoryPage';
 afterEach(cleanup);
@@ -160,4 +162,108 @@ it('keeps trash history readable without offering revision naming or restoration
   fireEvent.click(screen.getByRole('button', { name: /revision-3/ }));
   await screen.findByText('rev 3 → rev 5');
   expect(screen.queryByLabelText('리비전 이름')).toBeNull();
+});
+
+class BlockHistorySource extends HistorySource {
+  constructor(
+    private readonly before: readonly Block[],
+    private readonly changes: Comparison['diff']['changes'],
+    after: readonly Block[],
+  ) {
+    super();
+    this.current = document({ revision: 6, permission: 'edit', blocks: after.map((block) => stored(block)) });
+  }
+  override compare = (_id: string, from: number, to: number | null): Promise<Comparison> =>
+    Promise.resolve({
+      diff: { from, to: to ?? 6, changes: this.changes, unified: '' },
+      fromBlocks: this.before,
+      toBlocks: this.current.blocks,
+    });
+  restoreBlock = (_id: string, _revision: number, blockId: string) => {
+    const earlier = this.before.filter((block) => block.id === blockId).map((block) => stored(block));
+    this.current = { ...this.current, blocks: [...this.current.blocks, ...earlier] };
+    return Promise.resolve(7);
+  };
+}
+
+/** The row whose title names the block, so a match in another block does not count. */
+async function blockRow(title: string): Promise<HTMLElement> {
+  const row = (await screen.findByRole('heading', { name: title })).closest('article');
+  if (row === null) throw new Error(`no row for ${title}`);
+  return row;
+}
+
+it('shows what changed inside a v4 block and only the title of an untouched one', async () => {
+  const login = (description: string, guide: string): Block => ({
+    id: 'screen0001',
+    type: 'flowDesign',
+    design: {
+      id: 'login',
+      kind: 'screen',
+      code: 'L-01',
+      name: '로그인',
+      entry: '첫 화면',
+      description,
+      root: {
+        kind: 'box',
+        id: 'canvas',
+        name: '화면',
+        children: [{ kind: 'text', id: 'guide', name: '안내 문구', text: guide }],
+      },
+    },
+  });
+  const untouched: Block = {
+    id: 'screen0002',
+    type: 'flowDesign',
+    design: { id: 'done', kind: 'screen', code: 'L-02', name: '완료', frame: 'note' },
+  };
+  const before = login('예전 설명', '로그인하세요.');
+  const after = login('새 설명', '초대받은 계정으로 로그인하세요.');
+  show(
+    new BlockHistorySource(
+      [before, untouched],
+      [{ blockId: before.id, change: 'modified', before, after }],
+      [after, untouched],
+    ),
+  );
+
+  const changed = await blockRow('화면 L-01 로그인');
+  for (const text of [
+    '예전 설명',
+    '새 설명',
+    '안내 문구',
+    '로그인하세요.',
+    '초대받은 계정으로 로그인하세요.',
+  ])
+    expect(within(changed).getByText(text)).toBeTruthy();
+  expect(within(changed).queryByText('첫 화면')).toBeNull();
+  expect((await blockRow('화면 L-02 완료')).textContent).toBe('화면 L-02 완료');
+});
+
+it('describes the added and removed elements of a legacy flow and restores the removed one', async () => {
+  const removed = {
+    ...newElement('button0001', 'button', 390, 844),
+    label: '저장',
+    desc: '메모를 저장한다.',
+  };
+  const added = { ...newElement('field00001', 'field', 390, 844), label: '제목 입력', desc: '비울 수 없다.' };
+  const source = new BlockHistorySource(
+    [...flowBody('설명'), removed],
+    [
+      { blockId: added.id, change: 'added', before: null, after: added },
+      { blockId: removed.id, change: 'removed', before: removed, after: null },
+    ],
+    [...flowBody('설명'), added],
+  );
+  show(source);
+
+  const addedRow = await blockRow('구형 요소 M-01 제목 입력');
+  expect(within(addedRow).getByText('비울 수 없다.')).toBeTruthy();
+  expect(within(addedRow).queryByRole('button', { name: '이 블록만 복원' })).toBeNull();
+  const removedRow = await blockRow('구형 요소 M-01 저장');
+  expect(within(removedRow).getByText('메모를 저장한다.')).toBeTruthy();
+
+  fireEvent.click(within(removedRow).getByRole('button', { name: '이 블록만 복원' }));
+  await waitFor(() => expect(screen.getByLabelText('주소').textContent).toBe('/s/team/d/doc-1'));
+  expect(source.current.blocks.map((block) => block.id)).toContain(removed.id);
 });

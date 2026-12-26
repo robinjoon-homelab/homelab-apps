@@ -16,6 +16,7 @@ import { useDocumentAccess } from './useDocumentAccess';
 import { DocumentPermissionContext } from './DocumentPermissionContext';
 import { canEdit, canComment } from '../../../../../domain/space/permission';
 import { DocumentAssetScope } from './DocumentAssetScope';
+import { SavedAssetScope } from './SavedAssetScope';
 import { TransferDialog } from './TransferDialog';
 import { useDocumentEvents } from './useDocumentEvents';
 import { RevisionNamePrompt } from '../history/RevisionNamePrompt';
@@ -697,55 +698,57 @@ function DocumentWorkspace({
                 />
               )}
               <div hidden={flowSnapshot !== null}>
-                {design ? (
-                  <DesignFlowDocument
-                    legacy={legacy}
-                    onOriginal={() => setProjection(undefined)}
-                    ref={flowRef}
-                    statsTarget={flowStatsTarget}
-                    threads={threads}
-                    spaceSlug={document.space.slug}
-                    onStartComment={
-                      !access.trashed && canComment(access.permission)
-                        ? (anchor, body) => startThread(body, anchor)
-                        : undefined
-                    }
-                    mentionLogins={mentionLogins}
-                    reanchoring={reanchorThread !== null}
-                    onReanchor={(anchor) => void reanchor(anchor)}
-                    session={session}
-                    editable={editable}
-                    modeTarget={flowModeTarget}
-                    onEditMode={() => setFlowSnapshot(null)}
-                    onRequestComment={
-                      !access.trashed && canComment(access.permission)
-                        ? (anchor) => (reanchorThread ? void reanchor(anchor) : requestComment(anchor))
-                        : undefined
-                    }
-                    pendingComment={pending}
-                    commentRail={flowSnapshot ? () => null : rail}
-                  />
-                ) : (
-                  <FlowDocument
-                    onPreview={
-                      services.documents.previewFlow ? (theme) => void previewFlow(theme) : undefined
-                    }
-                    spaceSlug={document.space.slug}
-                    modeTarget={flowModeTarget}
-                    statsTarget={flowStatsTarget}
-                    ref={flowRef}
-                    session={session}
-                    editable={editable}
-                    onEditMode={() => setFlowSnapshot(null)}
-                    onRequestComment={requestComment}
-                    commentRail={flowSnapshot ? () => null : rail}
-                    reanchoring={reanchorThread !== null}
-                    onReanchor={(anchor) => void reanchor(anchor)}
-                    onStartComment={(anchor, body) => startThread(body, anchor)}
-                    mentionLogins={mentionLogins}
-                    threads={threads}
-                  />
-                )}
+                <SavedAssetScope session={session}>
+                  {design ? (
+                    <DesignFlowDocument
+                      legacy={legacy}
+                      onOriginal={() => setProjection(undefined)}
+                      ref={flowRef}
+                      statsTarget={flowStatsTarget}
+                      threads={threads}
+                      spaceSlug={document.space.slug}
+                      onStartComment={
+                        !access.trashed && canComment(access.permission)
+                          ? (anchor, body) => startThread(body, anchor)
+                          : undefined
+                      }
+                      mentionLogins={mentionLogins}
+                      reanchoring={reanchorThread !== null}
+                      onReanchor={(anchor) => void reanchor(anchor)}
+                      session={session}
+                      editable={editable}
+                      modeTarget={flowModeTarget}
+                      onEditMode={() => setFlowSnapshot(null)}
+                      onRequestComment={
+                        !access.trashed && canComment(access.permission)
+                          ? (anchor) => (reanchorThread ? void reanchor(anchor) : requestComment(anchor))
+                          : undefined
+                      }
+                      pendingComment={pending}
+                      commentRail={flowSnapshot ? () => null : rail}
+                    />
+                  ) : (
+                    <FlowDocument
+                      onPreview={
+                        services.documents.previewFlow ? (theme) => void previewFlow(theme) : undefined
+                      }
+                      spaceSlug={document.space.slug}
+                      modeTarget={flowModeTarget}
+                      statsTarget={flowStatsTarget}
+                      ref={flowRef}
+                      session={session}
+                      editable={editable}
+                      onEditMode={() => setFlowSnapshot(null)}
+                      onRequestComment={requestComment}
+                      commentRail={flowSnapshot ? () => null : rail}
+                      reanchoring={reanchorThread !== null}
+                      onReanchor={(anchor) => void reanchor(anchor)}
+                      onStartComment={(anchor, body) => startThread(body, anchor)}
+                      mentionLogins={mentionLogins}
+                      threads={threads}
+                    />
+                  )}
+                </SavedAssetScope>
               </div>
               {flowSnapshot && (
                 <FlowSnapshot

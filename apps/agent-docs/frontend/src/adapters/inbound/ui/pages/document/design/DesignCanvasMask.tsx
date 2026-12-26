@@ -64,7 +64,7 @@ function PaintedMask({
   else if (n.kind === 'image' && validAssetId(n.asset))
     paint = (
       <image
-        href={assetUrl(n.asset)}
+        href={assetUrl(n.asset) || undefined}
         width={width}
         height={height}
         preserveAspectRatio={
