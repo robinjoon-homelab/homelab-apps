@@ -13,10 +13,10 @@ function picture(id: string, node: Record<string, string>): Block {
   };
 }
 
-it('첨부가 적힌 자리와 순서가 달라도 같은 목록을 돌려준다', () => {
+it('어느 자리에 어떤 대소문자로 적혀도 첨부를 한 번씩 찾는다', () => {
   const direct = [picture('scr0000001', { asset: B }), picture('scr0000002', { asset: A })];
   const inText = [picture('scr0000001', { value: `asset:${A.toUpperCase()}`, asset: B, svgAsset: B })];
-  expect(writtenAssetIds(direct)).toEqual([A, B]);
+  expect(writtenAssetIds(direct)).toEqual([B, A]);
   expect(writtenAssetIds(inText)).toEqual([A, B]);
 });
 

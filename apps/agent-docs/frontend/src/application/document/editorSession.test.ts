@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Block } from '../../domain/document/block';
 import { withoutHash } from '../../domain/document/block';
 import type { AgentDocument } from '../../domain/document/document';
-import { document, flowScreen, stored } from '../../test-support/fixtures';
+import { document, flowScreen, human, stored } from '../../test-support/fixtures';
 import type { Clock } from '../shared/ports/Clock';
 import { StaleDocumentError } from './ports/DocumentGateway';
 import { ApiError, PathTakenError } from '../shared/ports/errors';
@@ -172,6 +172,36 @@ describe('DocumentEditorSession', () => {
       errorMessage: '‘notes’ 경로에 이미 다른 문서가 있어 아무것도 바꾸지 않았습니다.',
       meta: { path: 'guides/login' },
     });
+  });
+
+  it('경로가 겹치면 경로만 되돌려, 다음 저장이 같은 경로를 다시 보내지 않는다', async () => {
+    const server = new FakeDocumentServer(document({ path: 'guides/login' }));
+    const patch = server.patch;
+    server.patch = (id, version, change) =>
+      change.path === undefined
+        ? patch(id, version, change)
+        : Promise.reject(new PathTakenError(change.path));
+    const session = open(server);
+    session.markMetaEdited({ title: '새 제목' });
+    expect(await session.patchMeta({ path: 'notes', title: '새 제목' })).toBe(false);
+    server.agentWrites({ tags: ['다른 변경'] });
+    await session.refreshRemote();
+    expect(session.getState().meta.path).toBe('guides/login');
+    expect(await session.flushMeta()).toBe(true);
+    expect(server.doc).toMatchObject({ path: 'guides/login', title: '새 제목', tags: ['다른 변경'] });
+  });
+
+  it('겹친 경로를 보내는 사이 새로 적은 경로는 남긴다', async () => {
+    const server = new FakeDocumentServer(document({ path: 'guides/login' }));
+    let refuse: (error: Error) => void = () => undefined;
+    server.patch = () => new Promise((_resolve, reject) => (refuse = reject));
+    const session = open(server);
+    const saving = session.patchMeta({ path: 'notes' });
+    await Promise.resolve();
+    session.markMetaEdited({ path: 'guides/sign-in' });
+    refuse(new PathTakenError('notes'));
+    expect(await saving).toBe(false);
+    expect(session.getState().meta.path).toBe('guides/sign-in');
   });
 
   it('takes the path a move elsewhere gave the document and keeps unsent typing', async () => {
@@ -788,4 +818,60 @@ it('honors a reviewed local deletion of a concurrent addition with a colliding I
   session.markEdited([flowScreen(B, '본문')]);
   expect((await session.resolveConflicts(new Map([[A, 'mine' as const]]))).outcome).toBe('saved');
   expect(server.doc.blocks.map(withoutHash)).toEqual([flowScreen(B, '본문')]);
+});
+
+describe('서버가 줄 수 있는 첨부', () => {
+  const id = (n: number) => `a8531642-891a-4952-a8c8-daed77c13b5${n}`;
+  const drawn = (n: number) => [flowScreen(A, `asset:${id(n)}`)];
+  const opened = (overrides: Partial<AgentDocument> = {}) =>
+    new FakeDocumentServer(document({ blocks: drawn(1).map((block) => stored(block)), ...overrides }));
+  const served = (session: DocumentEditorSession) =>
+    [1, 2, 3, 4].filter((n) => session.servedAssets().has(id(n)));
+
+  it('문서를 열 때와 확정된 리비전에 있던 첨부는 남기고 확정 전에 덮인 첨부는 뺀다', async () => {
+    const session = open(opened());
+    await session.saveContent(drawn(2));
+    expect(served(session)).toEqual([1, 2]);
+    await session.saveContent(drawn(3));
+    expect(served(session)).toEqual([1, 3]);
+    await session.finalize();
+    await session.saveContent(drawn(4));
+    expect(served(session)).toEqual([1, 3, 4]);
+  });
+
+  it('열 때 이미 확정 전이던 블록의 첨부는 덮이면 뺀다', async () => {
+    const change = { blockId: A, actor: human(), at: '2026-10-18T09:00:00Z' };
+    const pending = open(opened({ revision: 3, blockChanges: [{ ...change, revision: 4 }] }));
+    expect(served(pending)).toEqual([1]);
+    await pending.saveContent(drawn(2));
+    expect(served(pending)).toEqual([2]);
+
+    const confirmed = open(opened({ revision: 3, blockChanges: [{ ...change, revision: 3 }] }));
+    await confirmed.saveContent(drawn(2));
+    expect(served(confirmed)).toEqual([1, 2]);
+  });
+
+  it('다른 쓰기가 내 저장을 바로 확정했을 때만 그 첨부를 남긴다', async () => {
+    const server = opened();
+    const session = open(server);
+    await session.saveContent(drawn(2));
+    server.agentWrites({ blocks: drawn(3) });
+    await session.refreshRemote();
+    expect(served(session)).toEqual([1, 2, 3]);
+
+    const skipped = opened();
+    const late = open(skipped);
+    await late.saveContent(drawn(2));
+    await skipped.saveContent(skipped.doc.id, skipped.doc.version, drawn(4));
+    skipped.agentWrites({ blocks: drawn(3) });
+    await late.refreshRemote();
+    expect(served(late)).toEqual([1, 3]);
+  });
+
+  it('첨부가 그대로인 저장에서는 같은 집합을 돌려준다', async () => {
+    const session = open(opened());
+    const before = session.servedAssets();
+    await session.saveContent([flowScreen(A, `asset:${id(1)}`, '이름만 바꿈')]);
+    expect(session.servedAssets()).toBe(before);
+  });
 });

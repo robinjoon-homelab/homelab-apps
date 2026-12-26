@@ -1,6 +1,7 @@
+import { writtenAssetIds } from '../../domain/document/assetReferences';
 import type { Block } from '../../domain/document/block';
 import { blocksEqual, withoutHash } from '../../domain/document/block';
-import type { AgentDocument, DocumentMeta, SaveConflict } from '../../domain/document/document';
+import type { AgentDocument, BlockChange, DocumentMeta, SaveConflict } from '../../domain/document/document';
 import type { ConflictChoice } from '../../domain/document/merge';
 import { conflictingBlocks, hasOrderConflict, mergeAfterConflict } from '../../domain/document/merge';
 import type { Clock } from '../shared/ports/Clock';
@@ -36,6 +37,14 @@ export type EditorSessionState = {
   readonly saveWarnings: readonly SaveWarning[];
   readonly lastSavedAt: Date | null;
   readonly revisionNameSuggestion: number | null;
+};
+
+/** 서버가 알려 준 본문이다. `blockChanges`는 문서를 통째로 읽은 응답에만 있다. */
+type SeenBody = {
+  readonly version: number;
+  readonly revision: number;
+  readonly blocks: readonly Block[];
+  readonly blockChanges?: readonly BlockChange[];
 };
 
 type WriteAccessChange = { revoked: RevocationReason } | { permission: Permission };
@@ -97,6 +106,8 @@ export class DocumentEditorSession {
   private state: EditorSessionState;
   private base: readonly Block[];
   private savedMeta: DocumentMeta;
+  private readonly confirmedAssets = new Set<string>();
+  private served: { base: readonly Block[]; confirmed: number; ids: ReadonlySet<string> } | null = null;
   private latest: readonly Block[] | null = null;
   private contentScheduled = false;
   /** 마지막 요청을 보낸 뒤 사용자가 입력했다는 뜻이다. 편집기의 자동 저장 지연이 아직 진행 중일 수 있다. */
@@ -125,6 +136,7 @@ export class DocumentEditorSession {
       lastSavedAt: null,
       revisionNameSuggestion: null,
     };
+    this.keepConfirmedAssets(document);
   }
 
   readonly getState = (): EditorSessionState => this.state;
@@ -199,11 +211,15 @@ export class DocumentEditorSession {
     });
   }
 
-  cancelMetaEdited(key: keyof DocumentMeta): void {
+  private dropPendingMeta(key: keyof DocumentMeta): void {
     this.pendingMeta = Object.fromEntries(
       Object.entries(this.pendingMeta).filter(([field]) => field !== key),
     );
     this.metaBases.delete(key);
+  }
+
+  cancelMetaEdited(key: keyof DocumentMeta): void {
+    this.dropPendingMeta(key);
     this.update({
       meta: { ...this.savedMeta, ...this.pendingMeta },
       status:
@@ -216,6 +232,39 @@ export class DocumentEditorSession {
   /** 서버가 마지막으로 확인한 블록이다. */
   baseBlocks(): readonly Block[] {
     return this.base;
+  }
+
+  /**
+   * 서버가 지금 줄 수 있는 첨부의 ID다. 서버는 저장된 본문과 확정된 리비전이 참조하는 첨부만 준다. 확정되기 전에 덮인
+   * 저장에만 있던 첨부는 주지 않으므로 한 번 저장했다고 계속 넣어 두지 않는다. 내용이 같으면 같은 집합을 돌려준다.
+   */
+  servedAssets(): ReadonlySet<string> {
+    const last = this.served;
+    if (last?.base === this.base && last.confirmed === this.confirmedAssets.size) return last.ids;
+    const ids = new Set([...this.confirmedAssets, ...writtenAssetIds(this.base)]);
+    const same = last?.ids.size === ids.size && [...ids].every((id) => last.ids.has(id));
+    this.served = { base: this.base, confirmed: this.confirmedAssets.size, ids: same ? last.ids : ids };
+    return this.served.ids;
+  }
+
+  /** 확정된 리비전에 들어간 것이 확실한 첨부만 기억한다. 새 본문과 버전을 반영하기 전에 부른다. */
+  private keepConfirmedAssets(seen: SeenBody): void {
+    const kept: Block[] = [];
+    // 바로 다음 쓰기에서 리비전이 올랐다면 서버가 앞 본문을 확정한 것이다. 더 건너뛰었으면 그사이 덮였을 수 있다.
+    if (
+      this.contentBaseVersion === this.state.version &&
+      seen.version <= this.state.version + 1 &&
+      seen.revision > this.state.revision
+    )
+      kept.push(...this.base);
+    if (seen.blockChanges !== undefined) {
+      // 확정 전 변경이 남은 블록에는 아직 없는 다음 리비전 번호가 붙는다.
+      const unconfirmed = new Set(
+        seen.blockChanges.filter(({ revision }) => revision > seen.revision).map(({ blockId }) => blockId),
+      );
+      kept.push(...seen.blocks.filter(({ id }) => !unconfirmed.has(id)));
+    }
+    for (const id of writtenAssetIds(kept)) this.confirmedAssets.add(id);
   }
 
   /** 사용자가 지금 가진 블록이다. 저장하지 않은 편집도 포함한다. */
@@ -281,10 +330,7 @@ export class DocumentEditorSession {
         const document = await this.saveMeta(patch, baselines);
         for (const key of Object.keys(patch) as (keyof DocumentMeta)[]) {
           if (JSON.stringify(this.pendingMeta[key]) === JSON.stringify(input[key])) {
-            this.pendingMeta = Object.fromEntries(
-              Object.entries(this.pendingMeta).filter(([field]) => field !== key),
-            );
-            this.metaBases.delete(key);
+            this.dropPendingMeta(key);
           } else {
             const baseline = this.metaBases.get(key);
             if (baseline !== undefined) {
@@ -293,6 +339,7 @@ export class DocumentEditorSession {
             }
           }
         }
+        this.keepConfirmedAssets(document);
         this.acceptDocumentBody(document);
         this.savedMeta = metaOf(document);
         this.update({
@@ -318,6 +365,9 @@ export class DocumentEditorSession {
           });
           return;
         }
+        // 겹친 경로를 남겨 두면 다음 저장마다 그 경로부터 다시 거절돼 본문과 댓글까지 보내지 못한다.
+        if (error instanceof PathTakenError && this.pendingMeta.path === input.path)
+          this.dropPendingMeta('path');
         this.update({
           meta: {
             ...this.savedMeta,
@@ -362,6 +412,7 @@ export class DocumentEditorSession {
         (read !== undefined && this.outlived(read))
       )
         return;
+      this.keepConfirmedAssets(document);
       const previousBase = this.base;
       const theirs = document.blocks.map(withoutHash);
       const name = this.confirmedName(document.version, document.revision);
@@ -462,6 +513,7 @@ export class DocumentEditorSession {
         resolution.needsChoice = true;
         return;
       }
+      this.keepConfirmedAssets(current);
       const merged = mergeAfterConflict(this.base, submitted, theirs, relevant, orderChoice);
       resolution.merged = merged;
       this.base = theirs;
@@ -549,6 +601,7 @@ export class DocumentEditorSession {
         await this.rebaseContent(result.currentDocument, result.currentVersion, attempt + 1);
         return;
       }
+      this.keepConfirmedAssets(result);
       const server = result.blocks.map(withoutHash);
       this.base = server;
       this.contentBaseVersion = result.version;
@@ -597,6 +650,7 @@ export class DocumentEditorSession {
       if (!safe) throw error;
       // 재시도하려고 읽었을 뿐이므로 쓰기가 닫혔다면 쓸 이유가 없다. 초안, 기준, 버전을 그대로 둔다.
       if (!this.isWritable()) throw new Error(WRITES_CLOSED, { cause: error });
+      this.keepConfirmedAssets(current);
       this.acceptDocumentBody(current);
       this.savedMeta = metaOf(current);
       this.update({ version: error.currentVersion, revision: current.revision });
@@ -627,6 +681,7 @@ export class DocumentEditorSession {
   }
 
   private async rebaseContent(current: CurrentDocument, version: number, attempt: number): Promise<void> {
+    this.keepConfirmedAssets(current);
     const theirs = current.blocks.map(withoutHash);
     if (this.recordConflicts(this.base, current, theirs)) return;
     this.adopt(this.base, theirs);
@@ -662,6 +717,7 @@ export class DocumentEditorSession {
       if (version === null || this.state.status !== 'saved' || !this.writable) return;
       try {
         const current = await this.gateway.finalize(this.documentId, version);
+        this.keepConfirmedAssets(current);
         if (this.finalizableVersion === version) this.finalizableVersion = null;
         const suggestion = this.confirmedName(current.version, current.revision);
         this.update({

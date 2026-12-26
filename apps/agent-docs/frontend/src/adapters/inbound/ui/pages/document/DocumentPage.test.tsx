@@ -2,9 +2,16 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, expect, it } from 'vitest';
+import { createEditorSession } from '../../../../../application/document/editorSession';
+import type { DocumentGateway } from '../../../../../application/document/ports/DocumentGateway';
+import { ApiError, PathTakenError } from '../../../../../application/shared/ports/errors';
 import { fakeServicesOf } from '../../../../../config/fakeServices';
 import { ServicesProvider } from '../../../../../config/ServicesContext';
-import { simulateAgentEdit } from '../../../../outbound/memory/document/MemoryDocumentGateway';
+import type { AgentDocument } from '../../../../../domain/document/document';
+import {
+  MemoryDocumentGateway,
+  simulateAgentEdit,
+} from '../../../../outbound/memory/document/MemoryDocumentGateway';
 import { SIGN_IN } from '../../../../outbound/memory/shared/designSeed';
 import { seededStore } from '../../../../outbound/memory/shared/seed';
 import type { MemoryStore } from '../../../../outbound/memory/shared/store';
@@ -17,6 +24,12 @@ import documentStyles from './document.css?raw';
 import { DocumentPage } from './DocumentPage';
 import { DocumentRedirect } from './DocumentRedirect';
 import flowStyles from './flow.css?raw';
+
+if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
+  HTMLDialogElement.prototype.showModal = function showModal() {
+    this.open = true;
+  };
+}
 
 afterEach(() => {
   cleanup();
@@ -33,8 +46,11 @@ function applyDocumentStyles() {
   }
 }
 
-function open(store: MemoryStore, url = '/s/agent-docs/d/doc-sign-in') {
-  const services = fakeServicesOf(store);
+function open(store: MemoryStore, url = '/s/agent-docs/d/doc-sign-in', gateway?: DocumentGateway) {
+  const base = fakeServicesOf(store);
+  const services = gateway
+    ? { ...base, openEditor: (opened: AgentDocument) => createEditorSession(gateway, base.clock, opened) }
+    : base;
   render(
     <MemoryRouter initialEntries={[url]}>
       <ServicesProvider services={services}>
@@ -132,4 +148,28 @@ it('제목을 고친 직후 떠나도 제목을 저장한 뒤 리비전을 확�
 
   await waitFor(() => expect(store.document('doc-sign-in').revision).toBe(revision + 1));
   expect(store.document('doc-sign-in').title).toBe('떠나기 직전 제목');
+});
+
+it('겹친 경로를 고르지 못한 뒤 본문 저장이 실패해도 다시 저장하면 본문을 저장한다', async () => {
+  const store = seededStore();
+  const gateway = new MemoryDocumentGateway(store);
+  const save = gateway.saveContent.bind(gateway);
+  let offline = true;
+  gateway.patch = (_id, _version, patch) => Promise.reject(new PathTakenError(patch.path ?? ''));
+  gateway.saveContent = (...request) =>
+    offline ? Promise.reject(new ApiError('network', 0, 'offline')) : save(...request);
+  open(store, undefined, gateway);
+  fireEvent.click(await screen.findByRole('button', { name: '편집' }));
+  fireEvent.click(screen.getByRole('button', { name: '문서 메뉴' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: '경로 바꾸기' }));
+  fireEvent.change(screen.getByLabelText('경로'), { target: { value: 'notes' } });
+  fireEvent.click(screen.getByRole('button', { name: '바꾸기' }));
+  await screen.findByText(/‘notes’ 경로에 이미 다른 문서가 있어/);
+
+  fireEvent.change(screen.getByLabelText(/^화면 설명/), { target: { value: '끊긴 동안 고친 설명' } });
+  await screen.findByText(/서버에 연결할 수 없습니다/);
+  offline = false;
+  fireEvent.click(screen.getByRole('button', { name: '다시 저장' }));
+  await screen.findByText('저장했습니다');
+  expect(description(store, SIGN_IN.screen)).toBe('끊긴 동안 고친 설명');
 });
