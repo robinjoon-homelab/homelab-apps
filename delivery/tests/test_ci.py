@@ -253,9 +253,10 @@ class CiTests(GitFixture):
                 rows = self.targets(base, cli, event)
                 self.assertEqual([(row["app"], row.get("cliOnly")) for row in rows], [(CLI_APP, True)])
         for path, expected in [
+            # 앞선 변경이 전체 빌드를 고르기 전에 cli/ 경로의 경계를 확인한다.
+            (f"apps/{CLI_APP}/client-support/Server.kt", [CLI_APP]),
             (f"apps/{CLI_APP}/frontend/pnpm-lock.yaml", [CLI_APP]),
             (f"apps/{CLI_APP}/src/main/Main.kt", [CLI_APP]),
-            (f"apps/{CLI_APP}/client-support/Server.kt", [CLI_APP]),
             ("platform/architecture-tests/Rules.kt", sorted(self.apps)),
             ("settings.gradle.kts", sorted(self.apps)),
         ]:
