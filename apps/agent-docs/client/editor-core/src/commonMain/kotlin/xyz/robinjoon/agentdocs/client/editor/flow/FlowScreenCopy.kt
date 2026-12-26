@@ -1,7 +1,6 @@
 package xyz.robinjoon.agentdocs.client.editor.flow
 
 import kotlinx.serialization.json.*
-import xyz.robinjoon.agentdocs.client.editor.IdSource
 
 // 화면에 속한 주소만 바꾼다. 외부 컴포넌트 내부의 노드와 다른 화면으로 가는 이동은 그대로 둔다.
 fun FlowBlocks.copyScreen(screen: String): Pair<FlowBlocks, FlowScope> {
@@ -10,8 +9,7 @@ fun FlowBlocks.copyScreen(screen: String): Pair<FlowBlocks, FlowScope> {
     val next = addScreen(screen)
     val placeholder = next[next.indexOf(original) + 1].design
     val taken = next.flatMap { listOf(it.flowId, it.design.flowId) }.toMutableSet()
-    val ids = IdSource()
-    fun allocate() = ids.next(taken).also { taken.add(it) }
+    fun allocate() = freshId(taken).also { taken.add(it) }
     val copies = family.associate { it.design.flowId to allocate() } + (screen to placeholder.flowId)
     val nodes = mutableMapOf<Pair<String, String>, String>()
     val groups = mutableMapOf<Pair<String, String>, String>()

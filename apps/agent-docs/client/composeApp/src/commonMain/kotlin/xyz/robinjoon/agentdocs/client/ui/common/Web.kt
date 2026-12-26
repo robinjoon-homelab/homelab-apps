@@ -75,8 +75,7 @@ val GroupShape = RoundedCornerShape(10.dp)
 /** The web's `.page`: 1040 wide at most, centered, 32/32/64 padding, 24 below 600. */
 val PageMaxWidth = 1040.dp
 
-/** PLAIN is the web's brand plain wa-button (편집 마치기): action-colored text without a border. */
-enum class ButtonKind { DEFAULT, PRIMARY, GHOST, DANGER, PLAIN }
+enum class ButtonKind { DEFAULT, PRIMARY, GHOST, DANGER }
 
 @Composable
 fun WebButton(
@@ -96,21 +95,20 @@ fun WebButton(
         !enabled -> web.line
         kind == ButtonKind.PRIMARY -> web.action
         kind == ButtonKind.DANGER -> web.danger
-        kind == ButtonKind.GHOST || kind == ButtonKind.PLAIN -> Color.Transparent
+        kind == ButtonKind.GHOST -> Color.Transparent
         else -> web.edge
     }
     val background = when {
-        !enabled -> if (kind == ButtonKind.GHOST || kind == ButtonKind.PLAIN) Color.Transparent else web.surface
+        !enabled -> if (kind == ButtonKind.GHOST) Color.Transparent else web.surface
         kind == ButtonKind.PRIMARY -> if (hovered) mix(web.action, web.ink, 0.15f) else web.action
         hovered -> web.wash
-        kind == ButtonKind.GHOST || kind == ButtonKind.PLAIN -> Color.Transparent
+        kind == ButtonKind.GHOST -> Color.Transparent
         else -> web.paper
     }
     val content = when {
         !enabled -> web.muted
         kind == ButtonKind.PRIMARY -> web.onAction
         kind == ButtonKind.DANGER -> web.danger
-        kind == ButtonKind.PLAIN -> web.action
         else -> web.ink
     }
     Row(
@@ -134,7 +132,7 @@ fun WebButton(
             style = TextStyle(
                 fontSize = if (small) 13.sp else 14.sp,
                 lineHeight = if (small) 19.5.sp else 21.sp,
-                fontWeight = if (kind == ButtonKind.PRIMARY || kind == ButtonKind.PLAIN) FontWeight.W600 else FontWeight.W500,
+                fontWeight = if (kind == ButtonKind.PRIMARY) FontWeight.W600 else FontWeight.W500,
             ),
         )
     }
@@ -217,8 +215,6 @@ fun <T> WebSegmented(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    /** Options share the width equally, like the comment rail's filter. */
-    fill: Boolean = false,
 ) {
     val web = LocalWebColors.current
     Row(
@@ -238,7 +234,8 @@ fun <T> WebSegmented(
                 style = TextStyle(fontSize = 13.sp, lineHeight = 19.5.sp, fontWeight = if (on) FontWeight.W600 else FontWeight.W400),
                 modifier = Modifier
                     // The web's buttons are 26 high inside the 2 padding and border, 32 in all.
-                    .then(if (fill) Modifier.weight(1f).heightIn(min = 32.dp).wrapContentHeight() else Modifier.heightIn(min = 26.dp).wrapContentHeight())
+                    .heightIn(min = 26.dp)
+                    .wrapContentHeight()
                     .clip(RoundedCornerShape(4.dp))
                     .background(if (on) web.paper else Color.Transparent)
                     .drawBehind {
@@ -246,7 +243,7 @@ fun <T> WebSegmented(
                     }
                     .clickable(role = Role.Tab) { onSelect(value) }
                     .semantics { this.selected = on }
-                    .padding(horizontal = if (fill) 4.dp else 10.dp, vertical = if (fill) 4.dp else 3.dp),
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
             )
         }
     }
@@ -409,8 +406,8 @@ fun WebEmptyState(title: String, body: String? = null, modifier: Modifier = Modi
 }
 
 /**
- * Where [ActorChip] gets a person's GitHub avatar. The shell provides one per account; without one, as in tests
- * and the local sample, chips show the initial.
+ * Where [ActorChip] gets a person's GitHub avatar. The shell provides one per account; without one, as in tests,
+ * chips show the initial.
  */
 fun interface AvatarSource {
     /** The decoded avatar, or null to keep the initial. Called once per chip that enters the screen. */

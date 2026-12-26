@@ -13,6 +13,8 @@ import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.net.URLClassLoader
 import java.nio.file.Files
+import kotlinx.serialization.json.JsonArray
+import xyz.robinjoon.agentdocs.client.editor.flow.newFlow
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -166,7 +168,7 @@ private object VaultProbe {
                 "restore-and-logout" -> {
                     check(store.restoreSession() == SessionRestore.RESTORED)
                     check(store.login == "mac-fixture" && store.server == "https://vault.example")
-                    check(store.create("demo", "note", "note").id == "remote-doc")
+                    check(store.createFlow("demo", "note", "note", newFlow("phone", "M"), "op").id == "remote-doc")
                     store.logout()
                     check(store.login == null)
                 }
@@ -209,6 +211,6 @@ private object VaultProbe {
         }
     }
 
-    private const val DOCUMENT = """{"id":"remote-doc","spaceSlug":"demo","title":"note","path":"note",
-        "permission":"edit","version":1,"revision":1,"status":"draft","tags":[],"blocks":[]}"""
+    private val DOCUMENT = """{"id":"remote-doc","type":"flow","space":{"slug":"demo"},"title":"note","path":"note",
+        "permission":"edit","version":1,"revision":1,"status":"draft","tags":[],"blocks":${JsonArray(newFlow("phone", "M"))}}"""
 }

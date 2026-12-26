@@ -28,8 +28,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 
-internal class ExportIncomplete(val body: JsonObject) : Exception("첨부 원본이 없어 내보내기를 완료할 수 없습니다.")
-
 internal class Server(private val client: HttpClient, address: String, testOrigin: String? = null) {
     internal val sessionIdentity = Any()
     val origin = address.trim().trimEnd('/')
@@ -134,25 +132,10 @@ internal class Server(private val client: HttpClient, address: String, testOrigi
         return response.body()
     }
 
-    suspend fun upload(
-        path: String,
-        fileName: String,
-        mediaType: String,
-        bytes: ByteArray,
-        fields: Map<String, String> = emptyMap(),
-    ): JsonObject = uploadParts(path, formData {
-        fields.forEach { (key, value) -> append(key, value) }
-        append("file", bytes, fileHeaders(fileName, mediaType))
-    })
-
-    suspend fun uploadFolder(path: String, tool: String, files: List<DataFile>): JsonObject =
-        uploadParts(path, formData {
-            append("tool", tool)
-            for (file in files) {
-                append("paths", file.path)
-                append("files", file.bytes, fileHeaders(file.path.substringAfterLast('/'), file.mediaType.ifBlank { "application/octet-stream" }))
-            }
-        })
+    suspend fun upload(path: String, fileName: String, mediaType: String, bytes: ByteArray): JsonObject {
+        val parts = formData { append("file", bytes, fileHeaders(fileName, mediaType)) }
+        return parse(request(HttpMethod.Post, path, multipart = MultiPartFormDataContent(parts))).jsonObject
+    }
 
     private fun fileHeaders(name: String, type: String): Headers {
         require(name.isNotBlank() && name.none { it.isISOControl() || it == '"' || it == '\\' }) { "파일 이름을 확인하세요." }
@@ -161,9 +144,6 @@ internal class Server(private val client: HttpClient, address: String, testOrigi
             append(HttpHeaders.ContentDisposition, "filename=\"$name\"")
         }
     }
-
-    private suspend fun uploadParts(path: String, parts: List<io.ktor.http.content.PartData>): JsonObject =
-        parse(request(HttpMethod.Post, path, multipart = MultiPartFormDataContent(parts))).jsonObject
 
     suspend fun send(path: String, data: JsonObject? = null, verb: HttpMethod = HttpMethod.Post): JsonObject {
         val response = request(verb, path, data)
@@ -196,12 +176,6 @@ internal class Server(private val client: HttpClient, address: String, testOrigi
                 problem?.value("membershipId")?.let { throw ClientConflict(it) }
                 if (problem?.value("code") == "taken") error("이미 사용 중인 경로나 스페이스 주소입니다.")
                 throw ClientConflict()
-            }
-            500 -> {
-                val body = response.bodyAsText()
-                val problem = if (body.trimStart().startsWith("{")) decode(body) as? JsonObject else null
-                if (problem?.value("code") == "export_incomplete") throw ExportIncomplete(problem)
-                error("서버 요청에 실패했습니다. (HTTP 500)")
             }
             429 -> error("잠시 후 다시 시도하세요.")
             else -> error("서버 요청에 실패했습니다. (HTTP ${response.status.value})")

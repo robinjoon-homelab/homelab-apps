@@ -37,7 +37,7 @@ kotlin {
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
             implementation(kotlin("test"))
         }
-        // Editor UI tests drive DocumentEditor headless with runComposeUiTest, on the desktop JVM only.
+        // UI tests drive the screens headless with runComposeUiTest, on the desktop JVM only.
         getByName("desktopTest").dependencies {
             implementation("org.jetbrains.compose.ui:ui-test:1.13.0")
         }

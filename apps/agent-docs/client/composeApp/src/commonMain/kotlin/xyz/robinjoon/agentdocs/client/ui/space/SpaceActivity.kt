@@ -57,8 +57,8 @@ internal fun activityRoute(entry: ClientActivity, docs: List<ClientSummary>): Ro
     val id = entry.documentId ?: return null
     if (entry.threadId != null) return Route.Document(id, entry.threadId)
     if (entry.revision != null) return Route.History(id, entry.revision)
-    val flow = docs.find { it.id == id && it.type == "flow" }
-    return if (flow == null) Route.Document(id) else Route.Feature("flow", flow.space, id)
+    val listed = docs.find { it.id == id } ?: return Route.Document(id)
+    return Route.Feature(FeatureKeys.FLOW, listed.space, id)
 }
 
 @Composable

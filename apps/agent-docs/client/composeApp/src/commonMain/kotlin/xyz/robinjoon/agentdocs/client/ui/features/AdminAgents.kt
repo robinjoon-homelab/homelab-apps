@@ -222,13 +222,13 @@ private fun GrantDialog(state: AppState, existing: AdminAccount?, close: () -> U
     val spaces = rememberLoad { state.store.home() }
     val action = adminAction()
     var name by remember { mutableStateOf("") }
-    var grant by remember { mutableStateOf(existing?.let { AdminGrant(it.spaces, state.owner && it.manageGlobalLibrary) } ?: AdminGrant()) }
+    var grant by remember { mutableStateOf(AdminGrant(existing?.spaces.orEmpty())) }
     var issued by remember { mutableStateOf<AdminIssued<AdminConnection>?>(null) }
     issued?.let { result ->
         val item = result.item
         AdminSecret("스크립트 토큰 발급됨", result.secret,
             "‘${item.name}’ · ${adminDate(item.expiresAt)} 만료",
-            token = true, close = close)
+            close = close)
         return
     }
     AdminDialog(if (existing == null) "스크립트 토큰 발급" else "계정 권한 변경", close,

@@ -42,7 +42,6 @@ internal fun AdminSettings(state: AppState, slug: String) {
         }) {
             AdminSection("일반") { General(state, space, saved) }
             AdminSection("에이전트 지침 문서") { Guide(state, space, docs, saved) }
-            AdminSection("GitHub 기본 저장소") { Repository(state, space, saved) }
             AdminSection("멤버") { AdminMembers(state, space.id) }
             AdminSection("이 스페이스를 허용한 연결") { SpaceConnections(state, space.id) }
             AdminSection("휴지통") { AdminTrash(state, slug, docs::reload) }
@@ -125,8 +124,11 @@ private fun Guide(state: AppState, space: AdminSpace, docs: LoadHandle<List<Clie
     AdminHint("작성 규칙, 용어, 템플릿을 담은 문서를 지정하면 에이전트가 MCP 연결 안내와 spaces_list·spaces_resolve, docs_read 응답에서 이 문서를 먼저 읽으라는 안내를 받습니다.",
         Modifier.padding(vertical = 4.dp))
     guide?.let {
-        Text("현재 지침: ${it.title}  ${it.path}", Modifier.clickable { state.navigate(Route.Document(it.documentId)) },
-            color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+        // 일반 문서로 지정한 지침은 에이전트만 읽는다. 앱에서 열 수 없으므로 링크로 보이지 않게 한다.
+        val listed = docs.value.orEmpty().any { doc -> doc.id == it.documentId }
+        Text("현재 지침: ${it.title}  ${it.path}",
+            if (listed) Modifier.clickable { state.navigate(state.flowRoute(space.slug, it.documentId)) } else Modifier,
+            color = if (listed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
     }
     space.agentGuideIssue?.let {
         Text(if (it == "trashed") "지정한 지침 문서가 휴지통에 있어 에이전트에게 안내하지 않습니다. 복원하거나 다른 문서를 지정하세요."
@@ -142,32 +144,6 @@ private fun Guide(state: AppState, space: AdminSpace, docs: LoadHandle<List<Clie
         }
     }
     AdminError(action)
-}
-
-@Composable
-private fun Repository(state: AppState, space: AdminSpace, saved: Saved) {
-    val repositories = space.links.filter { it.kind == "github_repository" }.map { it.value }
-    var chosen by remember(space.links, space.defaultRepository) { mutableStateOf(space.defaultRepository.orEmpty()) }
-    val action = adminAction()
-    when (repositories.size) {
-        0 -> AdminHint("연결한 GitHub 저장소가 없어 문서의 짧은 참조를 링크하지 않습니다. 일반 탭에서 저장소를 연결하세요.",
-            Modifier.padding(top = 3.dp))
-        1 -> AdminHint("연결한 저장소가 하나라 짧은 참조는 ${repositories.first()}로 링크합니다. 파일 경로는 기본 브랜치(HEAD)로 엽니다.")
-        else -> {
-            val effective = space.defaultRepository?.takeIf { it in repositories } ?: "링크하지 않음"
-            AdminHint("저장소를 여럿 연결하면 고른 기본 저장소가 있을 때만 짧은 참조를 링크합니다. 파일 경로는 기본 브랜치(HEAD)로 엽니다. 지금: $effective")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AdminSelect("기본 저장소", mapOf("" to "선택 안 함") + repositories.associateWith { it }, chosen, Modifier.weight(1f)) { chosen = it }
-                AdminButton("저장", !action.busy && chosen != space.defaultRepository.orEmpty(), small = true) {
-                    val target = chosen.takeIf { it.isNotBlank() }
-                    action.run {
-                        saved(state.store.setAdminRepository(space.slug, target), if (target == null) "기본 레포 선택을 해제했습니다" else "기본 레포를 저장했습니다")
-                    }
-                }
-            }
-            AdminError(action)
-        }
-    }
 }
 
 @Composable

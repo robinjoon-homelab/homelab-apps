@@ -72,7 +72,6 @@ internal fun GrantFields(
             }
         }
     }
-    if (owner) GlobalGrant(grant, change)
 }
 
 @Composable
@@ -81,8 +80,7 @@ internal fun GrantSummary(account: AdminAccount, spaces: List<ClientSpace>) {
     val details = account.spaces.entries.joinToString { (id, scope) ->
         "${names[id] ?: "삭제되었거나 볼 수 없는 스페이스"} · ${scopeLabels[scope]}"
     }.ifEmpty { "허용한 스페이스 없음" }
-    Text(details + if (account.manageGlobalLibrary) " · 전역 라이브러리 관리" else "",
-        style = MaterialTheme.typography.bodySmall)
+    Text(details, style = MaterialTheme.typography.bodySmall)
 }
 
 internal fun AdminRequest.knownAccount(accounts: List<AdminAccount>) =
@@ -96,14 +94,6 @@ internal fun AdminRequest.accountChoices(accounts: List<AdminAccount>): List<Adm
 
 internal fun AdminGrant.forApproval(account: AdminAccount?) =
     if (account == null) this else AdminGrant(days = days, accountId = account.id)
-
-@Composable
-private fun GlobalGrant(grant: AdminGrant, change: (AdminGrant) -> Unit) {
-    Column {
-        AdminCheck("전역 라이브러리 관리", grant.global) { change(grant.copy(global = !grant.global)) }
-        AdminHint("모든 스페이스에서 쓰는 템플릿·라이프사이클 원본을 만들고 수정할 수 있습니다. 문서 접근 범위는 그대로입니다.")
-    }
-}
 
 @Composable
 internal fun AdminApproval(state: AppState, id: String) {

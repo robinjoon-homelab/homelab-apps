@@ -23,7 +23,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
-import kotlin.uuid.Uuid
 import xyz.robinjoon.agentdocs.client.*
 import xyz.robinjoon.agentdocs.client.editor.flow.*
 import xyz.robinjoon.agentdocs.client.ui.*
@@ -33,10 +32,7 @@ import xyz.robinjoon.agentdocs.client.ui.document.MetaDialog
 
 @Composable
 fun FlowScreen(state: AppState, route: Route.Feature) {
-    key(route, state.session) {
-        val id = route.id
-        if (id == null) NewFlow(state, route.space.orEmpty()) else OpenFlow(state, route, id)
-    }
+    key(route, state.session) { OpenFlow(state, route, route.id.orEmpty()) }
 }
 
 @Composable
@@ -68,55 +64,6 @@ private fun OpenFlow(state: AppState, route: Route.Feature, id: String) {
 }
 
 @Composable
-private fun NewFlow(app: AppState, space: String) {
-    var title by remember { mutableStateOf("") }
-    var path by remember { mutableStateOf("") }
-    var prefix by remember { mutableStateOf("M") }
-    var frame by remember { mutableStateOf("phone") }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
-    val blocks = remember(frame, prefix) { newFlow(frame, prefix) }
-    val operation = remember(title, path, blocks) { Uuid.random().toString() }
-    val scope = rememberCoroutineScope()
-    AlertDialog(
-        onDismissRequest = { if (!busy) app.back() },
-        title = { Text("새 화면 흐름 문서") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                FlowInput("제목", title, enabled = !busy) { title = it }
-                FlowInput("경로", path, enabled = !busy) { path = it }
-                Text("기본 기기 틀")
-                FlowMenu(flowFrames.getValue(frame).label, flowFrames.mapValues { it.value.label }, !busy) { frame = it }
-                FlowInput("화면 ID 접두어", prefix, enabled = !busy) { input ->
-                    prefix = input.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }.take(4)
-                }
-                Text("새 문서에는 " + blocks.last().design.str("code") + " 하나가 들어 있습니다.")
-                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = { FlowButton("취소", enabled = !busy) { app.back() } },
-        confirmButton = {
-            FlowButton("만들기", true, !busy && title.isNotBlank() && path.isNotBlank() && app.space(space)?.canEdit == true) {
-                busy = true
-                scope.launch {
-                    try {
-                        val doc = app.store.createFlow(space, title, path, blocks, operation)
-                        app.launch { app.refreshDocuments(space) }
-                        app.replace(Route.Feature("design", space, doc.id))
-                    } catch (cancel: CancellationException) {
-                        throw cancel
-                    } catch (failure: Exception) {
-                        error = failure.message ?: "문서를 만들지 못했습니다."
-                    } finally {
-                        busy = false
-                    }
-                }
-            }
-        },
-    )
-}
-
-@Composable
 internal fun FlowBody(session: FlowSession) {
     CompositionLocalProvider(
         LocalContentColor provides LocalWebColors.current.ink,
@@ -132,8 +79,8 @@ private fun FlowContent(session: FlowSession) = with(session) {
     val copy = rememberCopyLink()
     val scene = remember(blocks, scope, preview) { scene() }
     LaunchedEffect(session) {
-        if (!app.isLocal) loadThreads(initial = true)
-        if (!app.isLocal) observe()
+        loadThreads(initial = true)
+        observe()
     }
     var favorite by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(session, document.title, document.path) {
@@ -143,7 +90,7 @@ private fun FlowContent(session: FlowSession) = with(session) {
         app.revealInTree(summary)
     }
     LaunchedEffect(session) {
-        if (!app.isLocal) try {
+        try {
             app.store.recordView(document.id)
             favorite = app.store.isFavorite(document.id)
         } catch (cancel: CancellationException) {
@@ -152,7 +99,7 @@ private fun FlowContent(session: FlowSession) = with(session) {
             favorite = null
         }
     }
-    var metadata by remember { mutableStateOf(false) }
+    var metadata by remember { mutableStateOf<DocumentMeta?>(null) }
     var confirmReload by remember { mutableStateOf(false) }
     if (confirmReload) AlertDialog(
         onDismissRequest = { confirmReload = false },
@@ -161,14 +108,14 @@ private fun FlowContent(session: FlowSession) = with(session) {
         dismissButton = { FlowButton("취소") { confirmReload = false } },
         confirmButton = { FlowButton("최신 내용 열기") { confirmReload = false; reloadLatest() } },
     )
-    if (metadata && document.editable) MetaDialog(DocumentMeta.of(document.header), onApply = { fields ->
-        session.run {
-            val header = document.header
-            updateHeader(header.copy(summary = header.summary.copy(title = fields.title, path = fields.path),
-                status = fields.status, tags = fields.tags, assignee = fields.assignee))
-            metadata = false
-        }
-    }, onDismiss = { metadata = false })
+    metadata?.takeIf { document.editable }?.let { opened ->
+        MetaDialog(opened, onApply = { fields ->
+            session.run {
+                updateHeader { fields.applyTo(it, opened) }
+                metadata = null
+            }
+        }, onDismiss = { metadata = null })
+    }
     LaunchedEffect(blocks) {
         if (dirty) {
             delay(1200)
@@ -181,6 +128,7 @@ private fun FlowContent(session: FlowSession) = with(session) {
             startSave = { app.launch { save() } },
             problem = { error.ifBlank { "저장되지 않은 화면 흐름이 있습니다." } },
             copy = { copy(JsonArray(blocks).toString()) },
+            moveInTree = session::moveInTree,
         )
         app.inputGuard = guard
         onDispose {
@@ -202,7 +150,7 @@ private fun FlowContent(session: FlowSession) = with(session) {
                 app.store.favorite(document.id, next)
                 favorite = next
             }
-        }, showMetadata = { metadata = true })
+        }, showMetadata = { metadata = DocumentMeta.of(document.header) })
         if (conflict) FlowBar {
             Text("다른 변경이 있어 저장을 멈췄습니다.", color = MaterialTheme.colorScheme.error)
             if (dirty) FlowButton("초안 복사") {

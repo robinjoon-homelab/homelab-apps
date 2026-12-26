@@ -3,6 +3,7 @@ package xyz.robinjoon.agentdocs.client
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.headersOf
 import kotlin.test.*
 import kotlinx.coroutines.test.runTest
 
@@ -32,14 +33,16 @@ class SpaceOverviewTest {
         assertTrue(legacy.space.canEdit)
     }
 
-    private fun store(body: String, path: String): ClientStore = object : ClientStore by ClientStore("unused") {
-        override val owner = true
-        override suspend fun <T> execute(operation: RemoteOperation<T>): T {
-            val engine = MockEngine {
-                check(it.url.encodedPath == path)
+    private suspend fun store(body: String, path: String): ClientStore {
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath == "/api/me") {
+                respond("""{"login":"sample","owner":true}""", headers = headersOf("Set-Cookie", "XSRF-TOKEN=test"))
+            } else {
+                check(request.url.encodedPath == path)
                 respond(body)
             }
-            return HttpClient(engine).use { operation.block(Server(it, "https://docs.example")) }
         }
+        val vault = MemorySessionVault(SavedSession("https://docs.example", "test").encode())
+        return Store("unused", HttpClient(engine), vault).also { assertEquals(SessionRestore.RESTORED, it.restoreSession()) }
     }
 }

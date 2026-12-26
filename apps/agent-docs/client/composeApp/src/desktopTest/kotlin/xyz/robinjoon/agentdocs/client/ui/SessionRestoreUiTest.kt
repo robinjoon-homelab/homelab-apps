@@ -11,6 +11,7 @@ import kotlin.test.assertEquals
 import kotlinx.coroutines.CompletableDeferred
 import xyz.robinjoon.agentdocs.client.AppContent
 import xyz.robinjoon.agentdocs.client.ui.login.EXPIRED_NOTICE
+import xyz.robinjoon.agentdocs.client.ui.login.LOST_NOTICE
 
 /** The first screen of the app against a made-up saved login: what shows while it is checked and after. */
 @OptIn(ExperimentalTestApi::class)
@@ -20,24 +21,51 @@ class SessionRestoreUiTest {
     private fun ComposeUiTest.waitFor(text: String) = waitUntil(timeoutMillis = 10_000) { shows(text) }
 
     @Test
-    fun `the saved login opens its account and nothing local shows before`() = runComposeUiTest {
+    fun `the saved login opens its account and nothing else shows before`() = runComposeUiTest {
         val fake = FakeSessionStore(saved = "tester").apply { restoreGate = CompletableDeferred() }
         setContent { AppContent(fake.store) }
 
         waitFor("저장된 로그인을 확인하는 중…")
         waitForIdle()
-        assertEquals(false, shows("로컬 샘플을 보고 있습니다"))
-        assertEquals(false, shows("로컬 샘플"))
+        assertEquals(false, shows("GitHub로 로그인"))
         assertEquals(emptyList(), fake.calls, "no document call while the login is checked")
 
         fake.restoreGate!!.complete(Unit)
         waitFor("팀 문서")
-        assertEquals(false, shows("로컬 샘플을 보고 있습니다"))
-        assertEquals(true, fake.calls.none { it.startsWith("local:") }, "${fake.calls}")
+        assertEquals(false, shows("GitHub로 로그인"))
+        assertEquals(true, fake.calls.none { it.startsWith("none:") }, "${fake.calls}")
     }
 
     @Test
-    fun `a failed check offers a retry and the local sample without deleting the login`() = runComposeUiTest {
+    fun `a first launch opens the login screen alone`() = runComposeUiTest {
+        val fake = FakeSessionStore()
+        setContent { AppContent(fake.store) }
+
+        waitFor("GitHub로 로그인")
+        waitForIdle()
+        assertEquals(false, shows("저장된 로그인 다시 확인"))
+        assertEquals(false, shows("다시 로그아웃"))
+        assertEquals(emptyList(), fake.calls, "nothing is read without a login")
+    }
+
+    @Test
+    fun `a logout that did not finish is offered again on the login screen`() = runComposeUiTest {
+        val fake = FakeSessionStore(saved = "tester").apply { logoutFailure = IllegalStateException("서버에 연결하지 못했습니다.") }
+        setContent { AppContent(fake.store) }
+        waitFor("팀 문서")
+
+        onNodeWithText("로그아웃").performClick()
+        waitFor("다시 로그아웃")
+        assertEquals("tester", fake.saved)
+        fake.logoutFailure = null
+        onNodeWithText("다시 로그아웃").performClick()
+        waitUntil(timeoutMillis = 10_000) { !shows("다시 로그아웃") }
+        assertEquals(null, fake.saved)
+        onNodeWithText("GitHub로 로그인").assertExists()
+    }
+
+    @Test
+    fun `a failed check offers a retry and a new login without deleting the saved one`() = runComposeUiTest {
         val fake = FakeSessionStore(saved = "tester").apply {
             restoreFailure = IllegalStateException("서버에 연결하지 못했습니다.")
         }
@@ -46,19 +74,18 @@ class SessionRestoreUiTest {
         waitFor("저장된 로그인을 확인하지 못했습니다. 서버에 연결하지 못했습니다.")
         onNodeWithText("다시 시도").performClick()
         waitUntil(timeoutMillis = 10_000) { fake.restoreCalls == 2 }
-        waitFor("로컬 샘플 열기")
+        waitFor("새로 로그인")
         assertEquals(emptyList(), fake.calls)
 
-        onNodeWithText("로컬 샘플 열기").performClick()
-        waitFor("로컬 샘플을 보고 있습니다")
-        onNodeWithText("다시 확인").assertExists()
+        onNodeWithText("새로 로그인").performClick()
+        waitFor("GitHub로 로그인")
         assertEquals("tester", fake.saved)
         assertEquals(0, fake.logoutCalls)
 
         fake.restoreFailure = null
-        onNodeWithText("다시 확인").performClick()
+        onNodeWithText("저장된 로그인 다시 확인").performClick()
         waitFor("팀 문서")
-        waitUntil(timeoutMillis = 10_000) { !shows("로컬 샘플을 보고 있습니다") }
+        waitUntil(timeoutMillis = 10_000) { !shows("GitHub로 로그인") }
     }
 
     @Test
@@ -71,7 +98,7 @@ class SessionRestoreUiTest {
     }
 
     @Test
-    fun `a login lost while open offers login again or logout to the sample`() = runComposeUiTest {
+    fun `a login lost while open gives the reason and offers login again`() = runComposeUiTest {
         val fake = FakeSessionStore(saved = "tester")
         setContent { AppContent(fake.store) }
         waitFor("팀 문서")
@@ -79,11 +106,8 @@ class SessionRestoreUiTest {
 
         fake.expireOnNextCall = true
         onAllNodesWithText("팀 문서")[0].performClick()
-        waitFor("로그아웃하고 로컬 샘플 열기")
+        waitFor(LOST_NOTICE)
         onNodeWithText("GitHub로 로그인").assertExists()
-
-        onNodeWithText("로그아웃하고 로컬 샘플 열기").performClick()
-        waitFor("로컬 샘플을 보고 있습니다")
-        assertEquals(1, fake.logoutCalls)
+        assertEquals(false, shows("팀 문서"))
     }
 }

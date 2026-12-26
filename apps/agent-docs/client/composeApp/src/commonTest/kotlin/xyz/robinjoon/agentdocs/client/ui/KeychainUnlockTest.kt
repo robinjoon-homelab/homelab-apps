@@ -43,9 +43,9 @@ class KeychainUnlockTest {
         assertEquals("tester", fake.saved, "the saved login stays on the device")
         assertEquals(0, fake.logoutCalls)
         assertNull(state.login)
-        assertEquals(false, state.sessionCheck.localFallback, "a locked keychain is not a first launch")
+        assertEquals(false, state.sessionCheck.skipped, "a locked keychain is not a first launch")
         assertEquals(SESSION_UNCHECKED, assertFailsWith<IllegalStateException> { state.store.home() }.message)
-        assertEquals(emptyList(), fake.calls, "neither the sample nor an account was opened")
+        assertEquals(emptyList(), fake.calls, "no account was opened")
 
         state.sessionCheck.start()
         advanceUntilIdle()
@@ -77,7 +77,6 @@ class KeychainUnlockTest {
         assertEquals("team", state.store.home().single().slug)
 
         state.refreshSpaces()
-        state.recheckSession()
         state.sessionCheck.start()
         state.sessionCheck.unlock()
         state.navigate(Route.Space("team"))
@@ -87,7 +86,7 @@ class KeychainUnlockTest {
     }
 
     @Test
-    fun `a refused prompt comes back to the choice and keeps the login and the local sample`() = runTest {
+    fun `a refused prompt comes back to the choice and keeps the login`() = runTest {
         val fake = locked().apply { declineUnlock = true }
         val state = open(fake)
         advanceUntilIdle()
@@ -100,19 +99,20 @@ class KeychainUnlockTest {
         assertEquals(0, fake.logoutCalls)
         assertNull(state.login)
 
-        state.sessionCheck.useLocal()
+        state.sessionCheck.skip()
         advanceUntilIdle()
         assertEquals(SessionCheckStatus.Ready(null), state.sessionCheck.status)
-        assertTrue(state.sessionCheck.localFallback)
-        assertTrue(state.isLocal)
-        assertEquals("local", state.store.home().single().slug)
-        assertEquals("tester", fake.saved, "opening the sample does not touch the saved login")
+        assertTrue(state.sessionCheck.skipped)
+        assertNull(state.login)
+        assertFailsWith<IllegalStateException> { state.store.home() }
+        assertEquals(emptyList(), fake.calls, "nothing is read without a login")
+        assertEquals("tester", fake.saved, "opening the login screen does not touch the saved login")
         assertEquals(1, fake.unlockCalls)
 
-        state.recheckSession()
+        state.sessionCheck.start()
         advanceUntilIdle()
         assertEquals(SessionCheckStatus.Locked(declined = false), state.sessionCheck.status)
-        assertEquals(2, fake.restoreCalls, "checking again from the sample stays silent")
+        assertEquals(2, fake.restoreCalls, "checking again from the login screen stays silent")
         assertEquals(1, fake.unlockCalls)
 
         fake.declineUnlock = false
@@ -167,7 +167,7 @@ class KeychainUnlockTest {
     }
 
     @Test
-    fun `an unlocked login logs out to the sample as before`() = runTest {
+    fun `an unlocked login logs out as before`() = runTest {
         val fake = locked()
         val state = open(fake)
         advanceUntilIdle()
@@ -179,7 +179,6 @@ class KeychainUnlockTest {
         advanceUntilIdle()
         assertNull(state.login)
         assertNull(fake.saved)
-        assertEquals("local", state.store.home().single().slug)
         assertEquals(1, fake.unlockCalls)
     }
 }

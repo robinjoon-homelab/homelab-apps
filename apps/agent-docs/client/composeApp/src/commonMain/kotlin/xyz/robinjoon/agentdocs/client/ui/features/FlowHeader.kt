@@ -69,7 +69,6 @@ internal fun FlowHeader(session: FlowSession, favorite: Boolean?, toggleFavorite
                     FlowTab("편집", editing, "edit", writable) { setMode(true) }
                 }
                 StatusControl(session, writable)
-                DocumentLifecycle(app, document.header) { app.launch { app.refreshDocuments(document.space) } }
                 if (document.editable) {
                     val saved = !dirty && !saving && !conflict
                     Text(when {
@@ -151,7 +150,7 @@ private fun StatusControl(session: FlowSession, writable: Boolean) = with(sessio
             labels.forEach { (status, label) ->
                 DropdownMenuItem(text = { Text(label) }, onClick = {
                     dropdown = false
-                    session.run { updateHeader(document.header.copy(status = status)) }
+                    session.run { updateHeader { it.copy(status = status) } }
                 })
             }
         }

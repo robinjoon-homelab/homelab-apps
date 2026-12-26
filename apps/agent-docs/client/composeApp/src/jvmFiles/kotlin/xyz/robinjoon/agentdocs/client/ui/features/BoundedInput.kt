@@ -5,7 +5,7 @@ import java.io.InputStream
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal suspend fun InputStream.readAttachment(allowEmpty: Boolean = false): ByteArray {
+internal suspend fun InputStream.readAttachment(): ByteArray {
     val context = currentCoroutineContext()
     val bytes = ByteArrayOutputStream()
     val buffer = ByteArray(64 * 1024)
@@ -16,6 +16,6 @@ internal suspend fun InputStream.readAttachment(allowEmpty: Boolean = false): By
         checkFileSize(bytes.size().toLong() + count)
         bytes.write(buffer, 0, count)
     }
-    checkFileSize(bytes.size().toLong(), allowEmpty)
+    checkFileSize(bytes.size().toLong())
     return bytes.toByteArray()
 }

@@ -1,8 +1,6 @@
 package xyz.robinjoon.agentdocs.client.ui
 
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -18,9 +16,9 @@ import xyz.robinjoon.agentdocs.client.ClientSpace
 import xyz.robinjoon.agentdocs.client.ClientStore
 import xyz.robinjoon.agentdocs.client.unreadCount
 import xyz.robinjoon.agentdocs.client.ClientSummary
+import xyz.robinjoon.agentdocs.client.FlowDocument
 import xyz.robinjoon.agentdocs.client.LoginBrowser
 import xyz.robinjoon.agentdocs.client.SessionRestore
-import xyz.robinjoon.agentdocs.client.ui.document.CommentDrafts
 import xyz.robinjoon.agentdocs.client.ui.login.EXPIRED_NOTICE
 import xyz.robinjoon.agentdocs.client.ui.login.LOST_NOTICE
 import xyz.robinjoon.agentdocs.client.ui.login.SessionCheck
@@ -34,23 +32,14 @@ sealed interface Route {
     /** S-02 home: spaces, recent and favorite documents. */
     data object Home : Route
 
-    /** S-01 login: GitHub in the system browser, then back to the app; the login is kept on the device. */
-    data object Login : Route
-
     /** S-03 space home. */
     data class Space(val slug: String) : Route
 
     /**
-     * S-04 document; [threadId] opens the comment panel at that thread. [created] marks a document just made,
-     * which opens in edit mode on touch like the web's navigation state after creation.
+     * S-04 document known only by its id; [threadId] is the web's #thread- deep link. It gives way to the flow
+     * [Feature] once the document's space is known.
      */
-    /** [threadId] and [blockId] are the web's #thread- and #block- deep links. */
-    data class Document(
-        val id: String,
-        val threadId: String? = null,
-        val created: Boolean = false,
-        val blockId: String? = null,
-    ) : Route
+    data class Document(val id: String, val threadId: String? = null) : Route
 
     /** S-05 history of a document; [revision] preselects one like the web's ?rev=, [replyRevision] its ?replyRev=. */
     data class History(val documentId: String, val revision: Long? = null, val replyRevision: Long? = null) : Route
@@ -68,34 +57,24 @@ sealed interface Route {
     data object Settings : Route
 
     /**
-     * A screen another part of the app draws inside the shell, by [key]: templates, lifecycles and board (library),
-     * space-settings, agents, authorize and webhooks (administration), data, and flow or design documents. [space]
-     * is a space slug and [id] a document, definition or request id, as each screen defines.
+     * A screen another part of the app draws inside the shell, by [key]: space-settings, agents and authorize
+     * (administration), and flow documents, which design opens for editing. [space] is a space slug and [id] a
+     * document or request id, as each screen defines.
      */
     data class Feature(val key: String, val space: String? = null, val id: String? = null) : Route
 }
 
 /**
- * Whether the account on screen may open the feature [key], as the web's routes allow: space settings, data and
- * webhooks need the account owner (RequireOwner), agent connections and their approval anyone signed in, and the
- * local sample has none of these. Other features follow their own screen's rules.
+ * Whether the account on screen may open the feature [key], as the web's routes allow: space settings need the
+ * account owner (RequireOwner). Other features follow their own screen's rules.
  */
-fun featureAllowed(state: AppState, key: String): Boolean = when (key) {
-    FeatureKeys.SPACE_SETTINGS, FeatureKeys.DATA, FeatureKeys.WEBHOOKS -> state.owner && !state.isLocal
-    FeatureKeys.AGENTS, FeatureKeys.AUTHORIZE -> !state.isLocal
-    else -> true
-}
+fun featureAllowed(state: AppState, key: String): Boolean = key != FeatureKeys.SPACE_SETTINGS || state.owner
 
 /** Feature keys and the web paths they stand for. */
 object FeatureKeys {
-    const val TEMPLATES = "templates"
-    const val LIFECYCLES = "lifecycles"
-    const val BOARD = "board"
     const val SPACE_SETTINGS = "space-settings"
     const val AGENTS = "agents"
     const val AUTHORIZE = "authorize"
-    const val WEBHOOKS = "webhooks"
-    const val DATA = "data"
     const val FLOW = "flow"
     const val DESIGN = "design"
 }
@@ -116,6 +95,11 @@ class InputGuard(
     val problem: () -> String,
     /** Copies the unsaved input to the clipboard. */
     val copy: () -> Unit,
+    /**
+     * Runs a tree move of the open document, or of one above it, between saves and takes over the version it left;
+     * null without moving when pending input could not be saved.
+     */
+    val moveInTree: suspend (move: suspend () -> FlowDocument) -> FlowDocument? = { move -> move() },
 )
 
 /**
@@ -140,7 +124,7 @@ class AppState(
         blocked = {
             when {
                 sessionCheck.status !is SessionCheckStatus.Ready -> SESSION_UNCHECKED
-                sessionLost -> SESSION_MOVED
+                login == null -> SESSION_MOVED
                 else -> null
             }
         },
@@ -181,9 +165,6 @@ class AppState(
     val snackbar = SnackbarHostState()
     var themeMode by mutableStateOf(ThemeMode.SYSTEM)
 
-    /** Unsent comment text of this window's account, kept in memory only. */
-    val commentDrafts = CommentDrafts(scope)
-
     /** People's GitHub pictures load only in the real app; tests and previews keep their initials. */
     var avatarsEnabled by mutableStateOf(false)
 
@@ -223,10 +204,7 @@ class AppState(
     var sidebarCollapsed by mutableStateOf(false)
     var sidebarWidth by mutableStateOf(SIDEBAR_WIDTH)
 
-    /** The document's comment rail folded away on wide screens, kept across documents like the web. */
-    var railCollapsed by mutableStateOf(false)
-
-    /** The last press was a finger; documents then open for reading first, like the web. */
+    /** The last press was a finger; tree rows then drag after a long press and keep their buttons visible. */
     var touchInput by mutableStateOf<Boolean?>(null)
 
     /**
@@ -248,15 +226,8 @@ class AppState(
     var pendingLeave by mutableStateOf<(() -> Unit)?>(null)
         private set
 
-    /** Why the user is on the login screen without asking: the saved login ran out. Cleared on the next login. */
+    /** Why the login screen came up without a logout: the saved login ran out. Cleared on the next login. */
     var loginNotice by mutableStateOf<String?>(null)
-        private set
-
-    /**
-     * The login ended while the app was open. The store holds back every document call until the user logs in
-     * again or logs out, so only the login screen shows.
-     */
-    var sessionLost by mutableStateOf(false)
         private set
 
     /** The last logout did not finish, for example the device's store could not delete the saved login. */
@@ -265,8 +236,6 @@ class AppState(
 
     /** A lost session waits for the open document to save or for the user to let its input go. */
     private var following = false
-
-    val isLocal: Boolean get() = login == null
 
     fun space(slug: String?): ClientSpace? = spaces.firstOrNull { it.slug == slug }
 
@@ -322,7 +291,7 @@ class AppState(
      */
     internal val historyBlocked: Boolean
         get() = sessionCheck.status !is SessionCheckStatus.Ready || paletteOpen || newDocument != null ||
-            pendingLeave != null || lifecycle.closing || lifecycle.held || lifecycle.unsentHeld
+            pendingLeave != null || lifecycle.closing || lifecycle.held
 
     /** Back from an arrow, a shortcut, a mouse button or a gesture; false when nothing could happen. */
     internal fun historyBack(): Boolean {
@@ -428,35 +397,14 @@ class AppState(
         else -> null
     }
 
-    /** Flow documents open in the flow owner's screen, everything else in S-04, like the web's document page. */
-    fun documentRoute(summary: ClientSummary, threadId: String? = null, blockId: String? = null): Route =
-        if (summary.type == "flow") flowRoute(summary.space, summary.id, threadId)
-        else Route.Document(summary.id, threadId, blockId = blockId)
+    fun documentRoute(summary: ClientSummary, threadId: String? = null): Route = flowRoute(summary.space, summary.id, threadId)
 
-    /** The flow owner reads a thread to open as "?thread=" after the id. */
+    /** The flow screen reads a thread to open as "?thread=" after the id. */
     fun flowRoute(space: String, id: String, threadId: String? = null): Route.Feature =
         Route.Feature(FeatureKeys.FLOW, space, if (threadId == null) id else "$id?thread=$threadId")
 
-    /**
-     * Opens a web address of this app, such as a link in a document or one the platform received, on the screen
-     * that matches it. False when the path is not one the app has a screen for.
-     */
-    fun openWebPath(path: String): Boolean {
-        val route = routeForWebPath(path) ?: return false
-        if (route == Route.Home && Regex("[?&]new=space(&|#|$)").containsMatchIn(path)) newSpaceRequested = true
-        navigate(route)
-        return true
-    }
-
     fun message(text: String) {
         scope.launch { snackbar.showSnackbar(text, withDismissAction = true) }
-    }
-
-    fun messageWithAction(text: String, action: String, onAction: suspend () -> Unit) {
-        scope.launch {
-            val result = snackbar.showSnackbar(text, actionLabel = action, duration = SnackbarDuration.Long)
-            if (result == SnackbarResult.ActionPerformed) onAction()
-        }
     }
 
     fun launch(block: suspend CoroutineScope.() -> Unit) {
@@ -488,7 +436,7 @@ class AppState(
 
     suspend fun refreshUnread() {
         // The web's sidebar count comes from the server's unread count, not from loading the whole inbox.
-        unread = if (isLocal) 0 else runCatching { store.unreadCount() }.getOrDefault(unread)
+        unread = runCatching { store.unreadCount() }.getOrDefault(unread)
     }
 
     /** Opens the tree down to a document the first time it is shown, keeping the user's own toggles. */
@@ -510,14 +458,10 @@ class AppState(
         refreshUnread()
     }
 
-    /**
-     * Takes the account from the store and drops everything the screens kept from the one before. A [lost] login
-     * keeps its unsent comments hidden behind the login screen until the same account is back.
-     */
-    private fun resetSession(lost: Boolean = false) {
+    /** Takes the account from the store and drops everything the screens kept from the one before. */
+    private fun resetSession() {
         login = base.login
         server = base.server
-        if (!lost) commentDrafts.follow(login?.let { "$server\n$it" })
         owner = base.owner
         spaces = emptyList()
         spacesError = null
@@ -534,7 +478,8 @@ class AppState(
         newSpaceRequested = false
         paletteOpen = false
         loginNotice = null
-        sessionLost = false
+        logoutProblem = null
+        sessionCheck.settle()
         following = false
         leaveRequest++
         resetStack(listOf(Route.Home))
@@ -547,17 +492,10 @@ class AppState(
             SessionRestore.RESTORED -> resetSession()
             SessionRestore.EXPIRED -> {
                 resetSession()
-                visit(Route.Login)
                 loginNotice = EXPIRED_NOTICE
             }
             SessionRestore.NONE -> if (login != base.login) resetSession()
         }
-    }
-
-    /** From the local sample after a failed check: saves open input first, then checks the saved login again. */
-    fun recheckSession() {
-        if (!sessionCheck.localFallback) return
-        guarded { sessionCheck.start() }
     }
 
     /**
@@ -566,7 +504,7 @@ class AppState(
      * A store already on a new account is a login finishing, which syncs the screens itself.
      */
     private fun followStore() {
-        if (login == null || base.login != null || sessionLost || sessionCheck.status !is SessionCheckStatus.Ready) return
+        if (login == null || base.login != null || sessionCheck.status !is SessionCheckStatus.Ready) return
         val guard = inputGuard
         if (guard == null) {
             loseSession()
@@ -578,15 +516,13 @@ class AppState(
     }
 
     private fun loseSession() {
-        resetSession(lost = true)
-        sessionLost = true
+        resetSession()
         loginNotice = LOST_NOTICE
-        resetStack(listOf(Route.Login))
     }
 
     /**
-     * Ends the server session and deletes the saved login. The store is on the local sample afterwards even when
-     * part of it failed, so the screens follow it and keep the problem for a retry.
+     * Ends the server session and deletes the saved login. The store is signed out afterwards even when part of
+     * it failed, so the screens follow it and keep the problem for a retry from the login screen.
      */
     suspend fun logout() {
         val failure = try {
@@ -599,11 +535,11 @@ class AppState(
         }
         val problem = failure?.let { logoutFailure(it.message) }
         if (problem != null) message(problem)
-        if (login != base.login || sessionLost) onSessionChanged()
+        if (login != base.login) resetSession()
         logoutProblem = problem
     }
 
-    /** Address of a page in the web app, for settings the app does not have; null in local mode. */
+    /** Address of a page in the web app; null without a login. */
     fun webUrl(path: String): String? = server?.trimEnd('/')?.let { "$it$path" }
 }
 
@@ -621,7 +557,7 @@ val SIDEBAR_WIDTH = 220.dp
 
 /**
  * The app screen for a path of the web app, with or without its origin; null for anything else. Follows the web
- * router: /s/:space, /s/:space/d/:id, /s/:space/d/:id/history, /s/:space/trash, /s/:space/templates and so on.
+ * router: /s/:space, /s/:space/d/:id, /s/:space/d/:id/history, /s/:space/trash and so on.
  */
 fun routeForWebPath(address: String): Route? {
     val withoutOrigin = address.substringAfter("://", "").let { if (it.isEmpty()) address else "/" + it.substringAfter('/', "") }
@@ -641,8 +577,6 @@ fun routeForWebPath(address: String): Route? {
         parts == listOf("search") -> Route.Search(param("q").orEmpty(), param("space")?.ifEmpty { null })
         parts == listOf("settings", "agents") ->
             Route.Feature(FeatureKeys.AGENTS, id = listOf("approved", "denied").firstOrNull { param(it) != null })
-        parts == listOf("settings", "data") -> Route.Feature(FeatureKeys.DATA)
-        parts == listOf("settings", "webhooks") -> Route.Feature(FeatureKeys.WEBHOOKS)
         parts == listOf("oauth", "authorize") -> Route.Feature(FeatureKeys.AUTHORIZE, id = param("request"))
         parts.size >= 2 && parts[0] == "s" -> {
             val space = parts[1]
@@ -652,25 +586,13 @@ fun routeForWebPath(address: String): Route? {
                 rest == listOf("trash") -> Route.Trash(space)
                 rest == listOf("settings") -> Route.Feature(FeatureKeys.SPACE_SETTINGS, space)
                 rest == listOf("search") -> Route.Search(param("q").orEmpty(), space)
-                rest[0] == "templates" -> Route.Feature(FeatureKeys.TEMPLATES, space, rest.getOrNull(1))
-                // The web keeps the lifecycle view in the query; the library owner reads these packed ids.
-                rest == listOf("lifecycles") && param("view") == "board" ->
-                    Route.Feature(FeatureKeys.BOARD, space, "${param("definition").orEmpty()}:${param("card").orEmpty()}")
-                rest == listOf("lifecycles") && param("view") != null ->
-                    Route.Feature(
-                        FeatureKeys.LIFECYCLES, space,
-                        "${param("view")}:${param("definition").orEmpty()}:${param("state").orEmpty()}",
-                    )
-                rest[0] == "lifecycles" && rest.getOrNull(2) == "board" -> Route.Feature(FeatureKeys.BOARD, space, rest[1])
-                rest[0] == "lifecycles" -> Route.Feature(FeatureKeys.LIFECYCLES, space, rest.getOrNull(1))
                 // Flow screen links carry the screen in the query; the flow owner parses the rest.
                 rest[0] == "d" && rest.size == 2 && param("flowScreen") != null ->
                     Route.Feature(FeatureKeys.FLOW, space, rest[1] + "?" + query)
-                // Web deep links put the thread or block in the fragment: #thread-<id>, #block-<id>.
+                // Web deep links put the thread in the fragment: #thread-<id>.
                 rest[0] == "d" && rest.size == 2 -> Route.Document(
                     rest[1],
                     fragment.takeIf { it.startsWith("thread-") }?.removePrefix("thread-")?.let(::decodeQuery),
-                    blockId = fragment.takeIf { it.startsWith("block-") }?.removePrefix("block-")?.let(::decodeQuery),
                 )
                 rest[0] == "d" && rest.size == 3 && rest[2] == "history" ->
                     Route.History(rest[1], param("rev")?.toLongOrNull(), param("replyRev")?.toLongOrNull())

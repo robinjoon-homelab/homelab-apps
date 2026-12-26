@@ -57,30 +57,31 @@ class RemoteOperationTest {
     }
 
     @Test
-    fun statusAndMultipartFieldsArePreserved() = runTest {
+    fun statusAndUploadedFileArePreserved() = runTest {
         val store = store(MockEngine { request ->
             when (request.url.encodedPath) {
                 "/api/me" -> respond(me, headers = cookies)
                 "/api/assets" -> {
                     check(request.headers["X-XSRF-TOKEN"] == "fresh")
                     val raw = request.body.toByteArray().decodeToString()
-                    check("source.md" in raw && "text/markdown" in raw && "내용" in raw && "sample" in raw)
+                    check("source.png" in raw && "image/png" in raw && "내용" in raw)
                     respond("""{"id":"asset"}""")
                 }
                 "/api/conflict" -> respond("""{"membershipId":"member"}""", HttpStatusCode.Conflict)
-                "/api/data" -> respond("""{"code":"export_incomplete","scanComplete":false}""", HttpStatusCode.InternalServerError)
+                "/api/data" -> respond("""{"code":"private-detail"}""", HttpStatusCode.InternalServerError)
                 else -> respond("", HttpStatusCode.Forbidden)
             }
         })
         try {
             store.restoreSession()
             val asset = store.withRemote {
-                upload("/api/assets", "source.md", "text/markdown", "내용".encodeToByteArray(), mapOf("name" to "sample"))
+                upload("/api/assets", "source.png", "image/png", "내용".encodeToByteArray())
             }
             assertEquals("asset", asset.required("id"))
             val conflict = assertFailsWith<ClientConflict> { store.withRemote { requestJson("/api/conflict") } }
             assertEquals("member", conflict.membershipId)
-            assertFailsWith<ExportIncomplete> { store.withRemote { download("/api/data") } }
+            val failure = assertFails { store.withRemote { download("/api/data") } }
+            assertEquals("서버 요청에 실패했습니다. (HTTP 500)", failure.message)
             assertFails { store.withRemote { download("/api/hidden") } }
             assertEquals("reader", store.login)
         } finally {

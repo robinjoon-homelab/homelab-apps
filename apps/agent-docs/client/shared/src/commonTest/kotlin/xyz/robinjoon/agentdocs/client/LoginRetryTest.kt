@@ -61,7 +61,7 @@ class LoginRetryTest {
                 old.cancelLogin(old.startLogin(origin, redirect))
                 val rejected = old.startLogin(origin, redirect)
                 assertFails { old.completeLogin(rejected, "$redirect?error=access_denied&state=${rejected.state}") }
-                if (!logout) assertFailsWith<IllegalStateException> { old.create("local", "문서", "문서") }
+                assertFailsWith<IllegalStateException> { old.home() }
                 assertTrue(vault.saved == other)
                 old.finish(old.startLogin(origin, redirect))
                 assertEquals("new", old.login)
@@ -128,7 +128,7 @@ class LoginRetryTest {
             assertEquals(SessionRestore.RESTORED, old.restoreSession())
             assertFailsWith<SessionChanged> { old.home() }
             assertNull(old.login)
-            assertFails { old.create("local", "문서", "문서") }
+            assertFails { old.home() }
             old.logout()
             assertTrue(vault.saved == other)
             old.finish(old.startLogin(origin, redirect))

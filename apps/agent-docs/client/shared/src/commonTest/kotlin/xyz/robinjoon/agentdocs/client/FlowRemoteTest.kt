@@ -77,4 +77,82 @@ class FlowRemoteTest {
             store.close()
         }
     }
+
+    private fun JsonObject.reply() = field("space", buildJsonObject { put("slug", "team") }).field("id", "doc")
+        .field("version", JsonPrimitive(1)).field("permission", "edit").toString()
+
+    private suspend fun signedIn(answer: suspend (String, JsonObject) -> String): Store {
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath == "/api/me") {
+                respond("""{"login":"writer","owner":false}""", headers = headersOf("Set-Cookie", "XSRF-TOKEN=test"))
+            } else {
+                val body = request.body.toByteArray().decodeToString().ifEmpty { "{}" }
+                val reply = answer("${request.method.value} ${request.url.encodedPath}", Json.parseToJsonElement(body).jsonObject)
+                if (reply.isEmpty()) respond("", HttpStatusCode.Conflict) else respond(reply)
+            }
+        }
+        return Store("unused", HttpClient(engine), MemorySessionVault(SavedSession("https://docs.example", "test").encode()))
+            .also { assertEquals(SessionRestore.RESTORED, it.restoreSession()) }
+    }
+
+    @Test
+    fun createsOnlyFlowsWithANormalizedPathAndNoParents() = runTest {
+        val sent = mutableListOf<JsonObject>()
+        val store = signedIn { path, body ->
+            assertEquals("POST /api/spaces/team/documents", path)
+            sent += body
+            body.reply()
+        }
+        try {
+            val blocks = newFlow("desktop", "M")
+            assertEquals("doc", store.createFlow("team", " 새 화면 ", " / guides /day", blocks, "op").id)
+            val body = sent.single()
+            assertEquals(setOf("type", "path", "title", "frame", "idPrefix", "opId", "blocks"), body.keys)
+            assertEquals(listOf("flow", "guides/day", "새 화면", "desktop", "M", "op"),
+                listOf("type", "path", "title", "frame", "idPrefix", "opId").map { body.str(it) })
+            assertEquals("M-01", body.rows("blocks").last().design.str("code"))
+            for (path in listOf("", " / ", "invalid path", "a/" + "x".repeat(81), (1..11).joinToString("/") { "s$it" })) {
+                assertFailsWith<IllegalArgumentException> { store.createFlow("team", "제목", path, blocks, "op") }
+            }
+            for (path in listOf("guides/", "guides/day / ")) {
+                val refused = assertFailsWith<IllegalArgumentException> { store.createFlow("team", "제목", path, blocks, "op") }
+                assertEquals("경로 끝에 문서 이름을 넣으세요. 예: guides/setup", refused.message)
+            }
+            assertFailsWith<IllegalArgumentException> { store.createFlow("team", " ", "good", blocks, "op") }
+            assertEquals(1, sent.size, "잘못된 입력은 보내지 않는다")
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
+    fun movingSendsOnlyTheNewPathAndOrdinaryDocumentsDoNotOpen() = runTest {
+        val blocks = JsonArray(newFlow("phone", "M"))
+        fun document(path: String, type: String = "flow", version: Int = 4) =
+            """{"id":"doc","type":"$type","space":{"slug":"team"},"path":"$path","title":"흐름","version":$version,"revision":2,
+            "permission":"edit","status":"confirmed","tags":["샘플"],"assignee":"writer","blocks":$blocks}"""
+        val store = signedIn { path, body ->
+            when (path) {
+                "GET /api/documents/doc" -> document("old")
+                "GET /api/documents/plain" -> document("plain", type = "doc")
+                "PATCH /api/documents/doc" -> {
+                    assertEquals("""{"baseVersion":4,"path":"guides/old"}""", body.toString())
+                    document("guides/old", version = 5)
+                }
+                else -> fail(path)
+            }
+        }
+        try {
+            val current = store.openFlow("doc")
+            val header = current.header
+            val moved = store.updateFlowHeader(current, header.copy(summary = header.summary.copy(path = "guides/old")))
+            assertEquals("guides/old", moved.path)
+            assertEquals(5L, moved.version)
+            assertEquals("writer", moved.assignee)
+            assertFailsWith<IllegalArgumentException> { store.updateFlowHeader(current.copy(permission = "comment"), header) }
+            assertFailsWith<IllegalArgumentException> { store.openFlow("plain") }
+        } finally {
+            store.close()
+        }
+    }
 }

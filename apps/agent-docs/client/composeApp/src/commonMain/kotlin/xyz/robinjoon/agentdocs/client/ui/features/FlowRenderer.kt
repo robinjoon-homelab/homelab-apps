@@ -23,7 +23,7 @@ import kotlin.math.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 import xyz.robinjoon.agentdocs.client.editor.flow.*
-import xyz.robinjoon.agentdocs.client.editor.media.decodeMedia
+import xyz.robinjoon.agentdocs.client.ui.common.decodeMedia
 import xyz.robinjoon.agentdocs.client.mediaBytes
 
 internal fun paint(raw: String, fallback: Color): Color {

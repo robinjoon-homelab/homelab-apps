@@ -54,7 +54,7 @@ class HistoryNavigationUiTest {
 
     /** The test window is 1024 by 768, the web's wide layout; a smaller [width] or [height] sits inside it. */
     private fun ComposeUiTest.open(width: Int = 1024, height: Int = 768, setup: AppState.() -> Unit = {}): AppState {
-        val state = AppState(FakeSessionStore().store, scope).apply(setup)
+        val state = AppState(FakeSessionStore(saved = "tester").store, scope).apply(setup)
         assertTrue(state.browserHistory, "the desktop keeps browser history")
         setContent {
             AgentDocsTheme(ThemeMode.LIGHT) {
@@ -62,7 +62,7 @@ class HistoryNavigationUiTest {
             }
         }
         waitUntil(timeoutMillis = 10_000) {
-            onAllNodesWithText("이 기기에만 저장", substring = true).fetchSemanticsNodes().isNotEmpty()
+            onAllNodesWithText("팀 문서").fetchSemanticsNodes().isNotEmpty()
         }
         return state
     }

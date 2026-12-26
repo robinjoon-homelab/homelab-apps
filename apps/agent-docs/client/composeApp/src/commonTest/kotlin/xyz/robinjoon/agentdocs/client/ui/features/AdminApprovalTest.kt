@@ -21,7 +21,7 @@ class AdminApprovalTest {
         assertEquals(emptyList(), known.accountChoices(accounts))
         assertEquals(emptyList(), request.copy(client = client.copy(kind = "metadata_document")).accountChoices(accounts))
         assertEquals(emptyList(), request.copy(client = client.copy(id = "other")).accountChoices(accounts))
-        val draft = AdminGrant(mapOf("space" to "edit"), global = true, days = "15")
+        val draft = AdminGrant(mapOf("space" to "edit"), days = "15")
         assertEquals(AdminGrant(accountId = "a", days = "15"), draft.forApproval(oauth))
         assertEquals(draft, draft.forApproval(null))
     }

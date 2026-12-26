@@ -19,7 +19,7 @@ data class FlowDocument(
     val warnings: List<String> = emptyList(),
 ) {
     val header get() = ClientDocument(
-        ClientSummary(id, space, path, title, type = "flow", version = version, revision = revision),
+        ClientSummary(id, space, path, title),
         version, revision, permission, emptyList(), status, tags, assignee = assignee,
     )
     val editable get() = permission == "edit" || permission == "owner"
@@ -35,7 +35,7 @@ private fun segmentForFlow(value: String): String {
 private fun flowPath(id: String) = "/api/documents/" + segmentForFlow(id)
 
 internal fun JsonObject.flowBlocks(): FlowBlocks {
-    val blocks = getValue("blocks").jsonArray.map { JsonObject(it.jsonObject - "hash") }
+    val blocks = getValue("blocks").jsonArray.map { it.jsonObject.block() }
     val first = blocks.firstOrNull()
     require(first != null && (first.str("type") == "flowSettings" ||
         (first.design.str("modelVersion") == "4" && blocks.all { it.str("type") == "flowDesign" }))) {
@@ -59,20 +59,37 @@ suspend fun ClientStore.openFlow(id: String) = withRemote {
     requestJson(flowPath(id)).jsonObject.flowDocument()
 }
 
-suspend fun ClientStore.createFlow(space: String, title: String, path: String, blocks: FlowBlocks, operation: String) =
-    withRemote {
-        val data = buildJsonObject {
-            put("title", title.trim())
-            put("path", path.trim())
-            put("type", "flow")
-            put("frame", blocks.first().design.str("frame"))
-            put("idPrefix", blocks.first().design.str("idPrefix"))
-            put("opId", operation)
-            put("blocks", JsonArray(blocks))
-        }
+private val pathSegment = Regex("[\\p{L}\\p{N}._-]{1,80}")
+
+private fun newFlowPath(value: String): String {
+    val parts = value.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+    val path = parts.joinToString("/")
+    require(path.length <= 300 && parts.size in 1..10 && parts.all(pathSegment::matches)) {
+        "경로는 /로 나눈 이름 1~10개입니다. 이름은 글자, 숫자, . _ - 로 1~80자이고 전체 300자 이하입니다. 예: guides/setup"
+    }
+    // 마지막 /를 떼면 문서가 상위 경로 자체에 만들어진다.
+    require(!value.trimEnd().endsWith('/')) { "경로 끝에 문서 이름을 넣으세요. 예: guides/setup" }
+    return path
+}
+
+/** Creates a flow document; the same [operation] for the same input makes a retry after a lost answer safe. */
+suspend fun ClientStore.createFlow(space: String, title: String, path: String, blocks: FlowBlocks, operation: String): FlowDocument {
+    val normalized = newFlowPath(path)
+    require(title.isNotBlank()) { "제목을 입력하세요." }
+    val data = buildJsonObject {
+        put("type", "flow")
+        put("path", normalized)
+        put("title", title.trim())
+        put("frame", blocks.first().design.str("frame"))
+        put("idPrefix", blocks.first().design.str("idPrefix"))
+        put("opId", operation)
+        put("blocks", JsonArray(blocks))
+    }
+    return withRemote {
         requestJson("/api/spaces/" + segmentForFlow(space) + "/documents", HttpMethod.Post, data)
             .jsonObject.flowDocument()
     }
+}
 
 suspend fun ClientStore.previewFlow(document: FlowDocument) = withRemote {
     val preview = requestJson(flowPath(document.id) + "/flow-design/preview").jsonObject

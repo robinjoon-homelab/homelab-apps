@@ -5,7 +5,7 @@ import xyz.robinjoon.agentdocs.client.ClientSummary
 /**
  * Sidebar tree from document paths, the web's buildPathTree: the leading segments of a path are the parent
  * document, so a node holds the document at its path and the documents under it. A node without a document
- * is a folder left from before parents were documents.
+ * is only a folder: the list has no document at that path.
  */
 data class PathNode(
     val name: String,
@@ -41,9 +41,6 @@ private fun sortTree(nodes: List<MutableNode>): List<PathNode> = nodes
     .sortedWith(compareByDescending<MutableNode> { it.children.isNotEmpty() }.thenBy { it.name })
     .map { PathNode(it.name, it.path, it.document, sortTree(it.children)) }
 
-/** The parent document's path, or null at the top of the space. */
-fun parentPath(path: String): String? = path.lastIndexOf('/').takeIf { it >= 0 }?.let { path.substring(0, it) }
-
 /** Every ancestor path of [path], nearest last: a/b/c gives a and a/b. */
 fun ancestorPaths(path: String): List<String> {
     val segments = path.split('/').filter { it.isNotEmpty() }
@@ -51,13 +48,6 @@ fun ancestorPaths(path: String): List<String> {
 }
 
 private val SEGMENT = Regex("[0-9A-Za-z가-힣._-]{1,80}")
-private val DISALLOWED = Regex("[^0-9A-Za-z가-힣._-]+")
-
-/** A path for a new document from its title and parent, used when the path field is left empty. */
-fun suggestedPath(title: String, parent: String?): String {
-    val leaf = title.trim().replace(DISALLOWED, "-").trim('-').take(80).ifEmpty { "새-문서" }
-    return if (parent.isNullOrBlank()) leaf else "${parent.trim('/')}/$leaf"
-}
 
 /**
  * Null when [path] is valid on the server, otherwise the reason to show under the field: segments of Hangul,
