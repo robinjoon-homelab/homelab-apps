@@ -11,7 +11,7 @@ import {
   type PrecisionPath,
 } from '../../../../../../domain/flow/precisionDesign';
 import { asObject, asObjects, asText } from '../../../../../../domain/flow/designValue';
-import { randomBlockId } from '../../../editor/ids';
+import { randomBlockId } from '../../../common/blockId';
 import { DesignPrecisionFields, type ColorToken } from './DesignPrecisionFields';
 import './DesignPrecisionInspector.css';
 

@@ -55,12 +55,11 @@ function SnapshotPage() {
   const [session] = useState(() =>
     services.openEditor(
       fixture({
-        type: 'flow',
         blocks: blocks('새 문구').map((block) => stored(block)),
       }),
     ),
   );
-  if (search) return <DesignFlowDocument session={session} editable={false} onInput={() => undefined} />;
+  if (search) return <DesignFlowDocument session={session} editable={false} />;
   const current = session.currentBlocks();
   return (
     <FlowSnapshot

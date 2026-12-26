@@ -15,7 +15,7 @@ import {
   HttpDocumentEventsGateway,
   type DocumentEventSource,
 } from '../../../../outbound/http/document/HttpDocumentEventsGateway';
-import { document, paragraph, stored } from '../../../../../test-support/fixtures';
+import { document, flowScreen, stored } from '../../../../../test-support/fixtures';
 import type { AgentDocument } from '../../../../../domain/document/document';
 import type { Block } from '../../../../../domain/document/block';
 import type { Space } from '../../../../../domain/space/space';
@@ -40,7 +40,7 @@ class Source implements DocumentEventSource {
 class Server {
   doc = document({
     permission: 'edit',
-    blocks: [stored(paragraph('aaaaaaaaaa', 'base')), stored(paragraph('bbbbbbbbbb', 'other'))],
+    blocks: [stored(flowScreen('aaaaaaaaaa', 'base')), stored(flowScreen('bbbbbbbbbb', 'other'))],
   });
   visible = true;
   offline = false;
@@ -113,7 +113,7 @@ function setup(owner = false) {
 describe('document access protocol', () => {
   it('retains body and metadata input after downgrade and terminal owner-session revocation', async () => {
     const { server, session, source, hook } = setup(true);
-    const draft = [paragraph('aaaaaaaaaa', 'my unsaved input'), paragraph('bbbbbbbbbb', 'other')];
+    const draft = [flowScreen('aaaaaaaaaa', 'my unsaved input'), flowScreen('bbbbbbbbbb', 'other')];
     session.markEdited(draft);
     session.markMetaEdited({ title: 'my title' });
     server.doc = { ...server.doc, permission: 'comment' };
@@ -145,7 +145,7 @@ describe('document access protocol', () => {
   });
   it('waits for the latest baseline before resuming and preserves local input through remote rebasing', async () => {
     const { server, session, source, hook } = setup();
-    const draft = [paragraph('aaaaaaaaaa', 'my draft'), paragraph('bbbbbbbbbb', 'other')];
+    const draft = [flowScreen('aaaaaaaaaa', 'my draft'), flowScreen('bbbbbbbbbb', 'other')];
     session.markEdited(draft);
     server.doc = { ...server.doc, permission: 'comment' };
     await act(async () => {
@@ -156,7 +156,7 @@ describe('document access protocol', () => {
       ...server.doc,
       version: 10,
       permission: 'edit',
-      blocks: [stored(paragraph('aaaaaaaaaa', 'base')), stored(paragraph('bbbbbbbbbb', 'remote change'))],
+      blocks: [stored(flowScreen('aaaaaaaaaa', 'base')), stored(flowScreen('bbbbbbbbbb', 'remote change'))],
     };
     let release = () => {};
     server.waiting = new Promise<void>((resolve) => {
@@ -177,8 +177,8 @@ describe('document access protocol', () => {
     expect(hook.result.current.currentAccess().basisReady).toBe(true);
     expect(session.isWritable()).toBe(true);
     expect(session.currentBlocks()).toEqual([
-      paragraph('aaaaaaaaaa', 'my draft'),
-      paragraph('bbbbbbbbbb', 'remote change'),
+      flowScreen('aaaaaaaaaa', 'my draft'),
+      flowScreen('bbbbbbbbbb', 'remote change'),
     ]);
     expect(server.doc.version).toBe(10);
     await act(async () => {
@@ -275,7 +275,7 @@ it('a document not_found revocation leaves the owner space grant intact', () => 
 
 it('closes the stream synchronously on an opened document requery 401 and retains its draft', async () => {
   const { server, session, source, hook } = setup(true);
-  const draft = [paragraph('aaaaaaaaaa', 'cached input')];
+  const draft = [flowScreen('aaaaaaaaaa', 'cached input')];
   session.markEdited(draft);
   server.get = () => Promise.reject(new ApiError('unauthenticated', 401, 'expired'));
   await act(async () => {
@@ -353,7 +353,7 @@ function RecoveryProbe({
   session: DocumentEditorSession;
   failure: { stage: FailedStage | null };
 }) {
-  const [drawing, setDrawing] = useState('');
+  const [unapplied, setUnapplied] = useState('');
   const access = useDocumentAccess(
     document({ permission: 'edit' }),
     false,
@@ -385,10 +385,10 @@ function RecoveryProbe({
         onChange={() => {}}
       />
       <textarea
-        aria-label="그림 초안"
+        aria-label="적용 전 입력"
         readOnly={!access.writable}
-        value={drawing}
-        onChange={(event) => setDrawing(event.target.value)}
+        value={unapplied}
+        onChange={(event) => setUnapplied(event.target.value)}
       />
       <DocumentAccessBanner access={access} session={session} />
     </>
@@ -404,14 +404,14 @@ it.each(['document', 'space', 'merge'] as const)(
       { now: () => new Date('2026-11-16T00:00:00Z') },
       initial,
     );
-    const draft = [paragraph('aaaaaaaaaa', 'my draft'), paragraph('bbbbbbbbbb', 'other')];
+    const draft = [flowScreen('aaaaaaaaaa', 'my draft'), flowScreen('bbbbbbbbbb', 'other')];
     session.markEdited(draft);
     session.markMetaEdited({ title: 'my title' });
     const failure: { stage: FailedStage | null } = { stage: null };
     render(<RecoveryProbe server={server} session={session} failure={failure} />);
-    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '그림 초안' }).readOnly).toBe(false);
-    fireEvent.change(screen.getByRole('textbox', { name: '그림 초안' }), {
-      target: { value: `local sketch ${stage}` },
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '적용 전 입력' }).readOnly).toBe(false);
+    fireEvent.change(screen.getByRole('textbox', { name: '적용 전 입력' }), {
+      target: { value: `local field ${stage}` },
     });
     server.doc = { ...server.doc, permission: 'comment' };
     fireEvent.click(screen.getByRole('button', { name: '댓글 권한 알림' }));
@@ -423,7 +423,7 @@ it.each(['document', 'space', 'merge'] as const)(
       ...server.doc,
       permission: 'edit',
       version: 10,
-      blocks: [stored(paragraph('aaaaaaaaaa', 'base')), stored(paragraph('bbbbbbbbbb', 'remote change'))],
+      blocks: [stored(flowScreen('aaaaaaaaaa', 'base')), stored(flowScreen('bbbbbbbbbb', 'remote change'))],
     };
     failure.stage = stage;
     server.offline = stage === 'merge';
@@ -432,8 +432,8 @@ it.each(['document', 'space', 'merge'] as const)(
     expect(screen.getByTestId('effective-permission').textContent).toBe('comment');
     expect(session.isWritable()).toBe(false);
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '본문 초안' }).readOnly).toBe(true);
-    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '그림 초안' }).value).toBe(
-      `local sketch ${stage}`,
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '적용 전 입력' }).value).toBe(
+      `local field ${stage}`,
     );
     expect(screen.getByRole('button', { name: '입력 복사' })).toBeDefined();
     expect(session.currentBlocks()).toEqual(draft);
@@ -446,12 +446,12 @@ it.each(['document', 'space', 'merge'] as const)(
     expect(session.getState().version).toBe(10);
     expect(session.getState().meta.title).toBe('my title');
     expect(session.currentBlocks()).toEqual([
-      paragraph('aaaaaaaaaa', 'my draft'),
-      paragraph('bbbbbbbbbb', 'remote change'),
+      flowScreen('aaaaaaaaaa', 'my draft'),
+      flowScreen('bbbbbbbbbb', 'remote change'),
     ]);
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '본문 초안' }).readOnly).toBe(false);
-    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '그림 초안' }).value).toBe(
-      `local sketch ${stage}`,
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '적용 전 입력' }).value).toBe(
+      `local field ${stage}`,
     );
     expect(screen.queryByRole('alert')).toBeNull();
   },
@@ -466,7 +466,7 @@ it.each(['document', 'merge'] as const)(
       { now: () => new Date('2026-11-16T00:00:00Z') },
       initial,
     );
-    const draft = [paragraph('aaaaaaaaaa', 'retained input')];
+    const draft = [flowScreen('aaaaaaaaaa', 'retained input')];
     session.markEdited(draft);
     let release: () => void = () => {};
     const pending = new Promise<void>((resolve) => {

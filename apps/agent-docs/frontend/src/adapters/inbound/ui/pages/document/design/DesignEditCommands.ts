@@ -27,7 +27,7 @@ import {
 } from '../../../../../../domain/flow/editCanvasChildren';
 import { positionMovable, writeLayerRect } from '../../../../../../domain/flow/editCanvasGeometry';
 import { alignElements } from '../../../../../../domain/flow/flow';
-import { randomBlockId } from '../../../editor/ids';
+import { randomBlockId } from '../../../common/blockId';
 import type { DesignMutation } from './useDesignEditHistory';
 import { lookupRow, type DesignRow } from './designLocation';
 import { measureLayers, selectedBoxes } from './designEditLayout';

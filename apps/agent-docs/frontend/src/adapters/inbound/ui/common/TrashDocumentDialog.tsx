@@ -1,15 +1,12 @@
-import { Link } from 'react-router';
 import { Dialog } from './Dialog';
 
 export function TrashDocumentDialog({
   descendants,
-  owner,
   busy,
   onCancel,
   onConfirm,
 }: {
   descendants: number;
-  owner: boolean;
   busy: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -38,13 +35,6 @@ export function TrashDocumentDialog({
           : '이 문서를 휴지통으로 옮깁니다.'}{' '}
         스페이스의 휴지통에서 복원할 수 있습니다.
       </p>
-      {owner ? (
-        <p>
-          <Link to="/settings/data" target="_blank" rel="noreferrer">
-            이동 전에 스페이스 내보내기
-          </Link>
-        </p>
-      ) : null}
     </Dialog>
   );
 }

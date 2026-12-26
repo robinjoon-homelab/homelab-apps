@@ -40,7 +40,6 @@ export function toSpace(value: unknown): Space {
     documentCount: typeof source.documentCount === 'number' ? num(source, 'documentCount') : 0,
     agentGuide: toGuide(source.agentGuide),
     agentGuideIssue: optOneOf(source, 'agentGuideIssue', GUIDE_ISSUES),
-    defaultRepository: optStr(source, 'defaultRepository'),
   };
 }
 
@@ -65,15 +64,7 @@ export class HttpSpaceGateway implements SpaceGateway {
   }
 
   async update(slug: string, patch: SpacePatch): Promise<Space> {
-    const {
-      slug: nextSlug,
-      name,
-      description,
-      links,
-      archived,
-      agentGuideDocumentId,
-      defaultRepository,
-    } = patch;
+    const { slug: nextSlug, name, description, links, archived, agentGuideDocumentId } = patch;
     return toSpace(
       await this.http.patch(`/api/spaces/${segment(slug)}`, {
         slug: nextSlug,
@@ -82,7 +73,6 @@ export class HttpSpaceGateway implements SpaceGateway {
         links,
         archived,
         agentGuideDocumentId,
-        defaultRepository,
       }),
     );
   }

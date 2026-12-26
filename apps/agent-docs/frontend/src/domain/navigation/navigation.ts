@@ -1,5 +1,4 @@
 export type NavigationDocument = {
-  readonly type?: 'doc' | 'flow';
   readonly id: string;
   readonly spaceId: string;
   readonly spaceSlug: string;

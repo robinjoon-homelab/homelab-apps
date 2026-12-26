@@ -7,7 +7,6 @@ import {
 import type { Space } from '../../../../../domain/space/space';
 import { pickableSpaces } from '../../../../../domain/space/space';
 import { useSession } from '../../app/SessionContext';
-import { GlobalLibraryGrant } from '../../common/GlobalLibraryGrant';
 
 export function GrantFields({
   spaces,
@@ -23,7 +22,7 @@ export function GrantFields({
   const change = (id: string, scope: string) => {
     const next = Object.fromEntries(Object.entries(value.spaces).filter(([key]) => key !== id));
     if (scope !== '') next[id] = scope as ConnectionScope;
-    onChange({ ...value, spaces: next });
+    onChange({ spaces: next });
   };
   return (
     <fieldset className="field plain-fieldset">
@@ -53,12 +52,6 @@ export function GrantFields({
           </select>
         </label>
       ))}
-      {me.owner ? (
-        <GlobalLibraryGrant
-          checked={value.manageGlobalLibrary}
-          onChange={(checked) => onChange({ ...value, manageGlobalLibrary: checked })}
-        />
-      ) : null}
     </fieldset>
   );
 }
@@ -72,7 +65,6 @@ export function GrantSummary({ account, spaces }: { account: AgentAccount; space
         : Object.values(account.spaces)
             .map((s, i) => (names[i] ?? '') + ' · ' + SCOPE_LABEL[s])
             .join(', ')}
-      {account.manageGlobalLibrary ? ' · 전역 라이브러리 관리' : ''}
     </div>
   );
 }

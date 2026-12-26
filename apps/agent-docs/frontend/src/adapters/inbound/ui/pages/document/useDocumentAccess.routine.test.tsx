@@ -9,7 +9,7 @@ import type {
   SaveContentResult,
 } from '../../../../../application/document/ports/DocumentGateway';
 import { ApiError } from '../../../../../application/shared/ports/errors';
-import { document, paragraph, stored } from '../../../../../test-support/fixtures';
+import { document, flowScreen, stored } from '../../../../../test-support/fixtures';
 import type { AgentDocument } from '../../../../../domain/document/document';
 import type { Block } from '../../../../../domain/document/block';
 import type { Space } from '../../../../../domain/space/space';
@@ -25,7 +25,7 @@ afterEach(cleanup);
 class Server {
   doc = document({
     permission: 'owner',
-    blocks: [stored(paragraph('aaaaaaaaaa', 'base')), stored(paragraph('bbbbbbbbbb', 'other'))],
+    blocks: [stored(flowScreen('aaaaaaaaaa', 'base')), stored(flowScreen('bbbbbbbbbb', 'other'))],
   });
   offline = false;
   saveOffline = false;
@@ -72,7 +72,7 @@ function open(server: Server) {
     { now: () => new Date('2026-11-16T00:00:00Z') },
     initial,
   );
-  session.markEdited([paragraph('aaaaaaaaaa', 'local draft'), paragraph('bbbbbbbbbb', 'other')]);
+  session.markEdited([flowScreen('aaaaaaaaaa', 'local draft'), flowScreen('bbbbbbbbbb', 'other')]);
   return { initial, session };
 }
 function Probe({
@@ -87,7 +87,7 @@ function Probe({
   faults: { stage: 'document' | 'space' | null };
 }) {
   const toast = useToast();
-  const [drawing, setDrawing] = useState('');
+  const [unapplied, setUnapplied] = useState('');
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const access = useDocumentAccess(
     initial,
@@ -118,6 +118,9 @@ function Probe({
       <p data-testid="verified">{String(access.verified)}</p>
       <p data-testid="baseline">{state.version}</p>
       <DocumentHeader
+        flowModeSlot={null}
+        flowStatsSlot={null}
+        favoriteSlot={null}
         document={initial}
         crumbs={[]}
         state={state}
@@ -134,19 +137,19 @@ function Probe({
       <textarea
         aria-label="본문"
         readOnly={!access.writable}
-        value={first?.type === 'paragraph' ? first.text : ''}
+        value={first?.type === 'flowScreen' ? first.desc : ''}
         onChange={(event) =>
           session.markEdited([
-            paragraph('aaaaaaaaaa', event.target.value),
+            flowScreen('aaaaaaaaaa', event.target.value),
             ...session.currentBlocks().slice(1),
           ])
         }
       />
       <textarea
-        aria-label="로컬 그림 입력"
+        aria-label="적용 전 입력"
         readOnly={!access.writable}
-        value={drawing}
-        onChange={(event) => setDrawing(event.target.value)}
+        value={unapplied}
+        onChange={(event) => setUnapplied(event.target.value)}
       />
       <DocumentAccessBanner access={access} session={session} />
       {state.status === 'conflict' && access.verified ? (
@@ -181,25 +184,25 @@ it('keeps owner editing enabled during a routine same-block conflict while the s
   const server = new Server();
   const { initial, session } = open(server);
   show(initial, session, server, { stage: null });
-  fireEvent.change(screen.getByRole('textbox', { name: '로컬 그림 입력' }), {
-    target: { value: 'user changed local sketch' },
+  fireEvent.change(screen.getByRole('textbox', { name: '적용 전 입력' }), {
+    target: { value: 'user changed local field' },
   });
   server.doc = {
     ...server.doc,
     version: 4,
-    blocks: [stored(paragraph('aaaaaaaaaa', 'remote edit')), stored(paragraph('bbbbbbbbbb', 'other'))],
+    blocks: [stored(flowScreen('aaaaaaaaaa', 'remote edit')), stored(flowScreen('bbbbbbbbbb', 'other'))],
   };
   fireEvent.click(screen.getByRole('button', { name: '원격 새로고침' }));
   await screen.findByRole('alert', { name: '저장 충돌' });
   expect(session.isWritable()).toBe(true);
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '본문' }).readOnly).toBe(false);
   expect(screen.queryByRole('button', { name: '입력 복사' })).toBeNull();
-  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '로컬 그림 입력' }).value).toBe(
-    'user changed local sketch',
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '적용 전 입력' }).value).toBe(
+    'user changed local field',
   );
   expect(await session.saveContent(session.currentBlocks())).toBe('conflict');
   expect(server.doc.version).toBe(4);
-  expect(session.currentBlocks()[0]).toEqual(paragraph('aaaaaaaaaa', 'local draft'));
+  expect(session.currentBlocks()[0]).toEqual(flowScreen('aaaaaaaaaa', 'local draft'));
 });
 it.each(['document', 'space'] as const)(
   'keeps known owner editing and local input after a routine %s failure',
@@ -208,13 +211,13 @@ it.each(['document', 'space'] as const)(
     const { initial, session } = open(server);
     const faults: { stage: 'document' | 'space' | null } = { stage };
     show(initial, session, server, faults);
-    fireEvent.change(screen.getByRole('textbox', { name: '로컬 그림 입력' }), {
-      target: { value: `typed sketch ${stage}` },
+    fireEvent.change(screen.getByRole('textbox', { name: '적용 전 입력' }), {
+      target: { value: `typed field ${stage}` },
     });
     server.doc = {
       ...server.doc,
       version: 4,
-      blocks: [stored(paragraph('aaaaaaaaaa', 'base')), stored(paragraph('bbbbbbbbbb', 'remote other'))],
+      blocks: [stored(flowScreen('aaaaaaaaaa', 'base')), stored(flowScreen('bbbbbbbbbb', 'remote other'))],
     };
     fireEvent.click(screen.getByRole('button', { name: '원격 새로고침' }));
     await screen.findByText(`${stage} unavailable`);
@@ -222,8 +225,8 @@ it.each(['document', 'space'] as const)(
     expect(session.isWritable()).toBe(true);
     expect(screen.getByTestId('permission').textContent).toBe('owner');
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '본문' }).readOnly).toBe(false);
-    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '로컬 그림 입력' }).value).toBe(
-      `typed sketch ${stage}`,
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '적용 전 입력' }).value).toBe(
+      `typed field ${stage}`,
     );
     expect(screen.queryByRole('button', { name: '권한 다시 확인' })).toBeNull();
     expect(screen.queryByRole('button', { name: '입력 복사' })).toBeNull();
@@ -231,8 +234,8 @@ it.each(['document', 'space'] as const)(
     fireEvent.click(screen.getByRole('button', { name: '원격 새로고침' }));
     await waitFor(() => expect(session.getState().version).toBe(4));
     expect(session.currentBlocks()).toEqual([
-      paragraph('aaaaaaaaaa', 'local draft'),
-      paragraph('bbbbbbbbbb', 'remote other'),
+      flowScreen('aaaaaaaaaa', 'local draft'),
+      flowScreen('bbbbbbbbbb', 'remote other'),
     ]);
   },
 );
@@ -240,8 +243,8 @@ it('keeps UI and session writable after a recovered conflict save fails and retr
   const server = new Server();
   const { initial, session } = open(server);
   show(initial, session, server, { stage: null });
-  fireEvent.change(screen.getByRole('textbox', { name: '로컬 그림 입력' }), {
-    target: { value: 'sketch edited before downgrade' },
+  fireEvent.change(screen.getByRole('textbox', { name: '적용 전 입력' }), {
+    target: { value: 'field edited before downgrade' },
   });
   server.doc = { ...server.doc, permission: 'comment' };
   fireEvent.click(screen.getByRole('button', { name: '댓글만' }));
@@ -253,7 +256,7 @@ it('keeps UI and session writable after a recovered conflict save fails and retr
     ...server.doc,
     permission: 'edit',
     version: 4,
-    blocks: [stored(paragraph('aaaaaaaaaa', 'remote edit')), stored(paragraph('bbbbbbbbbb', 'other'))],
+    blocks: [stored(flowScreen('aaaaaaaaaa', 'remote edit')), stored(flowScreen('bbbbbbbbbb', 'other'))],
   };
   fireEvent.click(screen.getByRole('button', { name: '편집 허용' }));
   await screen.findByRole('alert', { name: '저장 충돌' });
@@ -267,15 +270,15 @@ it('keeps UI and session writable after a recovered conflict save fails and retr
   expect(session.getState().status).toBe('error');
   expect(session.isWritable()).toBe(true);
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '본문' }).readOnly).toBe(false);
-  expect(session.currentBlocks()[0]).toEqual(paragraph('aaaaaaaaaa', 'local draft'));
-  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '로컬 그림 입력' }).value).toBe(
-    'sketch edited before downgrade',
+  expect(session.currentBlocks()[0]).toEqual(flowScreen('aaaaaaaaaa', 'local draft'));
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '적용 전 입력' }).value).toBe(
+    'field edited before downgrade',
   );
   server.saveOffline = false;
   fireEvent.click(screen.getByRole('button', { name: '다시 저장' }));
   await waitFor(() => expect(session.getState().status).toBe('saved'));
   expect(server.doc.version).toBe(5);
-  expect(server.doc.blocks[0]).toMatchObject(paragraph('aaaaaaaaaa', 'local draft'));
+  expect(server.doc.blocks[0]).toMatchObject(flowScreen('aaaaaaaaaa', 'local draft'));
   expect(screen.queryByRole('button', { name: '다시 저장' })).toBeNull();
 });
 it('ignores a late best-effort space response after document revocation', async () => {
@@ -314,7 +317,7 @@ it('treats an actual grant change found by routine refresh as a safe permission 
   const server = new Server();
   const { initial, session } = open(server);
   show(initial, session, server, { stage: null });
-  fireEvent.change(screen.getByRole('textbox', { name: '로컬 그림 입력' }), {
+  fireEvent.change(screen.getByRole('textbox', { name: '적용 전 입력' }), {
     target: { value: 'entered before permission change' },
   });
   server.doc = { ...server.doc, permission: 'comment' };
@@ -325,11 +328,11 @@ it('treats an actual grant change found by routine refresh as a safe permission 
   });
   expect(session.isWritable()).toBe(false);
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '본문' }).readOnly).toBe(true);
-  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '로컬 그림 입력' }).value).toBe(
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '적용 전 입력' }).value).toBe(
     'entered before permission change',
   );
   expect(screen.getByRole('button', { name: '입력 복사' })).toBeDefined();
-  expect(session.currentBlocks()[0]).toEqual(paragraph('aaaaaaaaaa', 'local draft'));
+  expect(session.currentBlocks()[0]).toEqual(flowScreen('aaaaaaaaaa', 'local draft'));
 });
 it.each(['not_found', 'unauthenticated'] as const)(
   'still closes writing on actual routine document %s',
@@ -348,7 +351,7 @@ it.each(['not_found', 'unauthenticated'] as const)(
     expect(hook.result.current.permission).toBeNull();
     expect(hook.result.current.writable).toBe(false);
     expect(session.isWritable()).toBe(false);
-    expect(session.currentBlocks()[0]).toEqual(paragraph('aaaaaaaaaa', 'local draft'));
+    expect(session.currentBlocks()[0]).toEqual(flowScreen('aaaaaaaaaa', 'local draft'));
   },
 );
 it('merges the document a routine refresh checked even when it could not be read again', async () => {
@@ -358,7 +361,7 @@ it('merges the document a routine refresh checked even when it could not be read
     ...server.doc,
     version: server.doc.version + 1,
     revision: server.doc.revision + 1,
-    blocks: [stored(paragraph('aaaaaaaaaa', 'base')), stored(paragraph('bbbbbbbbbb', 'remote'))],
+    blocks: [stored(flowScreen('aaaaaaaaaa', 'base')), stored(flowScreen('bbbbbbbbbb', 'remote'))],
   };
   server.offline = true;
   const hook = renderHook(() => useDocumentAccess(initial, true, session, () => Promise.resolve(changed)));
@@ -366,8 +369,8 @@ it('merges the document a routine refresh checked even when it could not be read
     await hook.result.current.refresh();
   });
   expect(session.currentBlocks()).toEqual([
-    paragraph('aaaaaaaaaa', 'local draft'),
-    paragraph('bbbbbbbbbb', 'remote'),
+    flowScreen('aaaaaaaaaa', 'local draft'),
+    flowScreen('bbbbbbbbbb', 'remote'),
   ]);
   expect(session.getState()).toMatchObject({ version: changed.version, errorMessage: null });
   expect(hook.result.current.revoked).toBeNull();
@@ -381,7 +384,7 @@ it('drops a routine merge still waiting behind a save once access is revoked', a
     title: 'remote title',
     version: server.doc.version + 2,
     revision: server.doc.revision + 1,
-    blocks: [stored(paragraph('aaaaaaaaaa', 'base')), stored(paragraph('bbbbbbbbbb', 'remote'))],
+    blocks: [stored(flowScreen('aaaaaaaaaa', 'base')), stored(flowScreen('bbbbbbbbbb', 'remote'))],
   };
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => {
@@ -416,12 +419,12 @@ it('drops a routine merge still waiting behind a save once access is revoked', a
 it('requires a fresh decision after a concurrent edit and saves the untouched local second paragraph', async () => {
   const server = new Server();
   const { initial, session } = open(server);
-  session.markEdited([paragraph('aaaaaaaaaa', '첫 문단 수정'), paragraph('bbbbbbbbbb', '둘째 문단 수정')]);
+  session.markEdited([flowScreen('aaaaaaaaaa', '첫 문단 수정'), flowScreen('bbbbbbbbbb', '둘째 문단 수정')]);
   show(initial, session, server, { stage: null });
   server.doc = {
     ...server.doc,
     version: 4,
-    blocks: [stored(paragraph('aaaaaaaaaa', '다른 수정')), stored(paragraph('bbbbbbbbbb', 'other'))],
+    blocks: [stored(flowScreen('aaaaaaaaaa', '다른 수정')), stored(flowScreen('bbbbbbbbbb', 'other'))],
   };
   fireEvent.click(screen.getByRole('button', { name: '원격 새로고침' }));
   await screen.findByRole('alert', { name: '저장 충돌' });
@@ -433,7 +436,7 @@ it('requires a fresh decision after a concurrent edit and saves the untouched lo
   server.doc = {
     ...server.doc,
     version: 5,
-    blocks: [stored(paragraph('aaaaaaaaaa', '다시 바뀐 문단')), stored(paragraph('bbbbbbbbbb', 'other'))],
+    blocks: [stored(flowScreen('aaaaaaaaaa', '다시 바뀐 문단')), stored(flowScreen('bbbbbbbbbb', 'other'))],
   };
   fireEvent.click(confirm());
   await screen.findByText('다시 바뀐 문단');
@@ -444,8 +447,8 @@ it('requires a fresh decision after a concurrent edit and saves the untouched lo
   fireEvent.click(confirm());
   await waitFor(() => expect(server.doc.version).toBe(6));
   expect(server.doc.blocks).toMatchObject([
-    paragraph('aaaaaaaaaa', '다시 바뀐 문단'),
-    paragraph('bbbbbbbbbb', '둘째 문단 수정'),
+    flowScreen('aaaaaaaaaa', '다시 바뀐 문단'),
+    flowScreen('bbbbbbbbbb', '둘째 문단 수정'),
   ]);
 });
 
@@ -465,7 +468,7 @@ it('keeps the unsaved metadata and both blocks available for manual copying afte
   expect(copy.readOnly).toBe(true);
   expect(JSON.parse(copy.value)).toMatchObject({
     metadata: { title: '저장 전 제목', tags: ['아직 입력 중'] },
-    blocks: [paragraph('aaaaaaaaaa', 'local draft'), paragraph('bbbbbbbbbb', 'other')],
+    blocks: [flowScreen('aaaaaaaaaa', 'local draft'), flowScreen('bbbbbbbbbb', 'other')],
   });
 });
 
@@ -477,7 +480,7 @@ it('closes an open editor on a remote trash transition and retains its pending i
   await act(async () => result.current.refresh());
   expect(result.current.trashed).toBe(true);
   expect(result.current.writable).toBe(false);
-  expect(session.currentBlocks()[0]).toMatchObject({ text: 'local draft' });
+  expect(session.currentBlocks()[0]).toMatchObject({ desc: 'local draft' });
   server.doc = { ...initial, version: initial.version + 2 };
   await act(async () => result.current.refresh());
   expect(result.current.trashed).toBe(false);

@@ -72,7 +72,6 @@ export function seedFlow(store: MemoryStore, base: AgentDocument): void {
   const doc: AgentDocument = {
     ...base,
     id: 'doc-flow',
-    type: 'flow',
     path: '기획/화면-흐름/mobile-quick-memo',
     title: '모바일 빠른 메모 화면 흐름',
     status: scenario?.ui.blank ? 'draft' : 'in_review',

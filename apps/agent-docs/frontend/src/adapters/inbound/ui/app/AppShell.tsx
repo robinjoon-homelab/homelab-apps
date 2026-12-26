@@ -22,16 +22,10 @@ export function AppShell() {
   const currentSlug = spaceMatch?.params.space ?? null;
   const narrow = useMediaQuery('(max-width: 1023px)');
   const [collapsed, setCollapsed] = useState(false);
-  const [railCollapsed, setRailCollapsed] = useState(false);
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [treeVersion, setTreeVersion] = useState(0);
-  const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
-  const [newDocument, setNewDocument] = useState<{
-    spaceSlug: string;
-    path: string;
-    initialTemplateId?: string;
-  } | null>(null);
+  const [newDocument, setNewDocument] = useState<{ spaceSlug: string; path: string } | null>(null);
   const spaces = useLoad('spaces', () => services.spaces.list());
   const [lastSlug, setLastSlug] = useState(currentSlug);
   if (currentSlug !== null && currentSlug !== lastSlug) setLastSlug(currentSlug);
@@ -41,8 +35,7 @@ export function AppShell() {
   const refreshTree = useCallback(() => setTreeVersion((value) => value + 1), []);
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const openNewDocument = useCallback(
-    (spaceSlug: string, path = '', initialTemplateId?: string) =>
-      setNewDocument({ spaceSlug, path, initialTemplateId }),
+    (spaceSlug: string, path = '') => setNewDocument({ spaceSlug, path }),
     [],
   );
   const shell: Shell = useMemo(
@@ -54,9 +47,6 @@ export function AppShell() {
       treeVersion,
       openPalette,
       openNewDocument,
-      railCollapsed,
-      setRailCollapsed,
-      barSlot,
     }),
     [
       spaces.state,
@@ -67,8 +57,6 @@ export function AppShell() {
       treeVersion,
       openPalette,
       openNewDocument,
-      railCollapsed,
-      barSlot,
     ],
   );
 
@@ -116,8 +104,6 @@ export function AppShell() {
                 <Icon name="search" />
               </button>
               <ThemeToggle />
-              {/* Only the narrow bar stays on screen while scrolling; the folded-sidebar bar scrolls away. */}
-              {narrow ? <div ref={setBarSlot} className="mobile-bar-slot" /> : null}
             </div>
           ) : null}
           <Outlet />
@@ -128,7 +114,6 @@ export function AppShell() {
         <NewDocumentDialog
           spaceSlug={newDocument.spaceSlug}
           initialPath={newDocument.path}
-          initialTemplateId={newDocument.initialTemplateId}
           onClose={() => setNewDocument(null)}
           onCreated={refreshTree}
         />

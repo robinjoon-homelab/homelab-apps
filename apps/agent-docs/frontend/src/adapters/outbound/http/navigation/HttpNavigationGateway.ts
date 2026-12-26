@@ -16,7 +16,6 @@ function page(value: unknown): NavigationPage {
         spaceSlug: str(entry, 'spaceSlug'),
         spaceName: str(entry, 'spaceName'),
         path: str(entry, 'path'),
-        type: entry.type === 'flow' ? 'flow' : 'doc',
         title: str(entry, 'title'),
       };
     }),
@@ -33,9 +32,6 @@ export class HttpNavigationGateway implements NavigationGateway {
   }
   async favorites(): Promise<NavigationPage> {
     return page(await this.http.get('/api/navigation/favorites'));
-  }
-  async backlinks(id: string): Promise<NavigationPage> {
-    return page(await this.http.get(`/api/navigation/documents/${segment(id)}/backlinks`));
   }
   async recordView(id: string): Promise<void> {
     await this.http.post(`/api/navigation/documents/${segment(id)}/view`);

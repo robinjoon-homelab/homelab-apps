@@ -33,14 +33,12 @@ function show(mode: 'settings' | 'existing' | 'new') {
       name: 'Claude',
       clients: [claude],
       spaces: { 'space-agent': 'edit' },
-      manageGlobalLibrary: false,
     },
     {
       id: 'b',
       name: 'Codex',
       clients: ['adc_x', 'adc_y'],
       spaces: { 'space-agent': 'comment' },
-      manageGlobalLibrary: true,
     },
   ];
   store.connections = [claude, claude, 'adc_x', 'adc_y'].map((clientId, i) => ({
@@ -77,11 +75,11 @@ it('manages Claude and Codex as two accounts while keeping four separate session
   if (!edit[0]) throw new Error('계정 권한 설정을 찾을 수 없습니다');
   fireEvent.click(edit[0]);
   const select = await screen.findByRole('combobox', { name: /Agent Docs/ });
+  expect(screen.queryByText(/전역 라이브러리/)).toBeNull();
   fireEvent.change(select, { target: { value: 'read' } });
   fireEvent.click(screen.getByRole('button', { name: '저장' }));
   await waitFor(() => expect(store.accounts[0]?.spaces['space-agent']).toBe('read'));
   expect(store.accounts[1]?.spaces['space-agent']).toBe('comment');
-  expect(store.accounts[1]?.manageGlobalLibrary).toBe(true);
   expect(store.connections).toHaveLength(4);
 });
 

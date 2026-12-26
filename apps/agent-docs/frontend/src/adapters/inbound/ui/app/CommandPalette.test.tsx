@@ -18,7 +18,7 @@ function Location() {
   return <output>{location.pathname + location.search}</output>;
 }
 
-it.each(['/s/team/d/doc-1', '/', '/settings/data'])(
+it.each(['/s/team/d/doc-1', '/', '/settings/agents'])(
   'opens global search from %s without carrying space filters',
   async (path) => {
     const services = fakeServicesOf(seededStore());

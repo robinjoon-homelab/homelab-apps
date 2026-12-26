@@ -1,7 +1,6 @@
 import { ApiError } from '../../../../application/shared/ports/errors';
 import type { SpaceGateway, SpacePatch } from '../../../../application/space/ports/SpaceGateway';
-import type { Space, SpaceDraft, SpaceGuide, SpaceLink } from '../../../../domain/space/space';
-import { linkedRepositories } from '../../../../domain/space/space';
+import type { Space, SpaceDraft, SpaceGuide } from '../../../../domain/space/space';
 import type { MemoryStore } from '../shared/store';
 import { respond } from '../shared/store';
 
@@ -40,7 +39,6 @@ export class MemorySpaceGateway implements SpaceGateway {
         documentCount: 0,
         agentGuide: null,
         agentGuideIssue: null,
-        defaultRepository: null,
       };
       this.store.spaces.push(space);
       return space;
@@ -58,20 +56,18 @@ export class MemorySpaceGateway implements SpaceGateway {
     return respond(() => {
       this.store.requireOwner();
       const current = this.store.space(slug);
-      const { archived, agentGuideDocumentId, defaultRepository, ...settings } = patch;
+      const { archived, agentGuideDocumentId, ...settings } = patch;
       const archivedAt =
         archived === undefined
           ? current.archivedAt
           : archived
             ? (current.archivedAt ?? this.store.now())
             : null;
-      const links = settings.links ?? current.links;
       const updated: Space = {
         ...current,
         ...settings,
         archivedAt,
         ...this.guideOf(current, agentGuideDocumentId),
-        defaultRepository: this.repositoryOf(current, links, defaultRepository),
       };
       if (patch.slug !== undefined && patch.slug !== current.slug)
         this.store.slugAliases.set(current.slug, patch.slug);
@@ -105,29 +101,6 @@ export class MemorySpaceGateway implements SpaceGateway {
     }
     const guide: SpaceGuide = { documentId, title: document.title, path: document.path };
     return { agentGuide: guide, agentGuideIssue: null };
-  }
-
-  /** Like the server: the default is one of the linked repositories, and dropping its link drops it. */
-  private repositoryOf(
-    current: Space,
-    links: readonly SpaceLink[],
-    chosen: string | null | undefined,
-  ): string | null {
-    const linked = linkedRepositories({ links });
-    if (chosen === undefined) {
-      const kept = current.defaultRepository ?? null;
-      return kept !== null && linked.includes(kept) ? kept : null;
-    }
-    if (chosen === null || chosen.trim() === '') return null;
-    const repository = linked.find((value) => value.toLowerCase() === chosen.trim().toLowerCase());
-    if (repository === undefined) {
-      throw new ApiError(
-        'invalid',
-        400,
-        'the default repository must be one of the GitHub repositories linked to the space',
-      );
-    }
-    return repository;
   }
 
   private countDocuments(space: Space): number {

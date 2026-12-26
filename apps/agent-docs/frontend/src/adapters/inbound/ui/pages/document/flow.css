@@ -38,11 +38,6 @@
 .is-flow .doc-meta .meta-field {
   gap: 6px;
 }
-.is-flow .doc-body > .doc-navigation,
-.is-flow .doc-body > .edit-time-details,
-.is-flow .doc-body > .doc-children {
-  display: none;
-}
 .flow-type-chip {
   display: inline-flex;
   align-items: center;
@@ -1281,17 +1276,10 @@
 .flow-board-tall .flow-stage-content {
   overflow: visible;
 }
-.is-flow .doc-body > div:has(.document-navigation) {
-  display: none;
-}
 .flow-properties .flow-panel-body > div > button:not(.flow-back-detail) {
   margin: 3px;
 }
 .flow-panel-body .comment-rail .rail-top {
-  display: none;
-}
-.is-flow .doc-body > section:not(.flow-document),
-.is-flow .doc-body > details {
   display: none;
 }
 .flow-inspector {
@@ -1710,6 +1698,9 @@
 .is-flow .doc-body > .doc-banner {
   margin: 14px 28px 0;
   padding: 10px 14px;
+}
+.is-flow .doc-body > .conflict-panel {
+  margin: 14px 28px;
 }
 .flow-properties .thread-status-open {
   background: var(--status-review-bg);

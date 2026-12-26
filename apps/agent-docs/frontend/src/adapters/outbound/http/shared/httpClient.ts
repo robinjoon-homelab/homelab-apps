@@ -33,7 +33,6 @@ const CODES: readonly ApiErrorCode[] = [
   'forbidden',
   'rate_limited',
   'unauthenticated',
-  'export_incomplete',
 ];
 
 function codeForStatus(status: number): ApiErrorCode {
@@ -53,7 +52,6 @@ const DEFAULT_MESSAGE: Record<ApiErrorCode, string> = {
   forbidden: '권한이 없습니다.',
   rate_limited: '요청이 너무 많습니다. 잠시 후 다시 시도하세요.',
   unauthenticated: '로그인이 필요합니다.',
-  export_incomplete: '첨부 원본이 없어 내보내기를 완료하지 못했습니다.',
   network: '서버에 연결할 수 없습니다.',
   unknown: '알 수 없는 오류가 발생했습니다.',
 };
@@ -103,15 +101,6 @@ export class HttpClient {
 
   get(path: string): Promise<unknown> {
     return this.request('GET', path, null);
-  }
-
-  async getText(path: string, mediaType: string): Promise<string> {
-    const response = await this.response('GET', path, null);
-    if (!response.ok) throw await problemFrom(response);
-    if (response.headers.get('content-type')?.split(';', 1)[0] !== mediaType) {
-      throw new ApiError('invalid', 400, '첨부 파일 형식이 일치하지 않습니다.');
-    }
-    return response.text();
   }
 
   async getPage(path: string): Promise<{ body: unknown; nextCursor: string | null }> {

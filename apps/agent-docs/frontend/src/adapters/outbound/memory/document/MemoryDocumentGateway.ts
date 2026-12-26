@@ -16,7 +16,6 @@ import { blockPreview } from '../../../../domain/document/blockText';
 import type {
   AgentDocument,
   BlockDiff,
-  CellRef,
   DocumentDiff,
   DocumentSummary,
   Revision,
@@ -42,21 +41,6 @@ function withHashes(blocks: readonly Block[]): StoredBlock[] {
   return blocks.map((block) => ({ ...withoutHash(block), hash: hashOf(block) }));
 }
 
-function changedCells(before: Block, after: Block): CellRef[] {
-  if (before.type !== 'table' || after.type !== 'table') return [];
-  const cells: CellRef[] = [];
-  for (const row of after.rows) {
-    const old = before.rows.find((candidate) => candidate.id === row.id);
-    after.columns.forEach((column, index) => {
-      const oldIndex = before.columns.findIndex((candidate) => candidate.id === column.id);
-      if (old === undefined || oldIndex === -1 || old.cells[oldIndex] !== row.cells[index]) {
-        cells.push({ rowId: row.id, columnId: column.id });
-      }
-    });
-  }
-  return cells;
-}
-
 function computeDiff(from: readonly Block[], to: readonly Block[]): BlockDiff[] {
   const fromById = new Map(from.map((block) => [block.id, block]));
   const toIds = new Set(to.map((block) => block.id));
@@ -69,22 +53,16 @@ function computeDiff(from: readonly Block[], to: readonly Block[]): BlockDiff[] 
   for (const block of to) {
     const before = fromById.get(block.id);
     if (before === undefined)
-      changes.push({ blockId: block.id, change: 'added', before: null, after: block, changedCells: [] });
+      changes.push({ blockId: block.id, change: 'added', before: null, after: block });
     else if (!blocksEqual(before, block)) {
-      changes.push({
-        blockId: block.id,
-        change: 'modified',
-        before,
-        after: block,
-        changedCells: changedCells(before, block),
-      });
+      changes.push({ blockId: block.id, change: 'modified', before, after: block });
     } else if (moved.has(block.id)) {
-      changes.push({ blockId: block.id, change: 'moved', before, after: block, changedCells: [] });
+      changes.push({ blockId: block.id, change: 'moved', before, after: block });
     }
   }
   for (const block of from) {
     if (!toIds.has(block.id))
-      changes.push({ blockId: block.id, change: 'removed', before: block, after: null, changedCells: [] });
+      changes.push({ blockId: block.id, change: 'removed', before: block, after: null });
   }
   return changes;
 }
@@ -96,17 +74,6 @@ function unified(from: number, to: number, changes: readonly BlockDiff[]): strin
     if (change.after !== null) lines.push(`+ ${blockPreview(change.after, 200)}`);
   }
   return `${lines.join('\n')}\n`;
-}
-
-function availablePath(title: string, parentPath: string | undefined, paths: ReadonlySet<string>): string {
-  const segment = title.replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '') || 'document';
-  const prefix = parentPath === undefined ? '' : `${parentPath}/`;
-  for (let number = 1; ; number += 1) {
-    const suffix = number === 1 ? '' : `-${number}`;
-    const path = `${prefix}${segment.slice(0, Math.min(80, 300 - prefix.length) - suffix.length)}${suffix}`;
-    if (!isValidPath(path)) throw new ApiError('invalid', 400, '문서를 만들 경로를 확인하세요.');
-    if (!paths.has(path)) return path;
-  }
 }
 
 export class MemoryDocumentGateway implements DocumentGateway {
@@ -147,35 +114,24 @@ export class MemoryDocumentGateway implements DocumentGateway {
         input.opId === undefined ? undefined : `${space.id}:${this.store.actor.login}:${input.opId}`;
       const replay = opKey === undefined ? undefined : this.creates.get(opKey);
       if (replay !== undefined) return replay;
-      const paths = new Set(
-        this.documentsOf(space.id)
-          .filter((doc) => doc.trashedAt === null)
-          .map((doc) => doc.path),
-      );
-      const title = input.title ?? '제목 없는 문서';
-      const path = input.path ?? availablePath(title, input.parentPath, paths);
-      if (paths.has(path)) {
+      const { path, title } = input;
+      if (this.documentsOf(space.id).some((doc) => doc.trashedAt === null && doc.path === path)) {
         throw new ApiError('conflict', 409, '같은 경로의 문서가 이미 있습니다.');
       }
-      const initial =
+      const content = normalizeFlow(
         input.blocks ??
-        (input.type === 'flow'
-          ? newFlow(this.store.nextId('flow'), this.store.nextId('screen'), input.frame, input.idPrefix)
-          : []);
-      const content = input.type === 'flow' ? normalizeFlow(initial) : initial;
-      if (input.type !== 'flow' && content.some((block) => block.type.startsWith('flow')))
-        throw new ApiError('invalid', 400, '일반 문서에 화면 흐름 블록을 넣을 수 없습니다.');
+          newFlow(this.store.nextId('flow'), this.store.nextId('screen'), input.frame, input.idPrefix),
+      );
       const now = this.store.now();
       const document: AgentDocument = {
-        type: input.type ?? 'doc',
         id: this.store.nextId('doc'),
         permission: this.store.permissionIn(space.id) ?? 'read',
         space: { id: space.id, slug: space.slug, name: space.name },
         path,
         title,
-        status: input.status ?? 'draft',
-        tags: input.tags ?? [],
-        assignee: input.assignee ?? null,
+        status: 'draft',
+        tags: [],
+        assignee: null,
         version: 1,
         revision: 1,
         createdAt: now,
@@ -212,9 +168,7 @@ export class MemoryDocumentGateway implements DocumentGateway {
       if (baseVersion !== document.version) {
         return { kind: 'conflict', currentVersion: document.version, currentDocument: document };
       }
-      if (document.type === 'flow') blocks = normalizeFlow(blocks, document.blocks);
-      else if (blocks.some((block) => block.type.startsWith('flow')))
-        throw new ApiError('invalid', 400, '일반 문서에 화면 흐름 블록을 넣을 수 없습니다.');
+      blocks = normalizeFlow(blocks, document.blocks);
       const changes = computeDiff(document.blocks, blocks);
       if (JSON.stringify(document.blocks.map(withoutHash)) === JSON.stringify(blocks.map(withoutHash))) {
         return {
@@ -524,7 +478,6 @@ export class MemoryDocumentGateway implements DocumentGateway {
   private summary(document: AgentDocument): DocumentSummary {
     const last = this.history(document.id).at(-1);
     return {
-      type: document.type ?? 'doc',
       id: document.id,
       path: document.path,
       title: document.title,
@@ -584,21 +537,33 @@ const FAKE_AGENT: Actor = {
   agent: { connectionId: 'conn-claude', clientName: 'Claude Code' },
 };
 
+function described(block: Block, description: string): Block {
+  switch (block.type) {
+    case 'flowSettings':
+      return block;
+    case 'flowDesign':
+      return { ...block, design: { ...block.design, description } };
+    case 'flowScreen':
+    case 'flowElement':
+      return { ...block, desc: description };
+  }
+}
+
 /**
- * Local-preview helper: an agent rewrites one block's text as a new revision, so the conflict card and
- * the agent change marker can be tried without a backend.
+ * Local-preview helper: an agent rewrites one block's description as a new revision, so the conflict panel can be
+ * tried without a backend.
  */
 export function simulateAgentEdit(
   store: MemoryStore,
   documentId: string,
   blockId: string,
-  text: string,
+  description: string,
 ): void {
   const document = store.document(documentId);
   const now = store.now();
   const revision = document.revision + 1;
-  const blocks = document.blocks.map((block) =>
-    block.id === blockId && 'text' in block ? { ...block, text, hash: hashOf({ ...block, text }) } : block,
+  const blocks = withHashes(
+    document.blocks.map((block) => (block.id === blockId ? described(block, description) : block)),
   );
   const updated: AgentDocument = {
     ...document,

@@ -1,7 +1,7 @@
 import { mathAt } from './math';
 /**
  * Inline text is stored as a GFM inline markdown string. This module converts it to a flat inline AST
- * (text runs with marks and an optional link) and back. The parser implements the platform subset:
+ * (text runs with marks and an optional link). The parser implements the platform subset:
  * `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, `[text](url)`, `[title](doc:<id>)`, `<br>`, and
  * backslash escapes. Mentions (`@login`) stay plain text. `_` is never emphasis on this platform.
  */
@@ -64,7 +64,7 @@ function fromBits(bits: number): InlineMarks {
 }
 
 /* ---------------------------------------------------------------------------------------------- */
-/* Character model shared by parser output, normalization and the serializer.                      */
+/* Character model of the parser's output.                                                         */
 /* ---------------------------------------------------------------------------------------------- */
 
 type Char = { readonly ch: string; readonly bits: number; readonly href: string | null };
@@ -109,25 +109,8 @@ function fromChars(chars: readonly Char[]): InlineRun[] {
   return runs;
 }
 
-/** Merges adjacent runs with identical marks and links and drops empty runs. */
-export function compactInline(inline: Inline): Inline {
-  return fromChars(toChars(inline));
-}
-
 export function inlinePlainText(inline: Inline): string {
   return inline.map((run) => (run.kind === 'break' ? '\n' : run.text)).join('');
-}
-
-export function inlineEquals(a: Inline, b: Inline): boolean {
-  const left = compactInline(a);
-  const right = compactInline(b);
-  if (left.length !== right.length) return false;
-  return left.every((run, index) => {
-    const other = right[index];
-    if (other === undefined || run.kind !== other.kind) return false;
-    if (run.kind === 'break' || other.kind === 'break') return true;
-    return run.text === other.text && run.href === other.href && toBits(run.marks) === toBits(other.marks);
-  });
 }
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -406,202 +389,4 @@ export function parseInline(markdown: string): Inline {
 /** What the reader sees; anchors use offsets into this string. */
 export function plainText(markdown: string): string {
   return inlinePlainText(parseInline(markdown));
-}
-
-/* ---------------------------------------------------------------------------------------------- */
-/* Serializer                                                                                      */
-/* ---------------------------------------------------------------------------------------------- */
-
-const DELIMITER_MARKS = [STRIKE, BOLD, ITALIC] as const;
-const OPEN_TOKEN: Record<number, string> = { [STRIKE]: '~~', [BOLD]: '**', [ITALIC]: '*' };
-
-function isTrimmable(char: Char): boolean {
-  return (char.ch === BREAK_CHAR || /\s/.test(char.ch)) && (char.bits & CODE) === 0;
-}
-
-function trimChars(chars: readonly Char[]): Char[] {
-  let start = 0;
-  let end = chars.length;
-  while (start < end && isTrimmable(chars[start] as Char)) start++;
-  while (end > start && isTrimmable(chars[end - 1] as Char)) end--;
-  return chars.slice(start, end);
-}
-
-/** Emphasis cannot start or end on whitespace in markdown, so move such whitespace out of the mark. */
-function shedEdgeWhitespace(chars: Char[], mark: number): void {
-  let index = 0;
-  while (index < chars.length) {
-    if (((chars[index]?.bits ?? 0) & mark) === 0) {
-      index++;
-      continue;
-    }
-    let end = index;
-    while (end < chars.length && ((chars[end]?.bits ?? 0) & mark) !== 0) end++;
-    let left = index;
-    while (left < end && /\s/.test(chars[left]?.ch ?? '')) {
-      chars[left] = clearBit(chars[left], mark);
-      left++;
-    }
-    let right = end - 1;
-    while (right >= left && /\s/.test(chars[right]?.ch ?? '')) {
-      chars[right] = clearBit(chars[right], mark);
-      right--;
-    }
-    index = end;
-  }
-}
-
-function clearBit(char: Char | undefined, mark: number): Char {
-  const base = char ?? { ch: '', bits: 0, href: null };
-  return { ...base, bits: base.bits & ~mark };
-}
-
-/** Canonical form of an AST before saving: trimmed, no newlines inside runs, emphasis edges tight. */
-export function normalizeInline(inline: Inline): Inline {
-  const chars = trimChars(toChars(inline));
-  for (const mark of DELIMITER_MARKS) shedEdgeWhitespace(chars, mark);
-  return fromChars(chars);
-}
-
-export type SavedSelection = { readonly text: string; readonly start: number; readonly end: number };
-
-/**
- * Maps a selection in the editor's text onto the text that will be stored. Saving trims leading and
- * trailing whitespace, so anchors must use offsets into the trimmed text, not the editor's.
- */
-export function savedSelection(inline: Inline, start: number, end: number): SavedSelection {
-  const chars = toChars(inline);
-  let lead = 0;
-  while (lead < chars.length && isTrimmable(chars[lead] as Char)) lead++;
-  const text = inlinePlainText(normalizeInline(inline));
-  const clamp = (offset: number): number => Math.min(Math.max(offset - lead, 0), text.length);
-  return { text, start: clamp(start), end: clamp(end) };
-}
-
-type EscapeLevel = 'minimal' | 'full';
-
-function escapeText(text: string, level: EscapeLevel): string {
-  let out = '';
-  for (let index = 0; index < text.length; index++) {
-    const ch = text[index] ?? '';
-    const math = mathAt(text, index);
-    if (math !== null) {
-      out += text.slice(index, math.to);
-      index = math.to - 1;
-      continue;
-    }
-    const next = text[index + 1];
-    if (ch === '\\') {
-      const needed = level === 'full' || next === undefined || ASCII_PUNCTUATION.test(next);
-      out += needed ? '\\\\' : '\\';
-      continue;
-    }
-    if (ch === '<' && BR_TAG.test(text.slice(index))) {
-      out += '\\<';
-      continue;
-    }
-    if (level === 'full' && /[*~`[\]]/.test(ch)) {
-      out += `\\${ch}`;
-      continue;
-    }
-    out += ch;
-  }
-  return out;
-}
-
-function codeSpan(text: string): string {
-  const longest = Math.max(0, ...Array.from(text.matchAll(/`+/g), (match) => match[0].length));
-  const fence = '`'.repeat(longest + 1);
-  const pad = text.includes('`') || (text.startsWith(' ') && text.endsWith(' ') && text.trim() !== '');
-  return pad ? `${fence} ${text} ${fence}` : `${fence}${text}${fence}`;
-}
-
-function destination(href: string): string {
-  if (href === '' || /[\s()<>]/.test(href)) return `<${href.replace(/[\\<>]/g, (ch) => `\\${ch}`)}>`;
-  return href.replace(/\\/g, '\\\\');
-}
-
-type OpenMark = { readonly bit: number; readonly href: string | null };
-
-function sameOpen(a: OpenMark, b: OpenMark): boolean {
-  return a.bit === b.bit && a.href === b.href;
-}
-
-function desiredMarks(run: InlineRun): OpenMark[] {
-  if (run.kind === 'break') return [];
-  const bits = toBits(run.marks);
-  // Emphasis wraps links ("**[a](u)**"), the form agents and people write most often.
-  const marks: OpenMark[] = DELIMITER_MARKS.filter((mark) => (bits & mark) !== 0).map((bit) => ({
-    bit,
-    href: null,
-  }));
-  if (run.href !== null) marks.push({ bit: 0, href: run.href });
-  return marks;
-}
-
-function closeToken(mark: OpenMark): string {
-  return mark.href === null ? (OPEN_TOKEN[mark.bit] ?? '') : `](${destination(mark.href)})`;
-}
-
-function openToken(mark: OpenMark): string {
-  return mark.href === null ? (OPEN_TOKEN[mark.bit] ?? '') : '[';
-}
-
-function hasMark(run: InlineRun | undefined, mark: OpenMark): boolean {
-  if (run === undefined || run.kind === 'break') return false;
-  return mark.href === null ? (toBits(run.marks) & mark.bit) !== 0 : run.href === mark.href;
-}
-
-/** How many runs from `index` on keep `mark`; longer-lived marks open first so they need no splitting. */
-function extent(inline: Inline, index: number, mark: OpenMark): number {
-  let end = index;
-  while (hasMark(inline[end], mark)) end++;
-  return end - index;
-}
-
-function serializeWith(inline: Inline, level: EscapeLevel): string {
-  const active: OpenMark[] = [];
-  let out = '';
-  inline.forEach((run, index) => {
-    const desired = run.kind === 'break' ? active.filter((mark) => mark.href !== null) : desiredMarks(run);
-    let keep = 0;
-    while (keep < active.length && desired.some((mark) => sameOpen(mark, active[keep] as OpenMark))) keep++;
-    while (active.length > keep) out += closeToken(active.pop() as OpenMark);
-    const opening = desired
-      .filter((mark) => !active.some((open) => sameOpen(open, mark)))
-      .sort((a, b) => extent(inline, index, b) - extent(inline, index, a));
-    for (const mark of opening) {
-      active.push(mark);
-      out += openToken(mark);
-    }
-    if (run.kind === 'break') out += '<br>';
-    else out += run.marks.code ? codeSpan(run.text) : escapeText(run.text, level);
-  });
-  while (active.length > 0) out += closeToken(active.pop() as OpenMark);
-  return out;
-}
-
-/**
- * Canonical markdown for an inline AST. Tries minimal escaping first so typed text like "2 * 3" stays
- * readable for agents, and falls back to escaping every markup character when the minimal form would
- * parse differently.
- *
- * Known limit: marks that cross each other right next to markup characters or whitespace (for example
- * italic ending inside a bold run that starts with a space) can need adjacent delimiter runs that
- * markdown cannot express; that formatting is then simplified on the next load.
- */
-export function serializeInline(inline: Inline): string {
-  const normalized = normalizeInline(inline);
-  const minimal = serializeWith(normalized, 'minimal');
-  if (inlineEquals(parseInline(minimal), normalized)) return minimal;
-  return serializeWith(normalized, 'full');
-}
-
-/**
- * Keeps the stored markdown when the reader-visible content did not change, so untouched blocks are
- * sent back byte-for-byte and the server does not see spurious edits.
- */
-export function serializeInlinePreserving(inline: Inline, original: string | undefined): string {
-  if (original !== undefined && inlineEquals(parseInline(original), inline)) return original;
-  return serializeInline(inline);
 }

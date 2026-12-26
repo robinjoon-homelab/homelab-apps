@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DocumentEditorSession } from '../../../../application/document/editorSession';
 import { fakeServicesOf } from '../../../../config/fakeServices';
 import type { Services } from '../../../../config/services';
 import { ServicesProvider } from '../../../../config/ServicesContext';
 import { blockPlainText } from '../../../../domain/document/blockText';
+import { newDesignFlow } from '../../../../domain/flow/newDesignFlow';
 import type { Space } from '../../../../domain/space/space';
-import { document as docFixture, paragraph, stored } from '../../../../test-support/fixtures';
+import { document as docFixture, stored } from '../../../../test-support/fixtures';
 import { MemoryDocumentGateway } from '../../../outbound/memory/document/MemoryDocumentGateway';
 import { MemoryStore } from '../../../outbound/memory/shared/store';
 import { ToastProvider } from '../common/Toast';
@@ -19,7 +20,10 @@ import { AppShell } from './AppShell';
 import { SessionProvider } from './SessionContext';
 import { SpacePermissionsProvider } from './SpacePermissionsContext';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
   HTMLDialogElement.prototype.showModal = function showModal() {
@@ -58,13 +62,11 @@ function setup({
   permission = 'edit',
   trash,
   failSave = false,
-  assets,
 }: {
   url?: string;
   permission?: 'edit' | 'read';
   trash?: Services['documents']['trash'];
   failSave?: boolean;
-  assets?: Partial<Services['assets']>;
 } = {}) {
   const me = { userId: 'editor', login: 'editor', name: 'Editor', avatarUrl: '', owner: false };
   const store = new MemoryStore(me);
@@ -72,7 +74,13 @@ function setup({
   const add = (space: Space, id: string, path: string, title: string) =>
     store.documents.set(
       id,
-      docFixture({ id, space, path, title, blocks: [stored(paragraph('p1', '본문'))] }),
+      docFixture({
+        id,
+        space,
+        path,
+        title,
+        blocks: newDesignFlow(`${id}-set`, `${id}-scr`).map((block) => stored(block)),
+      }),
     );
   add(team, 'parent', 'guide', '안내서');
   add(team, 'child', 'guide/setup', '설치');
@@ -81,17 +89,21 @@ function setup({
   const fakeServices = fakeServicesOf(store);
   const services: Services = {
     ...fakeServices,
-    assets: { ...fakeServices.assets, ...assets },
     documents: trash === undefined ? fakeServices.documents : { ...fakeServices.documents, trash },
     openEditor: failSave
       ? (document) => new DocumentEditorSession(new FailingSaveGateway(store), fakeServices.clock, document)
       : fakeServices.openEditor,
   };
 
+  renderShell(store, url, services);
+  return store;
+}
+
+function renderShell(store: MemoryStore, url: string, services: Services = fakeServicesOf(store)) {
   render(
     <MemoryRouter initialEntries={[url]}>
       <ServicesProvider services={services}>
-        <SessionProvider session={{ me, inboxVersion: 0, refreshInbox: () => undefined }}>
+        <SessionProvider session={{ me: store.me, inboxVersion: 0, refreshInbox: () => undefined }}>
           <SpacePermissionsProvider>
             <ToastProvider>
               <Routes>
@@ -107,7 +119,6 @@ function setup({
       </ServicesProvider>
     </MemoryRouter>,
   );
-  return store;
 }
 
 function sidebar() {
@@ -134,18 +145,16 @@ function drop(from: HTMLElement, to: HTMLElement) {
   fireEvent.drop(to, { dataTransfer: transfer });
 }
 
-async function pasteDraft() {
-  const body = await screen.findByText('본문');
-  const editor = body.closest('.tiptap');
-  if (editor === null) throw new Error('편집기를 찾을 수 없습니다.');
-  fireEvent.paste(editor, {
-    clipboardData: {
-      types: ['text/plain'],
-      files: [],
-      getData: (type: string) => (type === 'text/plain' ? '대기 중인 입력' : ''),
-    },
-  });
-  return editor;
+/** Describes the open flow's screen in edit mode; the edit is on its way to the server when this returns. */
+async function describeScreen(text: string): Promise<HTMLTextAreaElement> {
+  fireEvent.click(await screen.findByRole('button', { name: '편집' }));
+  const field = screen.getByLabelText<HTMLTextAreaElement>(/^화면 설명/);
+  fireEvent.change(field, { target: { value: text } });
+  return field;
+}
+
+function savedText(store: MemoryStore, id: string): string {
+  return store.document(id).blocks.map(blockPlainText).join(' ');
 }
 
 describe('사이드바 문서 휴지통 드롭', () => {
@@ -282,160 +291,93 @@ describe('사이드바 문서 휴지통 드롭', () => {
     expect(store.documents.get('child')?.title).toBe('새 제목');
   });
 
-  it('열린 단일 문서의 대기 중인 본문을 저장한 뒤 휴지통으로 옮긴다', async () => {
+  it('열린 단일 문서의 저장 중인 본문을 기다린 뒤 휴지통으로 옮긴다', async () => {
     const store = setup({ url: '/s/team/d/leaf' });
     const leaf = await sidebar().findByRole('link', { name: '메모' });
-    const editor = await pasteDraft();
-    expect(editor.textContent).toContain('대기 중인 입력');
-    expect(store.documents.get('leaf')?.blocks.map(blockPlainText).join('')).toBe('본문');
+    await describeScreen('방금 쓴 화면 설명');
+    expect(screen.getByRole('status', { name: '저장 상태' }).textContent).not.toBe('저장됨');
     drop(leaf, sidebar().getByRole('link', { name: '휴지통' }));
 
     await screen.findByRole('heading', { name: '팀 문서' });
     expect(store.documents.get('leaf')?.trashedAt).toBeTruthy();
-    expect(store.documents.get('leaf')?.blocks.map(blockPlainText).join('')).toContain('대기 중인 입력');
+    expect(savedText(store, 'leaf')).toContain('방금 쓴 화면 설명');
   });
 
   it('열린 문서의 저장에 실패하면 편집 화면에 남고 휴지통으로 옮기지 않는다', async () => {
     const store = setup({ url: '/s/team/d/leaf', failSave: true });
     const leaf = await sidebar().findByRole('link', { name: '메모' });
-    const editor = await pasteDraft();
+    const field = await describeScreen('방금 쓴 화면 설명');
     drop(leaf, sidebar().getByRole('link', { name: '휴지통' }));
 
     expect(await screen.findByText(/본문을 저장하지 못했습니다/)).toBeDefined();
-    expect(editor.isConnected).toBe(true);
-    expect(editor.textContent).toContain('대기 중인 입력');
+    expect(field.isConnected).toBe(true);
+    expect(field.value).toBe('방금 쓴 화면 설명');
     expect(store.documents.get('leaf')?.trashedAt).toBeNull();
     expect(screen.queryByText(/휴지통으로 옮겼습니다/)).toBeNull();
   });
 });
 
-it('좁은 화면에서 댓글 초안을 유지하고 Esc로 문서의 원래 버튼에 복귀한다', async () => {
-  setup({ url: '/s/team/d/leaf' });
-  const opener = await screen.findByRole('button', { name: '댓글 0개' });
+describe('문서가 없는 상위 경로', () => {
+  it('열 수 없는 폴더로 보이고 펼치기와 접기, 하위 문서 만들기를 쓸 수 있다', async () => {
+    const store = setup({ url: '/s/team' });
+    store.documents.delete('parent');
+    cleanup();
+    renderShell(store, '/s/team');
+    const folder = await sidebar().findByRole('button', { name: 'guide' });
+    expect(sidebar().queryByRole('link', { name: 'guide' })).toBeNull();
+    expect(folder.getAttribute('aria-expanded')).toBe('false');
+    expect(sidebar().queryByRole('link', { name: '설치' })).toBeNull();
+
+    fireEvent.click(folder);
+    expect(folder.getAttribute('aria-expanded')).toBe('true');
+    expect(sidebar().getByRole('link', { name: '설치' })).toBeDefined();
+    fireEvent.click(folder);
+    expect(sidebar().queryByRole('link', { name: '설치' })).toBeNull();
+
+    fireEvent.click(sidebar().getByRole('button', { name: 'guide 아래에 새 문서' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '새 문서' }));
+    expect(dialog.getByLabelText<HTMLInputElement>('경로').value).toBe('guide/');
+    fireEvent.change(dialog.getByLabelText('경로'), { target: { value: 'guide/login' } });
+    fireEvent.change(dialog.getByLabelText('제목'), { target: { value: '로그인' } });
+    fireEvent.click(dialog.getByRole('button', { name: '문서 만들기' }));
+    await screen.findByRole('textbox', { name: '제목' });
+    expect([...store.documents.values()].map((document) => document.path)).toContain('guide/login');
+    expect([...store.documents.values()].map((document) => document.path)).not.toContain('guide');
+  });
+
+  it('문서를 폴더로 끌어 넣고 폴더 밖으로 되돌린다', async () => {
+    const store = setup({ url: '/s/team' });
+    store.documents.delete('parent');
+    cleanup();
+    renderShell(store, '/s/team');
+    const folder = await sidebar().findByRole('button', { name: 'guide' });
+    drop(sidebar().getByRole('link', { name: '메모' }), folder);
+    await waitFor(() => expect(store.documents.get('leaf')?.path).toBe('guide/memo'));
+    expect(await screen.findByText('‘메모’을(를) ‘guide’ 아래로 옮겼습니다')).toBeDefined();
+
+    fireEvent.click(await sidebar().findByRole('button', { name: 'guide' }));
+    const moved = await sidebar().findByTitle(/^guide\/memo ·/);
+    const root = moved.closest('.tree-root');
+    if (!(root instanceof HTMLElement)) throw new Error('문서 트리가 없습니다.');
+    drop(moved, root);
+    await waitFor(() => expect(store.documents.get('leaf')?.path).toBe('memo'));
+  });
+});
+
+it('좁은 화면의 탐색 서랍은 닫기 버튼에 초점을 두고 Esc로 닫으면 연 버튼에 복귀한다', async () => {
+  vi.stubGlobal('matchMedia', (query: string) =>
+    Object.assign(new EventTarget(), { media: query, matches: query === '(max-width: 1023px)' }),
+  );
+  setup({ url: '/s/team' });
+  const opener = await screen.findByRole('button', { name: '사이드바 열기' });
   opener.focus();
   fireEvent.click(opener);
-  const panel = within(screen.getByRole('dialog', { name: '댓글' }));
-  expect(document.activeElement).toBe(panel.getByRole('button', { name: '댓글 닫기' }));
-  fireEvent.click(panel.getByRole('button', { name: '문서에 댓글' }));
-  const draft = panel.getByRole('textbox', { name: /댓글을 남기세요/ });
-  fireEvent.change(draft, { target: { value: '작성 중인 댓글' } });
-  fireEvent.keyDown(draft, { key: 'Escape', isComposing: true });
-  expect(screen.getByRole('dialog', { name: '댓글' })).toBeDefined();
-  fireEvent.keyDown(panel.getByRole('button', { name: '댓글 닫기' }), { key: 'Escape' });
-  expect(screen.queryByRole('dialog', { name: '댓글' })).toBeNull();
+  const panel = within(screen.getByRole('dialog', { name: '탐색' }));
+  const close = panel.getByRole('button', { name: '사이드바 접기' });
+  expect(document.activeElement).toBe(close);
+  fireEvent.keyDown(close, { key: 'Escape', isComposing: true });
+  expect(screen.getByRole('dialog', { name: '탐색' })).toBeDefined();
+  fireEvent.keyDown(close, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: '탐색' })).toBeNull();
   expect(document.activeElement).toBe(opener);
-  fireEvent.click(opener);
-  expect(panel.getByDisplayValue('작성 중인 댓글')).toBe(document.activeElement);
 });
-
-it('같은 본문을 유지하며 저장 후 읽기로 전환하고 기존 위치에서 다시 편집할 수 있다', async () => {
-  const store = setup({ url: '/s/team/d/leaf' });
-  const editor = await pasteDraft();
-  const finish = screen.getByRole('button', { name: '편집 마치기' });
-  finish.focus();
-  fireEvent.click(finish);
-  const resume = await screen.findByRole('button', { name: '본문 편집' });
-  expect(store.document('leaf').blocks.map(blockPlainText).join('')).toContain('대기 중인 입력');
-  expect(editor.getAttribute('contenteditable')).toBe('false');
-  expect(editor.getAttribute('aria-readonly')).toBe('true');
-  expect(screen.getByRole('textbox', { name: '문서 본문' })).toBe(editor);
-  fireEvent.click(resume);
-  expect(editor.getAttribute('contenteditable')).toBe('true');
-  expect(editor.getAttribute('aria-readonly')).toBe('false');
-  expect(editor.textContent).toContain('대기 중인 입력');
-  await waitFor(() => expect(document.activeElement).toBe(editor));
-  expect(window.getSelection()?.anchorOffset).toBe('대기 중인 입력'.length);
-});
-
-it('읽기 권한만 있으면 본문 모드를 전환할 수 없다', async () => {
-  setup({ url: '/s/team/d/leaf', permission: 'read' });
-  const editor = await screen.findByRole('textbox', { name: '문서 본문' });
-  expect(editor.getAttribute('contenteditable')).toBe('false');
-  expect(editor.getAttribute('aria-readonly')).toBe('true');
-  expect(screen.queryByRole('button', { name: /편집 마치기|본문 편집/ })).toBeNull();
-});
-
-it('같은 블록이 충돌하면 내 입력을 유지하고 편집 마치기를 막는다', async () => {
-  const store = setup({ url: '/s/team/d/leaf' });
-  const editor = await pasteDraft();
-  const remote = store.document('leaf');
-  store.documents.set('leaf', {
-    ...remote,
-    version: remote.version + 1,
-    blocks: [stored(paragraph('p1', '다른 사람의 입력'), '00000001')],
-  });
-  fireEvent.click(screen.getByRole('button', { name: '편집 마치기' }));
-  await screen.findByRole('alert', { name: '저장 충돌' });
-  const finish = screen.getByRole<HTMLButtonElement>('button', { name: '편집 마치기' });
-  expect(finish.disabled).toBe(true);
-  expect(editor.getAttribute('contenteditable')).toBe('true');
-  expect(editor.textContent).toContain('대기 중인 입력');
-  expect(store.document('leaf').blocks.map(blockPlainText)).toEqual(['다른 사람의 입력']);
-});
-
-it.each(['upload', 'importUrl', 'rejected', 'saveFailed'] as const)(
-  '편집 마치기는 진행 중인 첨부의 결과를 확인한다 (%s)',
-  async (mode) => {
-    let resolve = () => {};
-    let reject: (error: Error) => void = () => {};
-    const request = new Promise<void>((done, fail) => {
-      resolve = done;
-      reject = fail;
-    });
-    const asset = {
-      id: 'image-id',
-      mediaType: 'image/png',
-      size: 5,
-      fileName: 'file.png',
-      contentUrl: '/file.png',
-    };
-    const receiveAsset = async () => {
-      await request;
-      store.assets.set(asset.id, { asset, url: asset.contentUrl });
-      return asset;
-    };
-    const store = setup({
-      url: '/s/team/d/leaf',
-      failSave: mode === 'saveFailed',
-      assets: {
-        upload: async () => ({ ok: true, value: await receiveAsset() }),
-        importUrl: receiveAsset,
-      },
-    });
-    const editor = await screen.findByRole('textbox', { name: '문서 본문' });
-    fireEvent.paste(editor, {
-      clipboardData: {
-        types: ['text/plain'],
-        files: mode === 'importUrl' ? [] : [new File(['image'], 'file.png', { type: 'image/png' })],
-        getData: (type: string) => (type === 'text/plain' ? 'https://images.example.com/file.png' : ''),
-      },
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '편집 마치기' }));
-      await Promise.resolve();
-    });
-    expect(editor.getAttribute('contenteditable')).toBe('true');
-    expect(screen.queryByRole('button', { name: '본문 편집' })).toBeNull();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: '저장 확인 중…' }).disabled).toBe(true);
-    if (mode === 'rejected') {
-      act(() => reject(new Error('파일 전송 실패')));
-      expect((await screen.findByRole('alert')).textContent).toContain('파일 전송 실패');
-      expect(editor.getAttribute('contenteditable')).toBe('true');
-      expect(store.document('leaf').blocks.map(blockPlainText)).toEqual(['본문']);
-      return;
-    }
-    act(() => resolve());
-    if (mode === 'saveFailed') {
-      await screen.findByRole('button', { name: '다시 저장' });
-      expect(editor.getAttribute('contenteditable')).toBe('true');
-      expect(store.document('leaf').blocks.map(blockPlainText)).toEqual(['본문']);
-      return;
-    }
-    await screen.findByRole('button', { name: '본문 편집' });
-    expect(editor.getAttribute('contenteditable')).toBe('false');
-    expect(editor.querySelector('img')?.getAttribute('src')).toBe(asset.contentUrl);
-    expect(store.document('leaf').blocks).toContainEqual(
-      expect.objectContaining({ type: 'image', assetId: asset.id }),
-    );
-  },
-);

@@ -115,7 +115,6 @@ export function CommentEditor({
         placeholder={placeholder}
         readOnly={readOnly || busy}
         autoFocus={autoFocus}
-        data-drawer-focus={autoFocus || undefined}
         rows={2}
         aria-autocomplete="list"
         aria-controls={mention === null ? undefined : menuId}

@@ -77,7 +77,6 @@ export class HttpConnectionGateway implements ConnectionGateway {
         id: str(account, 'id'),
         name: str(account, 'name'),
         clients: strings(account, 'clients'),
-        manageGlobalLibrary: account.manageGlobalLibrary === true,
         spaces: Object.fromEntries(
           Object.keys(spaces).map((id) => [id, oneOf(spaces, id, CONNECTION_SCOPES)]),
         ),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { document, paragraph, stored, thread } from '../../../../test-support/fixtures';
+import { document, flowBody, flowScreen, stored, thread } from '../../../../test-support/fixtures';
 import { MemoryStore } from '../shared/store';
 import { MemoryThreadGateway } from './MemoryThreadGateway';
 
@@ -8,28 +8,28 @@ function fixture() {
   store.documents.set(
     'doc-1',
     document({
-      blocks: [stored(paragraph('intro', 'hello world')), stored(paragraph('other', 'unchanged'))],
+      blocks: [...flowBody('hello world'), flowScreen('other', 'unchanged')].map((block) => stored(block)),
     }),
   );
   store.threads.set('doc-1', [
-    thread({ id: 't', anchor: { kind: 'text', blockId: 'intro', start: 6, end: 11, quote: 'world' } }),
+    thread({ id: 't', anchor: { kind: 'block', blockId: 'aaaaaaaaaa', quote: 'hello world' } }),
   ]);
   return { store, gateway: new MemoryThreadGateway(store) };
 }
 
 describe('thread collaboration preview', () => {
-  it('accepts one range and connects its document revision', async () => {
+  it('accepts a new description and connects its document revision', async () => {
     const { store, gateway } = fixture();
     const proposed = await gateway.suggest('t', {
       anchor: store.findThread('t').anchor,
-      before: 'world',
-      after: 'friend',
+      before: 'hello world',
+      after: 'hello friend',
     });
     const id = proposed.suggestions?.[0]?.commentId ?? '';
     const result = await gateway.decide(id, true);
     const updated = store.document('doc-1');
-    expect(updated.blocks[0]).toMatchObject({ text: 'hello friend' });
-    expect(updated.blocks[1]).toMatchObject({ text: 'unchanged' });
+    expect(updated.blocks[1]).toMatchObject({ desc: 'hello friend' });
+    expect(updated.blocks[2]).toMatchObject({ desc: 'unchanged' });
     expect(result.linkedRevisions).toContain(updated.revision);
     expect(result.suggestions?.[0]?.decision?.revision).toBe(updated.revision);
   });
@@ -78,9 +78,9 @@ describe('thread collaboration preview', () => {
     expect(resolved.status).toBe('resolved');
 
     const proposed = await gateway.suggest('t', {
-      anchor: { kind: 'text', blockId: 'intro', start: 6, end: 11, quote: 'world' },
-      before: 'world',
-      after: 'earth',
+      anchor: { kind: 'block', blockId: 'aaaaaaaaaa' },
+      before: 'hello world',
+      after: 'hello earth',
     });
     const suggestionCommentId = proposed.suggestions?.[0]?.commentId ?? '';
     await expect(gateway.decide(suggestionCommentId, true)).rejects.toMatchObject({ status: 403 });

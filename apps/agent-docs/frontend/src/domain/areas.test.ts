@@ -72,13 +72,14 @@ describe('pickableSpaces', () => {
 
 describe('connection grants', () => {
   it('requires at least one space and a sane expiry', () => {
-    expect(
-      validateApproval({ permissions: { spaces: {}, manageGlobalLibrary: false }, expiresInDays: 0 }),
-    ).toEqual(['no_spaces', 'expiry_invalid']);
+    expect(validateApproval({ permissions: { spaces: {} }, expiresInDays: 0 })).toEqual([
+      'no_spaces',
+      'expiry_invalid',
+    ]);
     expect(
       validateScriptToken({
         name: ' ',
-        permissions: { spaces: { s1: 'edit' }, manageGlobalLibrary: false },
+        permissions: { spaces: { s1: 'edit' } },
         expiresInDays: 90,
       }),
     ).toEqual(['name_required']);
@@ -89,7 +90,6 @@ describe('grantedSpaceNames', () => {
   it('joins granted space ids with the space list and marks ids it cannot resolve', () => {
     const connection = {
       spaces: { s2: 'read', gone: 'read', s1: 'read' },
-      manageGlobalLibrary: false,
     } as const;
     const spaces = [
       { id: 's1', name: 'Team' },

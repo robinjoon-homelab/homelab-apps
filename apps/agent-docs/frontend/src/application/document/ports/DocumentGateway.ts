@@ -1,4 +1,3 @@
-import type { InputTracePayload } from '../../../domain/statistics/statistics';
 import type { Block, StoredBlock, FlowFrame } from '../../../domain/document/block';
 import type {
   AgentDocument,
@@ -11,20 +10,14 @@ import type {
   TrashedDocument,
 } from '../../../domain/document/document';
 
+/** `opId` lets a repeated request return the document the first one made. */
 export type NewDocument = {
-  readonly type?: 'doc' | 'flow';
+  readonly path: string;
+  readonly title: string;
   readonly frame?: FlowFrame;
   readonly idPrefix?: string;
-  readonly path?: string;
-  readonly title?: string;
-  readonly parentPath?: string;
-  readonly template?: { readonly id: string; readonly version: number };
-  readonly lifecycle?: { readonly definitionId: string; readonly version: number };
   readonly opId?: string;
   readonly blocks?: readonly Block[];
-  readonly status?: DocumentStatus;
-  readonly tags?: readonly string[];
-  readonly assignee?: string | null;
 };
 
 /** `under` keeps the documents under that document's path. */
@@ -83,18 +76,8 @@ export interface DocumentGateway {
   previewFlow?(documentId: string): Promise<{ version: number; blocks: readonly Block[] }>;
   upgradeFlow?(documentId: string, baseVersion: number, opId: string): Promise<void>;
   /** Returns the current document when the base version is stale. */
-  saveContent(
-    documentId: string,
-    baseVersion: number,
-    blocks: readonly Block[],
-    inputTrace?: InputTracePayload,
-  ): Promise<SaveContentResult>;
-  patch(
-    documentId: string,
-    baseVersion: number,
-    patch: MetaPatch,
-    inputTrace?: InputTracePayload,
-  ): Promise<AgentDocument>;
+  saveContent(documentId: string, baseVersion: number, blocks: readonly Block[]): Promise<SaveContentResult>;
+  patch(documentId: string, baseVersion: number, patch: MetaPatch): Promise<AgentDocument>;
   transfer(documentId: string, baseVersion: number, space: string, path: string): Promise<TransferResult>;
   finalize(documentId: string, baseVersion: number): Promise<SavedContent>;
   trash(documentId: string): Promise<void>;

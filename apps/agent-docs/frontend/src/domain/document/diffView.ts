@@ -5,8 +5,6 @@ export type DiffRow = {
   readonly block: Block;
   readonly marker: ChangeKind | null;
   readonly before: Block | null;
-  /** Keys from `cellKey` for table cells that changed. */
-  readonly changedCells: ReadonlySet<string>;
 };
 
 export const DIFF_MARKER: Record<ChangeKind, string> = {
@@ -16,16 +14,11 @@ export const DIFF_MARKER: Record<ChangeKind, string> = {
   moved: '↕',
 };
 
-export function cellKey(rowId: string, columnId: string): string {
-  return `${rowId}:${columnId}`;
-}
-
 function row(block: Block, change: BlockDiff | undefined): DiffRow {
   return {
     block,
     marker: change?.change ?? null,
     before: change?.before ?? null,
-    changedCells: new Set((change?.changedCells ?? []).map((cell) => cellKey(cell.rowId, cell.columnId))),
   };
 }
 

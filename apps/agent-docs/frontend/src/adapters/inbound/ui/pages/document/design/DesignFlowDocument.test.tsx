@@ -63,7 +63,7 @@ class Server {
   doc;
   warnings: readonly SaveWarning[] = [];
   constructor(blocks = models) {
-    this.doc = fixture({ type: 'flow', blocks: blocks.map((b) => stored(b)) });
+    this.doc = fixture({ blocks: blocks.map((b) => stored(b)) });
   }
   saveContent(_id: string, _base: number, blocks: readonly Block[]): Promise<SaveContentResult> {
     this.doc = { ...this.doc, version: this.doc.version + 1, blocks: blocks.map((b) => stored(b)) };
@@ -85,7 +85,6 @@ function CommentableDesign({ session }: { session: DocumentEditorSession }) {
     <DesignFlowDocument
       session={session}
       editable={false}
-      onInput={() => undefined}
       onRequestComment={setPending}
       pendingComment={pending}
       commentRail={() => target && <h3>{target.name}에 댓글 쓰기</h3>}
@@ -105,7 +104,7 @@ function open(path: string, editable: boolean | 'comment', server = new Server()
         {editable === 'comment' ? (
           <CommentableDesign session={session} />
         ) : (
-          <DesignFlowDocument session={session} editable={editable} onInput={() => undefined} />
+          <DesignFlowDocument session={session} editable={editable} />
         )}
       </MemoryRouter>
     </ServicesProvider>,
@@ -260,7 +259,7 @@ describe('v4 디자인 문서 보기·편집', () => {
       },
     ];
     const server = new Server();
-    const initial = fixture({ type: 'flow', blocks: old.map((b) => stored(b)) });
+    const initial = fixture({ blocks: old.map((b) => stored(b)) });
     let release!: () => void;
     let start!: () => void;
     const saving = new Promise<void>((resolve) => {
@@ -289,7 +288,6 @@ describe('v4 디자인 문서 보기·편집', () => {
           session={session}
           legacy={current === source ? { source, blocks: models } : undefined}
           editable
-          onInput={() => undefined}
         />
       );
     }

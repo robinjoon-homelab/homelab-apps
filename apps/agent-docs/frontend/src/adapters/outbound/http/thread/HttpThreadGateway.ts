@@ -17,7 +17,7 @@ const STATUSES: readonly ThreadStatus[] = ['open', 'answered', 'resolved'];
 
 export function toAnchor(value: unknown): Anchor {
   const source = obj(value, 'anchor');
-  const kind = oneOf(source, 'kind', ['text', 'cell', 'block', 'document'] as const);
+  const kind = oneOf(source, 'kind', ['text', 'block', 'document'] as const);
   switch (kind) {
     case 'text':
       return {
@@ -25,14 +25,6 @@ export function toAnchor(value: unknown): Anchor {
         blockId: str(source, 'blockId'),
         start: num(source, 'start'),
         end: num(source, 'end'),
-        quote: str(source, 'quote'),
-      };
-    case 'cell':
-      return {
-        kind,
-        blockId: str(source, 'blockId'),
-        rowId: str(source, 'rowId'),
-        columnId: str(source, 'columnId'),
         quote: str(source, 'quote'),
       };
     case 'block':
@@ -50,10 +42,7 @@ export function toAnchor(value: unknown): Anchor {
 function toResolution(value: unknown): Resolution {
   if (value === undefined || value === null) return { state: 'attached' };
   const source = obj(value, 'resolution');
-  const state = oneOf(source, 'state', ['attached', 'detached'] as const);
-  const start = optNum(source, 'start');
-  const end = optNum(source, 'end');
-  return start !== null && end !== null ? { state, start, end } : { state };
+  return { state: oneOf(source, 'state', ['attached', 'detached'] as const) };
 }
 
 export function toComment(value: unknown): Comment {

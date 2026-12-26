@@ -18,10 +18,11 @@ import type {
   TransferResult,
 } from './ports/DocumentGateway';
 
-export type NewDocumentError = 'path_invalid' | 'title_required';
+export type NewDocumentError = 'path_invalid' | 'path_name_required' | 'title_required';
 
 export const NEW_DOCUMENT_ERROR_TEXT: Record<NewDocumentError, string> = {
   path_invalid: PATH_RULE_TEXT,
+  path_name_required: '경로 끝에 문서 이름을 넣으세요. 예: guides/setup',
   title_required: '제목을 입력하세요.',
 };
 
@@ -45,9 +46,9 @@ export interface DocumentUseCases {
   listTrash(spaceSlug: string): Promise<TrashedDocument[]>;
   create(
     spaceSlug: string,
-    path: string | undefined,
-    title: string | undefined,
-    options?: Omit<NewDocument, 'path' | 'title' | 'status' | 'tags' | 'assignee'>,
+    path: string,
+    title: string,
+    options?: Omit<NewDocument, 'path' | 'title'>,
   ): Promise<Result<AgentDocument, NewDocumentError[]>>;
   transfer(documentId: string, baseVersion: number, space: string, path: string): Promise<TransferResult>;
   get(documentId: string): Promise<AgentDocument>;
@@ -83,14 +84,15 @@ export function createDocumentUseCases(gateway: DocumentGateway): DocumentUseCas
     },
     listTrash: (spaceSlug) => gateway.listTrash(spaceSlug),
     async create(spaceSlug, rawPath, rawTitle, options = {}) {
-      const autoPath = rawPath === undefined && options.type === 'doc';
-      const path = autoPath ? undefined : normalizePath(rawPath ?? '');
-      const title = rawTitle?.trim();
+      const path = normalizePath(rawPath);
+      const title = rawTitle.trim();
       const errors: NewDocumentError[] = [];
-      if (path !== undefined && !isValidPath(path)) errors.push('path_invalid');
-      if (path !== undefined && !title) errors.push('title_required');
+      if (!isValidPath(path)) errors.push('path_invalid');
+      // Normalizing drops the last slash, which would put the document at the folder's own path.
+      else if (rawPath.trimEnd().endsWith('/')) errors.push('path_name_required');
+      if (title === '') errors.push('title_required');
       if (errors.length > 0) return failure(errors);
-      return ok(await gateway.create(spaceSlug, { ...options, path, title: title || undefined }));
+      return ok(await gateway.create(spaceSlug, { ...options, path, title }));
     },
     transfer: (id, version, space, path) => gateway.transfer(id, version, space, path),
     get: (documentId) => gateway.get(documentId),
