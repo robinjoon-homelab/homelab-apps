@@ -9,7 +9,6 @@ export function Dialog({
   onClose,
   children,
   footer,
-  wide = false,
   dismissOnBackdrop = false,
 }: {
   open: boolean;
@@ -17,7 +16,6 @@ export function Dialog({
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
-  wide?: boolean;
   dismissOnBackdrop?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -52,7 +50,6 @@ export function Dialog({
     <dialog
       ref={ref}
       className="dialog"
-      style={wide ? { width: 'min(760px, calc(100vw - 32px))' } : undefined}
       onClose={onClose}
       onClick={(event) => {
         if (!dismissOnBackdrop || event.target !== event.currentTarget) return;

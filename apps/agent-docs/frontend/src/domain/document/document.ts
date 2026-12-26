@@ -16,7 +16,6 @@ export const STATUS_LABEL: Record<DocumentStatus, string> = {
 export type SpaceRef = { readonly id: string; readonly slug: string; readonly name: string };
 
 export type DocumentSummary = {
-  readonly type?: 'doc' | 'flow';
   readonly id: string;
   readonly path: string;
   readonly title: string;
@@ -47,7 +46,6 @@ export type DocumentMeta = {
 };
 
 export type AgentDocument = DocumentMeta & {
-  readonly type?: 'doc' | 'flow';
   readonly permission?: Permission;
   readonly id: string;
   readonly space: SpaceRef;
@@ -97,14 +95,11 @@ export type RevisionSnapshot = RevisionMetadata & {
 
 export type ChangeKind = 'added' | 'modified' | 'removed' | 'moved';
 
-export type CellRef = { readonly rowId: string; readonly columnId: string };
-
 export type BlockDiff = {
   readonly blockId: string;
   readonly change: ChangeKind;
   readonly before: Block | null;
   readonly after: Block | null;
-  readonly changedCells: readonly CellRef[];
 };
 
 export type DocumentDiff = {

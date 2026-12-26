@@ -10,11 +10,11 @@ import { parseInline } from '../../../../domain/document/inline';
 import { commentParts } from '../../../../domain/thread/commentBody';
 
 /** Where a `doc:<id>` link points inside the app. The id alone is enough: the document page resolves its space. */
-export function docLinkHref(href: string): string | null {
+function docLinkHref(href: string): string | null {
   return href.startsWith('doc:') ? `/d/${encodeURIComponent(href.slice(4))}` : null;
 }
 
-export function MathPreview({ source, display = false }: { source: string; display?: boolean }) {
+function MathPreview({ source, display = false }: { source: string; display?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (ref.current !== null)

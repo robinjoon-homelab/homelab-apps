@@ -1,5 +1,4 @@
 import type { AgentDocument } from '../../../../domain/document/document';
-import { backlinkTargets } from '../../../../domain/navigation/backlinks';
 import type { NavigationDocument } from '../../../../domain/navigation/navigation';
 import type { MemoryStore } from '../shared/store';
 import type { MemoryNavigationBackend, MemoryNavigationState } from './MemoryNavigationGateway';
@@ -26,7 +25,6 @@ function entry(store: MemoryStore, document: AgentDocument): NavigationDocument 
     spaceSlug: space.slug,
     spaceName: space.name,
     path: document.path,
-    type: document.type ?? 'doc',
     title: document.title,
   };
 }
@@ -36,11 +34,5 @@ export function memoryNavigationBackend(store: MemoryStore): MemoryNavigationBac
     userId: () => store.me.userId,
     now: () => Date.now(),
     visible: () => visibleDocuments(store).map((document) => entry(store, document)),
-    backlinks: (id) => {
-      const origin = typeof window === 'undefined' ? null : window.location.origin;
-      return visibleDocuments(store)
-        .filter((document) => backlinkTargets(document.blocks, origin).has(id))
-        .map((document) => entry(store, document));
-    },
   };
 }

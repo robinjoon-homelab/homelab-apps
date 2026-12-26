@@ -8,7 +8,6 @@ export type MemoryNavigationState = {
 export type MemoryNavigationBackend = {
   readonly userId: () => string;
   readonly visible: () => readonly NavigationDocument[];
-  readonly backlinks: (id: string) => readonly NavigationDocument[];
   readonly now: () => number;
 };
 
@@ -41,14 +40,6 @@ export class MemoryNavigationGateway implements NavigationGateway {
   }
   favorites(): Promise<NavigationPage> {
     return Promise.resolve(this.personal(this.state.favorites));
-  }
-  backlinks(id: string): Promise<NavigationPage> {
-    return Promise.resolve().then(() => {
-      this.readable(id);
-      const visible = new Set(this.backend.visible().map((entry) => entry.id));
-      const documents = this.backend.backlinks(id).filter((entry) => visible.has(entry.id));
-      return { documents: documents.slice(0, 20), total: documents.length };
-    });
   }
   recordView(id: string): Promise<void> {
     return Promise.resolve().then(() => {

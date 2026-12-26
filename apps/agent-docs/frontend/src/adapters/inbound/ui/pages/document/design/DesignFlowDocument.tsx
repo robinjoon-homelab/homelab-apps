@@ -87,7 +87,6 @@ interface Props {
   onOriginal?: () => void;
   session: DocumentEditorSession;
   editable: boolean;
-  onInput: () => void;
   modeTarget?: HTMLElement | null;
   onEditMode?: () => void;
   commentRail?: (scope?: string) => ReactNode;
@@ -127,7 +126,6 @@ export function DesignFlowDocument({
   onOriginal,
   session,
   editable,
-  onInput,
   modeTarget,
   onEditMode,
   commentRail,
@@ -239,7 +237,6 @@ export function DesignFlowDocument({
   } = useDesignEditHistory(
     session,
     canWrite,
-    onInput,
     setMessage,
     legacy ? { source: legacy.source, model: legacy.blocks } : undefined,
   );

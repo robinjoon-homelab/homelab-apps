@@ -1,28 +1,11 @@
-/* S4 document layout: reading column (max 760px) plus a 320px comment rail on wide screens. */
+/* S4 document header, conflict panel and comment cards. flow.css lays out the page around them. */
 
 .doc-layout {
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--rail-width);
-  min-height: 100%;
-}
-
-.doc-layout.is-undocked {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 .doc-main {
   min-width: 0;
-  padding: var(--hl-space-32) var(--hl-space-32) var(--hl-space-64) 88px;
-}
-
-.doc-body {
-  max-width: var(--reading-width);
-  margin: 0 auto;
-}
-
-.doc-header {
-  margin-bottom: 24px;
 }
 
 .doc-topbar {
@@ -141,20 +124,6 @@
   align-items: center;
   gap: 4px 16px;
   margin-top: 8px;
-}
-
-.body-mode {
-  margin-left: auto;
-  min-width: 96px;
-}
-
-.body-mode > wa-button {
-  width: 100%;
-}
-
-button.body-mode {
-  color: var(--link);
-  font-weight: 600;
 }
 
 .meta-field {
@@ -343,14 +312,7 @@ button.body-mode {
   position: relative;
 }
 
-.comment-rail.is-aligned .rail-item {
-  position: absolute;
-  right: 0;
-  left: 0;
-  transition: top 0.15s ease;
-}
-
-.comment-rail:not(.is-aligned) .rail-item {
+.comment-rail .rail-item {
   margin-bottom: 10px;
 }
 
@@ -511,104 +473,7 @@ button.body-mode {
   margin-top: 8px;
 }
 
-/* Below 1280px the rail collapses to a button that opens a drawer; on wider screens the same button unfolds it. */
-.rail-toggle {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 120;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-elevated);
-  color: var(--text);
-  box-shadow: var(--shadow);
-  cursor: pointer;
-}
-
-.rail-toggle .nav-count {
-  margin-left: 2px;
-}
-
-/* Touch screens open documents for reading; the pencil sits within thumb reach above the comment button. */
-.body-edit-fab {
-  position: fixed;
-  right: calc(20px + env(safe-area-inset-right, 0px));
-  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-  z-index: 120;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 56px;
-  height: 56px;
-  padding: 0;
-  border: 1px solid var(--link);
-  border-radius: 50%;
-  background: var(--link);
-  color: var(--hl-on-action);
-  box-shadow: var(--shadow);
-  cursor: pointer;
-}
-
-/* The comment button is 44px tall at 20px from the bottom; keep a 12px gap above it. */
-.body-edit-fab.is-stacked {
-  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
-}
-
-.body-edit-fab:disabled {
-  opacity: 0.54;
-  cursor: default;
-}
-
-/* Finishing a touch edit sits in the sticky top bar, so it stays in reach above the keyboard and at any scroll. */
-.body-done {
-  flex: none;
-  padding: 0 14px;
-}
-
-/* The end of the body can still scroll above both floating buttons. */
-.doc-layout.has-edit-fab .doc-main {
-  padding-bottom: calc(148px + env(safe-area-inset-bottom, 0px));
-}
-
-.drawer.rail-drawer {
-  width: min(380px, 100vw);
-  margin-left: auto;
-  overflow-y: auto;
-  scroll-padding-top: 108px;
-}
-
-.rail-drawer .rail-header {
-  flex-wrap: wrap;
-}
-
-.rail-drawer .rail-header .segmented {
-  flex: 1 0 200px;
-}
-
-@media (max-width: 360px) {
-  .rail-drawer .rail-header .segmented {
-    flex-basis: 100%;
-    order: 1;
-  }
-  .rail-drawer .rail-header {
-    justify-content: flex-end;
-  }
-}
-
-.rail-drawer .comment-rail {
-  min-height: 100%;
-}
-
 @media (max-width: 1023px) {
-  .doc-main {
-    padding: 16px 16px 0;
-  }
-
   .doc-topbar-actions {
     width: 100%;
   }
@@ -616,59 +481,13 @@ button.body-mode {
   .doc-topbar-actions .btn {
     padding-inline: 4px;
   }
-  .doc-layout:not(.is-flow) .meta-field {
-    flex: 1 1 172px;
-  }
   .meta-input {
     flex: 1;
   }
   .conflict-actions button:last-child {
     width: 100%;
   }
-  .doc-main {
-    padding-bottom: 80px;
-  }
-
   .conflict-row {
     grid-template-columns: 1fr;
   }
-}
-
-@media (min-width: 768px) and (max-width: 1279px) {
-  .doc-main {
-    padding-left: 72px;
-  }
-}
-
-/* Documents under this one, listed from paths after the body. */
-.doc-children {
-  margin-top: 32px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
-
-.doc-children-title {
-  margin: 0 0 8px;
-  color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.doc-children-list {
-  margin: 0 0 8px;
-  padding: 0;
-  list-style: none;
-}
-
-.doc-children-list a {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: var(--radius-small);
-  color: var(--text);
-}
-
-.doc-children-list a:hover {
-  background: var(--bg-hover);
 }

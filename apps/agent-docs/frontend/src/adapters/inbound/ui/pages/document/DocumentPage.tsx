@@ -7,7 +7,6 @@ import type { Block, FlowDesignBlock } from '../../../../../domain/document/bloc
 import type { DesignSystem } from './design/designSystemCatalog';
 import { FlowThreadHistory, FlowSnapshot } from './FlowThreadHistory';
 import { FlowDocument, type FlowHandle } from './FlowDocument';
-import { Drawer } from '../../common/Drawer';
 import { Dialog } from '../../common/Dialog';
 import { DocumentAccessBanner } from './DocumentAccessBanner';
 import { commentAnchorPreparation } from '../../../../../domain/document/commentAnchor';
@@ -17,64 +16,37 @@ import { useDocumentAccess } from './useDocumentAccess';
 import { DocumentPermissionContext } from './DocumentPermissionContext';
 import { canEdit, canComment } from '../../../../../domain/space/permission';
 import { DocumentAssetScope } from './DocumentAssetScope';
-import { useEditorInputTime } from './useEditorInputTime';
 import { TransferDialog } from './TransferDialog';
 import { useDocumentEvents } from './useDocumentEvents';
 import { RevisionNamePrompt } from '../history/RevisionNamePrompt';
-import { EditTimeDetails } from '../../statistics/EditTimeDetails';
-import { DocumentNavigation, useRecordDocumentView } from '../../navigation/DocumentNavigation';
-import { githubContextOf } from '../../../../../domain/space/space';
+import { FavoriteButton, useRecordDocumentView } from '../../navigation/DocumentNavigation';
 import type { Space } from '../../../../../domain/space/space';
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type PointerEvent as ReactPointerEvent,
-} from 'react';
-import { createPortal, flushSync } from 'react-dom';
-import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import type { MetaPatch } from '../../../../../application/document/ports/DocumentGateway';
 import { isNotVisible } from '../../../../../application/shared/ports/errors';
-import type { AgentDocument, DocumentSummary } from '../../../../../domain/document/document';
+import type { AgentDocument } from '../../../../../domain/document/document';
 import { documentHref } from '../../../../../domain/document/document';
-import { breadcrumbOf, childrenOf } from '../../../../../domain/document/pathTree';
+import { breadcrumbOf } from '../../../../../domain/document/pathTree';
 import type { ConflictChoice } from '../../../../../domain/document/merge';
 import type { Anchor, Thread, ThreadFilter } from '../../../../../domain/thread/thread';
-import { filterThreads, isDetached } from '../../../../../domain/thread/thread';
 import { useServices } from '../../../../../config/ServicesContext';
 import { useSession } from '../../app/SessionContext';
 import { useOpenDocument, useShell } from '../../app/ShellContext';
-import { Icon } from '../../common/Icon';
 import { ErrorBox, Loading, NotFound, errorMessage } from '../../common/States';
 import { useToast } from '../../common/Toast';
 import { TrashDocumentDialog } from '../../common/TrashDocumentDialog';
-import type { DocumentEditorHandle } from '../../editor/DocumentEditor';
-import { DocumentEditor } from '../../editor/DocumentEditor';
 import { useLoad, type Load } from '../../hooks/useLoad';
-import { useMediaQuery } from '../../hooks/useMediaQuery';
-import { lastPointer, useTouchInput } from '../../hooks/useTouchInput';
 import { usePageTitle } from '../../hooks/usePageTitle';
-import { BodyModeButton } from './BodyModeButton';
 import { CommentRail } from './CommentRail';
 import { ConflictPanel } from './ConflictPanel';
 import { DocumentHeader } from './DocumentHeader';
-import { DocumentLifecycleControl } from '../lifecycle/DocumentLifecycleControl';
-import { lifecycleBoardReturn } from '../lifecycle/lifecycleLocation';
 import { useThreadState } from './useThreadState';
 import './document.css';
-
-/** Presses inside the body that belong to a control rather than to its text. */
-const BODY_CONTROL = 'button, input, select, textarea, label, [role="button"], [contenteditable="false"]';
 
 export function DocumentPage() {
   const { space: slug = '', docId = '' } = useParams();
   const location = useLocation();
-  const routeState: unknown = location.state;
-  const returnToBoard = lifecycleBoardReturn(routeState, docId);
   const services = useServices();
   const loaded = useLoad(`document:${docId}`, async () => {
     const [document, threads] = await Promise.all([
@@ -86,17 +58,7 @@ export function DocumentPage() {
 
   if (loaded.state === 'loading') return <Loading />;
   if (loaded.state === 'error') {
-    if (isNotVisible(loaded.error))
-      return returnToBoard ? (
-        <div className="center-screen">
-          <h1>접근할 수 없는 문서</h1>
-          <Link className="btn" to={returnToBoard}>
-            보드로 돌아가기
-          </Link>
-        </div>
-      ) : (
-        <NotFound />
-      );
+    if (isNotVisible(loaded.error)) return <NotFound />;
     return (
       <div className="page">
         <ErrorBox error={loaded.error} onRetry={loaded.reload} />
@@ -108,7 +70,7 @@ export function DocumentPage() {
     return (
       <Navigate
         to={`${documentHref(document.space.slug, document.id)}${location.search}${location.hash}`}
-        state={routeState}
+        state={location.state as unknown}
         replace
       />
     );
@@ -117,46 +79,6 @@ export function DocumentPage() {
     <DocumentAssetScope key={document.id} documentId={document.id}>
       <DocumentWorkspace document={document} initialThreads={threads} />
     </DocumentAssetScope>
-  );
-}
-
-/** The documents under this one, from their paths, with a way to add one when the document is editable. */
-function ChildDocuments({
-  spaceSlug,
-  documents,
-  editable,
-  onAdd,
-}: {
-  spaceSlug: string;
-  documents: readonly DocumentSummary[];
-  editable: boolean;
-  onAdd: () => void;
-}) {
-  if (documents.length === 0 && !editable) return null;
-  return (
-    <section className="doc-children" aria-label="하위 문서">
-      {documents.length === 0 ? null : (
-        <>
-          <h2 className="doc-children-title">하위 문서</h2>
-          <ul className="doc-children-list">
-            {documents.map((child) => (
-              <li key={child.id}>
-                <Link to={documentHref(spaceSlug, child.id)}>
-                  <Icon name="doc" size={14} />
-                  {child.title}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {editable ? (
-        <button type="button" className="btn btn-small btn-ghost" onClick={onAdd}>
-          <Icon name="plus" size={14} />
-          하위 문서 추가
-        </button>
-      ) : null}
-    </section>
   );
 }
 
@@ -180,14 +102,12 @@ function DocumentWorkspace({
   const services = useServices();
   const navigate = useNavigate();
   const location = useLocation();
-  const returnToBoard = lifecycleBoardReturn(location.state, document.id);
   const { me } = useSession();
   const shell = useShell();
   const openDocument = useOpenDocument();
   const toast = useToast();
   const [session] = useState(() => services.openEditor(document));
   useRecordDocumentView(services.navigation, document.id);
-  const inputTime = useEditorInputTime(session, document.id, services.statistics);
   const live = useSpacePermissions();
   const closeEvents = useRef<() => void>(() => {});
   const access = useDocumentAccess(document, me.owner, session, () => services.documents.get(document.id), {
@@ -205,17 +125,10 @@ function DocumentWorkspace({
     [session, revokeAccess, receiveAccessPermission],
   );
   const currentAccess = access.currentAccess;
-  const spaceInfo = useDocumentLookup(
-    `document-space:${document.space.slug}`,
-    () => services.spaces.get(document.space.slug),
-    access.revoked === null,
-    access.error,
-  );
   const [transferSpaces, setTransferSpaces] = useState<readonly Space[] | null>(null);
   const [transferring, setTransferring] = useState(false);
   const [upgradeRequest, setUpgradeRequest] = useState<string | null>(null);
   const [upgrading, setUpgrading] = useState(false);
-  const [lifecycleRefresh, setLifecycleRefresh] = useState(0);
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const visibleBlocks = useSyncExternalStore(session.subscribe, () => session.currentBlocks());
   const [projection, setProjection] = useState<{
@@ -224,21 +137,7 @@ function DocumentWorkspace({
     theme?: DesignSystem;
   }>();
   const legacy = projection?.source === visibleBlocks ? projection : undefined;
-  const design = document.type === 'flow' && (!!legacy || isDesignFlow(visibleBlocks));
-  const editorRef = useRef<DocumentEditorHandle>(null);
-  // The dialog that creates a document opens it with this state, for every type, to start in editing.
-  const created = (location.state as { flowEdit?: boolean } | null)?.flowEdit === true;
-  // A finger opens documents for reading and a floating pencil starts editing.
-  const touch = useTouchInput();
-  // The press whose click opened this document may not have reached `touch` yet; null when opened by address.
-  const [openedBy] = useState(lastPointer);
-  // On a touch screen a tap that only stops a scroll would focus the body and raise the keyboard.
-  const [reading, setReading] = useState(
-    () => (openedBy === null ? touch : openedBy === 'touch') && !created,
-  );
-  // Opened with no press yet, reading or editing came from the screen alone; the first press on the body settles it.
-  const guessed = useRef(openedBy === null && !created);
-  const [finishing, setFinishing] = useState(false);
+  const design = !!legacy || isDesignFlow(visibleBlocks);
   const flowRef = useRef<FlowHandle>(null);
   const [flowModeTarget, setFlowModeTarget] = useState<HTMLDivElement | null>(null);
   const [flowStatsTarget, setFlowStatsTarget] = useState<HTMLSpanElement | null>(null);
@@ -250,7 +149,6 @@ function DocumentWorkspace({
     route: string;
   } | null>(null);
   const flowSnapshot = snapshot?.route === location.key ? snapshot : null;
-  const bodyRef = useRef<HTMLDivElement>(null);
   const {
     threads,
     start,
@@ -261,10 +159,7 @@ function DocumentWorkspace({
   } = useThreadState(document.id, initialThreads, services.threads, () => access.refresh());
   const stopEvents = useDocumentEvents(document.id, services.documentEvents, {
     revoked: access.revoked !== null,
-    refreshDocument: async () => {
-      await access.refresh();
-      if (services.lifecycle) setLifecycleRefresh((version) => version + 1);
-    },
+    refreshDocument: () => access.refresh(),
     onPermission: access.receivePermission,
     onRevoked: access.revoke,
     reloadThreads,
@@ -305,18 +200,7 @@ function DocumentWorkspace({
     };
   }, [document.id, initialThreads, services.documents, location.key]);
   const [reanchorThread, setReanchorThread] = useState<Thread | null>(null);
-  const [layoutVersion, setLayoutVersion] = useState(0);
-  const wide = useMediaQuery('(min-width: 1280px)');
-  const [railOpen, setRailOpen] = useState(false);
-  const docked = wide && !shell.railCollapsed;
-  const { setRailCollapsed } = shell;
-  // Pointing at a comment brings the rail back however it was put away: the drawer on narrow screens, folding on wide.
-  const showRail = useCallback(() => {
-    if (wide) setRailCollapsed(false);
-    else setRailOpen(true);
-  }, [setRailCollapsed, wide]);
   const editable = access.writable && !transferring && !upgrading;
-  const frame = useRef<number | null>(null);
   const spaceSlug = document.space.slug;
   const siblings = useDocumentLookup(
     `space-documents:${spaceSlug}:${shell.treeVersion}`,
@@ -336,15 +220,6 @@ function DocumentWorkspace({
     if (state.lastSavedAt !== null && currentAccess().revoked === null) void reloadThreads();
   }, [state.lastSavedAt, reloadThreads, currentAccess]);
 
-  // Flow documents drop the creation state themselves; here it goes once read, so returning to the entry reads.
-  useEffect(() => {
-    if (created && document.type !== 'flow')
-      void navigate(
-        { pathname: location.pathname, search: location.search, hash: location.hash },
-        { replace: true, state: null },
-      );
-  }, [created, document.type, navigate, location.pathname, location.search, location.hash]);
-
   useEffect(() => {
     if (!editable || state.status !== 'saved' || !session.hasPendingRevision()) return;
     const timer = window.setTimeout(() => void session.finalize(), session.finalizeDelay());
@@ -352,7 +227,6 @@ function DocumentWorkspace({
   }, [editable, session, state.status, state.version, state.meta]);
 
   useEffect(() => {
-    const editor = editorRef.current;
     const mayWrite = () =>
       currentAccess().revoked === null && canEdit(currentAccess().permission) && session.isWritable();
     const leave = (): void => {
@@ -361,50 +235,23 @@ function DocumentWorkspace({
     window.addEventListener('pagehide', leave);
     return () => {
       window.removeEventListener('pagehide', leave);
-      if (!mayWrite()) return;
-      const flush = editor?.flushSave();
-      void Promise.resolve(flush).then(() => {
-        if (mayWrite()) return session.finalize();
-      });
+      leave();
     };
   }, [session, currentAccess]);
 
   usePageTitle(state.meta.title);
 
-  const relayout = useCallback(() => {
-    if (frame.current !== null) cancelAnimationFrame(frame.current);
-    frame.current = requestAnimationFrame(() => setLayoutVersion((value) => value + 1));
-  }, []);
-
-  useEffect(() => {
-    // A wrapped title or a save message moves the anchors without resizing the window.
-    if (!docked || document.type === 'flow' || !bodyRef.current) return;
-    const observer = new ResizeObserver(relayout);
-    observer.observe(bodyRef.current);
-    window.addEventListener('resize', relayout);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', relayout);
-      if (frame.current !== null) cancelAnimationFrame(frame.current);
-    };
-  }, [docked, document.type, relayout]);
-
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent): void => {
       const status = session.getState().status;
       // 'error' counts too: a failed save leaves the typed text only in this tab.
-      if (
-        status !== 'saved' ||
-        editorRef.current?.hasDrawingDraft() ||
-        editorRef.current?.hasPendingUploads()
-      )
-        event.preventDefault();
+      if (status !== 'saved') event.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [session]);
 
-  // Deep links: #thread-<id> opens the thread at its anchor, #block-<id> scrolls to the block.
+  // Deep links: #thread-<id> opens the thread at its anchor, #block-<id> selects the block.
   const hash = location.hash;
   const openedLink = useRef<string | null>(null);
   useEffect(() => {
@@ -422,10 +269,7 @@ function DocumentWorkspace({
       if (hash.startsWith('#thread-')) {
         setActiveThreadId(id);
         setFilter('all');
-        showRail();
-        editorRef.current?.scrollToThread(id);
-      } else editorRef.current?.scrollToBlock(id);
-      if (document.type !== 'flow') return;
+      }
       const block = hash.startsWith('#block-')
         ? id
         : thread && thread.anchor.kind !== 'document'
@@ -440,36 +284,12 @@ function DocumentWorkspace({
       } else flowRef.current?.selectBlock(block);
     }, 50);
     return () => clearTimeout(timer);
-  }, [
-    hash,
-    location.key,
-    showRail,
-    threads,
-    design,
-    session,
-    location.pathname,
-    location.search,
-    navigate,
-    document.type,
-  ]);
-
-  const measure = useMemo(
-    () => ({
-      threadTop: (thread: Thread) => {
-        if (isDetached(thread) || thread.anchor.kind === 'document') return null;
-        return editorRef.current?.anchorTop(thread.id) ?? null;
-      },
-      anchorTop: (anchor: Anchor) =>
-        anchor.kind === 'document' ? null : (editorRef.current?.blockTop(anchor.blockId) ?? null),
-    }),
-    [],
-  );
+  }, [hash, location.key, threads, design, session, location.pathname, location.search, navigate]);
 
   const requestComment = (anchor: Anchor): void => {
     if (currentAccess().trashed || !canComment(currentAccess().permission)) return;
     setPending(anchor);
     setActiveThreadId(null);
-    showRail();
   };
 
   /** Saves pending edits first; anchors and trashing assume the server has what the user sees. */
@@ -479,9 +299,8 @@ function DocumentWorkspace({
       toast('문서 정보를 저장하지 못했습니다. 입력을 확인하세요.');
       return false;
     }
-    const outcome = editorRef.current
-      ? await editorRef.current.flushSave()
-      : session.getState().status === 'error'
+    const outcome =
+      session.getState().status === 'error'
         ? await session.saveContent(session.currentBlocks())
         : await session.idle();
     if (outcome === 'saved' && (await session.idle()) === 'saved' && session.getState().status === 'saved')
@@ -495,52 +314,6 @@ function DocumentWorkspace({
     return false;
   }, [currentAccess, session, toast]);
 
-  /** iOS raises the keyboard only for a focus made inside the tap, so the body turns editable and takes focus here. */
-  const resumeBodyEditing = (place?: 'visible') => {
-    if (!editable || finishing || !session.isWritable()) return;
-    guessed.current = false;
-    flushSync(() => setReading(false));
-    editorRef.current?.resumeEditing(place);
-  };
-
-  const switchBodyMode = async () => {
-    if (!editable || finishing || !session.isWritable()) return;
-    if (reading) {
-      resumeBodyEditing();
-      return;
-    }
-    if (editorRef.current?.hasDrawingDraft()) {
-      toast('손그림을 먼저 저장하거나 취소하세요.');
-      return;
-    }
-    guessed.current = false;
-    setFinishing(true);
-    try {
-      if ((await editorRef.current?.finishEditing(saveFirst)) && session.isWritable()) setReading(true);
-    } finally {
-      setFinishing(false);
-    }
-  };
-
-  /**
-   * Opened by address, some touchscreens pass for desktops and some desktops for touchscreens, so the first press on
-   * the body's text, before anything changed, picks the mode that press means. It runs on pointerdown, before the
-   * browser focuses the body: a finger then reads without raising the keyboard, and a mouse click places its caret.
-   * Controls, the header and everything outside the body keep their own taps and leave the guess standing.
-   */
-  const settleOpeningMode = (event: ReactPointerEvent) => {
-    if (!guessed.current || (event.pointerType !== 'touch' && event.pointerType !== 'mouse')) return;
-    const target = event.target instanceof Element ? event.target : null;
-    const body = target?.closest('.doc-editor');
-    if (!target || !body) return;
-    const control = target.closest(BODY_CONTROL);
-    if (control !== null && control !== body) return;
-    guessed.current = false;
-    if (!editable || finishing || state.status === 'conflict' || !session.isWritable()) return;
-    const read = event.pointerType === 'touch';
-    if (read !== reading) flushSync(() => setReading(read));
-  };
-
   const [sidebarTrashing, setSidebarTrashing] = useState(false);
   useLayoutEffect(() => {
     const active = {
@@ -548,10 +321,6 @@ function DocumentWorkspace({
       spaceSlug: document.space.slug,
       path: () => session.getState().meta.path,
       withSavedEdits: async (action: () => Promise<void>) => {
-        if (editorRef.current?.hasDrawingDraft() === true) {
-          toast('손그림을 먼저 저장하거나 취소하세요.');
-          return;
-        }
         // Keep input paused from the save through the trash request.
         setSidebarTrashing(true);
         try {
@@ -562,7 +331,7 @@ function DocumentWorkspace({
       },
     };
     return openDocument.register(active);
-  }, [document.id, document.space.slug, openDocument, saveFirst, session, toast]);
+  }, [document.id, document.space.slug, openDocument, saveFirst, session]);
 
   const prepareCommentAnchor = async (): Promise<boolean> => {
     if (currentAccess().trashed || !canComment(currentAccess().permission)) return false;
@@ -570,22 +339,21 @@ function DocumentWorkspace({
       writable: session.isWritable() && canEdit(currentAccess().permission),
       base: session.baseBlocks(),
       current: session.currentBlocks(),
-      drawingDraft: editorRef.current?.hasDrawingDraft() === true,
     });
     if (preparation === 'ready') return true;
     if (preparation === 'save') return saveFirst();
     toast(
-      '저장되지 않은 본문이나 손그림 초안이 있어 댓글 위치를 정할 수 없습니다. 입력은 보존됩니다. 먼저 저장하거나 복사해 두세요.',
+      '저장되지 않은 본문이 있어 댓글 위치를 정할 수 없습니다. 입력은 보존됩니다. 먼저 저장하거나 복사해 두세요.',
     );
     return false;
   };
 
   const startThread = async (body: string, anchor: Anchor | null = pending): Promise<boolean> => {
     if (anchor === null) return false;
-    // Anchors are offsets into the content the server has, so pending edits go out first.
+    // An anchor points at a block the server has, so pending edits go out first.
     if (currentAccess().trashed || !canComment(currentAccess().permission)) return false;
     if (!(await prepareCommentAnchor())) return false;
-    if (document.type === 'flow' && session.hasPendingRevision() && canEdit(currentAccess().permission)) {
+    if (session.hasPendingRevision() && canEdit(currentAccess().permission)) {
       await session.finalize();
       if (session.getState().status !== 'saved') return false;
     }
@@ -600,7 +368,7 @@ function DocumentWorkspace({
   const reanchor = async (anchor: Anchor): Promise<void> => {
     if (reanchorThread === null) return;
     if (!(await prepareCommentAnchor())) return;
-    if (document.type === 'flow' && session.hasPendingRevision() && canEdit(currentAccess().permission)) {
+    if (session.hasPendingRevision() && canEdit(currentAccess().permission)) {
       await session.finalize();
       if (session.getState().status !== 'saved') return;
     }
@@ -742,10 +510,6 @@ function DocumentWorkspace({
       );
   };
 
-  const openCount = threads.filter((thread) => thread.status !== 'resolved').length;
-  const floatingEdit = touch && reading && editable && document.type !== 'flow';
-  // Only where the top bar stays on screen; a wide touch screen keeps the header button to finish editing.
-  const doneSlot = touch && !reading && editable && document.type !== 'flow' ? shell.barSlot : null;
   const focusFlowBlock = (blockId: string, viewedStateId?: string) => {
     if (design) {
       const search = flowAnchorSearch(session.currentBlocks(), blockId, location.search, viewedStateId);
@@ -753,41 +517,34 @@ function DocumentWorkspace({
     } else flowRef.current?.selectBlock(blockId);
   };
   const mentionLogins = mentionCandidates(me.login, document, threads);
-  const highlightedThreadId = filterThreads(threads, filter).some((thread) => thread.id === activeThreadId)
-    ? activeThreadId
-    : null;
   const rail = (flowScope?: string, onlyThreadId?: string) => (
     <CommentRail
       documentId={document.id}
       actionError={actionError}
-      flowBlocks={document.type === 'flow' ? visibleBlocks : undefined}
+      flowBlocks={visibleBlocks}
       flowTargetVersion={state.status === 'saved' ? state.version : undefined}
       flowScope={flowScope}
       historical={!!onlyThreadId}
-      threadHeading={
-        document.type === 'flow'
-          ? (thread, past, target) => (
-              <FlowThreadHistory
-                past={past}
-                target={target}
-                currentVersion={state.status === 'saved' ? state.version : undefined}
-                onSelect={(blockId, viewedStateId) => {
-                  setActiveThreadId(thread.id);
-                  focusFlowBlock(blockId, viewedStateId);
-                }}
-                thread={thread}
-                blocks={visibleBlocks}
-                onSnapshot={(blocks, blockId, revision) => {
-                  const parent = flowAnchorLocation(blocks, blockId);
-                  if (parent) flowRef.current?.openHistorical(parent.screenBlockId);
-                  setFlowSnapshot({ blocks, blockId, revision, threadId: thread.id, route: location.key });
-                  setActiveThreadId(thread.id);
-                  setPending(null);
-                }}
-              />
-            )
-          : undefined
-      }
+      threadHeading={(thread, past, target) => (
+        <FlowThreadHistory
+          past={past}
+          target={target}
+          currentVersion={state.status === 'saved' ? state.version : undefined}
+          onSelect={(blockId, viewedStateId) => {
+            setActiveThreadId(thread.id);
+            focusFlowBlock(blockId, viewedStateId);
+          }}
+          thread={thread}
+          blocks={visibleBlocks}
+          onSnapshot={(blocks, blockId, revision) => {
+            const parent = flowAnchorLocation(blocks, blockId);
+            if (parent) flowRef.current?.openHistorical(parent.screenBlockId);
+            setFlowSnapshot({ blocks, blockId, revision, threadId: thread.id, route: location.key });
+            setActiveThreadId(thread.id);
+            setPending(null);
+          }}
+        />
+      )}
       threads={onlyThreadId ? threads.filter((thread) => thread.id === onlyThreadId) : threads}
       filter={flowScope === undefined ? filter : 'all'}
       onFilter={setFilter}
@@ -798,25 +555,12 @@ function DocumentWorkspace({
       spaceSlug={document.space.slug}
       actions={actions((thread) => {
         setReanchorThread(thread);
-        toast(
-          document.type === 'flow'
-            ? '다시 달 화면이나 요소를 선택하세요.'
-            : '본문에서 새 위치의 텍스트를 선택한 뒤 "여기에 다시 달기"를 누르세요',
-        );
-        if (!wide) setRailOpen(false);
+        toast('다시 달 화면이나 요소를 선택하세요.');
       })}
-      aligned={document.type !== 'flow' && wide}
-      measure={measure}
-      layoutVersion={layoutVersion}
-      onActivate={(thread) => {
-        setActiveThreadId(thread.id);
-        editorRef.current?.scrollToThread(thread.id);
-      }}
+      onActivate={(thread) => setActiveThreadId(thread.id)}
       onStart={startThread}
       onCancelPending={() => setPending(null)}
       onDocumentComment={() => requestComment({ kind: 'document' })}
-      onClose={wide ? undefined : () => setRailOpen(false)}
-      onCollapse={wide ? () => setRailCollapsed(true) : undefined}
     />
   );
 
@@ -830,12 +574,9 @@ function DocumentWorkspace({
       }}
     >
       <DocumentPermissionContext value={!access.trashed ? access.permission : 'read'}>
-        <div
-          className={`doc-layout${document.type === 'flow' ? ' is-flow' : ''}${docked ? '' : ' is-undocked'}${floatingEdit ? ' has-edit-fab' : ''}`}
-          inert={sidebarTrashing}
-        >
+        <div className="doc-layout is-flow" inert={sidebarTrashing}>
           <div className="doc-main">
-            <div className="doc-body" ref={bodyRef} onPointerDownCapture={settleOpeningMode}>
+            <div className="doc-body">
               <DocumentAccessBanner access={access} session={session} />
               {access.resuming ? (
                 <p className="muted" role="status">
@@ -843,66 +584,19 @@ function DocumentWorkspace({
                 </p>
               ) : null}
               <DocumentHeader
-                bodyModeSlot={
-                  // The pencil and the top bar's 완료 replace the header button wherever they show.
-                  document.type !== 'flow' && editable && !floatingEdit && doneSlot === null ? (
-                    <BodyModeButton
-                      disabled={finishing || state.status === 'conflict'}
-                      onClick={() => void switchBodyMode()}
-                    >
-                      {finishing ? '저장 확인 중…' : reading ? '본문 편집' : '편집 마치기'}
-                    </BodyModeButton>
-                  ) : null
-                }
-                flowModeSlot={document.type === 'flow' ? <div ref={setFlowModeTarget} /> : undefined}
-                flowStatsSlot={document.type === 'flow' ? <span ref={setFlowStatsTarget} /> : undefined}
-                lifecycleSlot={
-                  <>
-                    {returnToBoard && (
-                      <Link className="btn btn-small" to={returnToBoard}>
-                        보드로 돌아가기
-                      </Link>
-                    )}
-                    {access.revoked === null && services.lifecycle && (
-                      <DocumentLifecycleControl
-                        key={spaceSlug}
-                        documentId={document.id}
-                        spaceSlug={spaceSlug}
-                        title={state.meta.title}
-                        editable={editable}
-                        refreshVersion={lifecycleRefresh}
-                        prepareAttach={async () => {
-                          if (editorRef.current?.hasDrawingDraft() === true) {
-                            toast('손그림을 먼저 저장하거나 취소하세요.');
-                            return null;
-                          }
-                          const saved = await saveFirst();
-                          return saved && canEdit(currentAccess().permission) && session.isWritable()
-                            ? session.getState().version
-                            : null;
-                        }}
-                        refreshDocument={access.refresh}
-                        onError={access.error}
-                      />
-                    )}
-                  </>
-                }
+                flowModeSlot={<div ref={setFlowModeTarget} />}
+                flowStatsSlot={<span ref={setFlowStatsTarget} />}
+                favoriteSlot={<FavoriteButton navigation={services.navigation} documentId={document.id} />}
                 document={document}
                 crumbs={breadcrumbOf(spaceDocuments, state.meta.path)}
                 state={state}
                 editable={editable}
                 onPatch={patch}
-                onInput={(change) => {
-                  for (const field of Object.keys(change) as (keyof MetaPatch)[]) inputTime.mark(field);
-                  session.markMetaEdited(change);
-                }}
-                onCancelInput={(key) => {
-                  session.cancelMetaEdited(key);
-                  inputTime.discard(key);
-                }}
+                onInput={(change) => session.markMetaEdited(change)}
+                onCancelInput={(key) => session.cancelMetaEdited(key)}
                 onTransfer={() => void openTransfer()}
                 onUpgradeFlow={
-                  editable && !design && document.type === 'flow' && services.documents.upgradeFlow
+                  editable && !design && services.documents.upgradeFlow
                     ? () => setUpgradeRequest(crypto.randomUUID())
                     : undefined
                 }
@@ -959,11 +653,8 @@ function DocumentWorkspace({
               )}
               {reanchorThread === null ? null : (
                 <div className="warning-box doc-banner">
-                  “
-                  {reanchorThread.anchor.kind === 'text' || reanchorThread.anchor.kind === 'cell'
-                    ? reanchorThread.anchor.quote
-                    : '댓글'}
-                  ”을 다시 달 {document.type === 'flow' ? '화면이나 요소' : '텍스트'}를 선택하세요.{' '}
+                  “{reanchorThread.anchor.kind === 'text' ? reanchorThread.anchor.quote : '댓글'}”을 다시 달
+                  화면이나 요소를 선택하세요.{' '}
                   <button type="button" className="btn btn-small" onClick={() => setReanchorThread(null)}>
                     취소
                   </button>
@@ -991,7 +682,6 @@ function DocumentWorkspace({
               {trashPreview === null || !editable ? null : (
                 <TrashDocumentDialog
                   descendants={trashPreview}
-                  owner={me.owner}
                   busy={trashing}
                   onCancel={() => setTrashPreview(null)}
                   onConfirm={() => void trash()}
@@ -1005,209 +695,109 @@ function DocumentWorkspace({
                   onClose={() => setTransferSpaces(null)}
                 />
               )}
-              {document.type === 'flow' ? (
-                <>
-                  <div hidden={flowSnapshot !== null}>
-                    {design ? (
-                      <DesignFlowDocument
-                        legacy={legacy}
-                        onOriginal={() => setProjection(undefined)}
-                        ref={flowRef}
-                        statsTarget={flowStatsTarget}
-                        threads={threads}
-                        spaceSlug={document.space.slug}
-                        onStartComment={
-                          !access.trashed && canComment(access.permission)
-                            ? (anchor, body) => startThread(body, anchor)
-                            : undefined
-                        }
-                        mentionLogins={mentionLogins}
-                        reanchoring={reanchorThread !== null}
-                        onReanchor={(anchor) => void reanchor(anchor)}
-                        session={session}
-                        editable={editable}
-                        modeTarget={flowModeTarget}
-                        onEditMode={() => setFlowSnapshot(null)}
-                        onInput={() => inputTime.mark('body')}
-                        onRequestComment={
-                          !access.trashed && canComment(access.permission)
-                            ? (anchor) => (reanchorThread ? void reanchor(anchor) : requestComment(anchor))
-                            : undefined
-                        }
-                        pendingComment={pending}
-                        commentRail={flowSnapshot ? () => null : rail}
-                      />
-                    ) : (
-                      <FlowDocument
-                        onPreview={
-                          services.documents.previewFlow ? (theme) => void previewFlow(theme) : undefined
-                        }
-                        spaceSlug={document.space.slug}
-                        modeTarget={flowModeTarget}
-                        statsTarget={flowStatsTarget}
-                        ref={flowRef}
-                        session={session}
-                        editable={editable}
-                        onEditMode={() => setFlowSnapshot(null)}
-                        onInput={() => inputTime.mark('body')}
-                        onRequestComment={requestComment}
-                        commentRail={flowSnapshot ? () => null : rail}
-                        reanchoring={reanchorThread !== null}
-                        onReanchor={(anchor) => void reanchor(anchor)}
-                        onStartComment={(anchor, body) => startThread(body, anchor)}
-                        mentionLogins={mentionLogins}
-                        threads={threads}
-                      />
-                    )}
-                  </div>
-                  {flowSnapshot && (
-                    <>
-                      <FlowSnapshot
-                        threads={threads}
-                        thread={threads.find((t) => t.id === flowSnapshot.threadId)}
-                        currentVersion={state.status === 'saved' ? state.version : undefined}
-                        onComments={() => {
-                          flowRef.current?.showComments();
-                          setFlowSnapshot(null);
-                        }}
-                        onInfo={() => {
-                          flowRef.current?.showInfo();
-                          setFlowSnapshot(null);
-                        }}
-                        onPanelCollapse={(collapsed) => flowRef.current?.setPanelCollapsed(collapsed)}
-                        threadCard={
-                          <DocumentPermissionContext value="read">
-                            {rail(flowSnapshot.blockId, flowSnapshot.threadId)}
-                          </DocumentPermissionContext>
-                        }
-                        onSelectScreen={(blockId, viewedStateId) => {
-                          focusFlowBlock(blockId, viewedStateId);
-                          setFlowSnapshot(null);
-                        }}
-                        {...flowSnapshot}
-                        current={visibleBlocks}
-                        onClose={() => {
-                          const current = session.currentBlocks();
-                          const thread = threads.find((t) => t.id === flowSnapshot.threadId);
-                          const target = flowAnchorTarget(
-                            flowSnapshot.blocks,
-                            current,
-                            flowSnapshot.blockId,
-                            thread,
-                            state.status === 'saved' ? state.version : undefined,
-                          );
-                          if (target === 'changed' && flowAnchorLocation(current, flowSnapshot.blockId)) {
-                            if (design)
-                              focusFlowBlock(
-                                flowSnapshot.blockId,
-                                thread?.anchor.kind === 'block' ? thread.anchor.viewedStateId : undefined,
-                              );
-                            else flowRef.current?.selectBlock(flowSnapshot.blockId, false);
-                          } else if (design && target !== 'screenDeleted') {
-                            const old = flowAnchorLocation(flowSnapshot.blocks, flowSnapshot.blockId);
-                            if (old) focusFlowBlock(old.screenBlockId);
-                          }
-                          setFlowSnapshot(null);
-                        }}
-                      />
-                    </>
-                  )}
-                </>
-              ) : (
-                <DocumentEditor
-                  ref={editorRef}
-                  document={document}
-                  session={session}
-                  editable={editable && !reading}
-                  github={spaceInfo.state === 'ready' ? githubContextOf(spaceInfo.data) : undefined}
-                  onInput={() => {
-                    guessed.current = false;
-                    inputTime.mark('body');
-                  }}
-                  drawingInput={inputTime.drawing}
+              <div hidden={flowSnapshot !== null}>
+                {design ? (
+                  <DesignFlowDocument
+                    legacy={legacy}
+                    onOriginal={() => setProjection(undefined)}
+                    ref={flowRef}
+                    statsTarget={flowStatsTarget}
+                    threads={threads}
+                    spaceSlug={document.space.slug}
+                    onStartComment={
+                      !access.trashed && canComment(access.permission)
+                        ? (anchor, body) => startThread(body, anchor)
+                        : undefined
+                    }
+                    mentionLogins={mentionLogins}
+                    reanchoring={reanchorThread !== null}
+                    onReanchor={(anchor) => void reanchor(anchor)}
+                    session={session}
+                    editable={editable}
+                    modeTarget={flowModeTarget}
+                    onEditMode={() => setFlowSnapshot(null)}
+                    onRequestComment={
+                      !access.trashed && canComment(access.permission)
+                        ? (anchor) => (reanchorThread ? void reanchor(anchor) : requestComment(anchor))
+                        : undefined
+                    }
+                    pendingComment={pending}
+                    commentRail={flowSnapshot ? () => null : rail}
+                  />
+                ) : (
+                  <FlowDocument
+                    onPreview={
+                      services.documents.previewFlow ? (theme) => void previewFlow(theme) : undefined
+                    }
+                    spaceSlug={document.space.slug}
+                    modeTarget={flowModeTarget}
+                    statsTarget={flowStatsTarget}
+                    ref={flowRef}
+                    session={session}
+                    editable={editable}
+                    onEditMode={() => setFlowSnapshot(null)}
+                    onRequestComment={requestComment}
+                    commentRail={flowSnapshot ? () => null : rail}
+                    reanchoring={reanchorThread !== null}
+                    onReanchor={(anchor) => void reanchor(anchor)}
+                    onStartComment={(anchor, body) => startThread(body, anchor)}
+                    mentionLogins={mentionLogins}
+                    threads={threads}
+                  />
+                )}
+              </div>
+              {flowSnapshot && (
+                <FlowSnapshot
                   threads={threads}
-                  activeThreadId={highlightedThreadId}
-                  reanchoring={reanchorThread !== null}
-                  mentionLogins={mentionLogins}
-                  onActivateThread={(threadId) => {
-                    setActiveThreadId(threadId);
-                    if (!filterThreads(threads, filter).some((thread) => thread.id === threadId))
-                      setFilter('all');
-                    showRail();
+                  thread={threads.find((t) => t.id === flowSnapshot.threadId)}
+                  currentVersion={state.status === 'saved' ? state.version : undefined}
+                  onComments={() => {
+                    flowRef.current?.showComments();
+                    setFlowSnapshot(null);
                   }}
-                  onRequestComment={requestComment}
-                  onReanchor={(anchor) => void reanchor(anchor)}
-                  onContentChange={relayout}
-                  onMessage={toast}
+                  onInfo={() => {
+                    flowRef.current?.showInfo();
+                    setFlowSnapshot(null);
+                  }}
+                  onPanelCollapse={(collapsed) => flowRef.current?.setPanelCollapsed(collapsed)}
+                  threadCard={
+                    <DocumentPermissionContext value="read">
+                      {rail(flowSnapshot.blockId, flowSnapshot.threadId)}
+                    </DocumentPermissionContext>
+                  }
+                  onSelectScreen={(blockId, viewedStateId) => {
+                    focusFlowBlock(blockId, viewedStateId);
+                    setFlowSnapshot(null);
+                  }}
+                  {...flowSnapshot}
+                  current={visibleBlocks}
+                  onClose={() => {
+                    const current = session.currentBlocks();
+                    const thread = threads.find((t) => t.id === flowSnapshot.threadId);
+                    const target = flowAnchorTarget(
+                      flowSnapshot.blocks,
+                      current,
+                      flowSnapshot.blockId,
+                      thread,
+                      state.status === 'saved' ? state.version : undefined,
+                    );
+                    if (target === 'changed' && flowAnchorLocation(current, flowSnapshot.blockId)) {
+                      if (design)
+                        focusFlowBlock(
+                          flowSnapshot.blockId,
+                          thread?.anchor.kind === 'block' ? thread.anchor.viewedStateId : undefined,
+                        );
+                      else flowRef.current?.selectBlock(flowSnapshot.blockId, false);
+                    } else if (design && target !== 'screenDeleted') {
+                      const old = flowAnchorLocation(flowSnapshot.blocks, flowSnapshot.blockId);
+                      if (old) focusFlowBlock(old.screenBlockId);
+                    }
+                    setFlowSnapshot(null);
+                  }}
                 />
               )}
-              <DocumentNavigation navigation={services.navigation} documentId={document.id} />
-              <EditTimeDetails statistics={services.statistics} documentId={document.id} />
-              <ChildDocuments
-                spaceSlug={spaceSlug}
-                documents={childrenOf(spaceDocuments, state.meta.path)}
-                editable={editable}
-                onAdd={() => shell.openNewDocument(spaceSlug, `${state.meta.path}/`)}
-              />
             </div>
           </div>
-          {floatingEdit ? (
-            <button
-              type="button"
-              className={`body-edit-fab${docked ? '' : ' is-stacked'}`}
-              aria-label="본문 편집"
-              title="본문 편집"
-              disabled={state.status === 'conflict'}
-              onClick={() => resumeBodyEditing('visible')}
-            >
-              <Icon name="edit" size={24} />
-            </button>
-          ) : null}
-          {doneSlot
-            ? createPortal(
-                <button
-                  type="button"
-                  className="btn btn-primary btn-small body-done"
-                  disabled={finishing || state.status === 'conflict'}
-                  onClick={() => void switchBodyMode()}
-                >
-                  {finishing ? null : <Icon name="check" size={18} />}
-                  {finishing ? '저장 확인 중…' : '완료'}
-                </button>,
-                doneSlot,
-              )
-            : null}
-          {document.type === 'flow' ? null : docked ? (
-            rail()
-          ) : wide ? (
-            <button
-              type="button"
-              className="rail-toggle"
-              onClick={() => setRailCollapsed(false)}
-              title="댓글 펼치기"
-              aria-label={`댓글 펼치기, 열린 댓글 ${openCount}개`}
-            >
-              <Icon name="comment" />
-              {openCount > 0 ? <span className="nav-count">{openCount}</span> : null}
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="rail-toggle"
-                onClick={() => setRailOpen(true)}
-                aria-haspopup="dialog"
-                aria-expanded={railOpen}
-                aria-label={`댓글 ${openCount}개`}
-              >
-                <Icon name="comment" />
-                {openCount > 0 ? <span className="nav-count">{openCount}</span> : null}
-              </button>
-              <Drawer label="댓글" className="rail-drawer" open={railOpen} onClose={() => setRailOpen(false)}>
-                {rail()}
-              </Drawer>
-            </>
-          )}
         </div>
       </DocumentPermissionContext>
     </RetainedDocumentContext>

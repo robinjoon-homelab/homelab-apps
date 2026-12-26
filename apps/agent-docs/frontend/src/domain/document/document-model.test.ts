@@ -1,134 +1,63 @@
 import { describe, expect, it } from 'vitest';
-import { agent, human, paragraph, summary } from '../../test-support/fixtures';
-import type { Block, TableBlock } from './block';
+import { flowScreen, stored, summary } from '../../test-support/fixtures';
+import { newElement } from '../flow/flow';
 import { blocksEqual } from './block';
-import { blockPlainText } from './blockText';
 import { buildDiffRows } from './diffView';
 import { isValidPath, movedPath, normalizePath, parseTags } from './document';
-import { toDraftBlock, toSavableBlocks } from './draft';
-import { textRun } from './inline';
-import { listOrdinals } from './listOrdinals';
 import { mergeAfterConflict } from './merge';
 import {
   breadcrumbOf,
   buildPathTree,
-  childrenOf,
   descendantCount,
   isFolderOpen,
   isWithinPath,
   trashedTogether,
 } from './pathTree';
-import { recentAgentChanges } from './agentChanges';
-
-const table: TableBlock = {
-  id: 'tttttttttt',
-  type: 'table',
-  columns: [
-    { id: 'c1', align: 'none' },
-    { id: 'c2', align: 'right' },
-  ],
-  rows: [
-    { id: 'r1', cells: ['**Name**', 'Count'] },
-    { id: 'r2', cells: ['a\\*b', '2 * 3'] },
-  ],
-};
-
-describe('blockPlainText', () => {
-  it('uses the reader-visible text of each cell', () => {
-    expect(blockPlainText(table)).toBe('Name\tCount\na*b\t2 * 3');
-  });
-});
 
 describe('blocksEqual', () => {
-  it('ignores the server hash and compares table cells', () => {
-    expect(blocksEqual({ ...table, hash: 'abcd1234' } as Block, table)).toBe(true);
-    expect(blocksEqual(table, { ...table, rows: [{ id: 'r1', cells: ['x', 'y'] }] })).toBe(false);
-  });
-});
-
-describe('toSavableBlocks', () => {
-  it('keeps stored markdown for untouched blocks and cells', () => {
-    const base: Block[] = [paragraph('pppppppppp', 'a\\*b and 2 * 3'), table];
-    const saved = toSavableBlocks(base.map(toDraftBlock), base);
-    expect(saved).toEqual(base);
-  });
-
-  it('serializes edited text, trims it and drops empty paragraphs, headings, quotes and callouts', () => {
-    const saved = toSavableBlocks(
-      [
-        {
-          id: 'pppppppppp',
-          type: 'paragraph',
-          text: [textRun('  new '), textRun('bold', { bold: true }), textRun(' ')],
-        },
-        { id: 'eeeeeeeeee', type: 'paragraph', text: [textRun('   ')] },
-        { id: 'hhhhhhhhhh', type: 'heading', level: 1, text: [] },
-        { id: 'qqqqqqqqqq', type: 'quote', text: [textRun(' ')] },
-        { id: 'cccccccccc', type: 'callout', kind: 'tip', text: [] },
-        {
-          id: 'llllllllll',
-          type: 'listItem',
-          style: 'bullet',
-          depth: 9,
-          checked: true,
-          text: [textRun('item')],
-        },
-      ],
-      [],
+  it('ignores the server hash and compares the states and actions of an element', () => {
+    const button = {
+      ...newElement('b000000001', 'button', 390, 844),
+      states: ['기본'],
+      actions: [{ when: '누르면', to: 'M-02', mode: 'page' as const }],
+    };
+    expect(blocksEqual(stored(button, 'abcd1234'), button)).toBe(true);
+    expect(blocksEqual(button, { ...button, states: ['기본', '저장 중'] })).toBe(false);
+    expect(blocksEqual(button, { ...button, actions: [{ when: '누르면', to: 'M-03', mode: 'page' }] })).toBe(
+      false,
     );
-    expect(saved).toEqual([
-      { id: 'pppppppppp', type: 'paragraph', text: 'new **bold**' },
-      { id: 'llllllllll', type: 'listItem', style: 'bullet', depth: 5, checked: false, text: 'item' },
-    ]);
-  });
-});
-
-describe('listOrdinals', () => {
-  it('numbers consecutive items per depth and restarts after other blocks', () => {
-    const blocks = [
-      { id: 'a', type: 'listItem', style: 'numbered' as const, depth: 0 },
-      { id: 'b', type: 'listItem', style: 'numbered' as const, depth: 1 },
-      { id: 'c', type: 'listItem', style: 'numbered' as const, depth: 1 },
-      { id: 'd', type: 'listItem', style: 'numbered' as const, depth: 0 },
-      { id: 'e', type: 'listItem', style: 'numbered' as const, depth: 1 },
-      { id: 'f', type: 'paragraph' },
-      { id: 'g', type: 'listItem', style: 'numbered' as const, depth: 0 },
-      { id: 'h', type: 'listItem', style: 'bullet' as const, depth: 0 },
-      { id: 'i', type: 'listItem', style: 'numbered' as const, depth: 0 },
-    ];
-    expect(Object.fromEntries(listOrdinals(blocks))).toEqual({ a: 1, b: 1, c: 2, d: 2, e: 1, g: 1, i: 1 });
   });
 });
 
 describe('mergeAfterConflict', () => {
-  const base = [paragraph('a', 'A'), paragraph('b', 'B'), paragraph('c', 'C')];
+  const base = [flowScreen('a', 'A'), flowScreen('b', 'B'), flowScreen('c', 'C')];
 
   it('takes each side that changed a block and the choice for conflicts', () => {
-    const mine = [paragraph('a', 'A mine'), paragraph('b', 'B mine'), paragraph('c', 'C')];
-    const theirs = [paragraph('a', 'A'), paragraph('b', 'B theirs'), paragraph('c', 'C theirs')];
+    const mine = [flowScreen('a', 'A mine'), flowScreen('b', 'B mine'), flowScreen('c', 'C')];
+    const theirs = [flowScreen('a', 'A'), flowScreen('b', 'B theirs'), flowScreen('c', 'C theirs')];
     const merged = mergeAfterConflict(base, mine, theirs, new Map([['b', 'theirs' as const]]));
     expect(merged).toEqual([
-      paragraph('a', 'A mine'),
-      paragraph('b', 'B theirs'),
-      paragraph('c', 'C theirs'),
+      flowScreen('a', 'A mine'),
+      flowScreen('b', 'B theirs'),
+      flowScreen('c', 'C theirs'),
     ]);
   });
 
   it('keeps their new blocks after the closest surviving neighbour and honours removals', () => {
-    const mine = [paragraph('a', 'A'), paragraph('n', 'my new')];
+    const mine = [flowScreen('a', 'A'), flowScreen('n', 'my new')];
     const theirs = [
-      paragraph('a', 'A'),
-      paragraph('x', 'their new'),
-      paragraph('b', 'B'),
-      paragraph('c', 'C'),
+      flowScreen('a', 'A'),
+      flowScreen('x', 'their new'),
+      flowScreen('b', 'B'),
+      flowScreen('c', 'C'),
     ];
     const merged = mergeAfterConflict(base, mine, theirs, new Map());
     expect(merged.map((block) => block.id)).toEqual(['a', 'x', 'n']);
   });
 
   it('keeps their edit of a block I removed unless I chose my removal', () => {
-    const mine = [paragraph('a', 'A'), paragraph('c', 'C')];
-    const theirs = [paragraph('a', 'A'), paragraph('b', 'B edited'), paragraph('c', 'C')];
+    const mine = [flowScreen('a', 'A'), flowScreen('c', 'C')];
+    const theirs = [flowScreen('a', 'A'), flowScreen('b', 'B edited'), flowScreen('c', 'C')];
     expect(mergeAfterConflict(base, mine, theirs, new Map()).map((block) => block.id)).toEqual([
       'a',
       'b',
@@ -142,16 +71,16 @@ describe('mergeAfterConflict', () => {
 
 describe('buildDiffRows', () => {
   it('marks changes and shows removed blocks where they were', () => {
-    const from = [paragraph('a', 'A'), paragraph('b', 'B'), paragraph('c', 'C')];
-    const to = [paragraph('a', 'A2'), paragraph('c', 'C'), paragraph('d', 'D')];
+    const from = [flowScreen('a', 'A'), flowScreen('b', 'B'), flowScreen('c', 'C')];
+    const to = [flowScreen('a', 'A2'), flowScreen('c', 'C'), flowScreen('d', 'D')];
     const rows = buildDiffRows(from, to, {
       from: 1,
       to: 2,
       unified: '',
       changes: [
-        { blockId: 'a', change: 'modified', before: from[0] ?? null, after: to[0] ?? null, changedCells: [] },
-        { blockId: 'b', change: 'removed', before: from[1] ?? null, after: null, changedCells: [] },
-        { blockId: 'd', change: 'added', before: null, after: to[2] ?? null, changedCells: [] },
+        { blockId: 'a', change: 'modified', before: from[0] ?? null, after: to[0] ?? null },
+        { blockId: 'b', change: 'removed', before: from[1] ?? null, after: null },
+        { blockId: 'd', change: 'added', before: null, after: to[2] ?? null },
       ],
     });
     expect(rows.map((row) => [row.block.id, row.marker])).toEqual([
@@ -164,6 +93,15 @@ describe('buildDiffRows', () => {
 });
 
 describe('buildPathTree', () => {
+  it('shows a path without a document as a folder named by its segment, at any depth', () => {
+    const [folder] = buildPathTree([summary({ id: 'f', path: '기획/화면/메모', title: '메모 화면 흐름' })]);
+    const inner = folder?.children[0];
+
+    expect([folder?.name, folder?.path, folder?.document]).toEqual(['기획', '기획', null]);
+    expect([inner?.name, inner?.path, inner?.document]).toEqual(['화면', '기획/화면', null]);
+    expect(inner?.children.map((node) => node.document?.id)).toEqual(['f']);
+  });
+
   it('groups documents into folders by path segment, folders first', () => {
     const tree = buildPathTree([
       summary({ id: '1', path: 'readme' }),
@@ -186,11 +124,6 @@ describe('document hierarchy', () => {
     summary({ id: 'c', path: 'guides/deploy/ci', title: 'CI' }),
     summary({ id: 'o', path: 'guides-old/notes', title: '옛 메모' }),
   ];
-
-  it('lists only the documents right under a path, by title', () => {
-    expect(childrenOf(documents, 'guides').map((document) => document.id)).toEqual(['d', 's']);
-    expect(childrenOf(documents, 'guides/setup')).toEqual([]);
-  });
 
   it('counts every document under a path but not one whose name only starts the same', () => {
     expect(descendantCount(documents, 'guides')).toBe(3);
@@ -226,21 +159,6 @@ describe('document hierarchy', () => {
     expect(isWithinPath('guides/deploy/ci', 'guides')).toBe(true);
     expect(isWithinPath('guides-old', 'guides')).toBe(false);
     expect(isWithinPath('guides', 'guides/deploy')).toBe(false);
-  });
-});
-
-describe('recentAgentChanges', () => {
-  it('labels recent agent changes and ignores humans and old changes', () => {
-    const now = new Date('2026-10-18T10:00:00Z');
-    const marks = recentAgentChanges(
-      [
-        { blockId: 'a', actor: agent('Claude'), revision: 15, at: '2026-10-18T09:58:00Z' },
-        { blockId: 'b', actor: human(), revision: 16, at: '2026-10-18T09:59:00Z' },
-        { blockId: 'c', actor: agent('Codex'), revision: 2, at: '2026-10-10T09:00:00Z' },
-      ],
-      now,
-    );
-    expect([...marks.values()]).toEqual([{ blockId: 'a', label: 'Claude · 2분 전 · rev 15' }]);
   });
 });
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FlowDesignBlock } from '../../../../../../domain/document/designBlock';
 import type { DesignAddress } from '../../../../../../domain/flow/designAddress';
-import { randomBlockId } from '../../../editor/ids';
+import { randomBlockId } from '../../../common/blockId';
 import {
   addDesignAnnotation,
   addDesignChild,

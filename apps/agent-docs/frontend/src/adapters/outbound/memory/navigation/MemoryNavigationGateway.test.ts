@@ -17,7 +17,6 @@ function fixture(visible: readonly NavigationDocument[]) {
   const gateway = new MemoryNavigationGateway(state, {
     userId: () => 'user',
     visible: () => visible,
-    backlinks: () => [],
     now: () => 123,
   });
   return { state, gateway };
@@ -25,7 +24,6 @@ function fixture(visible: readonly NavigationDocument[]) {
 
 const actions: readonly [string, (gateway: MemoryNavigationGateway) => Promise<unknown>][] = [
   ['isFavorite', (gateway) => gateway.isFavorite('hidden')],
-  ['backlinks', (gateway) => gateway.backlinks('hidden')],
   ['recordView', (gateway) => gateway.recordView('hidden')],
   ['favorite', (gateway) => gateway.favorite('hidden', true)],
   ['unfavorite', (gateway) => gateway.favorite('hidden', false)],
@@ -55,7 +53,6 @@ describe('MemoryNavigationGateway promise errors', () => {
     expect(await gateway.isFavorite(document.id)).toBe(true);
     expect(await gateway.recent()).toEqual({ documents: [document], total: 1 });
     expect(await gateway.favorites()).toEqual({ documents: [document], total: 1 });
-    expect(await gateway.backlinks(document.id)).toEqual({ documents: [], total: 0 });
     await gateway.favorite(document.id, false);
     expect(await gateway.isFavorite(document.id)).toBe(false);
   });

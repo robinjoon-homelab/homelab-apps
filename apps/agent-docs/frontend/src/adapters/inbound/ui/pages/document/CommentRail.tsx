@@ -1,40 +1,29 @@
+import type { ReactNode } from 'react';
 import type { Block } from '../../../../../domain/document/block';
-import { flowAnchorLocation } from '../../../../../domain/flow/flowAnchorLocation';
 import type { FlowAnchorTarget } from '../../../../../domain/flow/flowAnchorComparison';
-import { useFlowCommentTargets } from './useFlowCommentTargets';
-import type { ReactNode, ComponentProps } from 'react';
-import { useDocumentPermission } from './DocumentPermissionContext';
+import { flowAnchorLocation } from '../../../../../domain/flow/flowAnchorLocation';
 import { canComment } from '../../../../../domain/space/permission';
-import { useLayoutEffect, useRef } from 'react';
 import type { Anchor, Thread, ThreadFilter } from '../../../../../domain/thread/thread';
 import { THREAD_FILTER_LABEL, anchorQuote, filterThreads } from '../../../../../domain/thread/thread';
-import { layoutRail } from '../../../../../domain/thread/railLayout';
+import { commentKey, OtherCommentDrafts } from '../../app/CommentDrafts';
 import { Icon } from '../../common/Icon';
+import { CommentEditor } from './CommentEditor';
+import { useDocumentPermission } from './DocumentPermissionContext';
 import type { ThreadActions } from './ThreadCard';
 import { ThreadCard } from './ThreadCard';
-import { commentKey, OtherCommentDrafts } from '../../app/CommentDrafts';
-import { CommentEditor } from './CommentEditor';
+import { useFlowCommentTargets } from './useFlowCommentTargets';
 
 const FILTERS: readonly ThreadFilter[] = ['open', 'all', 'detached'];
-const CARD_GAP = 10;
-const PENDING_ID = '__pending__';
-
-export type RailMeasure = {
-  /** Viewport top of a thread's anchor, or null when it has no place in the text. */
-  readonly threadTop: (thread: Thread) => number | null;
-  readonly anchorTop: (anchor: Anchor) => number | null;
-};
 
 /**
- * Right-hand comment rail. On wide screens cards sit next to their anchors (pushed down when they
- * would overlap); in the drawer used on narrower screens they simply stack.
+ * Comments of a screen flow. With `flowScope` it lists only the open threads on that screen or element; without one,
+ * the whole document by filter, where `detached` means threads whose screen was deleted.
  */
-function CommentRailContent({
+export function CommentRail({
   documentId,
   actionError,
-  flowTargets,
-  snapshots,
   flowBlocks,
+  flowTargetVersion,
   flowScope,
   historical,
   threadHeading,
@@ -47,22 +36,15 @@ function CommentRailContent({
   mentionLogins,
   spaceSlug,
   actions,
-  aligned,
-  measure,
-  layoutVersion,
   onActivate,
   onStart,
   onCancelPending,
   onDocumentComment,
-  onClose,
-  onCollapse,
 }: {
   documentId: string;
   actionError?: string | null;
-  flowTargets?: ReadonlyMap<string, FlowAnchorTarget>;
-  snapshots?: Readonly<Record<string, readonly Block[]>>;
+  flowBlocks: readonly Block[];
   flowTargetVersion?: number;
-  flowBlocks?: readonly Block[];
   flowScope?: string;
   historical?: boolean;
   threadHeading?: (thread: Thread, past?: readonly Block[], target?: FlowAnchorTarget) => ReactNode;
@@ -75,106 +57,32 @@ function CommentRailContent({
   mentionLogins: readonly string[];
   spaceSlug: string;
   actions: ThreadActions;
-  aligned: boolean;
-  measure: RailMeasure;
-  layoutVersion: number;
   onActivate: (thread: Thread) => void;
   onStart: (body: string) => Promise<boolean>;
   onCancelPending: () => void;
   onDocumentComment: () => void;
-  onClose?: () => void;
-  /** Folds the docked rail away; given only where the rail sits next to the document. */
-  onCollapse?: () => void;
 }) {
   const commentable = canComment(useDocumentPermission());
-  const targets = flowTargets ?? new Map<string, FlowAnchorTarget>();
-  const available = flowBlocks
-    ? threads
-        .filter((t) =>
-          flowScope !== undefined
-            ? historical ||
-              (t.status !== 'resolved' &&
-                targets.get(t.id) !== 'elementDeleted' &&
-                targets.get(t.id) !== 'screenDeleted')
-            : filter === 'detached'
-              ? targets.get(t.id) === 'screenDeleted'
-              : targets.get(t.id) !== 'screenDeleted',
-        )
-        .filter(
-          (t) => flowScope === undefined || (t.anchor.kind !== 'document' && t.anchor.blockId === flowScope),
-        )
-    : threads;
-  const visible = flowBlocks && filter === 'detached' ? available : filterThreads(available, filter);
-  const newTarget = pending === null ? undefined : { documentId, anchor: pending };
-  const listRef = useRef<HTMLDivElement>(null);
-  const latestMeasure = useRef(measure);
-
-  useLayoutEffect(() => {
-    latestMeasure.current = measure;
+  const targets = useFlowCommentTargets(threads, flowBlocks, flowTargetVersion);
+  const onDeletedScreen = (thread: Thread) => targets.get(thread.id) === 'screenDeleted';
+  const onDeletedTarget = (thread: Thread) =>
+    onDeletedScreen(thread) || targets.get(thread.id) === 'elementDeleted';
+  const available = threads.filter((thread) => {
+    if (flowScope === undefined) return onDeletedScreen(thread) === (filter === 'detached');
+    if (thread.anchor.kind === 'document' || thread.anchor.blockId !== flowScope) return false;
+    return historical === true || (thread.status !== 'resolved' && !onDeletedTarget(thread));
   });
-
-  useLayoutEffect(() => {
-    const list = listRef.current;
-    if (list === null) return;
-    const cards = Array.from(list.querySelectorAll<HTMLElement>('[data-rail-id]'));
-    const place = (): void => {
-      if (!aligned) {
-        for (const card of cards) card.style.top = '';
-        list.style.minHeight = '';
-        return;
-      }
-      const byId = new Map(threads.map((thread) => [thread.id, thread]));
-      const origin = list.getBoundingClientRect().top;
-      const relative = (top: number | null): number | null =>
-        top === null ? null : Math.max(0, top - origin);
-      const items = cards.map((card) => {
-        const id = card.dataset.railId ?? '';
-        const thread = byId.get(id);
-        const anchorTop = relative(
-          id === PENDING_ID
-            ? pending === null
-              ? null
-              : latestMeasure.current.anchorTop(pending)
-            : thread === undefined
-              ? null
-              : latestMeasure.current.threadTop(thread),
-        );
-        return { id, anchorTop, height: card.offsetHeight };
-      });
-      const placements = layoutRail(items, CARD_GAP);
-      let bottom = 0;
-      for (const placement of placements) {
-        const card = cards.find((candidate) => candidate.dataset.railId === placement.id);
-        if (card === undefined) continue;
-        card.style.top = `${placement.top}px`;
-        bottom = Math.max(bottom, placement.top + card.offsetHeight);
-      }
-      list.style.minHeight = `${bottom + 40}px`;
-    };
-    place();
-    if (!aligned) return;
-    const observer = new ResizeObserver(place);
-    for (const card of cards) observer.observe(card);
-    return () => observer.disconnect();
-  }, [threads, filter, pending, aligned, layoutVersion, activeThreadId]);
-
+  const visible = filter === 'detached' ? available : filterThreads(available, filter);
+  const newTarget = pending === null ? undefined : { documentId, anchor: pending };
+  const listed = threads.filter((thread) => !onDeletedScreen(thread));
   const counts: Record<ThreadFilter, number> = {
-    open: flowBlocks
-      ? threads.filter((t) => t.status !== 'resolved' && targets.get(t.id) !== 'screenDeleted').length
-      : filterThreads(threads, 'open').length,
-    all: flowBlocks ? threads.filter((t) => targets.get(t.id) !== 'screenDeleted').length : threads.length,
-    detached: flowBlocks
-      ? threads.filter((t) => targets.get(t.id) === 'screenDeleted').length
-      : filterThreads(threads, 'detached').length,
+    open: filterThreads(listed, 'open').length,
+    all: listed.length,
+    detached: threads.length - listed.length,
   };
 
   return (
-    <aside
-      className={`comment-rail${aligned ? ' is-aligned' : ''}${flowScope !== undefined ? ' is-flow-scoped' : ''}`}
-      aria-label="댓글"
-    >
-      {/* The empty-state message is pinned with the header: the rail is as tall as the document, so in the list it
-          would scroll away with the first screen. */}
+    <aside className={`comment-rail${flowScope === undefined ? '' : ' is-flow-scoped'}`} aria-label="댓글">
       <div className="rail-top">
         <div className="rail-header">
           <div className="segmented" role="group" aria-label="댓글 필터">
@@ -185,8 +93,7 @@ function CommentRailContent({
                 aria-pressed={filter === option}
                 onClick={() => onFilter(option)}
               >
-                {flowBlocks && option === 'detached' ? '삭제된 화면' : THREAD_FILTER_LABEL[option]}{' '}
-                {counts[option]}
+                {THREAD_FILTER_LABEL[option]} {counts[option]}
               </button>
             ))}
           </div>
@@ -200,28 +107,6 @@ function CommentRailContent({
           >
             <Icon name="plus" />
           </button>
-          {onCollapse === undefined ? null : (
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={onCollapse}
-              aria-label="댓글 접기"
-              title="댓글 접기"
-            >
-              <Icon name="sidebar" />
-            </button>
-          )}
-          {onClose === undefined ? null : (
-            <button
-              type="button"
-              className="icon-btn"
-              data-drawer-close
-              onClick={onClose}
-              aria-label="댓글 닫기"
-            >
-              <Icon name="close" />
-            </button>
-          )}
         </div>
         {!commentable && (
           <p className="small muted" role="status">
@@ -233,7 +118,7 @@ function CommentRailContent({
             {actionError} {commentable && '문제를 해결한 뒤 다시 시도하세요.'}
           </p>
         )}
-        {flowBlocks && flowScope === undefined && (
+        {flowScope === undefined && (
           <p className="flow-comments-hint">
             {filter === 'detached'
               ? '삭제된 화면에 달렸던 댓글입니다. 누르면 댓글이 달린 때의 화면을 보여 줍니다.'
@@ -244,7 +129,7 @@ function CommentRailContent({
           <p className="rail-empty faint small">
             {threads.length === 0
               ? commentable
-                ? '댓글이 없습니다. 텍스트를 선택하고 댓글을 남기세요.'
+                ? '댓글이 없습니다. 화면이나 요소를 선택하고 댓글을 남기세요.'
                 : '아직 댓글이 없습니다.'
               : filter === 'detached'
                 ? '분리된 댓글이 없습니다.'
@@ -253,9 +138,9 @@ function CommentRailContent({
         ) : null}
       </div>
       <OtherCommentDrafts readOnly={!commentable} documentId={documentId} />
-      <div className="rail-list" ref={listRef}>
+      <div className="rail-list">
         {pending === null || !newTarget ? null : (
-          <div className="rail-item" data-rail-id={PENDING_ID}>
+          <div className="rail-item">
             <article className="thread-card is-active is-pending">
               <header className="thread-head">
                 <span className="thread-quote">
@@ -283,32 +168,29 @@ function CommentRailContent({
         )}
         {visible.map((thread) => {
           const location =
-            flowBlocks && thread.anchor.kind !== 'document'
+            thread.anchor.kind !== 'document'
               ? flowAnchorLocation(
                   flowBlocks,
                   thread.anchor.blockId,
                   thread.anchor.kind === 'block' ? thread.anchor.viewedStateId : undefined,
                 )
               : undefined;
-          const past = snapshots?.[`${thread.documentId}:${thread.anchoredRevision}`];
+          const past = targets.snapshots[`${thread.documentId}:${thread.anchoredRevision}`];
           const target = targets.get(thread.id);
           return (
-            <div className="rail-item" key={thread.id} data-rail-id={thread.id}>
+            <div className="rail-item" key={thread.id}>
               {threadHeading?.(thread, past, target)}
               <ThreadCard
-                compact={!!flowBlocks}
                 historical={historical}
                 anchorText={
-                  flowBlocks
-                    ? thread.anchor.kind === 'document'
-                      ? '문서 전체'
-                      : location?.kind === 'screen'
-                        ? `${location.code} ${location.screenName} · 화면 전체`
-                        : (location?.name ?? '삭제된 대상')
-                    : undefined
+                  thread.anchor.kind === 'document'
+                    ? '문서 전체'
+                    : location?.kind === 'screen'
+                      ? `${location.code} ${location.screenName} · 화면 전체`
+                      : (location?.name ?? '삭제된 대상')
                 }
                 thread={
-                  flowBlocks && thread.anchor.kind === 'block'
+                  thread.anchor.kind === 'block'
                     ? {
                         ...thread,
                         resolution: { state: 'attached' },
@@ -323,12 +205,7 @@ function CommentRailContent({
                 login={login}
                 mentionLogins={mentionLogins}
                 spaceSlug={spaceSlug}
-                actions={
-                  flowBlocks &&
-                  (targets.get(thread.id) === 'elementDeleted' || targets.get(thread.id) === 'screenDeleted')
-                    ? { ...actions, suggest: undefined }
-                    : actions
-                }
+                actions={onDeletedTarget(thread) ? { ...actions, suggest: undefined } : actions}
                 onActivate={() => onActivate(thread)}
               />
             </div>
@@ -337,12 +214,4 @@ function CommentRailContent({
       </div>
     </aside>
   );
-}
-
-function FlowCommentRail(props: ComponentProps<typeof CommentRailContent>) {
-  const targets = useFlowCommentTargets(props.threads, props.flowBlocks, props.flowTargetVersion);
-  return <CommentRailContent {...props} flowTargets={targets} snapshots={targets.snapshots} />;
-}
-export function CommentRail(props: ComponentProps<typeof CommentRailContent>) {
-  return props.flowBlocks ? <FlowCommentRail {...props} /> : <CommentRailContent {...props} />;
 }

@@ -2,13 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Block } from '../../domain/document/block';
 import { withoutHash } from '../../domain/document/block';
 import type { AgentDocument } from '../../domain/document/document';
-import { mergeAfterConflict } from '../../domain/document/merge';
-import {
-  mergeInputIntervals,
-  type InputInterval,
-  type InputTraceBatch,
-} from '../../domain/statistics/statistics';
-import { document, paragraph, stored } from '../../test-support/fixtures';
+import { document, flowScreen, stored } from '../../test-support/fixtures';
 import type { Clock } from '../shared/ports/Clock';
 import { StaleDocumentError } from './ports/DocumentGateway';
 import { ApiError } from '../shared/ports/errors';
@@ -20,8 +14,6 @@ const clock: Clock = { now: () => new Date('2026-10-18T10:00:00Z') };
 class FakeDocumentServer implements Partial<DocumentGateway> {
   doc: AgentDocument;
   failNext = false;
-  /** 서버가 받아들인 메타데이터 쓰기의 입력 기록을 서버 통계가 세는 방식대로 모은다. */
-  inputByTab = new Map<string, readonly InputInterval[]>();
 
   constructor(doc: AgentDocument) {
     this.doc = doc;
@@ -62,19 +54,11 @@ class FakeDocumentServer implements Partial<DocumentGateway> {
   };
 
   /** 버전이 뒤처진 메타데이터 변경은 기준 리비전 이후 같은 필드가 바뀌었을 때만 충돌한다. */
-  patch = (
-    _id: string,
-    baseVersion: number,
-    patch: MetaPatch,
-    trace?: InputTraceBatch,
-  ): Promise<AgentDocument> => {
+  patch = (_id: string, baseVersion: number, patch: MetaPatch): Promise<AgentDocument> => {
     if (baseVersion !== this.doc.version) {
       return Promise.reject(new StaleDocumentError(this.doc.version, this.doc));
     }
     this.doc = { ...this.doc, ...patch, version: this.doc.version + 1 };
-    for (const { tabId, intervals } of trace?.traces ?? []) {
-      this.inputByTab.set(tabId, mergeInputIntervals([...(this.inputByTab.get(tabId) ?? []), ...intervals]));
-    }
     return Promise.resolve(this.doc);
   };
 
@@ -99,7 +83,11 @@ const B = 'bbbbbbbbbb';
 describe('DocumentEditorSession', () => {
   it('includes input inside the debounce window when a delayed 409 arrives', async () => {
     const server = new FakeDocumentServer(
-      document({ version: 3, revision: 3, blocks: [stored(paragraph(A, 'A0')), stored(paragraph(B, 'B0'))] }),
+      document({
+        version: 3,
+        revision: 3,
+        blocks: [stored(flowScreen(A, 'A0')), stored(flowScreen(B, 'B0'))],
+      }),
     );
     let complete: (value: SaveContentResult) => void = () => {
       throw new Error('not initialized');
@@ -111,22 +99,22 @@ describe('DocumentEditorSession', () => {
     const save = server.saveContent;
     server.saveContent = (id, version, blocks) => responses.shift() ?? save(id, version, blocks);
     const session = open(server);
-    const saving = session.saveContent([paragraph(A, 'A1'), paragraph(B, 'B0')]);
+    const saving = session.saveContent([flowScreen(A, 'A1'), flowScreen(B, 'B0')]);
     await Promise.resolve();
-    session.markEdited([paragraph(A, 'A1'), paragraph(B, 'B1')]);
-    server.agentWrites({ blocks: [paragraph(A, 'A0'), paragraph(B, 'B2')] });
+    session.markEdited([flowScreen(A, 'A1'), flowScreen(B, 'B1')]);
+    server.agentWrites({ blocks: [flowScreen(A, 'A0'), flowScreen(B, 'B2')] });
     complete({ kind: 'conflict', currentVersion: server.doc.version, currentDocument: server.doc });
     expect(await saving).toBe('conflict');
     expect(session.getState().conflicts.map((item) => item.blockId)).toEqual([B]);
-    expect(session.currentBlocks()).toEqual([paragraph(A, 'A1'), paragraph(B, 'B1')]);
+    expect(session.currentBlocks()).toEqual([flowScreen(A, 'A1'), flowScreen(B, 'B1')]);
     expect(await session.saveContent(session.currentBlocks())).toBe('conflict');
-    expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(A, 'A0'), paragraph(B, 'B2')]);
+    expect(server.doc.blocks.map(withoutHash)).toEqual([flowScreen(A, 'A0'), flowScreen(B, 'B2')]);
   });
 
   it('an unedited tab never finalizes another tabs pending input', async () => {
     const server = new FakeDocumentServer(document({ version: 10, revision: 3 }));
     const idleTab = open(server);
-    await server.saveContent(server.doc.id, 10, [paragraph(A, 'other tab')]);
+    await server.saveContent(server.doc.id, 10, [flowScreen(A, 'other tab')]);
     expect(idleTab.hasPendingRevision()).toBe(false);
     await idleTab.finalize();
     expect(server.doc).toMatchObject({ version: 11, revision: 3 });
@@ -135,17 +123,17 @@ describe('DocumentEditorSession', () => {
   it('binds finalization to this tabs successful version and leaves a newer edit pending', async () => {
     const server = new FakeDocumentServer(document({ version: 10, revision: 3 }));
     const session = open(server);
-    await session.saveContent([paragraph(A, 'this tab')]);
-    await server.saveContent(server.doc.id, 11, [paragraph(A, 'newer tab')]);
+    await session.saveContent([flowScreen(A, 'this tab')]);
+    await server.saveContent(server.doc.id, 11, [flowScreen(A, 'newer tab')]);
     await session.finalize();
     expect(server.doc).toMatchObject({ version: 12, revision: 3 });
-    expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(A, 'newer tab')]);
+    expect(server.doc.blocks.map(withoutHash)).toEqual([flowScreen(A, 'newer tab')]);
   });
 
   it('finalizes only once after this tabs successful save', async () => {
     const server = new FakeDocumentServer(document({ version: 10, revision: 3 }));
     const session = open(server);
-    await session.saveContent([paragraph(A, 'this tab')]);
+    await session.saveContent([flowScreen(A, 'this tab')]);
     await session.finalize();
     await session.finalize();
     expect(server.doc).toMatchObject({ version: 11, revision: 4 });
@@ -153,37 +141,41 @@ describe('DocumentEditorSession', () => {
   });
 
   it('sends only the newest blocks when saves pile up and tracks the revision', async () => {
-    const server = new FakeDocumentServer(document({ revision: 3, blocks: [stored(paragraph(A, 'hello'))] }));
+    const server = new FakeDocumentServer(
+      document({ revision: 3, blocks: [stored(flowScreen(A, 'hello'))] }),
+    );
     const session = open(server);
-    void session.saveContent([paragraph(A, 'hello w')]);
-    void session.saveContent([paragraph(A, 'hello wo')]);
-    expect(await session.saveContent([paragraph(A, 'hello world')])).toBe('saved');
-    expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(A, 'hello world')]);
+    void session.saveContent([flowScreen(A, 'hello w')]);
+    void session.saveContent([flowScreen(A, 'hello wo')]);
+    expect(await session.saveContent([flowScreen(A, 'hello world')])).toBe('saved');
+    expect(server.doc.blocks.map(withoutHash)).toEqual([flowScreen(A, 'hello world')]);
     expect(session.getState()).toMatchObject({ status: 'saved', revision: server.doc.revision });
   });
 
   it('does not create a revision when the content equals what the server has', async () => {
-    const server = new FakeDocumentServer(document({ revision: 3, blocks: [stored(paragraph(A, 'hello'))] }));
+    const server = new FakeDocumentServer(
+      document({ revision: 3, blocks: [stored(flowScreen(A, 'hello'))] }),
+    );
     const session = open(server);
-    await session.saveContent([paragraph(A, 'hello')]);
+    await session.saveContent([flowScreen(A, 'hello')]);
     expect(server.doc.revision).toBe(3);
     expect(session.getState().status).toBe('saved');
   });
 
   it('takes the path a move elsewhere gave the document and keeps unsent typing', async () => {
     const server = new FakeDocumentServer(
-      document({ revision: 3, path: 'payments', blocks: [stored(paragraph(A, 'hello'))] }),
+      document({ revision: 3, path: 'payments', blocks: [stored(flowScreen(A, 'hello'))] }),
     );
     const session = open(server);
     server.agentWrites({ path: 'billing/payments' });
     session.markEdited();
-    void session.saveContent([paragraph(A, 'hello there')]);
+    void session.saveContent([flowScreen(A, 'hello there')]);
 
     await session.refreshMeta();
     await session.idle();
 
     expect(session.getState().meta.path).toBe('billing/payments');
-    expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(A, 'hello there')]);
+    expect(server.doc.blocks.map(withoutHash)).toEqual([flowScreen(A, 'hello there')]);
   });
 
   it('marks the document unsaved as soon as the user types', () => {
@@ -195,44 +187,39 @@ describe('DocumentEditorSession', () => {
 
   it("adopts the server's merge so the next save keeps the agent's change", async () => {
     const server = new FakeDocumentServer(
-      document({ revision: 5, blocks: [stored(paragraph(A, 'one')), stored(paragraph(B, 'two'))] }),
+      document({ revision: 5, blocks: [stored(flowScreen(A, 'one')), stored(flowScreen(B, 'two'))] }),
     );
     const session = open(server);
-    let draft = [paragraph(A, 'one by me'), paragraph(B, 'two')];
-    session.onServerMerge(({ submitted, server }) => {
-      draft = mergeAfterConflict(submitted, draft, server, new Map());
-    });
-    server.agentWrites({ blocks: [paragraph(A, 'one'), paragraph(B, 'two by agent')] });
+    server.agentWrites({ blocks: [flowScreen(A, 'one'), flowScreen(B, 'two by agent')] });
 
-    await session.saveContent(draft);
-    expect(session.currentBlocks()).toEqual([paragraph(A, 'one by me'), paragraph(B, 'two by agent')]);
-    expect(draft).toEqual(session.currentBlocks());
+    await session.saveContent([flowScreen(A, 'one by me'), flowScreen(B, 'two')]);
+    expect(session.currentBlocks()).toEqual([flowScreen(A, 'one by me'), flowScreen(B, 'two by agent')]);
 
     await session.saveContent(
-      draft.map((block) => (block.id === A ? paragraph(A, 'one by me again') : block)),
+      session.currentBlocks().map((block) => (block.id === A ? flowScreen(A, 'one by me again') : block)),
     );
     expect(server.doc.blocks.map(withoutHash)).toEqual([
-      paragraph(A, 'one by me again'),
-      paragraph(B, 'two by agent'),
+      flowScreen(A, 'one by me again'),
+      flowScreen(B, 'two by agent'),
     ]);
   });
 
   it('keeps my input on conflict, reports it and saves the merge of my picks', async () => {
     const server = new FakeDocumentServer(
-      document({ revision: 3, blocks: [stored(paragraph(A, 'one')), stored(paragraph(B, 'two'))] }),
+      document({ revision: 3, blocks: [stored(flowScreen(A, 'one')), stored(flowScreen(B, 'two'))] }),
     );
     const session = open(server);
-    server.agentWrites({ blocks: [paragraph(A, 'one by agent'), paragraph(B, 'two')] });
+    server.agentWrites({ blocks: [flowScreen(A, 'one by agent'), flowScreen(B, 'two')] });
 
-    expect(await session.saveContent([paragraph(A, 'one by me'), paragraph(B, 'two by me')])).toBe(
+    expect(await session.saveContent([flowScreen(A, 'one by me'), flowScreen(B, 'two by me')])).toBe(
       'conflict',
     );
     expect(session.getState().conflicts.map((conflict) => conflict.blockId)).toEqual([A]);
-    expect(session.currentBlocks()).toEqual([paragraph(A, 'one by me'), paragraph(B, 'two by me')]);
+    expect(session.currentBlocks()).toEqual([flowScreen(A, 'one by me'), flowScreen(B, 'two by me')]);
 
     const resolved = await session.resolveConflicts(new Map([[A, 'theirs' as const]]));
     expect(resolved).toEqual({
-      blocks: [paragraph(A, 'one by agent'), paragraph(B, 'two by me')],
+      blocks: [flowScreen(A, 'one by agent'), flowScreen(B, 'two by me')],
       outcome: 'saved',
     });
     expect(server.doc.blocks.map(withoutHash)).toEqual(resolved.blocks);
@@ -244,14 +231,14 @@ describe('DocumentEditorSession', () => {
   });
 
   it('reports a failed save and succeeds when the same blocks are sent again', async () => {
-    const server = new FakeDocumentServer(document({ revision: 1, blocks: [stored(paragraph(A, 'x'))] }));
+    const server = new FakeDocumentServer(document({ revision: 1, blocks: [stored(flowScreen(A, 'x'))] }));
     const session = open(server);
     server.failNext = true;
-    expect(await session.saveContent([paragraph(A, 'y')])).toBe('error');
+    expect(await session.saveContent([flowScreen(A, 'y')])).toBe('error');
     expect(session.getState().errorMessage).toContain('서버에 연결할 수 없습니다');
-    expect(await session.saveContent([paragraph(A, 'y')])).toBe('saved');
+    expect(await session.saveContent([flowScreen(A, 'y')])).toBe('saved');
     expect(session.getState()).toMatchObject({ status: 'saved', errorMessage: null });
-    expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(A, 'y')]);
+    expect(server.doc.blocks.map(withoutHash)).toEqual([flowScreen(A, 'y')]);
   });
 
   it('saves metadata on a stale revision when nobody changed the same field', async () => {
@@ -272,14 +259,14 @@ describe('DocumentEditorSession', () => {
     expect(session.getState().errorMessage).not.toBeNull();
   });
   it('keeps the input base when metadata changes before delayed body input is submitted', async () => {
-    const server = new FakeDocumentServer(document({ blocks: [stored(paragraph(A, 'old'))] }));
+    const server = new FakeDocumentServer(document({ blocks: [stored(flowScreen(A, 'old'))] }));
     const session = open(server);
     session.markEdited();
-    server.agentWrites({ blocks: [paragraph(A, 'remote')] });
+    server.agentWrites({ blocks: [flowScreen(A, 'remote')] });
     expect(await session.patchMeta({ title: 'My title' })).toBe(true);
-    expect(await session.saveContent([paragraph(A, 'local')])).toBe('conflict');
-    expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(A, 'remote')]);
-    expect(session.currentBlocks()).toEqual([paragraph(A, 'local')]);
+    expect(await session.saveContent([flowScreen(A, 'local')])).toBe('conflict');
+    expect(server.doc.blocks.map(withoutHash)).toEqual([flowScreen(A, 'remote')]);
+    expect(session.currentBlocks()).toEqual([flowScreen(A, 'local')]);
   });
 
   it('rejects a concurrent change to tags instead of overwriting that field', async () => {
@@ -292,11 +279,11 @@ describe('DocumentEditorSession', () => {
   it('does not finalize while newer local input remains unsaved', async () => {
     const server = new FakeDocumentServer(document({ version: 10, revision: 3 }));
     const session = open(server);
-    await session.saveContent([paragraph(A, 'saved body')]);
+    await session.saveContent([flowScreen(A, 'saved body')]);
     session.markEdited();
     await session.finalize();
     expect(session.getState()).toMatchObject({ version: 11, revision: 3, status: 'pending' });
-    expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(A, 'saved body')]);
+    expect(server.doc.blocks.map(withoutHash)).toEqual([flowScreen(A, 'saved body')]);
   });
   it('offers the confirmed revision when a stream refresh beats manual finalization', async () => {
     const server = new FakeDocumentServer(document({ version: 3, revision: 2, status: 'draft' }));
@@ -320,7 +307,7 @@ describe('DocumentEditorSession', () => {
       const failure = new ApiError(code, code === 'unauthenticated' ? 401 : 404, 'Unavailable');
       server.patch = () => Promise.reject(failure);
       server.get = () => Promise.reject(failure);
-      const mine = [paragraph(A, 'unsaved body')];
+      const mine = [flowScreen(A, 'unsaved body')];
       session.markEdited(mine);
 
       expect(await session.patchMeta({ title: 'Unsaved title' })).toBe(false);
@@ -364,23 +351,23 @@ describe('DocumentEditorSession', () => {
 describe('remote refresh preserves debounce input', () => {
   it('merges untouched blocks while retaining body input inside the autosave delay', async () => {
     const server = new FakeDocumentServer(
-      document({ blocks: [stored(paragraph(A, 'A0')), stored(paragraph(B, 'B0'))] }),
+      document({ blocks: [stored(flowScreen(A, 'A0')), stored(flowScreen(B, 'B0'))] }),
     );
     const session = open(server);
-    session.markEdited([paragraph(A, 'mine'), paragraph(B, 'B0')]);
-    server.agentWrites({ blocks: [paragraph(A, 'A0'), paragraph(B, 'remote')] });
+    session.markEdited([flowScreen(A, 'mine'), flowScreen(B, 'B0')]);
+    server.agentWrites({ blocks: [flowScreen(A, 'A0'), flowScreen(B, 'remote')] });
     await session.refreshRemote();
-    expect(session.currentBlocks()).toEqual([paragraph(A, 'mine'), paragraph(B, 'remote')]);
+    expect(session.currentBlocks()).toEqual([flowScreen(A, 'mine'), flowScreen(B, 'remote')]);
     expect(session.getState().status).toBe('pending');
-    expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(A, 'A0'), paragraph(B, 'remote')]);
+    expect(server.doc.blocks.map(withoutHash)).toEqual([flowScreen(A, 'A0'), flowScreen(B, 'remote')]);
     expect(await session.saveContent(session.currentBlocks())).toBe('saved');
-    expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(A, 'mine'), paragraph(B, 'remote')]);
+    expect(server.doc.blocks.map(withoutHash)).toEqual([flowScreen(A, 'mine'), flowScreen(B, 'remote')]);
   });
 
   it('does not retry an incompatible move until the author chooses an order', async () => {
-    const a = paragraph(A, 'A');
-    const b = paragraph(B, 'B');
-    const c = paragraph('cccccccccc', 'C');
+    const a = flowScreen(A, 'A');
+    const b = flowScreen(B, 'B');
+    const c = flowScreen('cccccccccc', 'C');
     const server = new FakeDocumentServer(document({ blocks: [stored(a), stored(b), stored(c)] }));
     const session = open(server);
     const mine = [b, a, c];
@@ -398,23 +385,23 @@ describe('remote refresh preserves debounce input', () => {
   });
 
   it('keeps a same-block conflict and its original choices across later signals', async () => {
-    const server = new FakeDocumentServer(document({ blocks: [stored(paragraph(A, 'base'))] }));
+    const server = new FakeDocumentServer(document({ blocks: [stored(flowScreen(A, 'base'))] }));
     const session = open(server);
-    session.markEdited([paragraph(A, 'mine')]);
-    server.agentWrites({ blocks: [paragraph(A, 'remote')] });
+    session.markEdited([flowScreen(A, 'mine')]);
+    server.agentWrites({ blocks: [flowScreen(A, 'remote')] });
     await session.refreshRemote();
     const conflict = session.getState();
-    server.agentWrites({ blocks: [paragraph(A, 'later')] });
+    server.agentWrites({ blocks: [flowScreen(A, 'later')] });
     await session.refreshRemote();
     expect(session.getState()).toEqual(conflict);
-    expect(session.currentBlocks()).toEqual([paragraph(A, 'mine')]);
-    expect(session.getState().conflicts[0]?.current).toEqual(paragraph(A, 'remote'));
+    expect(session.currentBlocks()).toEqual([flowScreen(A, 'mine')]);
+    expect(session.getState().conflicts[0]?.current).toEqual(flowScreen(A, 'remote'));
   });
 
   it('reads the latest body input after an in-flight remote query completes', async () => {
-    const server = new FakeDocumentServer(document({ blocks: [stored(paragraph(A, 'base'))] }));
+    const server = new FakeDocumentServer(document({ blocks: [stored(flowScreen(A, 'base'))] }));
     const session = open(server);
-    server.agentWrites({ blocks: [paragraph(A, 'remote')] });
+    server.agentWrites({ blocks: [flowScreen(A, 'remote')] });
     let complete: (value: AgentDocument) => void = () => {
       throw new Error('not ready');
     };
@@ -424,11 +411,11 @@ describe('remote refresh preserves debounce input', () => {
       });
     const refreshing = session.refreshRemote();
     await Promise.resolve();
-    session.markEdited([paragraph(A, 'newest input')]);
+    session.markEdited([flowScreen(A, 'newest input')]);
     complete(server.doc);
     await refreshing;
     expect(session.getState().status).toBe('conflict');
-    expect(session.currentBlocks()).toEqual([paragraph(A, 'newest input')]);
+    expect(session.currentBlocks()).toEqual([flowScreen(A, 'newest input')]);
   });
 
   it('preserves the first title baseline across SSE during the 800ms debounce', async () => {
@@ -466,21 +453,21 @@ describe('remote refresh preserves debounce input', () => {
   });
 
   it('merges a document its caller already read and drops one the session has moved past', async () => {
-    const server = new FakeDocumentServer(document({ blocks: [stored(paragraph(A, 'base'))] }));
+    const server = new FakeDocumentServer(document({ blocks: [stored(flowScreen(A, 'base'))] }));
     const session = open(server);
-    server.agentWrites({ blocks: [paragraph(A, 'remote')] });
+    server.agentWrites({ blocks: [flowScreen(A, 'remote')] });
     const read = server.doc;
     server.get = () =>
       Promise.reject(new ApiError('network', 0, 'a read document is merged without asking again'));
     await session.refreshRemote({ document: read, current: () => true });
-    expect(session.currentBlocks()).toEqual([paragraph(A, 'remote')]);
+    expect(session.currentBlocks()).toEqual([flowScreen(A, 'remote')]);
     expect(session.getState()).toMatchObject({
       version: read.version,
       revision: read.revision,
       errorMessage: null,
     });
 
-    await session.saveContent([paragraph(A, 'own')]);
+    await session.saveContent([flowScreen(A, 'own')]);
     const unconfirmed = server.doc;
     await session.finalize();
     const confirmed = session.getState();
@@ -488,19 +475,19 @@ describe('remote refresh preserves debounce input', () => {
     await session.refreshRemote({ document: unconfirmed, current: () => true });
     await session.refreshRemote({ document: read, current: () => true });
     expect(session.getState()).toEqual(confirmed);
-    expect(session.currentBlocks()).toEqual([paragraph(A, 'own')]);
+    expect(session.currentBlocks()).toEqual([flowScreen(A, 'own')]);
 
-    server.agentWrites({ blocks: [paragraph(A, 'later remote')] });
+    server.agentWrites({ blocks: [flowScreen(A, 'later remote')] });
     await session.refreshRemote({ document: server.doc, current: () => false });
     expect(session.getState()).toEqual(confirmed);
-    expect(session.currentBlocks()).toEqual([paragraph(A, 'own')]);
+    expect(session.currentBlocks()).toEqual([flowScreen(A, 'own')]);
   });
 
   it('never makes a remote version eligible for this tabs finalization', async () => {
     const server = new FakeDocumentServer(document());
     const session = open(server);
-    await session.saveContent([paragraph(A, 'own')]);
-    server.agentWrites({ blocks: [paragraph(A, 'remote')] });
+    await session.saveContent([flowScreen(A, 'own')]);
+    server.agentWrites({ blocks: [flowScreen(A, 'remote')] });
     await session.refreshRemote();
     const remote = server.doc;
     expect(session.hasPendingRevision()).toBe(false);
@@ -562,7 +549,7 @@ it.each([false, true])(
 );
 
 describe('closing writes while edit permission changes', () => {
-  const edited = () => [paragraph('aaaaaaaaaa', 'mine')];
+  const edited = () => [flowScreen('aaaaaaaaaa', 'mine')];
 
   it('keeps typed content without sending it and sends it with the next save after reopening', async () => {
     const server = new FakeDocumentServer(document({ version: 1 }));
@@ -620,24 +607,18 @@ describe('closing writes while edit permission changes', () => {
     };
     const saving = session.saveContent(edited());
     await Promise.resolve();
-    server.agentWrites({ blocks: [paragraph('bbbbbbbbbb', 'agent')] });
+    server.agentWrites({ blocks: [flowScreen('bbbbbbbbbb', 'agent')] });
     session.setWritable(false);
     release();
 
     expect(await saving).toBe('error');
-    expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph('bbbbbbbbbb', 'agent')]);
+    expect(server.doc.blocks.map(withoutHash)).toEqual([flowScreen('bbbbbbbbbb', 'agent')]);
     expect(session.currentBlocks()).toEqual(edited());
   });
 
   it('does not retry a safe stale title save once writes closed while its first request waited', async () => {
     const server = new FakeDocumentServer(document({ title: 'A', version: 1 }));
     const session = open(server);
-    const interval = { firstInputAt: '2026-10-18T09:59:50Z', lastInputAt: '2026-10-18T09:59:58Z' };
-    const trace: InputTraceBatch = {
-      batchId: 'title-batch',
-      traces: [{ tabId: 'editor', batchId: 'title', ...interval, intervals: [interval] }],
-    };
-    session.setInputBatches(() => ({ trace, accepted: () => undefined, unchanged: () => undefined }));
     const patch = server.patch;
     let answer: () => void = () => undefined;
     let first = true;
@@ -660,39 +641,37 @@ describe('closing writes while edit permission changes', () => {
     expect(await sending).toBe(false);
     expect(session.getState()).toMatchObject({ version: 1, meta: { title: 'Draft' }, status: 'error' });
     expect(server.doc).toMatchObject({ title: 'A', tags: ['agent'], version: 2 });
-    expect(server.inputByTab.size).toBe(0);
 
     session.setWritable(true);
     expect(await session.flushMeta()).toBe(true);
     expect(server.doc).toMatchObject({ title: 'Draft', tags: ['agent'] });
-    expect(server.inputByTab.get('editor')).toEqual([interval]);
   });
 
   it('leaves a conflict untouched when writes close before its queued resolution starts', async () => {
-    const server = new FakeDocumentServer(document({ version: 1, blocks: [stored(paragraph(A, 'one'))] }));
+    const server = new FakeDocumentServer(document({ version: 1, blocks: [stored(flowScreen(A, 'one'))] }));
     const session = open(server);
-    server.agentWrites({ blocks: [paragraph(A, 'agent')] });
-    expect(await session.saveContent([paragraph(A, 'mine')])).toBe('conflict');
+    server.agentWrites({ blocks: [flowScreen(A, 'agent')] });
+    expect(await session.saveContent([flowScreen(A, 'mine')])).toBe('conflict');
     const conflict = session.getState();
 
     const resolving = session.resolveConflicts(new Map([[A, 'theirs' as const]]));
     session.setWritable(false);
 
-    expect(await resolving).toEqual({ blocks: [paragraph(A, 'mine')], outcome: 'error' });
+    expect(await resolving).toEqual({ blocks: [flowScreen(A, 'mine')], outcome: 'error' });
     expect(session.getState()).toBe(conflict);
-    expect(session.baseBlocks()).toEqual([paragraph(A, 'one')]);
+    expect(session.baseBlocks()).toEqual([flowScreen(A, 'one')]);
     session.setWritable(true);
     expect(await session.resolveConflicts(new Map([[A, 'theirs' as const]]))).toEqual({
-      blocks: [paragraph(A, 'agent')],
+      blocks: [flowScreen(A, 'agent')],
       outcome: 'saved',
     });
   });
 
   it('leaves a conflict untouched when writes close while its resolution reads the stored body', async () => {
-    const server = new FakeDocumentServer(document({ version: 1, blocks: [stored(paragraph(A, 'one'))] }));
+    const server = new FakeDocumentServer(document({ version: 1, blocks: [stored(flowScreen(A, 'one'))] }));
     const session = open(server);
-    server.agentWrites({ blocks: [paragraph(A, 'agent')] });
-    expect(await session.saveContent([paragraph(A, 'mine')])).toBe('conflict');
+    server.agentWrites({ blocks: [flowScreen(A, 'agent')] });
+    expect(await session.saveContent([flowScreen(A, 'mine')])).toBe('conflict');
     const conflict = session.getState();
     const get = server.get;
     let reached: () => void = () => undefined;
@@ -714,25 +693,25 @@ describe('closing writes while edit permission changes', () => {
     session.setWritable(false);
     answer();
 
-    expect(await resolving).toEqual({ blocks: [paragraph(A, 'mine')], outcome: 'error' });
+    expect(await resolving).toEqual({ blocks: [flowScreen(A, 'mine')], outcome: 'error' });
     expect(session.getState()).toBe(conflict);
-    expect(session.currentBlocks()).toEqual([paragraph(A, 'mine')]);
-    expect(session.baseBlocks()).toEqual([paragraph(A, 'one')]);
+    expect(session.currentBlocks()).toEqual([flowScreen(A, 'mine')]);
+    expect(session.baseBlocks()).toEqual([flowScreen(A, 'one')]);
     server.get = get;
     session.setWritable(true);
     expect((await session.resolveConflicts(new Map([[A, 'mine' as const]]))).outcome).toBe('saved');
-    expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(A, 'mine')]);
+    expect(server.doc.blocks.map(withoutHash)).toEqual([flowScreen(A, 'mine')]);
   });
 
   it.each(['comment', 'read', 'unauthenticated', 'not_found'] as const)(
     'preserves both local paragraphs when the conflict check first reports %s',
     async (permission) => {
       const server = new FakeDocumentServer(
-        document({ version: 1, blocks: [stored(paragraph(A, 'one')), stored(paragraph(B, 'two'))] }),
+        document({ version: 1, blocks: [stored(flowScreen(A, 'one')), stored(flowScreen(B, 'two'))] }),
       );
       const session = open(server);
-      server.agentWrites({ blocks: [paragraph(A, 'agent'), paragraph(B, 'two')] });
-      const mine = [paragraph(A, 'mine'), paragraph(B, 'also mine')];
+      server.agentWrites({ blocks: [flowScreen(A, 'agent'), flowScreen(B, 'two')] });
+      const mine = [flowScreen(A, 'mine'), flowScreen(B, 'also mine')];
       expect(await session.saveContent(mine)).toBe('conflict');
       if (permission === 'read' || permission === 'comment') server.doc = { ...server.doc, permission };
       else
@@ -745,7 +724,7 @@ describe('closing writes while edit permission changes', () => {
       expect(session.isWritable()).toBe(false);
       expect(session.currentBlocks()).toEqual(mine);
       expect(session.getState().status).toBe('conflict');
-      expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(A, 'agent'), paragraph(B, 'two')]);
+      expect(server.doc.blocks.map(withoutHash)).toEqual([flowScreen(A, 'agent'), flowScreen(B, 'two')]);
     },
   );
   it('neither finalizes nor resolves a conflict while writes are closed', async () => {
@@ -769,15 +748,15 @@ describe('closing writes while edit permission changes', () => {
 it.each(['delete', 'edit'] as const)(
   'requires a fresh choice for a local %s when the remote edit was reverted',
   async (local) => {
-    const original = paragraph(A, '원본');
+    const original = flowScreen(A, '원본');
     const server = new FakeDocumentServer(
-      document({ version: 1, blocks: [stored(original), stored(paragraph(B, '둘째'))] }),
+      document({ version: 1, blocks: [stored(original), stored(flowScreen(B, '둘째'))] }),
     );
     const session = open(server);
-    const draft = [...(local === 'delete' ? [] : [paragraph(A, '내 수정')]), paragraph(B, '둘째 수정')];
-    server.agentWrites({ blocks: [paragraph(A, '상대 수정'), paragraph(B, '둘째')] });
+    const draft = [...(local === 'delete' ? [] : [flowScreen(A, '내 수정')]), flowScreen(B, '둘째 수정')];
+    server.agentWrites({ blocks: [flowScreen(A, '상대 수정'), flowScreen(B, '둘째')] });
     expect(await session.saveContent(draft)).toBe('conflict');
-    server.agentWrites({ blocks: [original, paragraph(B, '둘째')] });
+    server.agentWrites({ blocks: [original, flowScreen(B, '둘째')] });
     const current = new Map([[A, 'theirs' as const]]);
     expect(await session.resolveConflicts(current)).toEqual({ blocks: draft, outcome: 'conflict' });
     expect(server.doc.version).toBe(3);
@@ -785,16 +764,16 @@ it.each(['delete', 'edit'] as const)(
     expect(session.getState().conflicts).toMatchObject([{ blockId: A, current: original }]);
     expect((await session.resolveConflicts(new Map())).outcome).toBe('conflict');
     expect((await session.resolveConflicts(current)).outcome).toBe('saved');
-    expect(server.doc.blocks.map(withoutHash)).toEqual([original, paragraph(B, '둘째 수정')]);
+    expect(server.doc.blocks.map(withoutHash)).toEqual([original, flowScreen(B, '둘째 수정')]);
   },
 );
 
 it('honors a reviewed local deletion of a concurrent addition with a colliding ID', async () => {
-  const server = new FakeDocumentServer(document({ blocks: [stored(paragraph(B, '본문'))] }));
+  const server = new FakeDocumentServer(document({ blocks: [stored(flowScreen(B, '본문'))] }));
   const session = open(server);
-  server.agentWrites({ blocks: [paragraph(A, '서버가 추가'), paragraph(B, '본문')] });
-  expect(await session.saveContent([paragraph(A, '내가 추가'), paragraph(B, '본문')])).toBe('conflict');
-  session.markEdited([paragraph(B, '본문')]);
+  server.agentWrites({ blocks: [flowScreen(A, '서버가 추가'), flowScreen(B, '본문')] });
+  expect(await session.saveContent([flowScreen(A, '내가 추가'), flowScreen(B, '본문')])).toBe('conflict');
+  session.markEdited([flowScreen(B, '본문')]);
   expect((await session.resolveConflicts(new Map([[A, 'mine' as const]]))).outcome).toBe('saved');
-  expect(server.doc.blocks.map(withoutHash)).toEqual([paragraph(B, '본문')]);
+  expect(server.doc.blocks.map(withoutHash)).toEqual([flowScreen(B, '본문')]);
 });

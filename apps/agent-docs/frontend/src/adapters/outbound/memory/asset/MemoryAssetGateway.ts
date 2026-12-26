@@ -15,20 +15,6 @@ export class MemoryAssetGateway implements AssetGateway {
     return this.save(file.name, file.type, file.size, URL.createObjectURL(file.data));
   }
 
-  importUrl(spaceSlug: string, url: string): Promise<Asset> {
-    this.store.space(spaceSlug);
-    return this.save(url.split('/').pop() ?? 'image', 'image/*', 0, url);
-  }
-
-  async htmlSource(assetId: string, documentId?: string): Promise<string> {
-    const url = this.contentUrl(assetId, documentId);
-    return (await fetch(url)).text();
-  }
-
-  async sceneSource(assetId: string, documentId: string): Promise<string> {
-    return (await fetch(this.contentUrl(assetId, documentId))).text();
-  }
-
   contentUrl(assetId: string, documentId?: string): string {
     if (documentId !== undefined) this.store.document(documentId);
     return this.store.assets.get(assetId)?.url ?? '';

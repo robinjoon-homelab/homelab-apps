@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { document, paragraph } from '../../../../test-support/fixtures';
+import { document, flowBody, stored } from '../../../../test-support/fixtures';
 import { MemoryStore } from '../shared/store';
 import { MemoryDocumentGateway } from './MemoryDocumentGateway';
 
@@ -13,12 +13,12 @@ function setup() {
 describe('memory document versions', () => {
   it('increments versions on edits and appends immutable revisions only on finalize', async () => {
     const { gateway, initial } = setup();
-    const first = await gateway.saveContent(initial.id, 10, [paragraph('aaaaaaaaaa', 'first')]);
+    const first = await gateway.saveContent(initial.id, 10, flowBody('first'));
     expect(first).toMatchObject({ kind: 'saved', version: 11, revision: 3 });
     expect(await gateway.revisions(initial.id)).toEqual([]);
     expect(await gateway.finalize(initial.id, 11)).toMatchObject({ version: 11, revision: 4 });
     const snapshot = await gateway.revision(initial.id, 4);
-    await gateway.saveContent(initial.id, 11, [paragraph('aaaaaaaaaa', 'second')]);
+    await gateway.saveContent(initial.id, 11, flowBody('second'));
     expect(await gateway.finalize(initial.id, 12)).toMatchObject({ version: 12, revision: 5 });
     expect(await gateway.revision(initial.id, 4)).toEqual(snapshot);
     expect(await gateway.finalize(initial.id, 12)).toMatchObject({ version: 12, revision: 5 });
@@ -57,9 +57,7 @@ it('transfers the document and descendants under the same IDs without rewriting 
   const child = document({
     id: 'child',
     path: `${initial.path}/child`,
-    blocks: [
-      { id: 'imageblock', type: 'image', assetId: 'original', alt: '', caption: '', hash: 'unchanged' },
-    ],
+    blocks: flowBody('![원본](asset:original)').map((block) => stored(block, 'unchanged')),
   });
   store.documents.set(child.id, child);
   const result = await gateway.transfer(initial.id, initial.version, 'destination', 'moved');

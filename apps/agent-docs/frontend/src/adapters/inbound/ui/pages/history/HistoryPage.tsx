@@ -1,9 +1,7 @@
 import { DocumentPermissionContext } from '../document/DocumentPermissionContext';
 import { canEdit, effectivePermission } from '../../../../../domain/space/permission';
 import { DocumentAssetScope } from '../document/DocumentAssetScope';
-import type { ComponentProps } from 'react';
-import { useMemo, useState } from 'react';
-import { HtmlMockup } from '../../editor/HtmlMockup';
+import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { Comparison } from '../../../../../application/document/documentUseCases';
 import { isNotVisible } from '../../../../../application/shared/ports/errors';
@@ -19,12 +17,10 @@ import {
   revisionPeriod,
   togglePair,
 } from '../../../../../domain/document/history';
-import { listOrdinals } from '../../../../../domain/document/listOrdinals';
 import type { Thread } from '../../../../../domain/thread/thread';
 import { anchorQuote } from '../../../../../domain/thread/thread';
 import { estimateRestore } from '../../../../../domain/thread/restoreImpact';
 import { useServices } from '../../../../../config/ServicesContext';
-import { BlockView } from '../../blocks/BlockView';
 import { ActorChip } from '../../common/ActorChip';
 import { Dialog } from '../../common/Dialog';
 import { Icon } from '../../common/Icon';
@@ -33,7 +29,6 @@ import { ErrorBox, errorMessage, Loading, LoadError, NoAccessDocument } from '..
 import { useLoad } from '../../hooks/useLoad';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import './history.css';
-import { InlineDiff } from './InlineDiff';
 import { RevisionDetails, RevisionLinks } from './RevisionDetails';
 import { useSession } from '../../app/SessionContext';
 
@@ -131,29 +126,7 @@ function UnifiedDiff({ text }: { text: string }) {
   );
 }
 
-function HistoryBlock(props: ComponentProps<typeof BlockView>) {
-  const { assets } = useServices();
-  const options = useMemo(
-    () => ({
-      htmlSource: (assetId: string) => assets.htmlSource(assetId),
-      replaceHtml: () => Promise.reject(new Error('이력은 읽기 전용입니다.')),
-    }),
-    [assets],
-  );
-  const { block } = props;
-  return block.type === 'image' && block.caption === 'mockup' ? (
-    <HtmlMockup
-      assetId={block.assetId}
-      blockId={block.id}
-      title={block.alt}
-      editable={false}
-      options={options}
-    />
-  ) : (
-    <BlockView {...props} />
-  );
-}
-
+/** Rows say which blocks changed and let one be restored; they do not draw a flow block's own content. */
 function DiffBlocks({
   comparison,
   onlyChanged,
@@ -166,7 +139,6 @@ function DiffBlocks({
   onRestore?: (blockId: string) => void;
 }) {
   const rows = buildDiffRows(comparison.fromBlocks, comparison.toBlocks, comparison.diff);
-  const ordinals = listOrdinals(rows.map((row) => row.block));
   const visible = onlyChanged ? rows.filter((row) => row.marker !== null) : rows;
   if (visible.length === 0)
     return (
@@ -192,18 +164,9 @@ function DiffBlocks({
                 이 블록만 복원
               </button>
             )}
-            <HistoryBlock
-              block={row.block}
-              changedCells={row.changedCells}
-              ordinal={ordinals.get(row.block.id)}
-            />
-            {row.marker === 'modified' && row.before !== null && row.block.type !== 'table' ? (
-              <InlineDiff before={row.before} after={row.block} />
-            ) : null}
-            {row.marker === 'modified' && row.before !== null && row.block.type !== 'table' ? (
+            {row.marker === 'modified' && row.before !== null ? (
               <details className="history-before">
                 <summary>이전 내용</summary>
-                <HistoryBlock block={row.before} />
               </details>
             ) : null}
           </div>

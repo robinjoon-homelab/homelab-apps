@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentDocument, DocumentSummary, RevisionSnapshot } from '../../domain/document/document';
-import { document, human, paragraph, stored, summary } from '../../test-support/fixtures';
+import { document, human, flowScreen, stored, summary } from '../../test-support/fixtures';
 import { createDocumentUseCases } from './documentUseCases';
 import type { DocumentGateway } from './ports/DocumentGateway';
 
@@ -63,11 +63,11 @@ describe('document use cases', () => {
       revision: 2,
       title: 'T',
       path: 'p',
-      blocks: [stored(paragraph('aaaaaaaaaa', 'old'))],
+      blocks: [stored(flowScreen('aaaaaaaaaa', 'old'))],
       actor: human(),
       createdAt: '2026-10-01T00:00:00Z',
     };
-    const current: AgentDocument = document({ blocks: [stored(paragraph('aaaaaaaaaa', 'new'))] });
+    const current: AgentDocument = document({ blocks: [stored(flowScreen('aaaaaaaaaa', 'new'))] });
     const useCases = createDocumentUseCases(
       gateway({
         diff: (_id, from, to) =>

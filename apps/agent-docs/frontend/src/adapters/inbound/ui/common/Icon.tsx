@@ -10,7 +10,6 @@ export type IconName =
   | 'chevron-down'
   | 'chevron-right'
   | 'close'
-  | 'drag'
   | 'trash'
   | 'agent'
   | 'sidebar'
@@ -19,12 +18,9 @@ export type IconName =
   | 'home'
   | 'doc'
   | 'folder'
-  | 'image'
   | 'more'
   | 'moon'
-  | 'sun'
-  | 'minus'
-  | 'edit';
+  | 'sun';
 
 const PATHS: Record<IconName, string> = {
   search:
@@ -41,7 +37,6 @@ const PATHS: Record<IconName, string> = {
   'chevron-down': 'm7 9 5 5 5-5H7Z',
   'chevron-right': 'm9 7 5 5-5 5V7Z',
   close: 'm6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z',
-  drag: 'M9 5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM9 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM9 16a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z',
   trash: 'M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12l-1 12H7L6 9Zm3 2v8h2v-8H9Zm4 0v8h2v-8h-2Z',
   agent: 'M12 2 9.5 7H4l4.5 3.5L7 16l5-3 5 3-1.5-5.5L20 7h-5.5L12 2Zm-7 17h14v2H5v-2Z',
   sidebar: 'M3 4h18v16H3V4Zm2 2v12h4V6H5Zm6 0v12h8V6h-8Z',
@@ -50,11 +45,8 @@ const PATHS: Record<IconName, string> = {
   home: 'M12 3 2 11h3v9h6v-6h2v6h6v-9h3L12 3Z',
   doc: 'M6 2h8l5 5v15H6V2Zm7 1.5V8h4.5L13 3.5ZM8 12v2h8v-2H8Zm0 4v2h8v-2H8Z',
   folder: 'M3 5h7l2 2h9v12H3V5Z',
-  image: 'M3 4h18v16H3V4Zm2 2v9.6l3.5-3.5 3 3 4-4L19 14.6V6H5Zm4 1.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z',
   moon: 'M11 2a10 10 0 1 0 11 11A8 8 0 0 1 11 2Zm-3 3A10 10 0 0 0 19 16 8 8 0 1 1 8 5Z',
   sun: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6Zm-1-8h2v4h-2Zm0 18h2v4h-2ZM1 11h4v2H1Zm18 0h4v2h-4ZM3.5 5l1.4-1.4 2.8 2.8-1.4 1.4Zm12.8 12.8 1.4-1.4 2.8 2.8-1.4 1.4ZM3.5 19l2.8-2.8 1.4 1.4-2.8 2.8ZM16.3 6.3l2.8-2.8 1.4 1.4-2.8 2.8Z',
-  minus: 'M5 11h14v2H5v-2Z',
-  edit: 'M4 16.5V20h3.5L18 9.5 14.5 6 4 16.5Zm11.9-11.9 3.5 3.5 1.3-1.3a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0l-1.3 1.3Z',
   more: 'M6 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z',
 };
 

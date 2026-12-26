@@ -5,12 +5,7 @@ import type { SaveConflict } from '../../../../../domain/document/document';
 import type { ConflictChoice } from '../../../../../domain/document/merge';
 import { errorMessage } from '../../common/States';
 
-function blockMarkdown(block: Block | undefined): string | null {
-  if (block === undefined) return null;
-  if ('text' in block) return block.text;
-  if (block.type === 'code') return block.code;
-  return blockPreview(block, 400);
-}
+const PREVIEW_LENGTH = 400;
 
 function orderPreview(side: readonly Block[], other: readonly Block[]): string {
   const ours = new Set(side.map((block) => block.id));
@@ -113,9 +108,12 @@ export function ConflictPanel({
         </fieldset>
       )}
       {conflicts.map((conflict, index) => {
-        const myVersion = blockMarkdown(mineById.get(conflict.blockId));
+        const local = mineById.get(conflict.blockId);
+        const myVersion = local === undefined ? null : blockPreview(local, PREVIEW_LENGTH);
         const current =
-          conflict.current === null ? conflict.currentMarkdown : blockMarkdown(conflict.current);
+          conflict.current === null
+            ? conflict.currentMarkdown
+            : blockPreview(conflict.current, PREVIEW_LENGTH);
         const choice = choices.get(conflict.blockId);
         return (
           <fieldset key={conflict.blockId} disabled={busy}>

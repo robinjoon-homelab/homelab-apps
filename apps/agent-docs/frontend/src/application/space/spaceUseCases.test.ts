@@ -30,7 +30,7 @@ function fakeServer(initial: Space[] = []): SpaceGateway & { spaces: Space[] } {
     },
     get: (slug: string) => Promise.resolve(server.spaces.find((s) => s.slug === slug) ?? space({ slug })),
     update: (slug: string, patch: SpacePatch) => {
-      const { archived, agentGuideDocumentId, defaultRepository, ...settings } = patch;
+      const { archived, agentGuideDocumentId, ...settings } = patch;
       const found = server.spaces.find((s) => s.slug === slug) ?? space({});
       const archivedAt = archived === undefined ? found.archivedAt : archived ? '2026-10-20T00:00:00Z' : null;
       const guide =
@@ -43,8 +43,7 @@ function fakeServer(initial: Space[] = []): SpaceGateway & { spaces: Space[] } {
                   : { documentId: agentGuideDocumentId, title: '지침', path: 'guide' },
               agentGuideIssue: null,
             };
-      const repository = defaultRepository === undefined ? {} : { defaultRepository };
-      const updated: Space = { ...found, ...settings, archivedAt, ...guide, ...repository };
+      const updated: Space = { ...found, ...settings, archivedAt, ...guide };
       server.spaces = server.spaces.map((s) => (s.slug === slug ? updated : s));
       return Promise.resolve(updated);
     },
@@ -126,17 +125,5 @@ describe('space use cases', () => {
 
     expect(cleared.agentGuideIssue).toBeNull();
     expect(server.spaces[0]?.agentGuideIssue).toBeNull();
-  });
-
-  it('chooses a trimmed default repository and treats a blank choice as clearing it', async () => {
-    const current = space({ slug: 'team', defaultRepository: null });
-    const server = fakeServer([current]);
-    const useCases = createSpaceUseCases(server);
-
-    const chosen = await useCases.setDefaultRepository(current, ' homelab/infra ');
-    expect(chosen.defaultRepository).toBe('homelab/infra');
-    expect(await useCases.setDefaultRepository(chosen, 'homelab/infra')).toBe(chosen);
-    expect((await useCases.setDefaultRepository(chosen, ' ')).defaultRepository).toBeNull();
-    expect(server.spaces[0]?.defaultRepository).toBeNull();
   });
 });

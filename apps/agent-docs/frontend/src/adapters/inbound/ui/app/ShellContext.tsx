@@ -9,15 +9,10 @@ export type Shell = {
   readonly refreshSpaces: () => void;
   /** Reloads the sidebar document tree after a create, rename, move or trash. */
   readonly refreshTree: () => void;
-  /** Counts refreshTree calls, so views built from the space's documents (child lists, breadcrumbs) reload too. */
+  /** Counts refreshTree calls, so views built from the space's documents (such as breadcrumbs) reload too. */
   readonly treeVersion: number;
   readonly openPalette: () => void;
-  readonly openNewDocument: (spaceSlug: string, path?: string, initialTemplateId?: string) => void;
-  /** Whether the comment rail beside documents is folded away; it stays so from one document to the next. */
-  readonly railCollapsed: boolean;
-  readonly setRailCollapsed: (collapsed: boolean) => void;
-  /** The end of the top bar that stays on screen below 1024px, for a page to portal its controls into. */
-  readonly barSlot: HTMLElement | null;
+  readonly openNewDocument: (spaceSlug: string, path?: string) => void;
 };
 
 const ShellContext = createContext<Shell | null>(null);

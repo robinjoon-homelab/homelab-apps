@@ -25,7 +25,7 @@ import { useLoad } from '../../hooks/useLoad';
 import { useNow } from '../../hooks/useNow';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useSpace } from '../../hooks/useSpace';
-import { AgentGuideSection, DefaultRepositorySection } from './SpaceGuidanceSections';
+import { AgentGuideSection } from './AgentGuideSection';
 import { TrashSection } from './TrashSection';
 import './space.css';
 
@@ -297,16 +297,6 @@ function SpaceSettings({ space, onSaved }: { space: Space; onSaved: (space: Spac
           onSaved={onSaved}
         />
       </section>
-      <section className="section" aria-labelledby="settings-repository">
-        <h2 className="section-title" id="settings-repository">
-          GitHub 기본 저장소
-        </h2>
-        <DefaultRepositorySection
-          key={`${space.id}:${space.defaultRepository ?? ''}:${JSON.stringify(space.links)}`}
-          space={space}
-          onSaved={onSaved}
-        />
-      </section>
       <SpaceMembersSection spaceId={space.id} />
       <section className="section" aria-labelledby="settings-connections">
         <h2 className="section-title" id="settings-connections">
@@ -348,8 +338,8 @@ function AuthorizedSpaceSettingsPage() {
 }
 
 /**
- * S8: space name, slug, description, external links, the agent guide, the default GitHub repository, trash,
- * archiving and the connections allowed here.
+ * S8: space name, slug, description, external links, the agent guide, trash, archiving and the connections allowed
+ * here.
  */
 export function SpaceSettingsPage() {
   const { me } = useSession();

@@ -11,7 +11,7 @@ import {
   type PaletteElement,
   type LibraryElement,
 } from '../../../../../../domain/flow/addDesignElement';
-import { randomBlockId } from '../../../editor/ids';
+import { randomBlockId } from '../../../common/blockId';
 import { FlowIcon } from '../FlowIcon';
 import type { DesignMutation } from './useDesignEditHistory';
 import type { DesignLocation } from './designLocation';

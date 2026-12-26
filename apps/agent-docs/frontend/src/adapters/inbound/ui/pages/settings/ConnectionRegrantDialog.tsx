@@ -18,10 +18,7 @@ export function RegrantDialog({
 }) {
   const services = useServices();
   const spaces = useLoad('regrant-spaces', () => services.spaces.list());
-  const [grant, setGrant] = useState<Permissions>({
-    spaces: connection.spaces,
-    manageGlobalLibrary: connection.manageGlobalLibrary,
-  });
+  const [grant, setGrant] = useState<Permissions>({ spaces: connection.spaces });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 

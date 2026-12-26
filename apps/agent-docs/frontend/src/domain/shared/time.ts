@@ -29,7 +29,3 @@ export function relativeTime(iso: string, now: Date): string {
 export function daysUntil(iso: string, now: Date): number {
   return (new Date(iso).getTime() - now.getTime()) / DAY;
 }
-
-export function minutesBetween(fromIso: string, to: Date): number {
-  return (to.getTime() - new Date(fromIso).getTime()) / MINUTE;
-}
