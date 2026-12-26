@@ -9,7 +9,9 @@ import xyz.robinjoon.agentdocs.client.ui.common.LoadHandle
 import androidx.compose.ui.test.v2.runComposeUiTest
 import kotlin.test.*
 import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
 import xyz.robinjoon.agentdocs.client.*
+import xyz.robinjoon.agentdocs.client.editor.flow.*
 import xyz.robinjoon.agentdocs.client.ui.*
 import xyz.robinjoon.agentdocs.client.ui.theme.AgentDocsTheme
 import java.time.LocalDate
@@ -84,8 +86,7 @@ class HistoryScreenTest {
             }
         }
         onNodeWithText("이 블록만 복원").assertExists()
-        onNodeWithText("화면 3").assertExists()
-        onNodeWithText("▶ 이전 내용").performClick()
+        onAllNodesWithText("화면 3").assertCountEquals(2)
         onNodeWithText("화면 1").assertExists()
         onNodeWithText("마크다운").performClick()
         onNodeWithText("+새 문장", substring = true).assertExists()
@@ -95,6 +96,57 @@ class HistoryScreenTest {
         runOnIdle { editable = false }
         onNodeWithText("이 버전으로 복원").assertDoesNotExist()
         onNodeWithText("이 블록만 복원").assertDoesNotExist()
+    }
+
+    @Test
+    fun flowDesignBlocksShowWhatTheyAreAndWhatChanged() = runComposeUiTest {
+        fun flow(text: String) = newFlow("phone", "M").let { blocks ->
+            val screen = blocks.models("screen").single().design.flowId
+            val fixed = blocks.map { block ->
+                Json.parseToJsonElement(block.toString().replace(screen, "screen").replace(blocks.first().flowId, "settings")).jsonObject
+            }
+            fixed.modifyModel("screen") { it.field("name", "로그인").field("root", it.obj("root").field("children", buildJsonArray {
+                addJsonObject { put("kind", "text"); put("id", "title"); put("name", "제목"); put("text", text) }
+            })) }
+        }
+        val before = flow("옛 인사")
+        val after = flow("가".repeat(300))
+        val diff = ClientDiff(1, 3, "", listOf(ClientBlockDiff("screen", "modified", before[1], after[1])))
+        setContent { AgentDocsTheme { HistoryBlocks(HistoryComparison(diff, before, after), changed = false, initial = false, current = true, restore = {}) } }
+        onNodeWithText("설정").assertExists()
+        onNodeWithText("화면").assertExists()
+        onNodeWithText("M-01").assertExists()
+        onNodeWithText("로그인").assertExists()
+        onNodeWithText("제목").assertExists()
+        onNodeWithText("문구").assertExists()
+        onNodeWithText("지금").assertExists()
+        onNodeWithText("옛 인사").assertExists()
+        onNodeWithText("가".repeat(200) + "…").assertExists()
+        onNodeWithText("▶ 펼치기").performClick()
+        onNodeWithText("가".repeat(300)).assertExists()
+        onNodeWithText("▲ 접기").performClick()
+        onNodeWithText("가".repeat(300)).assertDoesNotExist()
+        onAllNodesWithText("이 블록만 복원").assertCountEquals(1)
+    }
+
+    @Test
+    fun aBlockWithManyChangesIsDrawnInPieces() = runComposeUiTest {
+        fun screen(text: String) = flowBlock(buildJsonObject {
+            put("id", "screen"); put("kind", "screen"); put("name", "로그인")
+            putJsonObject("root") {
+                put("kind", "box"); put("id", "canvas")
+                putJsonArray("children") {
+                    repeat(5_000) { n -> addJsonObject { put("kind", "text"); put("id", "t$n"); put("name", "글 $n"); put("text", text) } }
+                }
+            }
+        })
+        val before = listOf(screen("가"))
+        val after = listOf(screen("나"))
+        val diff = ClientDiff(1, 3, "", listOf(ClientBlockDiff("screen", "modified", before[0], after[0])))
+        setContent { AgentDocsTheme { HistoryBlocks(HistoryComparison(diff, before, after), changed = true, initial = false, current = true, restore = null) } }
+        onAllNodesWithText("이전").assertCountEquals(30)
+        onNodeWithText("▼ 항목 4970개 더 보기").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        onAllNodesWithText("이전").assertCountEquals(130)
     }
 
     @Test

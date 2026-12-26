@@ -10,6 +10,7 @@ import kotlinx.serialization.json.*
 import xyz.robinjoon.agentdocs.client.*
 import xyz.robinjoon.agentdocs.client.editor.flow.*
 import xyz.robinjoon.agentdocs.client.ui.AppState
+import xyz.robinjoon.agentdocs.client.ui.document.DocumentMeta
 
 internal data class FlowFocus(
     val scope: FlowScope,
@@ -76,6 +77,8 @@ internal class FlowSession(
         it.thread.blockId == anchor.flowId && (it.viewedState == null || it.viewedState == state?.flowId)
     }.map { it.thread }
     var busy by mutableStateOf(false)
+
+    private val uploads = mutableMapOf<String, ByteArray>()
     private val saveLock = Mutex()
     private val undo = mutableStateListOf<Snapshot>()
     private val redo = mutableStateListOf<Snapshot>()
@@ -207,14 +210,40 @@ internal class FlowSession(
         editing = edit && document.editable
     }
 
-    /** Applies [edit] to the header as it is once no save or move runs, so what changed meanwhile stays. */
-    suspend fun updateHeader(edit: (ClientDocument) -> ClientDocument) {
-        if (!save()) return
+    /** Keeps the picture too, since the server hands an image out only once a saved document contains it. */
+    suspend fun uploadImage(file: NativeFile): String =
+        app.store.flowImage(document, file.name, file.mediaType, file.bytes).also { uploads[it] = file.bytes }
+
+    suspend fun imageBytes(asset: String) = uploads[asset] ?: app.store.mediaBytes(document.id, asset)
+
+    /**
+     * Saves the header fields that [next] changes from [opened], what the user saw. It waits for any save or move and
+     * leaves the other fields as they then are. Fails without sending anything when one of those fields was changed
+     * elsewhere since, or when the body before it could not be saved.
+     */
+    suspend fun updateHeader(opened: DocumentMeta, next: DocumentMeta) {
+        check(save()) { error.ifEmpty { "본문을 저장하지 못해 문서 정보도 저장하지 않았습니다." } }
         saveLock.withLock {
-            document = app.store.updateFlowHeader(document, edit(document.header))
+            val base = document.version
+            try {
+                sendHeader(opened, next)
+            } catch (stale: ClientConflict) {
+                // 다른 곳에서 바뀐 것을 아직 몰랐다. 최신 문서를 읽고 겹치지 않으면 그 위에 다시 보낸다.
+                adopt(app.store.openFlow(document.id))
+                if (document.version == base) throw stale
+                sendHeader(opened, next)
+            }
             changed = true
         }
         app.refreshDocuments(document.space)
+    }
+
+    private suspend fun sendHeader(opened: DocumentMeta, next: DocumentMeta) {
+        val overlaps = next.overlaps(DocumentMeta.of(document.header), opened)
+        check(overlaps.isEmpty()) {
+            "다른 곳에서 먼저 바뀐 항목이 있어 저장하지 않았습니다. 지금 값: ${overlaps.joinToString()}. 다시 열어 바꿔 주세요."
+        }
+        document = app.store.updateFlowHeader(document, next.applyTo(document.header, opened))
     }
 
     /**

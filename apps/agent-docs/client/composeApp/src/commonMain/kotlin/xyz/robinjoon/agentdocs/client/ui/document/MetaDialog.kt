@@ -36,26 +36,38 @@ data class DocumentMeta(val title: String, val path: String, val status: String,
         tags = if (tags == opened.tags) current.tags else tags,
     )
 
+    /** The fields edited here that hold neither what was [opened] nor the value asked for, as [current] has them. */
+    fun overlaps(current: DocumentMeta, opened: DocumentMeta): List<String> {
+        fun lost(value: (DocumentMeta) -> Any) = value(this) != value(opened) && value(current) != value(opened) && value(current) != value(this)
+        return listOfNotNull(
+            if (lost { it.title }) "제목 ${current.title}" else null,
+            if (lost { it.path }) "경로 ${current.path}" else null,
+            if (lost { it.status }) "상태 ${statusLabel(current.status)}" else null,
+            if (lost { it.tags }) "태그 ${current.tags.joinToString().ifEmpty { "없음" }}" else null,
+        )
+    }
+
     companion object {
         fun of(document: ClientDocument) =
             DocumentMeta(document.title, document.summary.path, document.status, document.tags)
     }
 }
 
-/** Edits a document's title, path, status and tags together. */
+/** Edits a document's title, path, status and tags together. [problem] tells why the last try was not saved. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MetaDialog(meta: DocumentMeta, onApply: (DocumentMeta) -> Unit, onDismiss: () -> Unit) {
+fun MetaDialog(meta: DocumentMeta, problem: String, busy: Boolean, onApply: (DocumentMeta) -> Unit, onDismiss: () -> Unit) {
     var title by remember { mutableStateOf(meta.title) }
     var path by remember { mutableStateOf(meta.path) }
     var status by remember { mutableStateOf(meta.status) }
     var tags by remember { mutableStateOf(meta.tags.joinToString(", ")) }
-    val problem = pathProblem(path.trim())
+    val invalidPath = pathProblem(path.trim())
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("문서 정보") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (problem.isNotEmpty()) Text(problem, color = MaterialTheme.colorScheme.error)
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -68,8 +80,8 @@ fun MetaDialog(meta: DocumentMeta, onApply: (DocumentMeta) -> Unit, onDismiss: (
                     onValueChange = { path = it },
                     label = { Text("경로") },
                     singleLine = true,
-                    isError = problem != null,
-                    supportingText = { Text(problem ?: "앞부분은 상위 경로입니다.") },
+                    isError = invalidPath != null,
+                    supportingText = { Text(invalidPath ?: "앞부분은 상위 경로입니다.") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text("상태", style = MaterialTheme.typography.labelLarge)
@@ -90,7 +102,7 @@ fun MetaDialog(meta: DocumentMeta, onApply: (DocumentMeta) -> Unit, onDismiss: (
         },
         confirmButton = {
             Button(
-                enabled = title.isNotBlank() && problem == null,
+                enabled = !busy && title.isNotBlank() && invalidPath == null,
                 onClick = {
                     onApply(
                         DocumentMeta(

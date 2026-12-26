@@ -6,10 +6,13 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +25,7 @@ import com.sun.net.httpserver.HttpServer
 import java.lang.reflect.Proxy
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -30,9 +34,12 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -48,7 +55,13 @@ import xyz.robinjoon.agentdocs.client.editor.flow.flowId
 import xyz.robinjoon.agentdocs.client.editor.flow.models
 import xyz.robinjoon.agentdocs.client.editor.flow.modifyModel
 import xyz.robinjoon.agentdocs.client.editor.flow.newFlow
+import xyz.robinjoon.agentdocs.client.editor.flow.obj
 import xyz.robinjoon.agentdocs.client.editor.flow.str
+import xyz.robinjoon.agentdocs.client.openFlow
+import xyz.robinjoon.agentdocs.client.ui.features.FlowBody
+import xyz.robinjoon.agentdocs.client.ui.features.FlowSession
+import xyz.robinjoon.agentdocs.client.ui.features.NativeFile
+import xyz.robinjoon.agentdocs.client.ui.login.SessionCheckStatus
 import xyz.robinjoon.agentdocs.client.ui.theme.AgentDocsTheme
 import xyz.robinjoon.agentdocs.client.ui.theme.ThemeMode
 
@@ -100,8 +113,17 @@ private class FlowServer : AutoCloseable {
     var moveGate = CountDownLatch(0)
     val moveArrived = CountDownLatch(1)
 
+    /** A body save waits here, so a test can look at the screen before the document is saved. */
+    @Volatile var saveGate = CountDownLatch(0)
+
+    /** Writes to addresses with this ending fail as when the server breaks. */
+    @Volatile var broken: String? = null
+    @Volatile var headerWrites = 0
+
     /** Change notices wait here, so the open screen does not know yet. */
     @Volatile var notices = true
+    private val told = ConcurrentHashMap<String, Long>()
+    private val read = ConcurrentHashMap<String, Long>()
     private val refreshed = ConcurrentHashMap<String, Long>()
 
     init {
@@ -110,8 +132,8 @@ private class FlowServer : AutoCloseable {
         http.start()
     }
 
-    /** The open screen has read the newest version after the notice for it. */
-    fun caughtUp(document: StoredFlow) = refreshed[document.id] == document.version
+    /** The open screen has read the newest version after the notice for it, so no answer to a notice is on its way. */
+    fun caughtUp(document: StoredFlow) = document.version.let { told[document.id] == it && refreshed[document.id] == it }
 
     private fun HttpExchange.reply(body: String, status: Int = 200) {
         val bytes = body.encodeToByteArray()
@@ -130,20 +152,30 @@ private class FlowServer : AutoCloseable {
             path == "/api/spaces" -> exchange.reply("[$SPACE]")
             path == "/api/spaces/team" -> exchange.reply(SPACE)
             path == "/api/spaces/team/documents" -> exchange.reply(JsonArray(documents.map { JsonObject(it.json() - "blocks") }).toString())
+            path == "/api/spaces/team/assets" -> exchange.reply("""{"id":"uploaded"}""", 201)
             path == "/api/inbox/count" -> exchange.reply("""{"unread":0}""")
             path.endsWith("/favorite") -> exchange.reply("""{"enabled":false}""")
             document == null -> exchange.reply("", 204)
             path.endsWith("/events") -> notify(exchange, document)
             path.endsWith("/threads") -> {
-                refreshed[document.id] = document.version
+                read[document.id]?.let { refreshed[document.id] = it }
                 exchange.reply("[]")
             }
             path.endsWith("/finalize") ->
                 exchange.reply("", if (exchange.requestURI.query == "baseVersion=${document.version}") 204 else 409)
-            path.endsWith("/content") -> write(exchange, document, body) { sent ->
-                document.blocks = sent.getValue("blocks").jsonArray.map { it.jsonObject }
+            // As the server does, an image is handed out only when a saved document contains it.
+            "/assets/" in path -> if (path.split('/')[5] !in document.blocks.toString()) exchange.reply("""{"code":"not_found"}""", 404) else {
+                exchange.sendResponseHeaders(200, PICTURE.size.toLong())
+                exchange.responseBody.write(PICTURE)
+                exchange.close()
+            }
+            broken?.let(path::endsWith) == true && exchange.requestMethod != "GET" -> exchange.reply("", 500)
+            path.endsWith("/content") -> {
+                saveGate.await()
+                write(exchange, document, body) { sent -> document.blocks = sent.getValue("blocks").jsonArray.map { it.jsonObject } }
             }
             exchange.requestMethod == "PATCH" -> {
+                headerWrites++
                 moveArrived.countDown()
                 moveGate.await()
                 write(exchange, document, body) { sent ->
@@ -153,7 +185,10 @@ private class FlowServer : AutoCloseable {
                     sent["tags"]?.let { document.tags = it.jsonArray }
                 }
             }
-            exchange.requestMethod == "GET" -> exchange.reply(document.json().toString())
+            exchange.requestMethod == "GET" -> {
+                read[document.id] = document.version
+                exchange.reply(document.json().toString())
+            }
             else -> exchange.reply("", 204)
         }
     }
@@ -179,10 +214,14 @@ private class FlowServer : AutoCloseable {
     private fun notify(exchange: HttpExchange, document: StoredFlow) {
         exchange.responseHeaders.add("Content-Type", "text/event-stream")
         exchange.sendResponseHeaders(200, 0)
-        var seen = document.version
+        // As the server does, it tells once right after connecting, for what changed before that.
+        var seen = 0L
         while (true) {
             if (notices && document.version != seen) {
                 seen = document.version
+                read.remove(document.id)
+                refreshed.remove(document.id)
+                told[document.id] = seen
                 exchange.responseBody.write("event:invalidate\ndata:{}\n\n".encodeToByteArray())
                 exchange.responseBody.flush()
             }
@@ -192,11 +231,15 @@ private class FlowServer : AutoCloseable {
 
     override fun close() {
         moveGate.countDown()
+        saveGate.countDown()
         http.stop(0)
         threads.shutdownNow()
     }
 
-    private companion object {
+    companion object {
+        val PICTURE: ByteArray = Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+        )
         const val SPACE = """{"slug":"team","name":"팀 문서","permission":"edit","id":"team-id","documentCount":3,
             "lastActivityAt":"2026-12-20T00:00:00Z"}"""
     }
@@ -372,6 +415,138 @@ class OpenFlowUiTest {
             val kept = server.parent.run { listOf(title, path, status) }
             assertEquals(listOf("다른 곳에서 바꾼 제목", "renamed", "in_review"), kept, key)
         }
+    }
+
+    private fun ComposeUiTest.openInfo() {
+        onNodeWithContentDescription("문서 메뉴").performClick()
+        onNodeWithText("문서 정보").performClick()
+    }
+
+    private fun ComposeUiTest.infoField(label: String) = onNode(hasText(label, substring = true) and hasSetTextAction())
+
+    @Test
+    fun `the info dialog does not overwrite a field changed elsewhere and keeps what was typed`() {
+        for (known in listOf(true, false)) editing({ it.parent }) { server ->
+            openInfo()
+            server.notices = known
+            server.parent.changeElsewhere { title = "다른 사람의 제목" }
+            if (known) waitUntil(timeoutMillis = 10_000) { server.caughtUp(server.parent) }
+            infoField("제목").performTextReplacement("내 제목")
+            infoField("태그").performTextReplacement("새태그")
+            onNodeWithText("적용").performClick()
+
+            waitUntil(timeoutMillis = 10_000) { shows("저장하지 않았습니다") }
+            onNodeWithText("지금 값: 제목 다른 사람의 제목", substring = true).assertExists()
+            infoField("제목").assertTextContains("내 제목")
+            infoField("태그").assertTextContains("새태그")
+            assertEquals("다른 사람의 제목", server.parent.title)
+            assertEquals("[]", server.parent.tags.toString(), "nothing of the edit is saved on its own")
+            assertEquals(if (known) 0 else 1, server.headerWrites)
+        }
+    }
+
+    @Test
+    fun `the info dialog saves over an unseen change to other fields`() = editing({ it.parent }) { server ->
+        openInfo()
+        server.notices = false
+        server.parent.changeElsewhere { title = "다른 사람의 제목" }
+        infoField("태그").performTextReplacement("새태그")
+        onNodeWithText("적용").performClick()
+
+        waitUntil(timeoutMillis = 10_000) { server.parent.tags.toString() == """["새태그"]""" && !shows("쉼표로 구분합니다.") }
+        assertEquals("다른 사람의 제목", server.parent.title)
+    }
+
+    @Test
+    fun `a status picked over an unseen one does not overwrite it`() = editing({ it.parent }) { server ->
+        server.notices = false
+        server.parent.changeElsewhere { status = "in_review" }
+        onNodeWithText("초안   ▾").performClick()
+        onNodeWithText("확정").performClick()
+
+        waitUntil(timeoutMillis = 10_000) { shows("저장하지 않았습니다") }
+        assertEquals("in_review", server.parent.status)
+    }
+
+    @Test
+    fun `the info dialog stays open with its input until the change is saved`() {
+        for (failing in listOf("/content", "/d1")) editing({ it.parent }) { server ->
+            server.broken = failing
+            type("저장할 이름")
+            openInfo()
+            infoField("제목").performTextReplacement("내 제목")
+            onNodeWithText("적용").performClick()
+
+            waitUntil(timeoutMillis = 10_000) { onAllNodes(hasText("적용") and isEnabled()).fetchSemanticsNodes().isNotEmpty() || !shows("적용") }
+            waitForIdle()
+            infoField("제목").assertTextContains("내 제목")
+            assertEquals("샘플 흐름", server.parent.title)
+
+            server.broken = null
+            onNodeWithText("적용").performClick()
+            waitUntil(timeoutMillis = 10_000) { server.parent.title == "내 제목" && !shows("쉼표로 구분합니다.") }
+            assertEquals("저장할 이름", server.parent.screen.str("name"))
+        }
+    }
+
+    /** Opens a screen on its own; the test gets it with a way to put an image in it. */
+    private fun drawing(test: ComposeUiTest.(FlowServer, FlowSession, (String) -> Unit) -> Unit) = FlowServer().use { server ->
+        val store = store(server.origin)
+        try {
+            runBlocking { store.restoreSession() }
+            val document = runBlocking { store.openFlow(server.parent.id) }
+            runDesktopComposeUiTest(1500, 1000) {
+                lateinit var session: FlowSession
+                setContent {
+                    val scope = rememberCoroutineScope()
+                    session = remember {
+                        val state = AppState(store, scope).apply { sessionCheck.start() }
+                        FlowSession(state, document, JsonObject(emptyMap()), scope, true)
+                    }
+                    AgentDocsTheme(ThemeMode.LIGHT) { FlowBody(session) }
+                }
+                waitUntil(timeoutMillis = 10_000) { session.app.sessionCheck.status is SessionCheckStatus.Ready }
+                test(server, session) { asset ->
+                    runOnIdle {
+                        session.change(session.blocks.modifyModel(session.scope.screen) { screen ->
+                            screen.field("root", screen.obj("root").field("children", buildJsonArray {
+                                addJsonObject {
+                                    put("kind", "image")
+                                    put("id", "picture")
+                                    put("asset", asset)
+                                    put("alt", "예시 사진")
+                                }
+                            }))
+                        })
+                    }
+                }
+            }
+        } finally {
+            store.close()
+        }
+    }
+
+    private fun ComposeUiTest.pictureDrawn() = onAllNodesWithContentDescription("예시 사진").fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun `an uploaded image is drawn before the document is saved`() = drawing { server, session, place ->
+        server.saveGate = CountDownLatch(1)
+        val asset = runBlocking { session.uploadImage(NativeFile("a.png", "image/png", FlowServer.PICTURE)) }
+        place(asset)
+
+        waitUntil(timeoutMillis = 10_000) { pictureDrawn() }
+        assertTrue("uploaded" !in server.parent.blocks.toString())
+    }
+
+    @Test
+    fun `an image the server refused before the save is drawn after it`() = drawing { server, session, place ->
+        place("elsewhere")
+        waitUntil(timeoutMillis = 10_000) { shows("예시 사진") }
+        assertTrue(!pictureDrawn())
+
+        mainClock.advanceTimeBy(2_000)
+        waitUntil(timeoutMillis = 10_000) { "elsewhere" in server.parent.blocks.toString() && pictureDrawn() }
+        assertTrue(!session.dirty)
     }
 
     @Test

@@ -12,8 +12,8 @@ android {
         applicationId = "xyz.robinjoon.agentdocs.client"
         minSdk = 26
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.3.0"
+        versionCode = 7
+        versionName = "1.3.1"
     }
     sourceSets["main"].kotlin.directories.add("../platform/src/main/kotlin")
     buildFeatures { compose = true }

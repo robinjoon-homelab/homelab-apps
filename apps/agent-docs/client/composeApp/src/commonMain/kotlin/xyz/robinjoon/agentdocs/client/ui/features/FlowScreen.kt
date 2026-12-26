@@ -109,10 +109,18 @@ private fun FlowContent(session: FlowSession) = with(session) {
         confirmButton = { FlowButton("최신 내용 열기") { confirmReload = false; reloadLatest() } },
     )
     metadata?.takeIf { document.editable }?.let { opened ->
-        MetaDialog(opened, onApply = { fields ->
+        var problem by remember(opened) { mutableStateOf("") }
+        MetaDialog(opened, problem, busy, onApply = { fields ->
             session.run {
-                updateHeader { fields.applyTo(it, opened) }
-                metadata = null
+                problem = ""
+                try {
+                    updateHeader(opened, fields)
+                    metadata = null
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (failure: Exception) {
+                    problem = failure.message ?: "문서 정보를 저장하지 못했습니다."
+                }
             }
         }, onDismiss = { metadata = null })
     }
