@@ -7,7 +7,7 @@
 | 동작 | 판정과 검증 |
 | --- | --- |
 | 한 줄로 편집 권한을 판정하는 `canEdit` | 전용 테스트를 둔다. `edit`·`owner`만 허용하고 `read`·`comment`·`null`·`undefined`는 거부한다. |
-| 인자와 결과를 그대로 전달하는 `LifecycleService.move` | 위임 전용 테스트를 두지 않는다. 충돌과 전이를 결정하는 `LifecycleDocumentLinks.move`에서 거부와 변경 결과를 확인한다. 헬퍼를 여러 개 부르더라도 독자적인 판단이나 외부 계약이 없으면 같다. |
+| 인자와 결과를 그대로 전달하는 `ClientRegistrationService.register` | 위임 전용 테스트를 두지 않는다. 등록 조건을 판정하는 `ClientDirectory.register`에서 거부와 등록 결과를 확인한다. 헬퍼를 여러 개 부르더라도 독자적인 판단이나 외부 계약이 없으면 같다. |
 | 생성·복원·복사 때 상태를 보관하는 모델 | 중복 ID 등 잘못된 입력의 거부와 정상 복원 후 조회를 검증한다. 호출자가 원본 목록·중첩 목록·요소를 변경해도 이미 만든 객체와 복사본의 상태가 변하지 않아야 한다. |
 | 요청 재시도와 중복 방지 | 로컬 수신처의 요청 계약, 최종 수락 건수·태그·결과를 확인한다. 상태 조회 재시도와 등록 요청 재전송을 구별한다. |
 
@@ -26,7 +26,7 @@
 | 도메인 모델·값 | 프레임워크와 모킹 없이 순수 단위 테스트로 검증한다. |
 | 외부 의존이 있는 Kotlin 유스케이스 | 출력 포트·외부 효과는 MockK로 준비한다. 도메인 객체·값·`Clock.fixed`는 실제 값을 쓴다. |
 | HTTP 입력·출력 어댑터 | 입력 포트·외부 의존을 MockK 등으로 대체해 어댑터 하나를 검증한다. MockMvc·REST Docs로 응답을, MockWebServer 등 로컬 수신처로 메서드·경로·헤더·본문을 확인한다. 요청 수만으로 성공을 판정하거나 실제 Notion API를 호출하지 않는다. |
-| 화면·CLI | 사용자에게 남은 선택·초안·권한 표시, 설치본의 출력·오류·종료 코드와 파일 상태를 확인한다. [React 검증](../apps/agent-docs/docs/frontend-architecture.md#테스트-범위) · [CLI 계약](../apps/agent-docs/cli/README.md) |
+| 화면·CLI | 사용자에게 남은 선택·초안·권한 표시, 설치본의 출력·오류·종료 코드와 파일 상태를 확인한다. [React 검증](../apps/agent-docs/docs/frontend-architecture.md#테스트-범위) |
 
 ## RDB 출력 어댑터
 
