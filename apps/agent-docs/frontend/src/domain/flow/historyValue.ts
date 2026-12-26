@@ -1,14 +1,37 @@
+import type { Block } from '../document/block';
 import { isDesignObject, type DesignJson, type DesignObject } from '../document/designBlock';
 import { fieldLabel, valueLabel, wordFor } from './historyLabels';
-import { asText } from './designValue';
-import { isLayerNode, layerName } from './historyLayers';
-import { addressName, type HistoryNames } from './historyNames';
+import { asObjects, asText } from './designValue';
+import { isLayerNode, layerName } from './historyLayerName';
+
+/** Resolves the ids of one revision to the words its reader saw at that time. */
+export type HistoryNames = {
+  /** The code of the screen a block is, or belongs to. */
+  readonly screenCode: (block: Block) => string;
+  /** The words for the design id of a block, or the code of a legacy screen. */
+  readonly reference: (id: string) => string | undefined;
+  readonly design: (id: string) => DesignObject | undefined;
+  readonly layer: (owner: string, id: string) => DesignObject | undefined;
+  readonly input: (component: string, prop: string) => string;
+  /** The elements that follow a legacy screen, in drawing order. */
+  readonly elements: (screen: string) => readonly { readonly id: string; readonly name: string }[];
+};
 
 const REFERENCES = ['screen', 'state', 'component', 'to'];
 const EMPTY = '(비어 있음)';
 
 function has(value: DesignObject, ...keys: readonly string[]): boolean {
   return Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
+/** The words for a layer address, starting with the instances and list entries that lead to the layer. */
+function addressName(names: HistoryNames, address: DesignObject): string {
+  const name = (owner: DesignJson | undefined, id: DesignJson | undefined) => {
+    const node = names.layer(asText(owner) ?? '', asText(id) ?? '');
+    return node === undefined ? (asText(id) ?? '') : layerName(node);
+  };
+  const via = asObjects(address.via).map((hop) => asText(hop.itemKey) ?? name(hop.owner, hop.instance));
+  return [...via, name(address.owner, address.node)].join(' › ');
 }
 
 /** Text of an object that stands for one value, such as a token reference. Other objects are compared field by field. */

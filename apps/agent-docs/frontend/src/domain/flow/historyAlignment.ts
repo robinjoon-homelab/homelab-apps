@@ -1,14 +1,15 @@
 import type { DesignJson, DesignObject } from '../document/designBlock';
-import { applyNodeChange } from './designChanges';
 import { asObject, asObjects, asText } from './designValue';
 import type { HistoryNames } from './historyNames';
 import {
+  editedLayer,
   editInside,
-  entryId,
   isEntry,
   isPosition,
   pathKey,
+  settledChanges,
   targetKey,
+  valueAt,
   type SettledEdit,
 } from './historyOverrides';
 
@@ -25,7 +26,7 @@ function variantChanges(names: HistoryNames, instance: DesignObject): DesignObje
       const picked = asObject(instance.inputs)[asText(prop) ?? ''];
       return choice === (picked ?? props.find(({ id }) => id === prop)?.initial);
     })
-    .map(({ target, set }) => ({ op: 'variant', target: target ?? null, fields: set ?? {} }));
+    .map(({ target, set }) => ({ op: 'set', target: target ?? null, fields: set ?? {} }));
 }
 
 /**
@@ -37,9 +38,8 @@ export function layerBehind(names: HistoryNames, target: DesignObject, holder?: 
   const hops = asObjects(target.via);
   const apply = (layer: DesignObject, changes: readonly DesignObject[], depth: number): DesignObject => {
     const key = targetKey({ owner: owner ?? null, node: node ?? null, via: hops.slice(depth) });
-    return changes
-      .filter((change) => targetKey(change.target) === key)
-      .reduce((current, change) => applyNodeChange(current, change, (value) => value), layer);
+    const edits = settledChanges(changes, '').get(key)?.edits;
+    return edits === undefined ? layer : editedLayer(layer, edits);
   };
   let layer = names.layer(asText(owner) ?? '', asText(node) ?? '') ?? {};
   for (let index = hops.length - 1; index >= 0; index--) {
@@ -49,14 +49,6 @@ export function layerBehind(names: HistoryNames, target: DesignObject, holder?: 
     layer = apply(layer, changes, index + 1);
   }
   return holder === undefined ? layer : apply(layer, variantChanges(names, holder), 0);
-}
-
-function valueAt(layer: DesignObject, path: readonly string[]): DesignJson | undefined {
-  return path.reduce<DesignJson | undefined>((value, step) => {
-    if (!isEntry(step)) return asObject(value)[step];
-    const rows = Array.isArray(value) ? asObjects(value) : [asObject(value)];
-    return rows.find((row) => entryId(row) === step);
-  }, layer);
 }
 
 /** The keys of every field that holds an edited one. */

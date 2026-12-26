@@ -515,6 +515,73 @@ describe('a list of state changes', () => {
     ]);
   });
 
+  describe('on a layer without the list it edits', () => {
+    const fill = { id: 'n1', kind: 'solid', color: '#111' };
+    const add = (on: DesignObject, position: DesignObject = { edge: 'last' }): DesignObject => ({
+      op: 'detailInsert',
+      target: on,
+      parents: [],
+      collection: 'fills',
+      at: position,
+      item: fill,
+    });
+    const own = { owner: 'failed', node: 'a' };
+    const layer = (fields: DesignObject): DesignObject => ({
+      op: 'insert',
+      at,
+      node: text('a', '경고', '글', fields),
+    });
+
+    it('lists an entry added to a whole value that had no list', () => {
+      const style = { op: 'leaf', target, path: 'style', value: { opacity: 1 } };
+      const inputs = { op: 'leaf', target, path: 'inputs', value: { p1: '글' } };
+      const row = { itemKey: 'k1', fields: { text: '가' } };
+      const addRow = { op: 'itemInsert', target, prop: 'items', at: { edge: 'last' }, item: row };
+      const added = '없음 → 종류: solid, 색: #111';
+      expect(lines(state([style]), state([style, add(target)]), base)).toEqual([
+        `안내 / 모양 · 채움: ${added}`,
+      ]);
+      // The entry it should follow is not there, so it goes to the end.
+      expect(lines(state([style]), state([style, add(target, { after: 'gone' })]), base)).toEqual([
+        `안내 / 모양 · 채움: ${added}`,
+      ]);
+      expect(lines(state([inputs]), state([inputs, addRow]), base)).toEqual([
+        '안내 / 입력값 · 목록 항목: 없음 → itemKey: k1, 항목 값: (문구: 가)',
+      ]);
+    });
+
+    it('lists an entry added to a layer of the state', () => {
+      const positions: DesignObject[] = [{ edge: 'last' }, { after: 'gone' }];
+      for (const position of positions) {
+        expect(lines(state([layer({})]), state([layer({}), add(own, position)]), base)).toEqual([
+          '경고 / 모양: 없음 → 채움: (종류: solid, 색: #111)',
+        ]);
+        const styled = layer({ style: { opacity: 1 } });
+        expect(lines(state([styled]), state([styled, add(own, position)]), base)).toEqual([
+          '경고 / 모양 · 채움: 없음 → 종류: solid, 색: #111',
+        ]);
+      }
+    });
+
+    it('lists nothing when the entry to move or remove is not there', () => {
+      const part = { target: own, parts: [{ collection: 'fills', id: 'gone' }] };
+      const row = { target: own, prop: 'items', itemKey: 'gone' };
+      const edits: DesignObject[] = [
+        { op: 'detailRemove', ...part },
+        { op: 'detailMove', ...part, at: { edge: 'first' } },
+        { op: 'itemRemove', ...row },
+        { op: 'itemMove', ...row, at: { edge: 'first' } },
+      ];
+      const layers: DesignObject[] = [{}, { style: { opacity: 1 } }, { inputs: { p1: '글' } }];
+      for (const fields of layers)
+        for (const edit of edits)
+          expect(lines(state([layer(fields)]), state([layer(fields), edit]), base)).toEqual([]);
+      // It was only there in between.
+      const gone = { op: 'detailRemove', target: own, parts: [{ collection: 'fills', id: 'n1' }] };
+      expect(lines(state([layer({})]), state([layer({}), add(own), gone]), base)).toEqual([]);
+    });
+  });
+
   it('compares one entry of an instance list with the whole list', () => {
     const list = (word: string): DesignObject[] => [{ itemKey: 'k1', fields: { text: word } }];
     const owner = [

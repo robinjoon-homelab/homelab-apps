@@ -7,7 +7,8 @@ import {
 import { asObject, asObjects, asText } from './designValue';
 import { alignedEdits, layerBehind } from './historyAlignment';
 import { fieldLabel, inheritedLabel, NODE_KINDS, valueLabel, wordFor } from './historyLabels';
-import { blockLayers, LAYER_FIELDS, layerName, stateParts, type HistoryLayer } from './historyLayers';
+import { layerName } from './historyLayerName';
+import { blockLayers, LAYER_FIELDS, stateParts, type HistoryLayer } from './historyLayers';
 import type { HistoryNames } from './historyNames';
 import {
   arrangement,

@@ -1,8 +1,8 @@
 import { isDesignObject, type DesignJson, type DesignObject } from '../document/designBlock';
 import { designAddress } from './designAddress';
-import { applyNodeChange } from './designChanges';
 import { asObject, asObjects, asText } from './designValue';
-import { NODE_KINDS, wordFor } from './historyLabels';
+import { isLayerNode } from './historyLayerName';
+import { editedLayer, settledChanges, type SettledTarget } from './historyOverrides';
 
 /** One stored layer of a block, in drawing order. `place` is the field of the parent that holds it. */
 export type HistoryLayer = {
@@ -15,15 +15,6 @@ export type HistoryLayer = {
 const CHILD_LISTS = ['children', 'operands', 'fallback', 'template'];
 /** Fields that hold other layers. They are compared layer by layer, not as values of their parent. */
 export const LAYER_FIELDS: readonly string[] = ['source', 'slots', ...CHILD_LISTS];
-
-export function isLayerNode(value: DesignJson | undefined): value is DesignObject {
-  return (
-    isDesignObject(value) &&
-    typeof value.id === 'string' &&
-    typeof value.kind === 'string' &&
-    Object.hasOwn(NODE_KINDS, value.kind)
-  );
-}
 
 type Held = { readonly place: string; readonly nodes: readonly DesignObject[] };
 
@@ -73,11 +64,11 @@ function layersFrom(roots: readonly DesignObject[]): Map<string, HistoryLayer> {
   return layers;
 }
 
-function withEdits(value: DesignJson, edits: ReadonlyMap<string, readonly DesignObject[]>): DesignJson {
+function withEdits(value: DesignJson, edits: ReadonlyMap<string, SettledTarget['edits']>): DesignJson {
   if (Array.isArray(value)) return (value as readonly DesignJson[]).map((item) => withEdits(item, edits));
   if (!isDesignObject(value)) return value;
-  const own = isLayerNode(value) ? (edits.get(asText(value.id) ?? '') ?? []) : [];
-  const node = own.reduce((current, change) => applyNodeChange(current, change, (item) => item), value);
+  const own = isLayerNode(value) ? edits.get(asText(value.id) ?? '') : undefined;
+  const node = own === undefined ? value : editedLayer(value, own);
   return Object.fromEntries(Object.entries(node).map(([key, item]) => [key, withEdits(item, edits)]));
 }
 
@@ -95,43 +86,23 @@ export function stateParts(state: DesignObject): {
     ...assignedLayers(all).flatMap(({ nodes }) => nodes),
   ];
   const ids = layersFrom(added);
-  const edits = new Map<string, DesignObject[]>();
+  const own: DesignObject[] = [];
   const changes = all.filter((change) => {
     const address = designAddress(change.target);
     const structural = change.op === 'insert' || change.op === 'move' || change.op === 'slot';
     if (structural || address === undefined || address.owner !== state.id) return true;
     if (address.via || !ids.has(address.node)) return true;
-    edits.set(address.node, [...(edits.get(address.node) ?? []), change]);
+    own.push(change);
     return false;
   });
-  const layers = edits.size === 0 ? added : added.map((node) => asObject(withEdits(node, edits)));
+  if (own.length === 0) return { layers: added, changes };
+  const settled = [...settledChanges(own, asText(state.id) ?? '').values()];
+  const edits = new Map(settled.map(({ target, edits: left }) => [asText(target.node) ?? '', left]));
+  const layers = added.map((node) => asObject(withEdits(node, edits)));
   return { layers, changes };
 }
 
 /** A screen and a component own one tree. A state owns only the layers it adds. */
 export function blockLayers(design: DesignObject): Map<string, HistoryLayer> {
   return layersFrom(isDesignObject(design.root) ? [design.root] : stateParts(design).layers);
-}
-
-function plainText(text: DesignJson | undefined): string {
-  if (typeof text === 'string') return text;
-  const source = asObject(text);
-  return [...asObjects(source.paragraphs).flatMap((part) => asObjects(part.runs)), ...asObjects(source.runs)]
-    .map((run) => asText(run.text) ?? '')
-    .join('');
-}
-
-/** The name a person knows a layer by: its own name first, then the words it shows. */
-export function layerName(node: DesignObject): string {
-  const candidates = [
-    asText(node.name),
-    asText(node.alias),
-    asText(node.accessibleName),
-    plainText(node.text).trim().slice(0, 36),
-    asText(asObject(node.library).text),
-    asText(asObject(node.inputs).label),
-    wordFor(NODE_KINDS, asText(node.kind) ?? ''),
-    asText(node.id),
-  ];
-  return candidates.find((candidate) => candidate !== undefined && candidate.trim() !== '') ?? '레이어';
 }
