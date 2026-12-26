@@ -11,6 +11,7 @@ DELIVERY = Path(__file__).resolve().parents[1]
 BLOG = "notion-blog"
 SCRAPER = "scraping-platform"
 AGENT_DOCS = "agent-docs"
+CLI_APP = "cli-app"
 SAMPLE = "samples/architecture"
 
 
@@ -67,14 +68,20 @@ class GitFixture(unittest.TestCase):
         result = self.cli("select", "--plan", "--event", event, "--base", base, "--head", head)
         return json.loads(result.stdout)
 
-    def register_agent_docs(self):
-        self.apps[AGENT_DOCS] = {
-            "capabilities": ["react-vite", "kotlin-cli"],
-            "javaImageVersion": "25.0.5.1_2", "imageRepository": "apps/agent-docs",
+    def register(self, app, *capabilities):
+        self.apps[app] = {
+            "capabilities": list(capabilities),
+            "javaImageVersion": "25.0.5.1_2", "imageRepository": f"apps/{app}",
         }
-        self.write(f"apps/{AGENT_DOCS}/build.gradle.kts", "")
-        self.write(f"apps/{AGENT_DOCS}/cli/build.gradle.kts", "")
+        self.write(f"apps/{app}/build.gradle.kts", "")
         self.write("delivery/apps.json", json.dumps(self.apps))
+
+    def register_agent_docs(self):
+        self.register(AGENT_DOCS, "react-vite")
+
+    def register_cli_app(self):
+        self.register(CLI_APP, "react-vite", "kotlin-cli")
+        self.write(f"apps/{CLI_APP}/cli/build.gradle.kts", "")
 
     def pr_plan(self, base, source):
         self.git("checkout", "-q", "--detach", base)
@@ -87,24 +94,24 @@ class GitFixture(unittest.TestCase):
 
 class CiTests(GitFixture):
     def test_sample_and_cli_changes_stay_separate_from_server_and_frontend_builds(self):
-        self.register_agent_docs()
+        self.register_cli_app()
         base = self.commit()
         self.write(f"{SAMPLE}/src/docs/asciidoc/index.adoc", "API")
         head = self.commit()
         self.assertEqual(self.verification(base, head), {"revisions": [checks(head, sample=True)], "targets": []})
-        self.write(f"apps/{AGENT_DOCS}/cli/src/Main.kt", "cli")
+        self.write(f"apps/{CLI_APP}/cli/src/Main.kt", "cli")
         self.write(f"apps/{BLOG}/src/main/Main.kt", "server")
         head = self.commit()
         plan = self.verification(base, head)
         self.assertEqual(plan["revisions"], [checks(head, sample=True)])
         self.assertEqual([(row["app"], row.get("cliOnly")) for row in plan["targets"]],
-                         [(AGENT_DOCS, True), (BLOG, None)])
-        self.write(f"apps/{AGENT_DOCS}/frontend/src/app.tsx", "UI")
+                         [(CLI_APP, True), (BLOG, None)])
+        self.write(f"apps/{CLI_APP}/frontend/src/app.tsx", "UI")
         head = self.commit()
         plan = self.verification(base, head)
         self.assertEqual(plan["revisions"], [checks(head, sample=True)])
         self.assertEqual([(row["app"], row.get("cliOnly")) for row in plan["targets"]],
-                         [(AGENT_DOCS, None), (BLOG, None)])
+                         [(CLI_APP, None), (BLOG, None)])
 
     def test_platform_changes_select_the_consuming_projects_and_unknown_inputs_verify_everything(self):
         self.register_agent_docs()
@@ -208,16 +215,16 @@ class CiTests(GitFixture):
         self.assertIn("capability", result.stderr)
 
     def test_sample_and_cli_guides_have_link_checks_without_server_images(self):
-        self.register_agent_docs()
+        self.register_cli_app()
         base = self.commit()
-        guides = [f"{SAMPLE}/README.md", f"{SAMPLE}/docs/guide.md", f"apps/{AGENT_DOCS}/cli/README.md"]
+        guides = [f"{SAMPLE}/README.md", f"{SAMPLE}/docs/guide.md", f"apps/{CLI_APP}/cli/README.md"]
         for path in guides:
             self.write(path, "[guide](gone.md)")
         self.write(f"{SAMPLE}/src/main/resources/help.md", "[runtime](/served)")
         head = self.commit()
         plan = self.verification(base, head)
         self.assertEqual(plan["revisions"], [checks(head, sample=True)])
-        self.assertEqual([(row["app"], row.get("cliOnly")) for row in plan["targets"]], [(AGENT_DOCS, True)])
+        self.assertEqual([(row["app"], row.get("cliOnly")) for row in plan["targets"]], [(CLI_APP, True)])
         result = self.cli("check-docs", check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertCountEqual(result.stderr.removeprefix("CI input error: ").splitlines(),
@@ -236,18 +243,19 @@ class CiTests(GitFixture):
             self.assertEqual([row["app"] for row in self.targets(base, mixed, event)], [AGENT_DOCS])
 
     def test_cli_only_uses_the_cli_but_frontend_server_and_shared_paths_build_images(self):
-        self.register_agent_docs()
+        self.register_cli_app()
         base = self.commit()
-        self.write(f"apps/{AGENT_DOCS}/cli/README.md", "CLI usage")
-        self.write(f"apps/{AGENT_DOCS}/cli/src/Main.kt", "CLI source")
+        self.write(f"apps/{CLI_APP}/cli/README.md", "CLI usage")
+        self.write(f"apps/{CLI_APP}/cli/src/Main.kt", "CLI source")
         cli = self.commit()
         for event in ("push", "pull_request"):
             with self.subTest(event=event):
                 rows = self.targets(base, cli, event)
-                self.assertEqual([(row["app"], row.get("cliOnly")) for row in rows], [(AGENT_DOCS, True)])
+                self.assertEqual([(row["app"], row.get("cliOnly")) for row in rows], [(CLI_APP, True)])
         for path, expected in [
-            (f"apps/{AGENT_DOCS}/frontend/pnpm-lock.yaml", [AGENT_DOCS]),
-            (f"apps/{AGENT_DOCS}/src/main/Main.kt", [AGENT_DOCS]),
+            (f"apps/{CLI_APP}/frontend/pnpm-lock.yaml", [CLI_APP]),
+            (f"apps/{CLI_APP}/src/main/Main.kt", [CLI_APP]),
+            (f"apps/{CLI_APP}/client-support/Server.kt", [CLI_APP]),
             ("platform/architecture-tests/Rules.kt", sorted(self.apps)),
             ("settings.gradle.kts", sorted(self.apps)),
         ]:
@@ -258,16 +266,16 @@ class CiTests(GitFixture):
                 self.assertTrue(all(not row.get("cliOnly") for row in rows))
 
     def test_move_from_another_app_to_cli_verifies_both_scopes(self):
-        self.register_agent_docs()
-        self.write(f"apps/{AGENT_DOCS}/cli/build.gradle.kts", "CLI build")
+        self.register_cli_app()
+        self.write(f"apps/{CLI_APP}/cli/build.gradle.kts", "CLI build")
         base = self.commit()
-        self.git("mv", f"apps/{BLOG}/source.kt", f"apps/{AGENT_DOCS}/cli/source.kt")
+        self.git("mv", f"apps/{BLOG}/source.kt", f"apps/{CLI_APP}/cli/source.kt")
         rows = self.targets(base, self.commit())
-        self.assertEqual([(row["app"], row.get("cliOnly")) for row in rows], [(AGENT_DOCS, True), (BLOG, None)])
+        self.assertEqual([(row["app"], row.get("cliOnly")) for row in rows], [(CLI_APP, True), (BLOG, None)])
 
     def test_pr_merge_recalculates_scope_when_base_moves_cli_code_to_the_server(self):
-        self.register_agent_docs()
-        old, new = (f"apps/{AGENT_DOCS}/{path}" for path in ("cli/src/Main.kt", "src/Main.kt"))
+        self.register_cli_app()
+        old, new = (f"apps/{CLI_APP}/{path}" for path in ("cli/src/Main.kt", "src/Main.kt"))
         self.write(old, "CLI source")
         base = self.commit()
         self.write(old, "PR edit")
@@ -501,9 +509,9 @@ class CiTests(GitFixture):
                 self.assertFalse(result.stdout)
 
     def test_app_and_cli_build_files_must_match_the_registry_at_the_selected_revision(self):
-        self.register_agent_docs()
+        self.register_cli_app()
         registered = self.commit()
-        for path in [f"apps/{AGENT_DOCS}/build.gradle.kts", f"apps/{AGENT_DOCS}/cli/build.gradle.kts",
+        for path in [f"apps/{CLI_APP}/build.gradle.kts", f"apps/{CLI_APP}/cli/build.gradle.kts",
                      "apps/unregistered/build.gradle.kts", f"apps/{BLOG}/cli/build.gradle.kts"]:
             with self.subTest(path=path):
                 file = self.root / path

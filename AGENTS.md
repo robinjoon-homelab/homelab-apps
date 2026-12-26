@@ -6,7 +6,7 @@
 | --- | --- |
 | 블로그 동작·HTTP·화면·DB | [블로그 AGENTS.md](apps/notion-blog/AGENTS.md) |
 | 수집 어댑터·저장·처리 이력 | [수집 플랫폼 AGENTS.md](apps/scraping-platform/AGENTS.md) |
-| 문서 서버·React 화면·adocs CLI | [Agent Docs AGENTS.md](apps/agent-docs/AGENTS.md) |
+| 문서 서버·React 화면 | [Agent Docs AGENTS.md](apps/agent-docs/AGENTS.md) |
 | 할 일·주문·판매·재고 예제 | [예제 실행과 검증](samples/architecture/README.md) · [공통 아키텍처](docs/architecture.md) |
 | 경계·역할·일관성, 코드·테스트 기준과 예외 | [공통 아키텍처](docs/architecture.md) · [코드 품질](docs/code-quality.md) · [공개 동작에 따른 테스트 범위](docs/testing.md) |
 | 검사 규칙·fixture·빌드 연결 | [검사기 유지보수](docs/quality-maintenance.md) |

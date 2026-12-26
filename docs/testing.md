@@ -26,7 +26,7 @@
 | 도메인 모델·값 | 프레임워크와 모킹 없이 순수 단위 테스트로 검증한다. |
 | 외부 의존이 있는 Kotlin 유스케이스 | 출력 포트·외부 효과는 MockK로 준비한다. 도메인 객체·값·`Clock.fixed`는 실제 값을 쓴다. |
 | HTTP 입력·출력 어댑터 | 입력 포트·외부 의존을 MockK 등으로 대체해 어댑터 하나를 검증한다. MockMvc·REST Docs로 응답을, MockWebServer 등 로컬 수신처로 메서드·경로·헤더·본문을 확인한다. 요청 수만으로 성공을 판정하거나 실제 Notion API를 호출하지 않는다. |
-| 화면·CLI | 사용자에게 남은 선택·초안·권한 표시, 설치본의 출력·오류·종료 코드와 파일 상태를 확인한다. [React 검증](../apps/agent-docs/docs/frontend-architecture.md#테스트-범위) · [CLI 계약](../apps/agent-docs/cli/README.md) |
+| 화면·CLI | 사용자에게 남은 선택·초안·권한 표시, 설치본의 출력·오류·종료 코드와 파일 상태를 확인한다. [React 검증](../apps/agent-docs/docs/frontend-architecture.md#테스트-범위) |
 
 ## RDB 출력 어댑터
 

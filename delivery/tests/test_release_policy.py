@@ -5,7 +5,7 @@ import subprocess
 import sys
 from unittest.mock import patch
 
-from test_ci import AGENT_DOCS, BLOG, SCRAPER, DELIVERY, SAMPLE, GitFixture, checks
+from test_ci import AGENT_DOCS, BLOG, CLI_APP, SCRAPER, DELIVERY, SAMPLE, GitFixture, checks
 
 sys.path.insert(0, str(DELIVERY))
 import ci
@@ -181,28 +181,28 @@ class ReleaseTests(GitFixture):
         self.assert_selection(self.plan(a, b), [], [SCRAPER])
 
     def test_cli_changes_skip_images_except_for_pending_server_changes_and_explicit_rebuild(self):
-        self.register_agent_docs()
-        self.set_mode(AGENT_DOCS, "auto")
+        self.register_cli_app()
+        self.set_mode(CLI_APP, "auto")
         base = self.commit()
         self.tags = dict.fromkeys(self.apps, tag(base))
-        cli = self.change(f"apps/{AGENT_DOCS}/cli/src/Main.kt")
+        cli = self.change(f"apps/{CLI_APP}/cli/src/Main.kt")
         plan = self.plan(base, cli)
-        self.assert_selection(plan, [], [AGENT_DOCS])
+        self.assert_selection(plan, [], [CLI_APP])
         self.assertTrue(plan["targets"][0]["cliOnly"])
-        self.assertFalse(self.eligible(cli, cli, AGENT_DOCS))
+        self.assertFalse(self.eligible(cli, cli, CLI_APP))
 
-        frontend = self.change(f"apps/{AGENT_DOCS}/frontend/index.html")
-        next_cli = self.change(f"apps/{AGENT_DOCS}/cli/src/Main.kt")
-        self.assertTrue(self.eligible(frontend, next_cli, AGENT_DOCS))
+        frontend = self.change(f"apps/{CLI_APP}/frontend/index.html")
+        next_cli = self.change(f"apps/{CLI_APP}/cli/src/Main.kt")
+        self.assertTrue(self.eligible(frontend, next_cli, CLI_APP))
         plan = self.plan(frontend, next_cli)
-        self.assert_selection(plan, [AGENT_DOCS], [AGENT_DOCS])
+        self.assert_selection(plan, [CLI_APP], [CLI_APP])
         self.assertFalse(plan["targets"][0].get("cliOnly"))
 
-        self.tags[AGENT_DOCS] = tag(frontend)
-        self.assert_selection(self.plan(frontend, next_cli), [], [AGENT_DOCS])
+        self.tags[CLI_APP] = tag(frontend)
+        self.assert_selection(self.plan(frontend, next_cli), [], [CLI_APP])
         rebuild = self.plan("", next_cli, GITHUB_EVENT_NAME="workflow_dispatch",
-                            OPERATION="rebuild", REQUESTED_APP=AGENT_DOCS)
-        self.assert_selection(rebuild, [AGENT_DOCS], [AGENT_DOCS])
+                            OPERATION="rebuild", REQUESTED_APP=CLI_APP)
+        self.assert_selection(rebuild, [CLI_APP], [CLI_APP])
         self.assertFalse(rebuild["targets"][0].get("cliOnly"))
         self.assertEqual(rebuild["revisions"], [checks(next_cli)])
 

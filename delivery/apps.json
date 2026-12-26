@@ -10,7 +10,7 @@
     "javaImageVersion": "25"
   },
   "agent-docs": {
-    "capabilities": ["react-vite", "kotlin-cli", "h2-test-support"],
+    "capabilities": ["react-vite", "h2-test-support"],
     "imageRepository": "apps/agent-docs",
     "javaImageVersion": "25.0.5.1_2"
   },

@@ -85,6 +85,8 @@ test("a sample-only push has no image or release and retains read-only permissio
 });
 
 test("CLI verification skips server and Docker builds until an outstanding release promotes it", () => {
+    const app = { app: "cli-app", imageRepository: "apps/cli-app" };
+    const image = { ...app, sha: revision.sha, mode: "source", javaImageVersion: "25", publish: true };
     const cli = { ...app, mode: "source", sha: revision.sha, cliOnly: true };
     const docker = verify.steps.filter((step) => step.uses?.startsWith("docker/"));
     assert.ok(docker.length);
