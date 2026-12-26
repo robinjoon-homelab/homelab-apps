@@ -11,11 +11,12 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.runDesktopComposeUiTest
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.lang.reflect.Proxy
@@ -52,14 +53,22 @@ import xyz.robinjoon.agentdocs.client.ui.theme.AgentDocsTheme
 import xyz.robinjoon.agentdocs.client.ui.theme.ThemeMode
 
 /** A document as the server keeps it: every write leaves a new version. */
-private class StoredFlow(val id: String, @Volatile var path: String, val title: String) {
+private class StoredFlow(val id: String, @Volatile var path: String, @Volatile var title: String) {
     @Volatile var version = 1L
+    @Volatile var status = "draft"
+    @Volatile var tags = JsonArray(emptyList())
+    @Volatile var trashed = false
     @Volatile var blocks: FlowBlocks = newFlow("phone", "M")
     val screen get() = blocks.models("screen").single().design
 
-    fun rename(name: String) {
-        blocks = blocks.modifyModel(screen.flowId) { it.field("name", name) }
+    /** Someone else's write: this screen hears of it only from the notice. */
+    fun changeElsewhere(change: StoredFlow.() -> Unit) {
+        change()
         version++
+    }
+
+    fun nameScreen(name: String) {
+        blocks = blocks.modifyModel(screen.flowId) { it.field("name", name) }
     }
 
     fun json() = buildJsonObject {
@@ -68,11 +77,12 @@ private class StoredFlow(val id: String, @Volatile var path: String, val title: 
         put("path", path)
         put("title", title)
         put("permission", "edit")
-        put("status", "draft")
+        put("status", status)
+        if (trashed) put("trashedAt", "2026-12-20T00:00:00Z")
         put("version", version)
         put("revision", version)
         put("blocks", JsonArray(blocks))
-        put("tags", JsonArray(emptyList()))
+        put("tags", tags)
         putJsonObject("space") { put("slug", "team") }
     }
 }
@@ -136,7 +146,12 @@ private class FlowServer : AutoCloseable {
             exchange.requestMethod == "PATCH" -> {
                 moveArrived.countDown()
                 moveGate.await()
-                write(exchange, document, body) { move(document, it.getValue("path").jsonPrimitive.content) }
+                write(exchange, document, body) { sent ->
+                    sent["path"]?.let { move(document, it.jsonPrimitive.content) }
+                    sent["title"]?.let { document.title = it.jsonPrimitive.content }
+                    sent["status"]?.let { document.status = it.jsonPrimitive.content }
+                    sent["tags"]?.let { document.tags = it.jsonArray }
+                }
             }
             exchange.requestMethod == "GET" -> exchange.reply(document.json().toString())
             else -> exchange.reply("", 204)
@@ -187,10 +202,10 @@ private class FlowServer : AutoCloseable {
     }
 }
 
-/** Dragging the open document, or one above it, in the tree while it is being edited. */
+/** An open document that is moved in the tree, or changed, renamed or trashed elsewhere, while the user works on it. */
 @OptIn(ExperimentalTestApi::class)
-class TreeMoveUiTest {
-    private val directory = createTempDirectory("tree-move").toFile()
+class OpenFlowUiTest {
+    private val directory = createTempDirectory("open-flow").toFile()
 
     @AfterTest
     fun cleanUp() {
@@ -212,10 +227,14 @@ class TreeMoveUiTest {
         return constructor.newInstance(directory.absolutePath, null, saved, origin, defaultClient, null) as ClientStore
     }
 
-    private fun editing(open: (FlowServer) -> StoredFlow, test: ComposeUiTest.(FlowServer) -> Unit) =
-        runDesktopComposeUiTest(1500, 1000) {
-            FlowServer().use { server ->
-                val store = store(server.origin)
+    private fun editing(
+        open: (FlowServer) -> StoredFlow,
+        key: String = FeatureKeys.DESIGN,
+        test: ComposeUiTest.(FlowServer) -> Unit,
+    ) = FlowServer().use { server ->
+        val store = store(server.origin)
+        try {
+            runDesktopComposeUiTest(1500, 1000) {
                 lateinit var state: AppState
                 setContent {
                     // The app's scope, as in AppContent: every state change stays on the one UI thread.
@@ -225,12 +244,14 @@ class TreeMoveUiTest {
                 }
                 waitUntil(timeoutMillis = 10_000) { state.spaces.isNotEmpty() }
                 val document = open(server)
-                runOnIdle { state.navigate(Route.Feature(FeatureKeys.DESIGN, "team", document.id)) }
+                runOnIdle { state.navigate(Route.Feature(key, "team", document.id)) }
                 waitUntil(timeoutMillis = 10_000) { state.openDocument?.id == document.id && server.caughtUp(document) && shows(SAVED) }
                 test(server)
-                store.close()
             }
+        } finally {
+            store.close()
         }
+    }
 
     private fun ComposeUiTest.shows(text: String) = onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
@@ -296,7 +317,7 @@ class TreeMoveUiTest {
 
     @Test
     fun `a body changed elsewhere still stops editing`() = editing({ it.parent }) { server ->
-        server.parent.rename("다른 사람의 변경")
+        server.parent.changeElsewhere { nameScreen("다른 사람의 변경") }
         waitUntil(timeoutMillis = 10_000) { shows(CONFLICT) }
         onNodeWithText("다른 변경이 있어 저장을 멈췄습니다.").assertExists()
         assertEquals("다른 사람의 변경", server.parent.screen.str("name"))
@@ -307,7 +328,7 @@ class TreeMoveUiTest {
         for (open in listOf(FlowServer::parent, FlowServer::child)) editing(open) { server ->
             val document = open(server)
             server.notices = false
-            document.rename("다른 사람의 변경")
+            document.changeElsewhere { nameScreen("다른 사람의 변경") }
             moveParentToPlans()
             waitUntil(timeoutMillis = 10_000) { document.path.startsWith("plans/guides") && shows(CONFLICT) }
             assertEquals("다른 사람의 변경", document.screen.str("name"), "the change made elsewhere is not overwritten")
@@ -315,6 +336,55 @@ class TreeMoveUiTest {
             // Nothing typed here is left to save, so the conflict does not hold the user on the document.
             row("홈").performClick()
             waitUntil(timeoutMillis = 10_000) { shows("내 스페이스") }
+        }
+    }
+
+    @Test
+    fun `a status picked while the move is on its way leaves the document where it moved`() = editing({ it.parent }) { server ->
+        server.moveGate = CountDownLatch(1)
+        moveParentToPlans()
+        waitUntil(timeoutMillis = 10_000) { server.moveArrived.count == 0L }
+        onNodeWithText("초안   ▾").performClick()
+        onNodeWithText("확정").performClick()
+        waitForIdle()
+        server.moveGate.countDown()
+
+        waitUntil(timeoutMillis = 10_000) { server.parent.status == "confirmed" && server.caughtUp(server.parent) }
+        assertEquals("plans/guides", server.parent.path)
+        assertEquals("plans/guides/child", server.child.path)
+    }
+
+    @Test
+    fun `the info dialog sends only what was changed in it`() {
+        for (key in listOf(FeatureKeys.DESIGN, FeatureKeys.FLOW)) editing({ it.parent }, key) { server ->
+            onNodeWithContentDescription("문서 메뉴").performClick()
+            onNodeWithText("문서 정보").performClick()
+            server.parent.changeElsewhere {
+                title = "다른 곳에서 바꾼 제목"
+                path = "renamed"
+                status = "in_review"
+            }
+            waitUntil(timeoutMillis = 10_000) { server.caughtUp(server.parent) }
+            onNode(hasText("태그", substring = true) and hasSetTextAction()).performTextReplacement("새태그")
+            onNodeWithText("적용").performClick()
+
+            waitUntil(timeoutMillis = 10_000) { server.parent.tags.toString() == """["새태그"]""" }
+            val kept = server.parent.run { listOf(title, path, status) }
+            assertEquals(listOf("다른 곳에서 바꾼 제목", "renamed", "in_review"), kept, key)
+        }
+    }
+
+    @Test
+    fun `a document trashed elsewhere says why editing stopped and keeps the draft to copy`() {
+        for (draft in listOf(true, false)) editing({ it.parent }) { server ->
+            if (draft) type("내 초안")
+            server.parent.changeElsewhere { trashed = true }
+
+            waitUntil(timeoutMillis = 10_000) { shows(CONFLICT) }
+            onNodeWithText("다른 변경이 있어 저장을 멈췄습니다.").assertExists()
+            onNodeWithText("최신 내용 열기").assertExists()
+            assertEquals(draft, shows("초안 복사"))
+            assertEquals(draft, shows("내 초안"))
         }
     }
 

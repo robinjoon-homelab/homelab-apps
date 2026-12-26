@@ -67,6 +67,8 @@ private fun newFlowPath(value: String): String {
     require(path.length <= 300 && parts.size in 1..10 && parts.all(pathSegment::matches)) {
         "경로는 /로 나눈 이름 1~10개입니다. 이름은 글자, 숫자, . _ - 로 1~80자이고 전체 300자 이하입니다. 예: guides/setup"
     }
+    // 마지막 /를 떼면 문서가 상위 경로 자체에 만들어진다.
+    require(!value.trimEnd().endsWith('/')) { "경로 끝에 문서 이름을 넣으세요. 예: guides/setup" }
     return path
 }
 

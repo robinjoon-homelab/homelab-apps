@@ -150,7 +150,7 @@ private fun StatusControl(session: FlowSession, writable: Boolean) = with(sessio
             labels.forEach { (status, label) ->
                 DropdownMenuItem(text = { Text(label) }, onClick = {
                     dropdown = false
-                    session.run { updateHeader(document.header.copy(status = status)) }
+                    session.run { updateHeader { it.copy(status = status) } }
                 })
             }
         }

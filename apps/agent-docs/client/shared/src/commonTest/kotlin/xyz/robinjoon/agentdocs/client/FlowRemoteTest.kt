@@ -114,6 +114,10 @@ class FlowRemoteTest {
             for (path in listOf("", " / ", "invalid path", "a/" + "x".repeat(81), (1..11).joinToString("/") { "s$it" })) {
                 assertFailsWith<IllegalArgumentException> { store.createFlow("team", "제목", path, blocks, "op") }
             }
+            for (path in listOf("guides/", "guides/day / ")) {
+                val refused = assertFailsWith<IllegalArgumentException> { store.createFlow("team", "제목", path, blocks, "op") }
+                assertEquals("경로 끝에 문서 이름을 넣으세요. 예: guides/setup", refused.message)
+            }
             assertFailsWith<IllegalArgumentException> { store.createFlow("team", " ", "good", blocks, "op") }
             assertEquals(1, sent.size, "잘못된 입력은 보내지 않는다")
         } finally {

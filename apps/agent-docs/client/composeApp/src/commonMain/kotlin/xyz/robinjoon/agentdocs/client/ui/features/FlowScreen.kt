@@ -99,7 +99,7 @@ private fun FlowContent(session: FlowSession) = with(session) {
             favorite = null
         }
     }
-    var metadata by remember { mutableStateOf(false) }
+    var metadata by remember { mutableStateOf<DocumentMeta?>(null) }
     var confirmReload by remember { mutableStateOf(false) }
     if (confirmReload) AlertDialog(
         onDismissRequest = { confirmReload = false },
@@ -108,14 +108,14 @@ private fun FlowContent(session: FlowSession) = with(session) {
         dismissButton = { FlowButton("취소") { confirmReload = false } },
         confirmButton = { FlowButton("최신 내용 열기") { confirmReload = false; reloadLatest() } },
     )
-    if (metadata && document.editable) MetaDialog(DocumentMeta.of(document.header), onApply = { fields ->
-        session.run {
-            val header = document.header
-            updateHeader(header.copy(summary = header.summary.copy(title = fields.title, path = fields.path),
-                status = fields.status, tags = fields.tags))
-            metadata = false
-        }
-    }, onDismiss = { metadata = false })
+    metadata?.takeIf { document.editable }?.let { opened ->
+        MetaDialog(opened, onApply = { fields ->
+            session.run {
+                updateHeader { fields.applyTo(it, opened) }
+                metadata = null
+            }
+        }, onDismiss = { metadata = null })
+    }
     LaunchedEffect(blocks) {
         if (dirty) {
             delay(1200)
@@ -150,7 +150,7 @@ private fun FlowContent(session: FlowSession) = with(session) {
                 app.store.favorite(document.id, next)
                 favorite = next
             }
-        }, showMetadata = { metadata = true })
+        }, showMetadata = { metadata = DocumentMeta.of(document.header) })
         if (conflict) FlowBar {
             Text("다른 변경이 있어 저장을 멈췄습니다.", color = MaterialTheme.colorScheme.error)
             if (dirty) FlowButton("초안 복사") {

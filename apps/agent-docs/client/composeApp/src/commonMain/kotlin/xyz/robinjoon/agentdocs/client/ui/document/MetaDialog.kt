@@ -26,6 +26,16 @@ import xyz.robinjoon.agentdocs.client.ui.navigation.pathProblem
 
 /** The document fields [MetaDialog] edits. */
 data class DocumentMeta(val title: String, val path: String, val status: String, val tags: List<String>) {
+    /** [current] with only the fields that differ from [opened], so a field changed elsewhere meanwhile stays. */
+    fun applyTo(current: ClientDocument, opened: DocumentMeta): ClientDocument = current.copy(
+        summary = current.summary.copy(
+            title = if (title == opened.title) current.title else title,
+            path = if (path == opened.path) current.summary.path else path,
+        ),
+        status = if (status == opened.status) current.status else status,
+        tags = if (tags == opened.tags) current.tags else tags,
+    )
+
     companion object {
         fun of(document: ClientDocument) =
             DocumentMeta(document.title, document.summary.path, document.status, document.tags)

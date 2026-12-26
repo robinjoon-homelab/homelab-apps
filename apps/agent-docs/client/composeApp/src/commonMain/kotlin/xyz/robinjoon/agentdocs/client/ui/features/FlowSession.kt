@@ -207,10 +207,11 @@ internal class FlowSession(
         editing = edit && document.editable
     }
 
-    suspend fun updateHeader(next: ClientDocument) {
+    /** Applies [edit] to the header as it is once no save or move runs, so what changed meanwhile stays. */
+    suspend fun updateHeader(edit: (ClientDocument) -> ClientDocument) {
         if (!save()) return
         saveLock.withLock {
-            document = app.store.updateFlowHeader(document, next)
+            document = app.store.updateFlowHeader(document, edit(document.header))
             changed = true
         }
         app.refreshDocuments(document.space)
@@ -304,13 +305,12 @@ internal class FlowSession(
         details = app.store.flowThreads(document)
     }
 
-    /** Takes over a newer version from the server. Only a changed body collides with editing or a draft here. */
+    /** Takes over a newer version from the server. A changed body or a lost right to edit stops editing and a draft here. */
     private fun adopt(current: FlowDocument) {
         if (current.version <= document.version) return
-        if (current.blocks == document.blocks) {
+        if (current.blocks == document.blocks && current.editable) {
             // 경로나 제목만 바뀌었다. 초안은 그대로 두고 다음 저장의 기준 버전만 옮긴다.
             document = current
-            if (!document.editable) editing = false
         } else if (dirty || editing) {
             conflict = true
             editing = false
