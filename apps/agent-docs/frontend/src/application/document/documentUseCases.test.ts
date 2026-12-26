@@ -37,6 +37,10 @@ describe('document use cases', () => {
       ok: false,
       error: ['path_invalid', 'title_required'],
     });
+    expect(await useCases.create('team', 'guides/ ', '설치')).toEqual({
+      ok: false,
+      error: ['path_name_required'],
+    });
     const result = await useCases.create('team', ' guides / setup ', ' 설치 ');
     expect(result.ok && [result.value.path, result.value.title]).toEqual(['guides/setup', '설치']);
   });

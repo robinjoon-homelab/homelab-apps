@@ -95,6 +95,7 @@ describe('NewDocumentDialog', () => {
   it('keeps the input and creates nothing when the title is missing or the path is taken', async () => {
     const store = setup();
     const before = store.documents.size;
+    fireEvent.change(screen.getByLabelText('경로'), { target: { value: 'notes/mobile' } });
     fireEvent.click(screen.getByRole('button', { name: '문서 만들기' }));
     expect((await screen.findByRole('alert')).textContent).toBe('제목을 입력하세요.');
 
@@ -103,6 +104,17 @@ describe('NewDocumentDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: '문서 만들기' }));
     expect(await screen.findByText('같은 경로의 문서가 이미 있습니다.')).toBeDefined();
     expect(screen.getByLabelText<HTMLInputElement>('제목').value).toBe('다시 만든 로그인');
+    expect(store.documents.size).toBe(before);
+  });
+
+  it('asks for a name instead of taking the folder path when the prefilled path is submitted as is', async () => {
+    const store = setup();
+    const before = store.documents.size;
+    fireEvent.change(screen.getByLabelText('제목'), { target: { value: '메모 화면' } });
+    fireEvent.click(screen.getByRole('button', { name: '문서 만들기' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('경로 끝에 문서 이름을 넣으세요.');
+    expect(screen.getByLabelText<HTMLInputElement>('경로').value).toBe('notes/');
     expect(store.documents.size).toBe(before);
   });
 });

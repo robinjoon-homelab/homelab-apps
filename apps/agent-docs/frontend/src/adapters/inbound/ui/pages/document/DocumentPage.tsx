@@ -235,7 +235,8 @@ function DocumentWorkspace({
     window.addEventListener('pagehide', leave);
     return () => {
       window.removeEventListener('pagehide', leave);
-      leave();
+      // The header sends a title still inside its delay in its own cleanup, which runs after this one.
+      queueMicrotask(leave);
     };
   }, [session, currentAccess]);
 

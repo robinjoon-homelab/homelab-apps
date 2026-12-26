@@ -18,10 +18,11 @@ import type {
   TransferResult,
 } from './ports/DocumentGateway';
 
-export type NewDocumentError = 'path_invalid' | 'title_required';
+export type NewDocumentError = 'path_invalid' | 'path_name_required' | 'title_required';
 
 export const NEW_DOCUMENT_ERROR_TEXT: Record<NewDocumentError, string> = {
   path_invalid: PATH_RULE_TEXT,
+  path_name_required: '경로 끝에 문서 이름을 넣으세요. 예: guides/setup',
   title_required: '제목을 입력하세요.',
 };
 
@@ -87,6 +88,8 @@ export function createDocumentUseCases(gateway: DocumentGateway): DocumentUseCas
       const title = rawTitle.trim();
       const errors: NewDocumentError[] = [];
       if (!isValidPath(path)) errors.push('path_invalid');
+      // Normalizing drops the last slash, which would put the document at the folder's own path.
+      else if (rawPath.trimEnd().endsWith('/')) errors.push('path_name_required');
       if (title === '') errors.push('title_required');
       if (errors.length > 0) return failure(errors);
       return ok(await gateway.create(spaceSlug, { ...options, path, title }));

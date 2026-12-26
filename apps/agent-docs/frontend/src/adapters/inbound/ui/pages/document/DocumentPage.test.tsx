@@ -120,3 +120,16 @@ it('읽기 권한에서도 문서 상단에서 즐겨찾기를 넣고 빼며 홈
   await waitFor(() => expect(removed.disabled).toBe(false));
   expect(await (await favorites()).findByText('즐겨찾기가 없습니다.')).toBeDefined();
 });
+
+it('제목을 고친 직후 떠나도 제목을 저장한 뒤 리비전을 확정한다', async () => {
+  const store = seededStore();
+  open(store);
+  const { revision } = store.document('doc-sign-in');
+  const title = await screen.findByRole('textbox', { name: '제목' });
+  fireEvent.change(title, { target: { value: '떠나기 직전 제목' } });
+  fireEvent.click(screen.getByRole('link', { name: '홈' }));
+  await screen.findByRole('heading', { level: 1, name: '홈' });
+
+  await waitFor(() => expect(store.document('doc-sign-in').revision).toBe(revision + 1));
+  expect(store.document('doc-sign-in').title).toBe('떠나기 직전 제목');
+});
