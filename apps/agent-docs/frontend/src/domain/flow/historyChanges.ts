@@ -5,6 +5,7 @@ import {
   type DesignObject,
 } from '../document/designBlock';
 import { asObject, asObjects, asText } from './designValue';
+import { alignedEdits, layerBehind } from './historyAlignment';
 import { fieldLabel, inheritedLabel, NODE_KINDS, valueLabel, wordFor } from './historyLabels';
 import { blockLayers, LAYER_FIELDS, layerName, stateParts, type HistoryLayer } from './historyLayers';
 import type { HistoryNames } from './historyNames';
@@ -129,8 +130,13 @@ class ChangeList {
     after.forEach((row, index) =>
       this.value(this.row(place, name(row, index)), old.get(newKeys[index] ?? ''), row),
     );
+    const taken = new Set(current.values());
     before.forEach((row, index) => {
-      if (!current.has(oldKeys[index] ?? '')) this.value(this.row(place, name(row, index)), row, undefined);
+      const key = oldKeys[index] ?? '';
+      if (current.has(key)) return;
+      // An entry known by its number can share it with another one that took its place.
+      const label = name(row, index);
+      this.value(this.row(place, taken.has(label) ? `${label} (${key})` : label), row, undefined);
     });
     this.order(place, oldKeys, newKeys, (key) => current.get(key) ?? key);
   }
@@ -176,8 +182,18 @@ class ChangeList {
 
   /** Changes a state makes to its screen, or an instance makes to its component. */
   overrides(prefix: string, missing: string, before: Overrides, after: Overrides): void {
-    const old = settledChanges(before.changes, before.owner);
-    const current = settledChanges(after.changes, after.owner);
+    const old = new Map(settledChanges(before.changes, before.owner));
+    const current = new Map(settledChanges(after.changes, after.owner));
+    for (const [key, { target, edits }] of old) {
+      const now = current.get(key);
+      if (now === undefined) continue;
+      const [left, right] = alignedEdits(
+        { edits, layer: () => layerBehind(this.was, target, before.holder) },
+        { edits: now.edits, layer: () => layerBehind(this.now, now.target, after.holder) },
+      );
+      old.set(key, { target, edits: left });
+      current.set(key, { target: now.target, edits: right });
+    }
     const name = this.targetNames(old, current);
     for (const key of new Set([...current.keys(), ...old.keys()])) {
       const left = old.get(key)?.edits ?? new Map<string, SettledEdit>();
@@ -327,8 +343,8 @@ class ChangeList {
     this.overrides(
       label,
       '원본과 같음',
-      { owner: '', changes: asObjects(before.node.overrides) },
-      { owner: '', changes: asObjects(after.node.overrides) },
+      { owner: '', changes: asObjects(before.node.overrides), holder: before.node },
+      { owner: '', changes: asObjects(after.node.overrides), holder: after.node },
     );
     const held = (layer: HistoryLayer) =>
       layer.parent === null ? '최상위' : `${name(layer.parent)}${holderText(layer.place)}`;
@@ -337,7 +353,12 @@ class ChangeList {
   }
 }
 
-type Overrides = { readonly owner: string; readonly changes: Rows };
+type Overrides = {
+  readonly owner: string;
+  readonly changes: Rows;
+  /** The instance that carries the changes. */
+  readonly holder?: DesignObject;
+};
 
 function stateChanges(state: DesignObject): Overrides {
   return { owner: asText(state.id) ?? '', changes: stateParts(state).changes };

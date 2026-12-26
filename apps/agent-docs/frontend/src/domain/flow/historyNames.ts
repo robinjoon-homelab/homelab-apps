@@ -12,8 +12,8 @@ export type HistoryNames = {
   readonly design: (id: string) => DesignObject | undefined;
   readonly layer: (owner: string, id: string) => DesignObject | undefined;
   readonly input: (component: string, prop: string) => string;
-  /** How many elements follow a legacy screen. */
-  readonly elements: (screen: string) => number;
+  /** The elements that follow a legacy screen, in drawing order. */
+  readonly elements: (screen: string) => readonly { readonly id: string; readonly name: string }[];
 };
 
 export function historyNames(blocks: readonly Block[]): HistoryNames {
@@ -21,7 +21,7 @@ export function historyNames(blocks: readonly Block[]): HistoryNames {
   const references = new Map<string, string>();
   const designs = new Map<string, DesignObject>();
   const layers = new Map<string, ReadonlyMap<string, HistoryLayer>>();
-  const elements = new Map<string, number>();
+  const elements = new Map<string, { id: string; name: string }[]>();
   let legacyScreen = { id: '', code: '' };
   for (const block of blocks) {
     if (block.type === 'flowDesign') {
@@ -36,7 +36,11 @@ export function historyNames(blocks: readonly Block[]): HistoryNames {
       legacyScreen = { id: block.id, code: block.screenId };
       references.set(block.screenId, `${block.screenId} ${block.name}`.trim());
     }
-    if (block.type === 'flowElement') elements.set(legacyScreen.id, (elements.get(legacyScreen.id) ?? 0) + 1);
+    if (block.type === 'flowElement') {
+      const drawn = elements.get(legacyScreen.id) ?? [];
+      drawn.push({ id: block.id, name: block.label });
+      elements.set(legacyScreen.id, drawn);
+    }
     if (block.type === 'flowScreen' || block.type === 'flowElement') codes.set(block.id, legacyScreen.code);
   }
   return {
@@ -56,7 +60,7 @@ export function historyNames(blocks: readonly Block[]): HistoryNames {
     },
     input: (component, prop) =>
       asText(asObjects(designs.get(component)?.props).find(({ id }) => id === prop)?.name) ?? prop,
-    elements: (screen) => elements.get(screen) ?? 0,
+    elements: (screen) => elements.get(screen) ?? [],
   };
 }
 

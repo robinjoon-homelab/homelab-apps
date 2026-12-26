@@ -3,6 +3,7 @@ import type { DesignJson, DesignObject } from '../document/designBlock';
 import { asNumber, asObject, asObjects, asText } from './designValue';
 import { wireAppearance, wireKind } from './editDesignProperties';
 import { valueLabel } from './historyLabels';
+import { blockLayers } from './historyLayers';
 import type { HistoryNames } from './historyNames';
 import { valueText } from './historyValue';
 
@@ -46,7 +47,10 @@ function elementFields(annotation: DesignObject, names: HistoryNames): DesignObj
   const kind = wireKind(layer);
   const looks: DesignObject = kind
     ? wireAppearance(kind, asObject(layer.inputs), '')
-    : { kind: valueLabel(['kind'], asText(layer.kind) ?? '') ?? null };
+    : {
+        kind: valueLabel(['kind'], asText(layer.kind) ?? '') ?? null,
+        value: asText(asObject(layer.library).text) ?? asText(layer.text) ?? '',
+      };
   const start = (axis: 'x' | 'y') => asObject(asObject(asObject(layer.position)[axis])).start ?? null;
   const length = (axis: 'x' | 'y') => {
     const size = asObject(asObject(layer.size)[axis]);
@@ -65,12 +69,31 @@ function elementFields(annotation: DesignObject, names: HistoryNames): DesignObj
   };
 }
 
+/** The layers below the canvas. An element of a legacy screen became one of them, wherever it was moved since. */
+function screenLayers(screen: DesignObject): DesignObject[] {
+  return [...blockLayers(screen).values()].flatMap(({ id, node, parent }) =>
+    parent === null ? [] : [{ id, name: asText(node.name) ?? '', nested: parent.parent !== null }],
+  );
+}
+
+/** The same rows on both sides: by one name, since a new name is listed with the element itself, and without the inner layers a legacy screen cannot have. */
+function sharedElements(
+  rows: readonly DesignObject[],
+  others: readonly DesignObject[],
+  names: ReadonlyMap<DesignJson | undefined, DesignJson | undefined>,
+): DesignObject[] {
+  const known = new Set(others.map(({ id }) => id));
+  return rows
+    .filter(({ id, nested }) => nested !== true || known.has(id))
+    .map(({ id }) => ({ id: id ?? '', name: names.get(id) ?? '이름 없음' }));
+}
+
 function legacyFields(kind: string, fields: DesignObject, block: Block, names: HistoryNames): DesignObject {
   switch (kind) {
     case 'flowScreen': {
       const custom = fields.frame === 'custom';
       const size: DesignObject = custom ? {} : { frameW: null, frameH: null };
-      return { ...fields, ...size, elements: names.elements(block.id) };
+      return { ...fields, ...size, elements: names.elements(block.id).map((element) => ({ ...element })) };
     }
     case 'settings': {
       const { frame, idPrefix, nextScreen, theme } = fields;
@@ -88,7 +111,7 @@ function legacyFields(kind: string, fields: DesignObject, block: Block, names: H
         entry: fields.entry ?? '',
         desc: fields.description ?? '',
         ...frameFields(fields.frame),
-        elements: asObjects(asObject(fields.root).children).length,
+        elements: screenLayers(fields),
         ...(fields.themeMode === undefined ? {} : { themeMode: fields.themeMode }),
       };
     case 'annotation':
@@ -116,5 +139,17 @@ export function sharedFields(
   const legacy = PAIRS[before.kind] === after.kind ? after.kind : before.kind;
   if (PAIRS[after.kind] !== legacy && PAIRS[before.kind] !== legacy) return undefined;
   const read = ({ block, kind, fields, names }: Side) => legacyFields(kind, fields, block, names);
-  return { kind: legacy, before: read(before), after: read(after) };
+  const [old, current] = [read(before), read(after)];
+  // One format writes nothing where the other writes null, and neither means a value.
+  const empty = Object.fromEntries([...Object.keys(old), ...Object.keys(current)].map((key) => [key, null]));
+  const [drawn, redrawn] = [asObjects(old.elements), asObjects(current.elements)];
+  const named = [...drawn, ...redrawn].filter(({ name }) => name !== '');
+  const names = new Map(named.map(({ id, name }) => [id, name]));
+  const elements = (own: readonly DesignObject[], other: readonly DesignObject[]): DesignObject =>
+    legacy === 'flowScreen' ? { elements: sharedElements(own, other, names) } : {};
+  return {
+    kind: legacy,
+    before: { ...empty, ...old, ...elements(drawn, redrawn) },
+    after: { ...empty, ...current, ...elements(redrawn, drawn) },
+  };
 }

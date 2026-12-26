@@ -146,26 +146,27 @@ function writesOf(change: DesignObject, index: number): Write[] {
   }
 }
 
-const keyOf = (path: readonly string[]): string => JSON.stringify(path);
-const rowId = (row: DesignObject): string => entry(row.id ?? row.itemKey);
+export const pathKey = (path: readonly string[]): string => JSON.stringify(path);
+export const entryId = (row: DesignObject): string => entry(row.id ?? row.itemKey);
 const isRemoved = (edit: SettledEdit): boolean => edit.value === undefined && isEntry(edit.path.at(-1));
 
 /** An earlier edit that already holds the field, so the new one lands inside its value. */
 function holder(edits: ReadonlyMap<string, SettledEdit>, path: readonly string[]): SettledEdit | undefined {
   for (let depth = 1; depth < path.length; depth++) {
-    const edit = edits.get(keyOf(path.slice(0, depth)));
+    const edit = edits.get(pathKey(path.slice(0, depth)));
     const step = path[depth];
     if (edit === undefined) continue;
     if (isRemoved(edit)) return edit;
     if (isPosition(step)) continue;
     const list = Array.isArray(edit.value);
-    const single = isDesignObject(edit.value) && rowId(edit.value) === step;
+    const single = isDesignObject(edit.value) && entryId(edit.value) === step;
     if (isEntry(step) ? list || single : !list) return edit;
   }
   return undefined;
 }
 
-function editInside(
+/** The value with the field or entry at `path` replaced, or taken out when there is nothing to put there. */
+export function editInside(
   value: DesignJson | undefined,
   path: readonly string[],
   next: DesignJson | undefined,
@@ -176,9 +177,9 @@ function editInside(
     return editDesignValue(asObject(value), [step], (inner) => editInside(inner, rest, next));
   // A stroke holds its paint directly instead of in a list.
   if (!Array.isArray(value))
-    return isDesignObject(value) && rowId(value) === step ? editInside(value, rest, next) : value;
+    return isDesignObject(value) && entryId(value) === step ? editInside(value, rest, next) : value;
   const rows = asObjects(value);
-  const row = rows.find((candidate) => rowId(candidate) === step);
+  const row = rows.find((candidate) => entryId(candidate) === step);
   const others = rows.filter((candidate) => candidate !== row);
   if (rest.length === 0) return isDesignObject(next) ? [...others, next] : others;
   if (row === undefined) return rows;
@@ -193,10 +194,10 @@ function settle(edits: Map<string, SettledEdit>, { path, value, action }: Write)
   if (outer !== undefined) {
     if (isRemoved(outer)) return;
     const inside = editInside(outer.value, path.slice(outer.path.length), value);
-    edits.set(keyOf(outer.path), { ...outer, value: inside });
+    edits.set(pathKey(outer.path), { ...outer, value: inside });
     return;
   }
-  const key = keyOf(path);
+  const key = pathKey(path);
   const earlier = edits.get(key);
   for (const [other, edit] of edits)
     if (path.every((step, index) => edit.path[index] === step)) edits.delete(other);

@@ -137,3 +137,23 @@ it('shows the kind and source of a block this client cannot read', () => {
   fireEvent.click(within(unknown).getByRole('button', { name: /원문 보기/ }));
   expect(unknown.textContent).toContain('첫 단계');
 });
+
+it('points to the source for what a change of format leaves out', () => {
+  const legacy: Block = {
+    id: 'screen0001',
+    type: 'flowScreen',
+    screenId: 'L-01',
+    name: '로그인',
+    entry: '첫 화면',
+    frame: null,
+    frameW: null,
+    frameH: null,
+    desc: '예전 설명',
+  };
+  show([legacy], [loginScreen('새 설명', '안내')]);
+
+  const converted = within(row('로그인'));
+  expect(converted.getByText('구형 화면')).toBeTruthy();
+  expect(converted.getByText(/나머지는 원문에서 확인하세요/)).toBeTruthy();
+  expect(converted.getAllByRole('button', { name: /원문 보기/ })).toHaveLength(2);
+});

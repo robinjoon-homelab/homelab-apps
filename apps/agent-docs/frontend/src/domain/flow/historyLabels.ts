@@ -139,7 +139,7 @@ const FIELDS: Record<string, string> = {
   'flowScreen.desc': '설명',
   'flowScreen.frameW': '틀 너비',
   'flowScreen.frameH': '틀 높이',
-  'flowScreen.elements': '요소 수',
+  'flowScreen.elements': '요소',
   'flowElement.label': '이름',
   'flowElement.value': '화면 글자',
   'flowElement.date': '날짜',

@@ -20,6 +20,8 @@ export type HistoryBlock = {
   readonly name: string;
   readonly facts: readonly HistoryFact[];
   readonly changes: readonly HistoryChange[];
+  /** Says what the changes leave out, or nothing when they are complete. */
+  readonly note: string;
   /** Stored blocks to offer as they are, because the words above cannot tell everything. */
   readonly sources: readonly { readonly label: string; readonly block: Block }[];
 };
@@ -44,6 +46,9 @@ const FACTS: Record<string, readonly string[]> = {
   flowScreen: ['entry', 'desc', 'frame'],
   flowElement: ['kind', 'value', 'items', 'date', 'desc', 'actions', 'states'],
 };
+const NO_CHANGES = '항목별로 보여 줄 차이가 없습니다. 저장된 원문을 비교하세요.';
+const NEW_FORMAT =
+  '형식이 바뀐 블록이라 겹침 순서나 모양처럼 여기에 나오지 않은 차이가 있을 수 있습니다. 나머지는 원문에서 확인하세요.';
 /** Without this field a block of the kind cannot be read; only its source tells what it holds. */
 const REQUIRED: Record<string, (design: DesignObject) => boolean> = {
   screen: ({ root, frame }) => isDesignObject(root) || frame === 'note',
@@ -158,16 +163,16 @@ export function describeBlock(row: DiffRow, was: HistoryNames, now: HistoryNames
     code: names.screenCode(block),
     name: nameOf(block),
   };
-  const nothing = { ...title, facts: [], changes: [], sources: [] };
+  const nothing = { ...title, facts: [], changes: [], note: '', sources: [] };
   if (marker === 'modified' && before !== null) {
     const sides = [
       { label: '이전 원문', block: before },
       { label: '바뀐 원문', block },
     ];
-    if (!readable(before) || !readable(block)) return { ...nothing, sources: sides };
+    if (!readable(before) || !readable(block)) return { ...nothing, note: NO_CHANGES, sources: sides };
     const changes = changesOf(before, block, was, now);
-    const partial = changes.length === 0 || stored(before).kind !== kind;
-    return { ...nothing, changes, sources: partial ? sides : [] };
+    const note = stored(before).kind !== kind ? NEW_FORMAT : changes.length === 0 ? NO_CHANGES : '';
+    return { ...nothing, changes, note, sources: note === '' ? [] : sides };
   }
   if (!readable(block)) return { ...nothing, sources: [{ label: '원문', block }] };
   return marker === 'added' || marker === 'removed' ? { ...nothing, facts: factsOf(block, names) } : nothing;

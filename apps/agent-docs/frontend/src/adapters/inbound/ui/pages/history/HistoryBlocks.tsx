@@ -156,9 +156,7 @@ function HistoryRow({
           </dl>
         )}
         <BlockChanges changes={detail.changes} afterLabel={afterLabel} />
-        {row.marker === 'modified' && detail.changes.length === 0 ? (
-          <p className="muted small">항목별로 보여 줄 차이가 없습니다. 저장된 원문을 비교하세요.</p>
-        ) : null}
+        {detail.note === '' ? null : <p className="muted small">{detail.note}</p>}
         {detail.sources.map((source) => (
           <BlockSource key={source.label} {...source} />
         ))}
