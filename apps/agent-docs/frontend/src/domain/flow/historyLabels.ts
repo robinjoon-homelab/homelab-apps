@@ -139,6 +139,7 @@ const FIELDS: Record<string, string> = {
   'flowScreen.desc': '설명',
   'flowScreen.frameW': '틀 너비',
   'flowScreen.frameH': '틀 높이',
+  'flowScreen.elements': '요소 수',
   'flowElement.label': '이름',
   'flowElement.value': '화면 글자',
   'flowElement.date': '날짜',
@@ -199,6 +200,9 @@ const INHERITED: Record<string, string> = {
   'flowScreen.frame': '문서 기본값',
   'state.frame': '화면과 같음',
   'state.entry': '화면과 같음',
+  // Only the frame of a state may leave one side out.
+  'frame.width': '화면과 같음',
+  'frame.height': '화면과 같음',
 };
 
 /** Stored names are data, so a name such as `constructor` must not reach the prototype of a table. */

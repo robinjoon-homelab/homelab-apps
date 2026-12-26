@@ -3,6 +3,8 @@ import type { Block } from '../document/block';
 import type { DesignJson, DesignObject } from '../document/designBlock';
 import { isDesignObject } from '../document/designBlock';
 import { describeBlock } from './blockHistory';
+import type { FlowDesignBlock } from '../document/designBlock';
+import { editDesignNode, editDesignPrecision } from './editDesign';
 import { newElement } from './flow';
 import { historyNames } from './historyNames';
 
@@ -217,22 +219,9 @@ describe('a changed block', () => {
     ).toEqual([
       '경고 / 레이어: 없음 → 텍스트 · 실패',
       '안내 / 문구: 다시 시도하세요. → 비밀번호를 확인하세요.',
-      '경고 / 넣은 위치: 화면과 같음 → 상위 레이어: 화면, 자리: 맨 뒤',
-      '안내 / 표시: 숨김 → 화면과 같음',
+      '안내 / 표시: 아니요 → 화면과 같음',
+      '경고 / 넣은 위치: 없음 → 상위 레이어: 화면, 자리: 맨 뒤',
     ]);
-  });
-
-  it('shows a new order of state changes even when they edit the same layer', () => {
-    const target = { owner: 'login', node: 'guide' };
-    const edits: DesignObject[] = [
-      { op: 'leaf', target, path: 'text', value: '다시 시도하세요.' },
-      { op: 'hide', target },
-    ];
-    const { changes } = detail(state(edits), state([...edits].reverse()), [
-      screen([text('guide', '안내', '로그인하세요.')]),
-    ]);
-    expect(changes.map(({ field }) => field)).toEqual(['상태 변경 순서']);
-    expect(changes[0]?.before).not.toBe(changes[0]?.after);
   });
 
   it('names the inputs and the inner layers an instance changes', () => {
@@ -291,28 +280,6 @@ describe('a changed block', () => {
     ]);
   });
 
-  it('compares what both formats can say when a legacy screen became a design screen', () => {
-    const legacy: Block = {
-      id: 'login',
-      type: 'flowScreen',
-      screenId: 'L-01',
-      name: '로그인',
-      entry: '첫 화면',
-      frame: null,
-      frameW: null,
-      frameH: null,
-      desc: '예전 설명',
-    };
-    const upgraded = screen([], { entry: '첫 화면', description: '새 설명' });
-    const shown = detail(legacy, upgraded);
-    expect(shown.changes.map(({ field, before, after }) => [field, before, after])).toEqual([
-      ['종류', '구형 화면', '화면'],
-      ['설명', '예전 설명', '새 설명'],
-      ['레이어', '없음', '1개'],
-    ]);
-    expect(shown.sources.map(({ block }) => block)).toEqual([legacy, upgraded]);
-  });
-
   it('tells apart two values that read the same', () => {
     const annotation = (node: string) =>
       design('note', { kind: 'annotation', screen: 'login', name: '글', target: { owner: 'login', node } });
@@ -320,6 +287,296 @@ describe('a changed block', () => {
       screen([text('one', '글', '가'), text('two', '글', '나')]),
     ]);
     expect(line).toBe('대상 레이어: {"owner":"login","node":"one"} → {"owner":"login","node":"two"}');
+  });
+});
+
+/** Histories made by the functions of the web editor, which join an edit only with the one right before it. */
+describe('edits a state or an instance makes more than once', () => {
+  const blocks = [
+    button,
+    screen([
+      text('guide', '안내', '로그인하세요.', {
+        style: { fills: [{ id: 'f1', kind: 'solid', color: '#fff' }] },
+      }),
+      text('note', '도움말', '글'),
+      { id: 'go', kind: 'instance', name: '계속', component: 'button', inputs: { p1: '계속' } },
+    ]),
+    state([]),
+  ] as FlowDesignBlock[];
+  const scope = { screen: 'login', state: 'failed' };
+  const guide = { owner: 'login', node: 'guide' };
+  const note = { owner: 'login', node: 'note' };
+  type Edit = (blocks: readonly FlowDesignBlock[]) => FlowDesignBlock[];
+  const write =
+    (target: typeof guide, value: string): Edit =>
+    (now) =>
+      editDesignNode(now, scope, target, { kind: 'leaf', path: 'text', value });
+  const clear =
+    (path: string): Edit =>
+    (now) =>
+      editDesignNode(now, scope, guide, { kind: 'mask', path });
+  const paint = (edit: Parameters<typeof editDesignPrecision>[3]): Edit => {
+    return (now) => editDesignPrecision(now, scope, guide, edit);
+  };
+  const edited = (edits: readonly Edit[]) =>
+    edits.reduce<readonly FlowDesignBlock[]>((now, edit) => edit(now), blocks);
+  function between(id: string, earlier: readonly Edit[], later: readonly Edit[]): string[] {
+    const [was, now] = [edited(earlier), edited([...earlier, ...later])];
+    const [before, after] = [was, now].map((side) => side.find((block) => block.id === id));
+    if (before === undefined || after === undefined) throw new Error(`no block ${id}`);
+    expect(after).not.toEqual(before);
+    return lines(before, after, now);
+  }
+
+  it('compares the last value of each side when other edits lie in between', () => {
+    expect(
+      between('failed', [write(guide, '첫 문구'), write(note, '다른 글')], [write(guide, '둘째 문구')]),
+    ).toEqual(['안내 / 문구: 첫 문구 → 둘째 문구']);
+  });
+
+  it('lets a cleared value and a new value replace each other', () => {
+    expect(between('failed', [write(guide, '첫 문구'), write(note, '다른 글')], [clear('text')])).toEqual([
+      '안내 / 문구: 첫 문구 → 값 지움',
+    ]);
+    expect(between('failed', [clear('text'), write(note, '다른 글')], [write(guide, '둘째 문구')])).toEqual([
+      '안내 / 문구: 값 지움 → 둘째 문구',
+    ]);
+  });
+
+  it('lists nothing when a later edit leaves the value as it was', () => {
+    expect(
+      between('failed', [write(guide, '첫 문구'), write(note, '다른 글')], [write(guide, '첫 문구')]),
+    ).toEqual([]);
+  });
+
+  it('applies an inner edit to the whole value set before it', () => {
+    const size: Edit = (now) =>
+      editDesignNode(now, scope, guide, {
+        kind: 'leaf',
+        path: 'size',
+        value: { x: { mode: 'fixed', px: 100 }, y: { mode: 'hug' } },
+      });
+    const width: Edit = (now) =>
+      editDesignNode(now, scope, guide, { kind: 'leaf', path: 'size.x', value: { mode: 'fill' } });
+    expect(between('failed', [size, write(note, '글자')], [width])).toEqual([
+      '안내 / 크기 · 가로: 고정 100px → 영역 채우기',
+    ]);
+  });
+
+  it('does the same for the overrides of an instance', () => {
+    const via = [{ owner: 'login', instance: 'go', component: 'button' }];
+    const inner =
+      (node: string, path: string, value: DesignJson): Edit =>
+      (now) =>
+        editDesignNode(
+          now,
+          { screen: 'login' },
+          { owner: 'button', node, via },
+          { kind: 'leaf', path, value },
+        );
+    expect(
+      between(
+        'login',
+        [inner('caption', 'text', '첫 글자'), inner('body', 'visible', false)],
+        [inner('caption', 'text', '둘째 글자')],
+      ),
+    ).toEqual(['계속 › 글자 / 문구: 첫 글자 → 둘째 글자']);
+  });
+
+  it('follows the entries of a list by their id', () => {
+    const add = (id: string, color: string) =>
+      paint({
+        op: 'detailInsert',
+        parents: [],
+        collection: 'fills',
+        at: { edge: 'last' },
+        item: { id, kind: 'solid', color },
+      });
+    const remove = (id: string) => paint({ op: 'detailRemove', parts: [{ collection: 'fills', id }] });
+    // The entry leaves no trace: it was only ever in this state.
+    expect(between('failed', [add('a', '#111')], [add('b', '#222'), remove('a')])).toEqual([
+      '안내 / 모양 · 채움 b: 없음 → 종류: solid, 색: #222',
+      '안내 / 모양 · 채움 b · 자리: 없음 → 맨 뒤',
+      '안내 / 모양 · 채움 a: 종류: solid, 색: #111 → 없음',
+      '안내 / 모양 · 채움 a · 자리: 맨 뒤 → 없음',
+    ]);
+    expect(between('failed', [], [remove('f1')])).toEqual(['안내 / 모양 · 채움 f1: 화면과 같음 → 삭제']);
+  });
+});
+
+describe('a list of state changes', () => {
+  const target = { owner: 'login', node: 'guide' };
+  const base = [screen([text('guide', '안내', '로그인하세요.')])];
+  const at = { parent: { owner: 'login', node: 'canvas' }, edge: 'last' };
+  const insert = (id: string, name: string): DesignObject => ({
+    op: 'insert',
+    at,
+    node: text(id, name, '글'),
+  });
+
+  it('keeps the entries that stay when one before them goes', () => {
+    const fill = (id: string): DesignObject => ({
+      op: 'detailInsert',
+      target,
+      collection: 'fills',
+      at: { edge: 'last' },
+      item: { id, kind: 'solid', color: '#111' },
+    });
+    const row = (itemKey: string): DesignObject => ({
+      op: 'itemInsert',
+      target,
+      prop: 'items',
+      at: { edge: 'last' },
+      item: { itemKey, fields: { text: itemKey } },
+    });
+    expect(lines(state([fill('a'), fill('b')]), state([fill('b')]), base)).toEqual([
+      '안내 / 모양 · 채움 a: 종류: solid, 색: #111 → 없음',
+      '안내 / 모양 · 채움 a · 자리: 맨 뒤 → 없음',
+    ]);
+    expect(lines(state([row('a'), row('b')]), state([row('b')]), base)).toEqual([
+      '안내 / 입력값 · items a: itemKey: a, 항목 값: (문구: a) → 없음',
+      '안내 / 입력값 · items a · 자리: 맨 뒤 → 없음',
+    ]);
+  });
+
+  it('says a value is missing inside an edit, and that the screen decides only where there is no edit', () => {
+    const slot = (assignment: DesignObject) => state([{ op: 'slot', target, prop: 'icon', assignment }]);
+    const move = (edge: DesignObject) =>
+      state([{ op: 'move', target, at: { parent: { owner: 'login', node: 'canvas' }, ...edge } }]);
+    expect(lines(move({ edge: 'last' }), move({ before: target }), base)).toEqual([
+      '안내 / 옮긴 위치 · 바로 뒤 레이어: 없음 → 안내',
+      '안내 / 옮긴 위치 · 자리: 맨 뒤 → 없음',
+    ]);
+    expect(lines(slot({ children: [] }), slot({ fallback: true }), base)).toEqual([
+      '안내 / 슬롯 icon: (비어 있음) → 기본 내용',
+    ]);
+    const frame = (size: DesignObject) =>
+      design('failed', { kind: 'state', screen: 'login', name: '실패', changes: [], frame: size });
+    expect(lines(frame({ width: 390 }), frame({ width: 390, height: 900 }), base)).toEqual([
+      '기기 틀 · 높이: 화면과 같음 → 900',
+    ]);
+  });
+
+  it('lists a new order only when it changes the screen, by the names of the layers', () => {
+    const edits: DesignObject[] = [
+      { op: 'leaf', target, path: 'text', value: '다시 시도하세요.' },
+      { op: 'hide', target },
+    ];
+    expect(lines(state(edits), state([...edits].reverse()), base)).toEqual([]);
+
+    const layers = [insert('a', '경고'), insert('b', '배너'), insert('c', '배너')];
+    expect(lines(state(layers), state([...layers].reverse()), base)).toEqual([
+      '화면 / 하위 레이어 순서: 경고, 배너 (b), 배너 (c) → 배너 (c), 배너 (b), 경고',
+    ]);
+    const first: DesignObject = {
+      op: 'insert',
+      at: { ...at, edge: 'first' },
+      node: text('d', '머리', '글'),
+    };
+    expect(lines(state([insert('a', '경고'), first]), state([first, insert('a', '경고')]), base)).toEqual([]);
+  });
+
+  it('reads an edit of a layer the state adds as a part of that layer', () => {
+    const own = { owner: 'failed', node: 'a' };
+    const says = (value: string) =>
+      state([insert('a', '경고'), { op: 'leaf', target: own, path: 'text', value }]);
+    expect(lines(says('첫 문구'), says('둘째 문구'), base)).toEqual(['경고 / 문구: 첫 문구 → 둘째 문구']);
+  });
+});
+
+describe('a revision that converted a legacy flow', () => {
+  const legacy = [
+    { id: 'config', type: 'flowSettings', frame: 'phone', idPrefix: 'M', nextScreen: 3 },
+    {
+      id: 'memo',
+      type: 'flowScreen',
+      screenId: 'M-01',
+      name: '메모',
+      entry: '첫 화면',
+      frame: 'custom',
+      frameW: 400,
+      frameH: 700,
+      desc: '메모를 쓴다.',
+    },
+    {
+      ...newElement('save', 'button', 400, 700),
+      label: '저장',
+      value: '저장하기',
+      desc: '메모를 저장한다.',
+      actions: [
+        { when: '누르면', to: 'M-01', mode: 'same' },
+        { when: '실패하면', to: 'M-09', mode: 'error' },
+      ],
+      states: ['저장 중'],
+    },
+  ] as Block[];
+  const element = legacy[2] as Extract<Block, { type: 'flowElement' }>;
+  /** The shape LegacyFlowUpgrade.kt of the server gives each block. */
+  const converted = (label: string, frame: DesignObject): Block[] => [
+    design('config', { kind: 'settings', modelVersion: 4, frame: 'phone', idPrefix: 'M', nextScreen: 3 }),
+    design('memo', {
+      kind: 'screen',
+      code: 'M-01',
+      name: '메모',
+      entry: '첫 화면',
+      description: '메모를 쓴다.',
+      frame,
+      root: {
+        kind: 'box',
+        id: 'wire/root',
+        layout: { mode: 'free' },
+        children: [
+          {
+            kind: 'instance',
+            id: 'save',
+            name: '저장',
+            component: 'wire:button',
+            inputs: { label: '저장', value: label, look: element.look },
+            position: { mode: 'absolute', x: { start: element.x }, y: { start: element.y } },
+            size: { x: { mode: 'fixed', px: element.w }, y: { mode: 'fixed', px: element.h } },
+          },
+        ],
+      },
+    }),
+    design('save', {
+      kind: 'annotation',
+      screen: 'memo',
+      target: { owner: 'memo', node: 'save' },
+      name: '저장',
+      description: '메모를 저장한다.',
+      enabled: true,
+      legacyStateNames: ['저장 중'],
+      actions: [
+        { when: '누르면', to: { screen: 'memo' }, mode: 'same' },
+        { when: '실패하면', to: { screen: { unresolvedName: 'M-09' } }, mode: 'error' },
+      ],
+    }),
+  ];
+  const changed = (before: readonly Block[], after: readonly Block[]) =>
+    before.map((block, index) => {
+      const next = after[index] ?? block;
+      const row = { block: next, marker: 'modified', before: block } as const;
+      const shown = describeBlock(row, historyNames(before), historyNames(after));
+      expect(shown.sources).toHaveLength(2);
+      return shown.changes.map((change) => `${change.field}: ${change.before} → ${change.after}`);
+    });
+
+  it('lists only the new format when the meaning stayed', () => {
+    const after = converted('저장하기', { width: 400, height: 700 });
+    expect(changed(legacy, after)).toEqual([
+      ['블록 종류: 구형 설정 → 설정'],
+      ['블록 종류: 구형 화면 → 화면'],
+      ['블록 종류: 구형 요소 → 주석'],
+    ]);
+    expect(changed(after, legacy)[2]).toEqual(['블록 종류: 주석 → 구형 요소']);
+  });
+
+  it('lists what really changed along with the format', () => {
+    expect(changed(legacy, converted('보관하기', { width: 400, height: 800 }))).toEqual([
+      ['블록 종류: 구형 설정 → 설정'],
+      ['블록 종류: 구형 화면 → 화면', '틀 높이: 700 → 800'],
+      ['블록 종류: 구형 요소 → 주석', '화면 글자: 저장하기 → 보관하기'],
+    ]);
   });
 });
 

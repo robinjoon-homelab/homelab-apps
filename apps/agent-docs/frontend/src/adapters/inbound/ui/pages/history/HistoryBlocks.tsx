@@ -1,7 +1,8 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Comparison } from '../../../../../application/document/documentUseCases';
 import type { Block } from '../../../../../domain/document/block';
 import { buildDiffRows, DIFF_MARKER, type DiffRow } from '../../../../../domain/document/diffView';
+import { foldedText } from '../../../../../domain/flow/foldedText';
 import {
   blockSource,
   describeBlock,
@@ -10,23 +11,17 @@ import {
 } from '../../../../../domain/flow/blockHistory';
 import { historyNames } from '../../../../../domain/flow/historyNames';
 
-const FOLD_LENGTH = 200;
-const FOLD_LINES = 5;
 /** One block can hold thousands of changes; drawing them in steps keeps the page responsive. */
 const FIRST_CHANGES = 30;
 const MORE_CHANGES = 100;
 
-function folded(text: string): string {
-  return text.split('\n', FOLD_LINES).join('\n').slice(0, FOLD_LENGTH);
-}
-
-function FoldedText({ text }: { text: string }) {
+function FoldedText({ text, other }: { text: string; other?: string }) {
   const [open, setOpen] = useState(false);
-  const short = folded(text);
+  const short = foldedText(text, other);
   if (short === text) return <span className="history-text">{text}</span>;
   return (
     <>
-      <span className="history-text">{open ? text : `${short}…`}</span>
+      <span className="history-text">{open ? text : short}</span>
       <button
         type="button"
         className="btn btn-ghost btn-small"
@@ -56,41 +51,61 @@ function BlockSource({ label, block }: { label: string; block: Block }) {
   );
 }
 
-function grouped(changes: readonly HistoryChange[]): { layer: string; changes: HistoryChange[] }[] {
-  const groups: { layer: string; changes: HistoryChange[] }[] = [];
-  for (const change of changes) {
+type ChangeGroup = { readonly layer: string; readonly first: number; readonly changes: HistoryChange[] };
+
+function grouped(changes: readonly HistoryChange[]): ChangeGroup[] {
+  const groups: ChangeGroup[] = [];
+  changes.forEach((change, index) => {
     const last = groups.at(-1);
     if (last?.layer === change.layer) last.changes.push(change);
-    else groups.push({ layer: change.layer, changes: [change] });
-  }
+    else groups.push({ layer: change.layer, first: index, changes: [change] });
+  });
   return groups;
 }
 
 function BlockChanges({ changes, afterLabel }: { changes: readonly HistoryChange[]; afterLabel: string }) {
   const [shown, setShown] = useState(FIRST_CHANGES);
+  const [resumeAt, setResumeAt] = useState<number | null>(null);
+  const resume = useRef<HTMLDListElement>(null);
   const hidden = changes.length - shown;
+  // The last press removes the button that has the focus, so the reader goes on from what it revealed.
+  useEffect(() => {
+    if (resumeAt !== null) resume.current?.focus();
+  }, [resumeAt]);
+  const showMore = () => {
+    if (hidden <= MORE_CHANGES) setResumeAt(shown);
+    setShown(shown + MORE_CHANGES);
+  };
   return (
     <>
-      {grouped(changes.slice(0, shown)).map((group, index) => (
-        <section key={index} className="history-layer">
+      {grouped(changes.slice(0, shown)).map((group) => (
+        <section key={group.first} className="history-layer">
           {group.layer === '' ? null : <h3>{group.layer}</h3>}
-          {group.changes.map((change, at) => (
-            <dl key={at} className="history-change">
-              <dt>{change.field}</dt>
-              <dd className="history-change-before">
-                <span className="history-side">이전</span>
-                <FoldedText text={change.before} />
-              </dd>
-              <dd className="history-change-after">
-                <span className="history-side">{afterLabel}</span>
-                <FoldedText text={change.after} />
-              </dd>
-            </dl>
-          ))}
+          {group.changes.map((change, offset) => {
+            const resumes = group.first + offset === resumeAt;
+            return (
+              <dl
+                key={offset}
+                ref={resumes ? resume : undefined}
+                tabIndex={resumes ? -1 : undefined}
+                className="history-change"
+              >
+                <dt>{change.field}</dt>
+                <dd className="history-change-before">
+                  <span className="history-side">이전</span>
+                  <FoldedText text={change.before} other={change.after} />
+                </dd>
+                <dd className="history-change-after">
+                  <span className="history-side">{afterLabel}</span>
+                  <FoldedText text={change.after} other={change.before} />
+                </dd>
+              </dl>
+            );
+          })}
         </section>
       ))}
       {hidden > 0 ? (
-        <button type="button" className="btn btn-small" onClick={() => setShown(shown + MORE_CHANGES)}>
+        <button type="button" className="btn btn-small" onClick={showMore}>
           변경 {hidden}개 더 보기
         </button>
       ) : null}
@@ -142,7 +157,7 @@ function HistoryRow({
         )}
         <BlockChanges changes={detail.changes} afterLabel={afterLabel} />
         {row.marker === 'modified' && detail.changes.length === 0 ? (
-          <p className="muted small">항목으로 풀어 보여 줄 수 없는 변경입니다. 원문을 비교하세요.</p>
+          <p className="muted small">항목별로 보여 줄 차이가 없습니다. 저장된 원문을 비교하세요.</p>
         ) : null}
         {detail.sources.map((source) => (
           <BlockSource key={source.label} {...source} />

@@ -88,6 +88,15 @@ it('keeps a long value folded until it is opened', () => {
   expect(screen.queryByText(/마지막 문장/)).toBeNull();
 });
 
+it('shows where two long values part even while they are folded', () => {
+  const start = `${'같은 앞부분입니다. '.repeat(60)}\n둘째 줄\n셋째 줄\n넷째 줄\n다섯째 줄\n`;
+  show([loginScreen(`${start}예전 결말`, '안내')], [loginScreen(`${start}새 결말과 덧붙인 문장`, '안내')]);
+
+  expect(screen.getAllByRole('button', { name: '펼치기' })).toHaveLength(2);
+  expect(screen.getByText(/예전 결말/)).toBeTruthy();
+  expect(screen.getByText(/새 결말과 덧붙인 문장/)).toBeTruthy();
+});
+
 it('shows many changes of one block in steps instead of all at once', () => {
   const many = (word: string): Block =>
     design('screen0001', {
@@ -110,9 +119,14 @@ it('shows many changes of one block in steps instead of all at once', () => {
 
   expect(screen.getByText('다음 0')).toBeTruthy();
   expect(screen.queryByText('다음 119')).toBeNull();
-  while (screen.queryByRole('button', { name: /더 보기/ }) !== null)
-    fireEvent.click(screen.getByRole('button', { name: /더 보기/ }));
+  const more = screen.getByRole('button', { name: '변경 90개 더 보기' });
+  more.focus();
+  fireEvent.click(more);
   expect(screen.getByText('다음 119')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /더 보기/ })).toBeNull();
+  // The button is gone, so a keyboard reader goes on from the first change it revealed.
+  expect(document.activeElement?.textContent).toContain('다음 30');
+  expect(document.activeElement?.textContent).not.toContain('다음 31');
 });
 
 it('shows the kind and source of a block this client cannot read', () => {

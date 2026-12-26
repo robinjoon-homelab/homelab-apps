@@ -5,7 +5,7 @@ type Edit = (value: DesignJson | undefined) => DesignJson | undefined;
 function itemIndex(rows: readonly DesignObject[], key: string, value: DesignJson | undefined) {
   return rows.findIndex((r) => r[key] === value);
 }
-function placed(
+export function placed(
   rows: readonly DesignObject[],
   value: DesignObject,
   where: DesignObject,

@@ -3,9 +3,11 @@ import { isDesignObject, type DesignJson, type DesignObject } from '../document/
 import type { DiffRow } from '../document/diffView';
 import { asObjects, asText } from './designValue';
 import { designChanges, fieldChanges, type HistoryChange } from './historyChanges';
+import { sharedFields } from './historyFormats';
 import { fieldLabel, wordFor } from './historyLabels';
-import { blockLayers } from './historyLayers';
+import { blockLayers, stateParts } from './historyLayers';
 import type { HistoryNames } from './historyNames';
+import { settledChanges } from './historyOverrides';
 import { valueText } from './historyValue';
 
 export type { HistoryChange } from './historyChanges';
@@ -75,12 +77,18 @@ function nameOf(block: Block): string {
       : '';
 }
 
+/** The fields a state leaves different from its screen. A field edited twice counts once. */
+function screenEdits(state: DesignObject): readonly unknown[] {
+  const settled = settledChanges(stateParts(state).changes, asText(state.id) ?? '');
+  return [...settled.values()].flatMap(({ edits }) => [...edits.values()].filter(({ added }) => !added));
+}
+
 function counted(kind: string, fields: DesignObject): readonly (readonly [string, readonly unknown[]])[] {
   const layers = [...blockLayers(fields).keys()];
   if (kind === 'screen') return [['레이어', layers]];
   if (kind === 'state')
     return [
-      ['화면에서 바꾸는 항목', asObjects(fields.changes)],
+      ['화면에서 바꾸는 항목', screenEdits(fields)],
       ['넣은 레이어', layers],
     ];
   if (kind === 'component')
@@ -117,21 +125,18 @@ function factsOf(block: Block, names: HistoryNames): readonly HistoryFact[] {
   ];
 }
 
-/** A block that moved to another format keeps its id, so only what both formats can say is compared. */
+/** A converted block keeps its id. It is compared by meaning, and its new format is named once. */
 function formatChanges(before: Block, after: Block, was: HistoryNames, now: HistoryNames): HistoryChange[] {
-  const summary = (block: Block, names: HistoryNames) =>
-    new Map([
-      ['종류', wordFor(KINDS, stored(block).kind) ?? ''],
-      ['이름', nameOf(block)],
-      ...factsOf(block, names).map(({ label, value }) => [label, value] as const),
-    ]);
-  const old = summary(before, was);
-  const current = summary(after, now);
-  return [...new Set([...current.keys(), ...old.keys()])].flatMap((field) => {
-    const left = old.get(field) ?? '없음';
-    const right = current.get(field) ?? '없음';
-    return left === right ? [] : [{ layer: '', field, before: left, after: right }];
-  });
+  const old = stored(before);
+  const current = stored(after);
+  const word = (kind: string) => wordFor(KINDS, kind) ?? kind;
+  const format = { layer: '', field: '블록 종류', before: word(old.kind), after: word(current.kind) };
+  const shared = sharedFields(
+    { ...old, block: before, names: was },
+    { ...current, block: after, names: now },
+  );
+  if (shared === undefined) return [format];
+  return [format, ...fieldChanges(shared.kind, shared.before, shared.after, was, now)];
 }
 
 function changesOf(before: Block, after: Block, was: HistoryNames, now: HistoryNames) {

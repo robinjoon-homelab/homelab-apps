@@ -1,5 +1,5 @@
 import type { Block } from '../document/block';
-import type { DesignObject } from '../document/designBlock';
+import type { DesignJson, DesignObject } from '../document/designBlock';
 import { asObjects, asText } from './designValue';
 import { blockLayers, layerName, type HistoryLayer } from './historyLayers';
 
@@ -9,8 +9,11 @@ export type HistoryNames = {
   readonly screenCode: (block: Block) => string;
   /** The words for the design id of a block, or the code of a legacy screen. */
   readonly reference: (id: string) => string | undefined;
+  readonly design: (id: string) => DesignObject | undefined;
   readonly layer: (owner: string, id: string) => DesignObject | undefined;
   readonly input: (component: string, prop: string) => string;
+  /** How many elements follow a legacy screen. */
+  readonly elements: (screen: string) => number;
 };
 
 export function historyNames(blocks: readonly Block[]): HistoryNames {
@@ -18,7 +21,8 @@ export function historyNames(blocks: readonly Block[]): HistoryNames {
   const references = new Map<string, string>();
   const designs = new Map<string, DesignObject>();
   const layers = new Map<string, ReadonlyMap<string, HistoryLayer>>();
-  let legacyScreen = '';
+  const elements = new Map<string, number>();
+  let legacyScreen = { id: '', code: '' };
   for (const block of blocks) {
     if (block.type === 'flowDesign') {
       const id = asText(block.design.id);
@@ -26,11 +30,14 @@ export function historyNames(blocks: readonly Block[]): HistoryNames {
       designs.set(id, block.design);
       const words = [asText(block.design.code), asText(block.design.name)].filter(Boolean).join(' ');
       if (words !== '') references.set(id, words);
+      const code = asText(block.design.code);
+      if (code !== undefined) references.set(code, words);
     } else if (block.type === 'flowScreen') {
-      legacyScreen = block.screenId;
+      legacyScreen = { id: block.id, code: block.screenId };
       references.set(block.screenId, `${block.screenId} ${block.name}`.trim());
     }
-    if (block.type === 'flowScreen' || block.type === 'flowElement') codes.set(block.id, legacyScreen);
+    if (block.type === 'flowElement') elements.set(legacyScreen.id, (elements.get(legacyScreen.id) ?? 0) + 1);
+    if (block.type === 'flowScreen' || block.type === 'flowElement') codes.set(block.id, legacyScreen.code);
   }
   return {
     screenCode: (block) => {
@@ -39,6 +46,7 @@ export function historyNames(blocks: readonly Block[]): HistoryNames {
       return asText(kind === 'screen' ? code : designs.get(asText(screen) ?? '')?.code) ?? '';
     },
     reference: (id) => references.get(id),
+    design: (id) => designs.get(id),
     layer: (owner, id) => {
       const design = designs.get(owner);
       if (design === undefined) return undefined;
@@ -48,13 +56,16 @@ export function historyNames(blocks: readonly Block[]): HistoryNames {
     },
     input: (component, prop) =>
       asText(asObjects(designs.get(component)?.props).find(({ id }) => id === prop)?.name) ?? prop,
+    elements: (screen) => elements.get(screen) ?? 0,
   };
 }
 
-/** The words for a layer address. An address into a component names the layer of the component. */
+/** The words for a layer address, starting with the instances and list entries that lead to the layer. */
 export function addressName(names: HistoryNames, address: DesignObject): string {
-  const owner = asText(address.owner) ?? '';
-  const id = asText(address.node) ?? '';
-  const node = names.layer(owner, id);
-  return node === undefined ? id : layerName(node);
+  const name = (owner: DesignJson | undefined, id: DesignJson | undefined) => {
+    const node = names.layer(asText(owner) ?? '', asText(id) ?? '');
+    return node === undefined ? (asText(id) ?? '') : layerName(node);
+  };
+  const via = asObjects(address.via).map((hop) => asText(hop.itemKey) ?? name(hop.owner, hop.instance));
+  return [...via, name(address.owner, address.node)].join(' › ');
 }

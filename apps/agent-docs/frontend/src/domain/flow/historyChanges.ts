@@ -5,9 +5,19 @@ import {
   type DesignObject,
 } from '../document/designBlock';
 import { asObject, asObjects, asText } from './designValue';
-import { fieldLabel, inheritedLabel, NODE_KINDS, wordFor } from './historyLabels';
-import { blockLayers, LAYER_FIELDS, layerName, type HistoryLayer } from './historyLayers';
-import { addressName, type HistoryNames } from './historyNames';
+import { fieldLabel, inheritedLabel, NODE_KINDS, valueLabel, wordFor } from './historyLabels';
+import { blockLayers, LAYER_FIELDS, layerName, stateParts, type HistoryLayer } from './historyLayers';
+import type { HistoryNames } from './historyNames';
+import {
+  arrangement,
+  isEntry,
+  isPosition,
+  settledChanges,
+  targetKey,
+  type Position,
+  type SettledEdit,
+  type SettledTarget,
+} from './historyOverrides';
 import { singleValueText, valueText } from './historyValue';
 
 export type HistoryChange = {
@@ -23,36 +33,12 @@ type Place = {
   readonly layer: string;
   readonly path: readonly string[];
   readonly labels: readonly string[];
-  /** What a missing value means here, such as a state that keeps what its screen shows. */
-  readonly missing?: string;
 };
 type Rows = readonly DesignObject[];
+/** A stored value and the words for it. */
+type Side = readonly [DesignJson | undefined, string];
 
 const LEADING_FIELDS = ['kind', 'code', 'name', 'entry', 'description', 'text'];
-const OPERATIONS: Record<string, string> = {
-  detailSet: '세부 값',
-  detailMask: '세부 값 지움',
-  detailInsert: '세부 항목 추가',
-  detailRemove: '세부 항목 삭제',
-  detailMove: '세부 항목 순서',
-  itemSet: '목록 항목 값',
-  itemInsert: '목록 항목 추가',
-  itemRemove: '목록 항목 삭제',
-  itemMove: '목록 항목 순서',
-};
-/** The fields of a change that say what it edits. The rest is the edit itself. */
-const CHANGE_IDENTITY = [
-  'op',
-  'target',
-  'path',
-  'prop',
-  'run',
-  'field',
-  'itemKey',
-  'parts',
-  'within',
-  'parents',
-];
 
 function isRows(value: DesignJson | undefined): value is Rows {
   return Array.isArray(value) && value.every(isDesignObject);
@@ -68,25 +54,8 @@ function rowKeys(rows: Rows): string[] | undefined {
   return new Set(keys).size === rows.length ? keys : undefined;
 }
 
-/** Gives every entry its own key, numbering the ones that would collide. */
-function keyed<T>(items: readonly T[], keyOf: (item: T) => string): Map<string, T> {
-  const result = new Map<string, T>();
-  for (const item of items) {
-    const base = keyOf(item);
-    let key = base;
-    for (let copy = 2; result.has(key); copy++) key = `${base}#${copy}`;
-    result.set(key, item);
-  }
-  return result;
-}
-
 function sourceText(value: DesignJson | undefined): string | undefined {
   return value === undefined ? undefined : JSON.stringify(value);
-}
-
-function changeKey(change: DesignObject): string {
-  const inserted = change.op === 'insert' ? (asObject(change.node).id ?? null) : null;
-  return JSON.stringify([...CHANGE_IDENTITY.map((key) => change[key] ?? null), inserted]);
 }
 
 class ChangeList {
@@ -126,11 +95,17 @@ class ChangeList {
         return;
       }
     }
-    const missing = place.missing ?? inheritedLabel(place.path);
-    const left = before === undefined && missing ? missing : valueText(before, place.path, this.was);
-    const right = after === undefined && missing ? missing : valueText(after, place.path, this.now);
+    const missing = inheritedLabel(place.path) ?? '없음';
+    const left = before === undefined ? missing : valueText(before, place.path, this.was);
+    const right = after === undefined ? missing : valueText(after, place.path, this.now);
+    this.pair(place, [before, left], [after, right]);
+  }
+
+  private pair(place: Place, before: Side, after: Side): void {
+    const [was, left] = before;
+    const [now, right] = after;
     // Two different values can read the same, such as two layers with one name. Their source tells them apart.
-    if (left === right) this.put(place, sourceText(before) ?? left, sourceText(after) ?? right);
+    if (left === right) this.put(place, sourceText(was) ?? left, sourceText(now) ?? right);
     else this.put(place, left, right);
   }
 
@@ -194,84 +169,118 @@ class ChangeList {
     const moved = (keys: readonly string[], word: (key: string) => string) =>
       keys.slice(first, last).map(word).join(', ');
     const same = moved(left, name) === moved(right, name);
-    const word = same ? (key: string) => key : name;
+    const word = same ? (key: string) => `${name(key)} (${key})` : name;
     const labels = [...place.labels.slice(0, -1), `${place.labels.at(-1) ?? ''} 순서`];
     this.put({ ...place, labels }, moved(left, word), moved(right, word));
   }
 
   /** Changes a state makes to its screen, or an instance makes to its component. */
-  overrides(prefix: string, label: string, missing: string, before: Rows, after: Rows): void {
-    const old = keyed(before, changeKey);
-    const current = keyed(after, changeKey);
-    for (const [key, change] of current) this.override(prefix, missing, old.get(key), change);
-    for (const [key, change] of old) if (!current.has(key)) this.override(prefix, missing, change, undefined);
-    this.order({ layer: prefix, labels: [label] }, [...old.keys()], [...current.keys()], (key) => {
-      const change = current.get(key) ?? {};
-      return this.targetName(change, this.now);
-    });
+  overrides(prefix: string, missing: string, before: Overrides, after: Overrides): void {
+    const old = settledChanges(before.changes, before.owner);
+    const current = settledChanges(after.changes, after.owner);
+    const name = this.targetNames(old, current);
+    for (const key of new Set([...current.keys(), ...old.keys()])) {
+      const left = old.get(key)?.edits ?? new Map<string, SettledEdit>();
+      const right = current.get(key)?.edits ?? new Map<string, SettledEdit>();
+      const target = current.get(key)?.target ?? old.get(key)?.target ?? {};
+      const layer = prefix === '' ? name(key) : `${prefix} › ${name(key)}`;
+      // What a state adds has no counterpart on the screen; it falls back to the component it was made from.
+      const inner = asText(asObjects(target.via)[0]?.owner) ?? asText(target.owner);
+      const fallback = inner === after.owner || inner === before.owner ? '원본과 같음' : missing;
+      for (const edit of new Set([...right.keys(), ...left.keys()]))
+        this.settled(layer, target, fallback, left.get(edit), right.get(edit));
+    }
+    this.positions(prefix, old, current, name);
   }
 
-  private targetName(change: DesignObject, names: HistoryNames): string {
-    if (change.op === 'insert') return layerName(asObject(change.node));
-    const target = asObject(change.target);
-    return singleValueText(target, ['target'], names) ?? addressName(names, target);
+  private targetNames(...sides: readonly ReadonlyMap<string, SettledTarget>[]): (key: string) => string {
+    const names = new Map<string, string>();
+    const ids = new Map<string, string>();
+    for (const [side, targets] of [...sides].reverse().entries())
+      for (const [key, { target }] of targets) {
+        if (names.has(key)) continue;
+        const words = side === 0 ? this.now : this.was;
+        names.set(key, singleValueText(target, ['target'], words) ?? '');
+        ids.set(key, asText(target.node) ?? key);
+      }
+    const seen = new Set<string>();
+    const shared = new Set<string>();
+    for (const name of names.values()) (seen.has(name) ? shared : seen).add(name);
+    return (key) => {
+      const name = names.get(key) ?? key;
+      return shared.has(name) && ids.get(key) !== name ? `${name} (${ids.get(key) ?? key})` : name;
+    };
   }
 
-  private override(
-    prefix: string,
+  private settled(
+    layer: string,
+    target: DesignObject,
     missing: string,
-    before: DesignObject | undefined,
-    after: DesignObject | undefined,
+    before: SettledEdit | undefined,
+    after: SettledEdit | undefined,
   ): void {
-    const change = after ?? before ?? {};
+    const edit = after ?? before;
+    if (edit === undefined) return;
     const names = after === undefined ? this.was : this.now;
-    const target = this.targetName(change, names);
-    const place = { layer: prefix === '' ? target : `${prefix} › ${target}`, path: [], labels: [], missing };
-    const op = asText(change.op) ?? '';
-    if (op === 'set' || op === 'run') {
-      const path = op === 'run' ? ['text', 'runs'] : [];
-      const labels = op === 'run' ? [`${fieldLabel(path)} ${asText(change.run) ?? ''}`.trim()] : [];
-      this.fields({ ...place, path, labels }, asObject(before?.fields), asObject(after?.fields));
+    const place = { layer, ...editPlace(edit, target, names) };
+    const entryPosition = isPosition(edit.path.at(-1)) && edit.path.length > 1;
+    if (before?.value !== undefined && after?.value !== undefined && !entryPosition) {
+      this.value(place, before.value, after.value);
       return;
     }
-    const at = this.overriddenField(op, change, names);
-    const edit = (side: DesignObject | undefined): DesignJson | undefined => {
-      if (side === undefined) return undefined;
-      if (op === 'hide') return '숨김';
-      if (op === 'mask') return '값 지움';
-      if (op === 'leaf' || op === 'input') return side.value;
-      if (op === 'move' || op === 'insert') return side.at;
-      if (op === 'slot') return side.assignment;
-      return without(side, ['op', 'target']);
+    if (before && after && equalDesignValues(before.value ?? null, after.value ?? null)) return;
+    const absent = edit.added || before?.added === true ? '없음' : missing;
+    const words = (side: SettledEdit | undefined, sideNames: HistoryNames): string => {
+      if (side === undefined) return absent;
+      if (side.value === undefined) return isEntry(side.path.at(-1)) ? '삭제' : '값 지움';
+      return entryPosition
+        ? positionText(asObject(side.value))
+        : valueText(side.value, place.path, sideNames);
     };
-    this.value({ ...place, ...at }, edit(before), edit(after));
+    this.pair(place, [before?.value, words(before, this.was)], [after?.value, words(after, this.now)]);
   }
 
-  private overriddenField(
-    op: string,
-    change: DesignObject,
-    names: HistoryNames,
-  ): Pick<Place, 'path' | 'labels'> {
-    const prop = asText(change.prop) ?? '';
-    if (op === 'leaf' || op === 'mask') {
-      const path = (asText(change.path) ?? '').split('.');
-      return { path, labels: path.map((_, index) => fieldLabel(path.slice(0, index + 1))) };
+  /** The same positions given in another order can still arrange the layers differently. */
+  private positions(
+    prefix: string,
+    before: ReadonlyMap<string, SettledTarget>,
+    after: ReadonlyMap<string, SettledTarget>,
+    name: (key: string) => string,
+  ): void {
+    const old = positionLists(before);
+    for (const [key, list] of positionLists(after)) {
+      const earlier = old.get(key)?.positions ?? [];
+      const at = new Map(earlier.map((position) => [position.key, position.at]));
+      const same = list.positions.filter((position) =>
+        equalDesignValues(at.get(position.key) ?? null, position.at),
+      );
+      const kept = new Set(same.map((position) => position.key));
+      const { target, path } = list;
+      const place =
+        path === undefined
+          ? {
+              layer: [prefix, this.parentName(target)].filter(Boolean).join(' › '),
+              labels: [fieldLabel(['children'])],
+            }
+          : {
+              layer: [prefix, name(targetKey(target))].filter(Boolean).join(' › '),
+              labels: editPlace({ path, value: null, added: false }, target, this.now).labels,
+            };
+      const sibling = path === undefined ? targetKey : (id: DesignJson | undefined) => `#${asText(id) ?? ''}`;
+      this.order(
+        place,
+        arrangement(
+          earlier.filter((position) => kept.has(position.key)),
+          sibling,
+        ),
+        arrangement(same, sibling),
+        path === undefined ? name : (id) => id.slice(1),
+      );
     }
-    if (op === 'input') {
-      const target = asObject(change.target);
-      const node = names.layer(asText(target.owner) ?? '', asText(target.node) ?? '');
-      return {
-        path: ['inputs', prop],
-        labels: [fieldLabel(['inputs']), names.input(asText(node?.component) ?? '', prop)],
-      };
-    }
-    const labels: Record<string, string> = {
-      hide: fieldLabel(['visible']),
-      move: '옮긴 위치',
-      insert: '넣은 위치',
-      slot: `슬롯 ${prop}`,
-    };
-    return { path: ['at'], labels: [labels[op] ?? wordFor(OPERATIONS, op) ?? op] };
+  }
+
+  private parentName(parent: DesignObject): string {
+    return singleValueText(parent, ['parent'], this.now) ?? '';
   }
 
   layers(before: ReadonlyMap<string, HistoryLayer>, after: ReadonlyMap<string, HistoryLayer>): void {
@@ -317,16 +326,79 @@ class ChangeList {
     }
     this.overrides(
       label,
-      '덮어쓴 값',
       '원본과 같음',
-      asObjects(before.node.overrides),
-      asObjects(after.node.overrides),
+      { owner: '', changes: asObjects(before.node.overrides) },
+      { owner: '', changes: asObjects(after.node.overrides) },
     );
     const held = (layer: HistoryLayer) =>
       layer.parent === null ? '최상위' : `${name(layer.parent)}${holderText(layer.place)}`;
     if (before.parent?.id !== after.parent?.id || before.place !== after.place)
       this.put({ layer: label, labels: [fieldLabel(['parent'])] }, held(before), held(after));
   }
+}
+
+type Overrides = { readonly owner: string; readonly changes: Rows };
+
+function stateChanges(state: DesignObject): Overrides {
+  return { owner: asText(state.id) ?? '', changes: stateParts(state).changes };
+}
+
+function editPlace(
+  edit: SettledEdit,
+  target: DesignObject,
+  names: HistoryNames,
+): Pick<Place, 'path' | 'labels'> {
+  const path: string[] = [];
+  const labels: string[] = [];
+  for (const step of edit.path) {
+    if (isEntry(step)) {
+      labels.push(`${labels.pop() ?? ''} ${step.slice(1)}`.trim());
+    } else if (isPosition(step)) {
+      path.push('at');
+      labels.push(labels.length > 0 ? fieldLabel(['edge']) : edit.added ? '넣은 위치' : '옮긴 위치');
+    } else {
+      path.push(step);
+      if (path.length === 2 && path[0] === 'slots') labels.splice(0, 1, `슬롯 ${step}`);
+      else if (path.length === 2 && path[0] === 'inputs') {
+        const node = names.layer(asText(target.owner) ?? '', asText(target.node) ?? '');
+        labels.push(names.input(asText(node?.component) ?? '', step));
+      } else labels.push(fieldLabel(path));
+    }
+  }
+  return { path, labels };
+}
+
+function positionText({ edge, before, after }: DesignObject): string {
+  if (edge !== undefined) return valueLabel(['edge'], asText(edge) ?? '') ?? '없음';
+  return before === undefined ? `${asText(after) ?? ''} 뒤` : `${asText(before) ?? ''} 앞`;
+}
+
+type PositionList = {
+  /** The layer that holds the list. For a list of layers this is the parent itself. */
+  readonly target: DesignObject;
+  readonly path?: readonly string[];
+  readonly positions: Position[];
+};
+
+/** The positions a list of changes gives, by the layer or the list the placed things share. */
+function positionLists(targets: ReadonlyMap<string, SettledTarget>): ReadonlyMap<string, PositionList> {
+  const lists = new Map<string, PositionList>();
+  for (const [key, { target, edits }] of targets)
+    for (const { path, value } of edits.values()) {
+      if (!isPosition(path.at(-1)) || !isDesignObject(value)) continue;
+      const layers = path.length === 1;
+      const parent = asObject(value.parent);
+      const list = path.slice(0, -2);
+      const id = layers ? targetKey(parent) : JSON.stringify([key, list]);
+      const entry = lists.get(id) ?? {
+        target: layers ? parent : target,
+        ...(layers ? {} : { path: list }),
+        positions: [],
+      };
+      entry.positions.push({ key: layers ? key : (path.at(-2) ?? ''), at: value });
+      lists.set(id, entry);
+    }
+  return lists;
 }
 
 function holderText(place: string): string {
@@ -394,8 +466,7 @@ export function designChanges(
   const apart = ['root', ...(kind === 'state' ? ['changes'] : [])];
   list.fields({ layer: '', path: [kind], labels: [] }, without(before, apart), without(after, apart));
   list.layers(blockLayers(before), blockLayers(after));
-  if (kind === 'state')
-    list.overrides('', '상태 변경', '화면과 같음', asObjects(before.changes), asObjects(after.changes));
+  if (kind === 'state') list.overrides('', '화면과 같음', stateChanges(before), stateChanges(after));
   return list.items;
 }
 

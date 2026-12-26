@@ -1,4 +1,6 @@
 import { isDesignObject, type DesignJson, type DesignObject } from '../document/designBlock';
+import { designAddress } from './designAddress';
+import { applyNodeChange } from './designChanges';
 import { asObject, asObjects, asText } from './designValue';
 import { NODE_KINDS, wordFor } from './historyLabels';
 
@@ -23,7 +25,23 @@ export function isLayerNode(value: DesignJson | undefined): value is DesignObjec
   );
 }
 
-function held(node: DesignObject): { readonly place: string; readonly nodes: readonly DesignObject[] }[] {
+type Held = { readonly place: string; readonly nodes: readonly DesignObject[] };
+
+/** The layers slot changes put in place. A later assignment of the same slot replaces the earlier one. */
+function assignedLayers(changes: readonly DesignObject[]): Held[] {
+  const slots = new Map<string, Held>();
+  for (const { op, target, prop, assignment } of changes) {
+    if (op !== 'slot') continue;
+    const place = `slots.${asText(prop) ?? ''}`;
+    slots.set(JSON.stringify([target ?? null, place]), {
+      place,
+      nodes: asObjects(asObject(assignment).children),
+    });
+  }
+  return [...slots.values()];
+}
+
+function held(node: DesignObject): Held[] {
   return [
     { place: 'source', nodes: isDesignObject(node.source) ? [node.source] : [] },
     ...CHILD_LISTS.map((place) => ({ place, nodes: asObjects(node[place]) })),
@@ -31,6 +49,7 @@ function held(node: DesignObject): { readonly place: string; readonly nodes: rea
       place: `slots.${prop}`,
       nodes: asObjects(nodes),
     })),
+    ...assignedLayers(asObjects(node.overrides)),
   ];
 }
 
@@ -54,14 +73,44 @@ function layersFrom(roots: readonly DesignObject[]): Map<string, HistoryLayer> {
   return layers;
 }
 
-/** A screen and a component own one tree. A state owns only the layers it inserts. */
+function withEdits(value: DesignJson, edits: ReadonlyMap<string, readonly DesignObject[]>): DesignJson {
+  if (Array.isArray(value)) return (value as readonly DesignJson[]).map((item) => withEdits(item, edits));
+  if (!isDesignObject(value)) return value;
+  const own = isLayerNode(value) ? (edits.get(asText(value.id) ?? '') ?? []) : [];
+  const node = own.reduce((current, change) => applyNodeChange(current, change, (item) => item), value);
+  return Object.fromEntries(Object.entries(node).map(([key, item]) => [key, withEdits(item, edits)]));
+}
+
+/**
+ * Splits a state into the layers it adds and the changes it makes to its screen. The editor also records an edit of an
+ * added layer as a change of the state; it belongs to that layer, which has no value on the screen to compare with.
+ */
+export function stateParts(state: DesignObject): {
+  readonly layers: readonly DesignObject[];
+  readonly changes: readonly DesignObject[];
+} {
+  const all = asObjects(state.changes);
+  const added = [
+    ...all.flatMap(({ op, node }) => (op === 'insert' && isDesignObject(node) ? [node] : [])),
+    ...assignedLayers(all).flatMap(({ nodes }) => nodes),
+  ];
+  const ids = layersFrom(added);
+  const edits = new Map<string, DesignObject[]>();
+  const changes = all.filter((change) => {
+    const address = designAddress(change.target);
+    const structural = change.op === 'insert' || change.op === 'move' || change.op === 'slot';
+    if (structural || address === undefined || address.owner !== state.id) return true;
+    if (address.via || !ids.has(address.node)) return true;
+    edits.set(address.node, [...(edits.get(address.node) ?? []), change]);
+    return false;
+  });
+  const layers = edits.size === 0 ? added : added.map((node) => asObject(withEdits(node, edits)));
+  return { layers, changes };
+}
+
+/** A screen and a component own one tree. A state owns only the layers it adds. */
 export function blockLayers(design: DesignObject): Map<string, HistoryLayer> {
-  if (isDesignObject(design.root)) return layersFrom([design.root]);
-  return layersFrom(
-    asObjects(design.changes).flatMap(({ op, node }) =>
-      op === 'insert' && isDesignObject(node) ? [node] : [],
-    ),
-  );
+  return layersFrom(isDesignObject(design.root) ? [design.root] : stateParts(design).layers);
 }
 
 function plainText(text: DesignJson | undefined): string {
