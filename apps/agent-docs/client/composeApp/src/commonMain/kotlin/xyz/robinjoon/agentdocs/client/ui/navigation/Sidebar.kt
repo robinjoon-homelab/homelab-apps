@@ -65,10 +65,12 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import xyz.robinjoon.agentdocs.client.ClientSpace
 import xyz.robinjoon.agentdocs.client.ClientSummary
+import xyz.robinjoon.agentdocs.client.FlowDocument
 import xyz.robinjoon.agentdocs.client.openFlow
 import xyz.robinjoon.agentdocs.client.updateFlowHeader
 import xyz.robinjoon.agentdocs.client.ui.AppState
 import xyz.robinjoon.agentdocs.client.ui.HistoryButtons
+import xyz.robinjoon.agentdocs.client.ui.InputGuard
 import xyz.robinjoon.agentdocs.client.ui.featureAllowed
 import xyz.robinjoon.agentdocs.client.ui.FeatureKeys
 import xyz.robinjoon.agentdocs.client.ui.NewDocumentRequest
@@ -311,17 +313,14 @@ fun Sidebar(state: AppState, onNavigated: () -> Unit, onCollapse: () -> Unit, hi
     }
 }
 
-/** Saves the open document first when the moved one is it or under it, so its edits are not left behind. */
-private suspend fun saveOpenUnder(state: AppState, path: String): Boolean {
-    val open = state.openDocument ?: return true
-    if (!isWithinPath(open.path, path)) return true
-    return state.inputGuard?.save?.invoke() ?: true
-}
+/** The open document's input when that document is at [path] or under it, so a change there does not leave it behind. */
+private fun openInputUnder(state: AppState, path: String): InputGuard? =
+    state.inputGuard?.takeIf { state.openDocument?.let { isWithinPath(it.path, path) } == true }
 
 private fun trashFromTree(state: AppState, space: String, document: ClientSummary) {
     state.launch {
         try {
-            if (!saveOpenUnder(state, document.path)) {
+            if (openInputUnder(state, document.path)?.save?.invoke() == false) {
                 state.message("열린 문서를 저장하지 못해 휴지통으로 옮기지 않았습니다.")
                 return@launch
             }
@@ -347,15 +346,19 @@ private fun moveInTree(state: AppState, space: String, listed: List<ClientSummar
     }
     val along = descendantCount(listed, document.path)
     val parent = listed.firstOrNull { it.path == folder }
+    suspend fun move(): FlowDocument {
+        val current = state.store.openFlow(document.id)
+        val header = current.header
+        return state.store.updateFlowHeader(current, header.copy(summary = header.summary.copy(path = path)))
+    }
     state.launch {
         try {
-            if (!saveOpenUnder(state, document.path)) {
+            val open = openInputUnder(state, document.path)
+            val moved = if (open == null) move() else open.moveInTree(::move)
+            if (moved == null) {
                 state.message("열린 문서를 저장하지 못해 옮기지 않았습니다.")
                 return@launch
             }
-            val current = state.store.openFlow(document.id)
-            val header = current.header
-            val moved = state.store.updateFlowHeader(current, header.copy(summary = header.summary.copy(path = path)))
             val place = if (folder.isEmpty()) "최상위로" else "‘${parent?.title ?: folder}’ 아래로"
             val what = if (along > 0) "‘${moved.title}’와(과) 하위 문서 ${along}개를" else "‘${moved.title}’을(를)"
             state.message("$what $place 옮겼습니다")

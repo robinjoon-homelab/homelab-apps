@@ -128,6 +128,7 @@ private fun FlowContent(session: FlowSession) = with(session) {
             startSave = { app.launch { save() } },
             problem = { error.ifBlank { "저장되지 않은 화면 흐름이 있습니다." } },
             copy = { copy(JsonArray(blocks).toString()) },
+            moveInTree = session::moveInTree,
         )
         app.inputGuard = guard
         onDispose {

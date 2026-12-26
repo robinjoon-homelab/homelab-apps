@@ -216,6 +216,29 @@ internal class FlowSession(
         app.refreshDocuments(document.space)
     }
 
+    /**
+     * Runs a tree move of this document, or of one above it. No save goes out meanwhile, so input typed during the
+     * move is saved on the version the move left. Null without moving when the input before it could not be saved.
+     */
+    suspend fun moveInTree(move: suspend () -> FlowDocument): FlowDocument? {
+        if (!save()) return null
+        return saveLock.withLock {
+            val moved = move()
+            if (moved.id == document.id) {
+                adopt(moved)
+                // 다른 곳에서 바뀐 본문과 충돌했으면 옛 버전에 머문다. 그때는 확정할 것이 없다.
+                if (document == moved) changed = true
+            } else try {
+                adopt(app.store.openFlow(document.id))
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // 이동은 이미 끝났다. 새 버전은 뒤따르는 변경 알림에서 다시 읽는다.
+            }
+            moved
+        }
+    }
+
     suspend fun closeRevision(): Boolean {
         if (!save()) return false
         if (changed && document.editable) {
@@ -277,25 +300,32 @@ internal class FlowSession(
     }
 
     private suspend fun refresh() {
-        val current = app.store.openFlow(document.id)
-        if (current.version > document.version) {
-            if (dirty || editing) {
-                conflict = true
-                editing = false
-                error = "문서가 변경됐습니다. 초안을 보존하고 최신 내용을 확인하세요."
-            } else {
-                val storage = screen.flowId
-                val next = if (current.legacy) current.blocks.legacyView(templates) else current.blocks
-                document = current
-                original = next
-                blocks = next
-                val destination = screens.firstOrNull { it.flowId == storage } ?: screens.first()
-                focus = FlowFocus(FlowScope(destination.design.flowId))
-                undo.clear()
-                redo.clear()
-            }
-        }
+        adopt(app.store.openFlow(document.id))
         details = app.store.flowThreads(document)
+    }
+
+    /** Takes over a newer version from the server. Only a changed body collides with editing or a draft here. */
+    private fun adopt(current: FlowDocument) {
+        if (current.version <= document.version) return
+        if (current.blocks == document.blocks) {
+            // 경로나 제목만 바뀌었다. 초안은 그대로 두고 다음 저장의 기준 버전만 옮긴다.
+            document = current
+            if (!document.editable) editing = false
+        } else if (dirty || editing) {
+            conflict = true
+            editing = false
+            error = "문서가 변경됐습니다. 초안을 보존하고 최신 내용을 확인하세요."
+        } else {
+            val storage = screen.flowId
+            val next = if (current.legacy) current.blocks.legacyView(templates) else current.blocks
+            document = current
+            original = next
+            blocks = next
+            val destination = screens.firstOrNull { it.flowId == storage } ?: screens.first()
+            focus = FlowFocus(FlowScope(destination.design.flowId))
+            undo.clear()
+            redo.clear()
+        }
     }
 
     suspend fun save(): Boolean = saveLock.withLock {

@@ -313,6 +313,27 @@ class SessionRestoreTest {
     }
 
     @Test
+    fun `a new login instead of the retry drops the unfinished logout`() = runTest {
+        val fake = FakeSessionStore(saved = "tester").apply { logoutFailure = STORAGE_DOWN }
+        val state = open(fake)
+        advanceUntilIdle()
+        state.logout()
+        assertNotNull(state.logoutProblem)
+
+        fake.logoutFailure = null
+        fake.signIn("tester")
+        state.onSessionChanged()
+        assertNull(state.logoutProblem)
+
+        fake.expireOnNextCall = true
+        assertFailsWith<IllegalStateException> { state.store.home() }
+        advanceUntilIdle()
+        assertNull(state.login)
+        assertEquals(LOST_NOTICE, state.loginNotice)
+        assertNull(state.logoutProblem, "the expiry is the only reason on the login screen")
+    }
+
+    @Test
     fun `logging in again after a lost login returns to the account`() = runTest {
         val fake = FakeSessionStore(saved = "tester")
         val state = open(fake)

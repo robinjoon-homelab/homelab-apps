@@ -16,6 +16,7 @@ import xyz.robinjoon.agentdocs.client.ClientSpace
 import xyz.robinjoon.agentdocs.client.ClientStore
 import xyz.robinjoon.agentdocs.client.unreadCount
 import xyz.robinjoon.agentdocs.client.ClientSummary
+import xyz.robinjoon.agentdocs.client.FlowDocument
 import xyz.robinjoon.agentdocs.client.LoginBrowser
 import xyz.robinjoon.agentdocs.client.SessionRestore
 import xyz.robinjoon.agentdocs.client.ui.login.EXPIRED_NOTICE
@@ -94,6 +95,11 @@ class InputGuard(
     val problem: () -> String,
     /** Copies the unsaved input to the clipboard. */
     val copy: () -> Unit,
+    /**
+     * Runs a tree move of the open document, or of one above it, between saves and takes over the version it left;
+     * null without moving when pending input could not be saved.
+     */
+    val moveInTree: suspend (move: suspend () -> FlowDocument) -> FlowDocument? = { move -> move() },
 )
 
 /**
@@ -472,6 +478,7 @@ class AppState(
         newSpaceRequested = false
         paletteOpen = false
         loginNotice = null
+        logoutProblem = null
         sessionCheck.settle()
         following = false
         leaveRequest++
