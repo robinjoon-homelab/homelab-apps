@@ -574,8 +574,9 @@ class DocumentServiceTest {
     }
 
     @Test
-    fun `expiry counts only old documents rather than recently trashed descendants under a reused path`() {
-        val expired = document(listOf(first), 3, trashedAt = now.minusSeconds(31 * 86_400L))
+    fun `expiry counts only old screen flows rather than recently trashed descendants under a reused path`() {
+        val old = document(listOf(first), 3, trashedAt = now.minusSeconds(31 * 86_400L))
+        val expired = Document.restore(old.id, old.header.copy(type = "flow"), FlowRules.initial("phone", "M"), old.lifecycle)
         val recent = document(listOf(second), 3, trashedAt = now.minusSeconds(86_400))
         val child =
             Document.restore(
@@ -587,7 +588,7 @@ class DocumentServiceTest {
                 recent.blocks,
                 recent.lifecycle,
             )
-        every { documents.trashedBefore(now.minusSeconds(30 * 86_400L)) } returns listOf(expired.id)
+        every { documents.trashedBefore(now.minusSeconds(30 * 86_400L), "flow") } returns listOf(expired.id)
         every { documents.findByIdForUpdate(expired.id) } returns expired
         every { documents.lockTrashedUnder(spaceId, expired.header.path) } returns listOf(child)
         every { documents.delete(any()) } just runs

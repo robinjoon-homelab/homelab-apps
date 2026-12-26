@@ -255,7 +255,8 @@ class DocsTrashTool(
             description =
                 "Moves a document and its live descendants to the trash. Requires edit permission in the document's space. " +
                     "The result lists descendants moved to the trash in alsoChanged. Trashed documents can be restored from the space's " +
-                    "trash until they are permanently removed, automatically after 30 days unless the owner removes them sooner.",
+                    "trash until they are permanently removed. Screen flows are removed automatically after 30 days; ordinary " +
+                    "documents stay until the owner removes them.",
             properties =
                 mapOf(
                     "document" to Schemas.string("Document UUID"),

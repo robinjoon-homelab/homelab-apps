@@ -11,6 +11,7 @@ import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.Persistenc
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentLocation
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
+import xyz.robinjoon.agentdocs.workspace.domain.document.FlowRules
 import java.time.Instant
 
 // The queries that find parents and descendants by path.
@@ -72,10 +73,23 @@ class ExposedDocumentHierarchyTest {
         add("p")
         val recent = trash(add("p/x"), at.plusSeconds(29 * 86_400L))
 
-        val expired = database.inTransaction { documents.trashedBefore(at.plusSeconds(1)) }
+        val expired = database.inTransaction { documents.trashedBefore(at.plusSeconds(1), "doc") }
 
         assertThat(expired).containsExactly(oldParent.id)
         assertThat(database.inTransaction { documents.findById(recent.id) }).isEqualTo(recent)
+    }
+
+    @Test
+    fun `expiry of screen flows leaves an ordinary document trashed at the same time`() {
+        trash(add("memo"), at)
+        val draft = document(space.id, "screens", emptyList())
+        val flow = Document.create(draft.id, draft.header.copy(type = "flow"), FlowRules.initial("phone", "M"), at)
+        database.inTransaction { documents.add(flow, revisionOf(flow)) }
+        trash(flow, at)
+
+        val expired = database.inTransaction { documents.trashedBefore(at.plusSeconds(1), "flow") }
+
+        assertThat(expired).containsExactly(flow.id)
     }
 
     @Test

@@ -340,7 +340,7 @@ class ExposedDocumentRepositoryTest {
                     documents.findByIds(listOf(second.id, document(space.id, "c", emptyList()).id, first.id))
                 }.map { it.id },
         ).containsExactly(second.id, first.id)
-        assertThat(database.inTransaction { documents.trashedBefore(at.plusSeconds(60)) }).isEmpty()
+        assertThat(database.inTransaction { documents.trashedBefore(at.plusSeconds(60), "doc") }).isEmpty()
     }
 
     @Test

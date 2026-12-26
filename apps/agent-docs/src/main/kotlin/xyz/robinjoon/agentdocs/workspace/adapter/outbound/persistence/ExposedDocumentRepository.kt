@@ -293,10 +293,13 @@ class ExposedDocumentRepository : DocumentRepository {
             }
     }
 
-    override fun trashedBefore(cutoff: Instant): List<DocumentId> =
+    override fun trashedBefore(
+        cutoff: Instant,
+        type: String,
+    ): List<DocumentId> =
         DocumentsTable
             .select(DocumentsTable.id)
-            .where { DocumentsTable.trashedAt less cutoff.utc() }
+            .where { (DocumentsTable.trashedAt less cutoff.utc()) and (DocumentsTable.type eq type) }
             .map { DocumentId(it[DocumentsTable.id]) }
 
     // 스레드, 인박스 항목, 블록 표시는 이 문서에만 딸려 있다. 올린 첨부는 다른 리비전이나 문서가 보여 줄 수 있으므로

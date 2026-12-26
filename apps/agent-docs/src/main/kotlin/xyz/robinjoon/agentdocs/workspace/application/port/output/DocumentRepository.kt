@@ -128,7 +128,10 @@ interface DocumentRepository {
         limit: Int,
     ): List<DocumentListing>
 
-    fun trashedBefore(cutoff: Instant): List<DocumentId>
+    fun trashedBefore(
+        cutoff: Instant,
+        type: String,
+    ): List<DocumentId>
 
     // 문서와 그 리비전, 이 문서에만 딸린 나머지를 모두 지운다. 첨부는 남긴다.
     fun delete(id: DocumentId)

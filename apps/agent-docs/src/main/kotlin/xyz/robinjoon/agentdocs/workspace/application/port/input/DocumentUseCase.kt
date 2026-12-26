@@ -91,7 +91,7 @@ interface DocumentUseCase {
         request: BlockRestore,
     ): DocumentWrite
 
-    // 휴지통에 30일 동안 있던 문서를 지우고, 지운 개수를 돌려준다.
+    // 휴지통에 30일 동안 있던 화면 흐름 문서를 지우고, 지운 개수를 돌려준다. 일반 문서는 지우지 않는다.
     fun purgeExpiredTrash(): Int
 
     fun finalizeEdits(

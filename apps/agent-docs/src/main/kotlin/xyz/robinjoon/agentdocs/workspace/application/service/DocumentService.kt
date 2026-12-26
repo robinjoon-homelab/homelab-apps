@@ -325,7 +325,7 @@ class DocumentService(
     @Transactional
     override fun purgeExpiredTrash(): Int {
         val cutoff = journal.now().minus(trashRetention)
-        val expired = documents.trashedBefore(cutoff)
+        val expired = documents.trashedBefore(cutoff, EXPIRING_TYPE)
         var deleted = 0
         expired.forEach { id ->
             val document =
@@ -571,5 +571,8 @@ class DocumentService(
         // 한 주기에 확정할 문서 수다. 남은 문서는 다음 주기가 이어서 확정한다.
         const val EXPIRED_EDIT_BATCH = 100
         val trashRetention: Duration = Duration.ofDays(30)
+
+        // 일반 문서는 에이전트가 나중에 다시 읽을 수 있게 보존하므로 자동으로 지우지 않는다.
+        const val EXPIRING_TYPE = "flow"
     }
 }
