@@ -1,5 +1,6 @@
 package xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp
 
+import xyz.robinjoon.flowbook.design.adapter.inbound.web.compact
 import xyz.robinjoon.flowbook.design.application.port.input.BaseRequiredException
 import xyz.robinjoon.flowbook.design.application.port.input.BaseUnknownException
 import xyz.robinjoon.flowbook.design.application.port.input.ConflictException

@@ -27,8 +27,8 @@ class Kit private constructor(
     val released: Int,
     val releasedRevision: Int,
 ) {
-    /** 마지막 발행 뒤에 초안이 바뀌었는지. 발행한 적이 없으면 바뀐 것이다. */
-    val draftChanged: Boolean get() = released == 0 || revision != releasedRevision
+    /** 마지막 발행 뒤에 초안이 바뀌었는지. */
+    val draftChanged: Boolean get() = revision != releasedRevision
 
     /** 발행하려면 채워야 하는 조건. */
     val unpublishable get() = draft.unpublishable()
@@ -59,7 +59,7 @@ class Kit private constructor(
 
     /** 초안은 다음 수정의 출발점으로 남는다. 마지막 발행 뒤에 바뀐 것이 없으면 같은 내용의 버전을 또 만들지 않는다. */
     fun publish(): Verdict<Publication> {
-        if (!draftChanged) return Verdict.Accepted(Publication(this, Release(released, draft)))
+        if (released > 0 && !draftChanged) return Verdict.Accepted(Publication(this, Release(released, draft)))
         val missing = unpublishable
         if (missing.isNotEmpty()) return Verdict.Rejected(missing)
         val version = released + 1

@@ -4,11 +4,11 @@
 :toclevels: 2
 :sectanchors:
 
-사람은 GitHub 로그인으로 받은 쿠키로, 에이전트는 OAuth로 받은 토큰으로 접속합니다. 쿠키는 `/mcp`에서, 토큰은 `/mcp` 밖에서 통하지 않습니다.
+사람은 GitHub 로그인으로 받은 쿠키로, 에이전트는 OAuth로 받은 토큰으로 접속한다. 쿠키는 `/mcp`에서, 토큰은 `/mcp` 밖에서 통하지 않는다.
 
-쿠키로 보내는 `POST`와 `DELETE` 요청에는 <<me,현재 사용자>>의 `csrfToken`을 `X-CSRF-TOKEN` 헤더로 함께 보냅니다. `Origin`이 이 서버의 공개 주소와 다르거나 없으면 403으로 답합니다.
+쿠키로 보내는 `POST`, `PATCH`, `DELETE` 요청에는 <<me,현재 사용자>>의 `csrfToken`을 `X-CSRF-TOKEN` 헤더로 함께 보낸다. `Origin`이 이 서버의 공개 주소와 다르거나 없으면 403으로 답한다.
 
-인증하지 않은 요청과 `/oauth` 아래의 모든 요청은 본문을 64KB까지 받고 넘으면 413으로 답합니다. 인증하지 않은 요청에는 401과 함께 `WWW-Authenticate` 헤더로 메타데이터 위치를 알려 줍니다.
+인증하지 않은 요청과 `/oauth` 아래의 모든 요청은 본문을 64KB까지 받고 넘으면 413으로 답한다. <<upload,이미지 업로드>>만 5MB까지 받는다. 인증하지 않은 요청에는 401과 함께 `WWW-Authenticate` 헤더로 메타데이터 위치를 알려 준다.
 
 == 연결
 
@@ -31,13 +31,17 @@ include::{snippets}/mcp-initialize/http-response.adoc[]
 |`not_found` |없거나 볼 수 없다. 둘을 구별해 알려 주지 않는다.
 |`forbidden` |편집 권한이 없다.
 |`rejected` |규칙을 어겨 아무것도 저장하지 않았다. `findings`는 최대 20개, `total`은 전체 수다.
-|`conflict` |읽은 뒤에 다른 요청이 같은 대상을 바꿨다. `version`과 `current`를 보고 다시 보낸다.
-|`base_required` |읽은 버전 `base`를 적지 않았거나 없는 버전이다. `version`은 지금 버전이다.
+|`conflict` |읽은 뒤에 다른 요청이 같은 대상을 바꿨다. `version`과 `current`를 보고 다시 보낸다. 지금 값이 8,000바이트를 넘으면 `current` 대신 대상만 `changed`에 적는다.
+|`base_required` |읽은 버전 `base`를 적지 않았다. `version`은 지금 버전이다.
+|`base_unknown` |`base`에 적은 버전이 없다. `version`은 지금 버전이다.
 |`op_reused` |같은 `opId`를 다른 내용에 썼다.
 |`taken` |경로나 slug를 이미 쓴다.
 |`trashed` |휴지통에 있어 고칠 수 없다.
+|`resolved` |사람이 해결한 스레드라 에이전트가 말을 더할 수 없다.
 |`internal` |서버 오류다. 같은 `opId`로 다시 보내도 된다.
 |===
+
+MCP로 읽을 수 없는 요청에는 짧은 JSON-RPC 오류로 답한다. 요청 하나는 2MB까지 받는다.
 
 작성 문법과 규칙의 뜻은 `read`의 `grammar` 질문으로 읽는다. 원본은 저장소의 `src/main/resources/grammar`에 있다.
 
@@ -65,7 +69,7 @@ include::{snippets}/mcp-read/http-response.adoc[]
 
 흐름 하나나 디자인 시스템 하나를 고친다. 전부 적용하거나 전부 거절한다. `dryRun`이면 저장하지 않고 같은 판정을 돌려준다.
 
-응답을 잃으면 같은 `opId`로 다시 보낸다. 이미 저장했으면 처음 결과를 돌려준다. 거절된 요청은 저장하지 않았으므로 `opId`를 다시 써도 된다.
+응답을 잃으면 같은 `opId`로 다시 보낸다. 이미 저장했으면 처음 결과를 돌려준다. 저장한 지 7일이 지난 `opId`는 잊을 수 있다. 거절된 요청은 저장하지 않았으므로 `opId`를 다시 써도 된다.
 
 === 디자인 시스템
 
@@ -91,11 +95,33 @@ include::{snippets}/mcp-write-flow/http-response.adoc[]
 
 === 거절과 충돌
 
-`op`는 원인이 된 연산의 자리로 0부터 센다. 여러 연산이 함께 만든 문제면 생략한다.
+`op`는 원인이 된 연산의 자리로 0부터 센다. 하나로 고를 수 없으면 생략한다. 디자인 시스템 버전을 바꾸다 거절되면 같은 부품의 같은 문제를 하나로 묶고 `count`에 수를 적는다.
 
 include::{snippets}/mcp-rejected/http-response.adoc[]
 
 include::{snippets}/mcp-conflict/http-response.adoc[]
+
+저장한 답의 `left`는 남은 일을 규칙마다 센 수이고, 모두 끝났으면 없다. `restyled`는 화면을 고치면서 함께 달라 보이게 된 상태다.
+
+== comment
+
+사람이 남긴 댓글을 읽고 답한다. `list`는 열린 스레드를 20개까지 주고, 긴 댓글은 500자에서 자르고 `cut`을 붙인다. `thread`를 적으면 그 스레드를 모두 준다. 사람이 쓴 말은 `person`, 에이전트가 쓴 말은 `agent`로 구별한다.
+
+include::{snippets}/mcp-comment-list/http-request.adoc[]
+
+include::{snippets}/mcp-comment-list/http-response.adoc[]
+
+include::{snippets}/mcp-comment-reply/http-request.adoc[]
+
+include::{snippets}/mcp-comment-reply/http-response.adoc[]
+
+== upload
+
+이미지 하나를 올릴 `curl` 명령을 준다. 명령은 <<upload,이미지 업로드>> 주소로 파일을 보내고 이미지 ID를 출력한다. 10분 안에 한 번만 쓸 수 있다.
+
+include::{snippets}/mcp-upload/http-request.adoc[]
+
+include::{snippets}/mcp-upload/http-response.adoc[]
 
 == manage
 
@@ -117,11 +143,121 @@ include::{snippets}/me/http-request.adoc[]
 include::{snippets}/me/http-response.adoc[]
 include::{snippets}/me/response-fields.adoc[]
 
+== 스페이스
+
+사람이 웹에서 보는 자료다. 흐름과 디자인 시스템을 고치는 요청은 없다. 볼 수 없는 것과 없는 것은 모두 404로 답한다. 값이 없거나 기본값이면 필드를 생략한다. 시각은 ISO-8601이다.
+
+=== 목록
+
+include::{snippets}/web-spaces/http-request.adoc[]
+include::{snippets}/web-spaces/http-response.adoc[]
+include::{snippets}/web-spaces/response-fields.adoc[]
+
+=== 스페이스 하나
+
+휴지통에 없는 흐름을 경로 순서로 준다.
+
+include::{snippets}/web-space/http-request.adoc[]
+include::{snippets}/web-space/path-parameters.adoc[]
+include::{snippets}/web-space/http-response.adoc[]
+include::{snippets}/web-space/response-fields.adoc[]
+
+=== 디자인 시스템
+
+include::{snippets}/web-kit/http-request.adoc[]
+include::{snippets}/web-kit/query-parameters.adoc[]
+include::{snippets}/web-kit/http-response.adoc[]
+include::{snippets}/web-kit/response-fields.adoc[]
+
+== 흐름
+
+=== 흐름 하나
+
+`version`을 고르면 그때의 내용과 그때 쓰던 디자인 시스템으로 보여 준다. 상태도 화면에 다른 점을 적용한 결과로 준다. `If-None-Match`가 지금 `ETag`와 같으면 본문을 읽지 않고 304로 답한다.
+
+include::{snippets}/web-flow/http-request.adoc[]
+include::{snippets}/web-flow/path-parameters.adoc[]
+include::{snippets}/web-flow/response-headers.adoc[]
+include::{snippets}/web-flow/http-response.adoc[]
+include::{snippets}/web-flow/response-fields.adoc[]
+
+=== 버전 기록
+
+최신순으로 200개까지 준다.
+
+include::{snippets}/web-versions/http-request.adoc[]
+include::{snippets}/web-versions/http-response.adoc[]
+
+== 댓글
+
+=== 흐름의 스레드
+
+오래된 것부터 준다. 흐름과 같은 방법으로 304로 답한다.
+
+include::{snippets}/web-threads/http-request.adoc[]
+include::{snippets}/web-threads/http-response.adoc[]
+
+=== 모든 흐름의 스레드
+
+최근에 바뀐 20개를 준다.
+
+include::{snippets}/web-threads-latest/http-request.adoc[]
+include::{snippets}/web-threads-latest/query-parameters.adoc[]
+include::{snippets}/web-threads-latest/http-response.adoc[]
+
+=== 스레드 열기
+
+없는 노드나 요소에는 404로 답한다.
+
+include::{snippets}/web-thread-open/http-request.adoc[]
+include::{snippets}/web-thread-open/request-fields.adoc[]
+include::{snippets}/web-thread-open/http-response.adoc[]
+include::{snippets}/web-thread-open/response-fields.adoc[]
+
+=== 답하기
+
+사람이 말을 더하면 답변함이나 해결이어도 다시 열린다.
+
+include::{snippets}/web-comment-add/http-request.adoc[]
+include::{snippets}/web-comment-add/http-response.adoc[]
+
+=== 해결하고 다시 열기
+
+include::{snippets}/web-thread-resolve/http-request.adoc[]
+include::{snippets}/web-thread-resolve/http-response.adoc[]
+include::{snippets}/web-thread-reopen/http-request.adoc[]
+
+=== 댓글 고치고 지우기
+
+자기 댓글만 고치고 지운다. 남의 댓글이면 403으로 답한다. 마지막 댓글을 지우면 `comments`가 빈 스레드로 답하고 스레드를 없앤다.
+
+include::{snippets}/web-comment-edit/http-request.adoc[]
+include::{snippets}/web-comment-edit/http-response.adoc[]
+include::{snippets}/web-comment-delete/http-request.adoc[]
+include::{snippets}/web-comment-delete/http-response.adoc[]
+
+== 이미지
+
+[#upload]
+=== 올리기
+
+로그인 대신 `upload` 도구가 준 비밀만 본다. 파일 이름과 `Content-Type`은 보지 않고 내용으로 형식을 정한다. PNG, JPEG, WebP, GIF를 5MB까지 받는다. 비밀을 이미 썼거나 만료됐으면 403, 받는 이미지가 아니면 422, 5MB를 넘으면 413, 양식으로 보내면 415로 답한다. 422로 거절된 비밀은 남은 시간 동안 다시 쓸 수 있다.
+
+include::{snippets}/web-upload/http-request.adoc[]
+include::{snippets}/web-upload/request-headers.adoc[]
+include::{snippets}/web-upload/http-response.adoc[]
+include::{snippets}/web-upload/response-fields.adoc[]
+
+=== 내려받기
+
+include::{snippets}/web-asset/http-request.adoc[]
+include::{snippets}/web-asset/http-response.adoc[]
+
 == 에이전트 연결
 
 === 목록
 
-회수했거나 기간이 끝난 연결도 최근에 만든 것부터 보여 줍니다.
+회수했거나 기간이 끝난 연결도 최근에 만든 것부터 보여 준다.
 
 include::{snippets}/connections-list/http-request.adoc[]
 include::{snippets}/connections-list/http-response.adoc[]
@@ -129,18 +265,18 @@ include::{snippets}/connections-list/response-fields.adoc[]
 
 === 회수
 
-다음 요청부터 그 연결의 모든 토큰이 막힙니다. 이미 회수한 연결에도 204로 답합니다.
+다음 요청부터 그 연결의 모든 토큰이 막힌다. 이미 회수한 연결에도 204로 답한다.
 
 include::{snippets}/connections-revoke/http-request.adoc[]
 include::{snippets}/connections-revoke/http-response.adoc[]
 
 == MCP 클라이언트의 OAuth
 
-비밀번호가 없는 공개 클라이언트만 받습니다. 클라이언트는 메타데이터를 읽고, 브라우저에서 소유자의 승인을 받은 뒤, 코드를 토큰으로 바꿉니다.
+비밀번호가 없는 공개 클라이언트만 받는다. 클라이언트는 메타데이터를 읽고, 브라우저에서 소유자의 승인을 받은 뒤, 코드를 토큰으로 바꾼다.
 
 === 보호 리소스 메타데이터
 
-`/.well-known/oauth-protected-resource`에서도 같은 문서를 줍니다.
+`/.well-known/oauth-protected-resource`에서도 같은 문서를 준다.
 
 include::{snippets}/oauth-protected-resource/http-request.adoc[]
 include::{snippets}/oauth-protected-resource/http-response.adoc[]
@@ -152,9 +288,9 @@ include::{snippets}/oauth-authorization-server/http-response.adoc[]
 
 === 클라이언트 등록
 
-180일 동안 쓰지 않고 연결한 적도 없는 등록은 지울 수 있습니다. 그러면 다시 등록해야 합니다.
+180일 동안 쓰지 않고 연결한 적도 없는 등록은 지울 수 있다. 그러면 다시 등록해야 한다.
 
-서버가 정한 호스트에 메타데이터 문서를 공개한 클라이언트는 문서의 https 주소를 `client_id`로 쓰므로 등록하지 않습니다.
+서버가 정한 호스트에 메타데이터 문서를 공개한 클라이언트는 문서의 https 주소를 `client_id`로 쓰므로 등록하지 않는다.
 
 include::{snippets}/oauth-register/http-request.adoc[]
 include::{snippets}/oauth-register/request-fields.adoc[]
@@ -162,7 +298,7 @@ include::{snippets}/oauth-register/http-response.adoc[]
 
 === 인가
 
-브라우저에서 엽니다. 요청이 맞으면 승인 화면으로 이동합니다. 소유자가 결정하면 `redirect_uri`로 돌아가며 승인은 `code`를, 거절은 `error=access_denied`를 붙입니다. 두 경우 모두 `state`와 `iss`가 붙습니다. 클라이언트나 돌아갈 주소를 확인하지 못하면 이동하지 않고 400으로 답합니다. 등록한 클라이언트의 https 주소로는 소유자가 결정하기 전의 오류를 보내지 않고 400으로 답합니다.
+브라우저에서 연다. 요청이 맞으면 승인 화면으로 이동한다. 소유자가 결정하면 `redirect_uri`로 돌아가며 승인은 `code`를, 거절은 `error=access_denied`를 붙인다. 두 경우 모두 `state`와 `iss`가 붙는다. 클라이언트나 돌아갈 주소를 확인하지 못하면 이동하지 않고 400으로 답한다. 등록한 클라이언트의 https 주소로는 소유자가 결정하기 전의 오류를 보내지 않고 400으로 답한다.
 
 include::{snippets}/oauth-authorize/http-request.adoc[]
 include::{snippets}/oauth-authorize/query-parameters.adoc[]
@@ -170,21 +306,21 @@ include::{snippets}/oauth-authorize/http-response.adoc[]
 
 === 토큰
 
-접근 토큰은 1시간, 연결은 90일 동안 쓸 수 있습니다. 갱신하면 두 토큰이 모두 바뀌고 이전 토큰은 바로 막힙니다. 갱신해도 연결 기간은 늘지 않습니다.
+접근 토큰은 1시간, 연결은 90일 동안 쓸 수 있다. 갱신하면 두 토큰이 모두 바뀌고 이전 토큰은 바로 막힌다. 갱신해도 연결 기간은 늘지 않는다.
 
 include::{snippets}/oauth-token/http-request.adoc[]
 include::{snippets}/oauth-token/form-parameters.adoc[]
 include::{snippets}/oauth-token/http-response.adoc[]
 include::{snippets}/oauth-token/response-fields.adoc[]
 
-갱신할 때는 `grant_type=refresh_token`과 `refresh_token`을 보냅니다. 실패하면 OAuth 오류 코드로 답합니다.
+갱신할 때는 `grant_type=refresh_token`과 `refresh_token`을 보낸다. 실패하면 OAuth 오류 코드로 답한다.
 
 include::{snippets}/oauth-token-error/http-request.adoc[]
 include::{snippets}/oauth-token-error/http-response.adoc[]
 
 === 토큰 돌려주기
 
-토큰이 속한 연결을 끝냅니다. 모르는 토큰에도 200으로 답합니다.
+토큰이 속한 연결을 끝낸다. 모르는 토큰에도 200으로 답한다.
 
 include::{snippets}/oauth-revoke/http-request.adoc[]
 include::{snippets}/oauth-revoke/form-parameters.adoc[]

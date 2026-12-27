@@ -55,20 +55,11 @@ class ExposedFlowRepository(
         limit: Int,
     ): List<FlowVersion> =
         FlowVersionsTable
-            .select(
-                FlowVersionsTable.version,
-                FlowVersionsTable.summary,
-                FlowVersionsTable.author,
-                FlowVersionsTable.client,
-                FlowVersionsTable.createdAt,
-            ).where { FlowVersionsTable.flow eq id.value }
+            .select(VersionRows.columns)
+            .where { FlowVersionsTable.flow eq id.value }
             .orderBy(FlowVersionsTable.version, SortOrder.DESC)
             .limit(limit)
-            .map {
-                val at = it[FlowVersionsTable.createdAt].toInstant()
-                val revision = Revision(it[FlowVersionsTable.summary], it[FlowVersionsTable.author], it[FlowVersionsTable.client], at)
-                FlowVersion(it[FlowVersionsTable.version], revision)
-            }
+            .map(VersionRows::read)
 
     override fun add(
         flow: Flow,

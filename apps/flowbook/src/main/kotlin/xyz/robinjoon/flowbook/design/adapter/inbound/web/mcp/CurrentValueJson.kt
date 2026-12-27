@@ -1,5 +1,6 @@
 package xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp
 
+import xyz.robinjoon.flowbook.design.adapter.inbound.web.compact
 import xyz.robinjoon.flowbook.design.application.model.CurrentValue
 
 /** 충돌한 대상의 지금 값. 지워졌으면 `gone`이다. 모두 적으면 [MAX_BYTES]를 넘을 때는 대상만 알린다. */

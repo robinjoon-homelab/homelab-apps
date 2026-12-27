@@ -1,5 +1,8 @@
 package xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp
 
+import xyz.robinjoon.flowbook.design.adapter.inbound.web.compact
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.flag
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.texts
 import xyz.robinjoon.flowbook.design.application.model.Answer
 import xyz.robinjoon.flowbook.design.application.model.ElementRow
 import xyz.robinjoon.flowbook.design.application.model.FlowStatus

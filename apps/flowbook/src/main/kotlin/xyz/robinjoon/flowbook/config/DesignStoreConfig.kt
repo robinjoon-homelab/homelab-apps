@@ -4,6 +4,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import xyz.robinjoon.flowbook.application.port.output.SpaceCatalog
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedAssetStore
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedBrowseStore
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedFlowListStore
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedFlowRepository
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedKitRepository
@@ -15,6 +16,7 @@ import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedThreadL
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedThreadRepository
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedUploadGrantStore
 import xyz.robinjoon.flowbook.design.application.port.output.AssetStore
+import xyz.robinjoon.flowbook.design.application.port.output.BrowseStore
 import xyz.robinjoon.flowbook.design.application.port.output.FlowListStore
 import xyz.robinjoon.flowbook.design.application.port.output.FlowRepository
 import xyz.robinjoon.flowbook.design.application.port.output.KitRepository
@@ -51,6 +53,9 @@ class DesignStoreConfig {
 
     @Bean
     fun threadListStore(): ThreadListStore = ExposedThreadListStore()
+
+    @Bean
+    fun browseStore(): BrowseStore = ExposedBrowseStore()
 
     @Bean
     fun assetStore(): AssetStore = ExposedAssetStore()

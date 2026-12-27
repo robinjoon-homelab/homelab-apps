@@ -1,5 +1,6 @@
 package xyz.robinjoon.flowbook.design.domain.flow.screen
 
+import xyz.robinjoon.flowbook.design.adapter.outbound.look.flattened
 import xyz.robinjoon.flowbook.design.domain.Finding
 import xyz.robinjoon.flowbook.design.domain.IdRule
 import xyz.robinjoon.flowbook.design.domain.PartCatalog
@@ -10,6 +11,12 @@ import xyz.robinjoon.flowbook.design.domain.flow.graph.NodeKind
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Transition
 import xyz.robinjoon.flowbook.design.domain.flow.graph.TransitionId
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Trigger
+
+/** 예외 비율이 센 보이는 부품과 직접 그린 조각의 수. */
+data class Amounts(
+    val parts: Int,
+    val pieces: Int,
+)
 
 /** 화면이나 상태 하나를 실제로 그릴 모습. [screen]은 상태면 주인 화면, 화면이면 자신이다. */
 internal class Drawing(
@@ -34,6 +41,13 @@ internal class Drawing(
             .distinct()
             .mapNotNull(usable::get)
             .filter { it.trigger == Trigger.USER }
+
+    // 배치용 부품은 겹겹이 넣어도 화면에 보이는 것이 늘지 않아 부품 수에서 뺀다.
+    val amounts =
+        Amounts(
+            parts = seen.count { it.element is PartUse && !it.layout },
+            pieces = seen.sumOf { (it.element as? Exemption)?.pieces?.size ?: 0 },
+        )
 
     fun looksLike(other: List<SeenElement>): Boolean = look.look() == other.look()
 

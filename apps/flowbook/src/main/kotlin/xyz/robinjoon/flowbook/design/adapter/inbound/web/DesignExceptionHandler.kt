@@ -15,7 +15,7 @@ import xyz.robinjoon.flowbook.design.application.port.input.UploadClosedExceptio
 import xyz.robinjoon.flowbook.design.application.port.input.UploadFailure
 import xyz.robinjoon.flowbook.design.domain.InvalidValueException
 
-@RestControllerAdvice(assignableTypes = [UploadController::class, AssetController::class])
+@RestControllerAdvice(assignableTypes = [BrowseController::class, ThreadController::class, UploadController::class, AssetController::class])
 class DesignExceptionHandler {
     @ExceptionHandler
     fun handle(failure: DesignFailure): ProblemDetail =

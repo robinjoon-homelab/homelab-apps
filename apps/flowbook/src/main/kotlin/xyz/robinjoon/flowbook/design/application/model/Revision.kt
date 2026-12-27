@@ -10,6 +10,7 @@ data class Revision(
     val at: Instant,
 )
 
+/** 흐름이나 디자인 시스템의 버전 하나. */
 data class FlowVersion(
     val number: Int,
     val revision: Revision,

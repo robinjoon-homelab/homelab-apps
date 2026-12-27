@@ -1,5 +1,8 @@
 package xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp
 
+import xyz.robinjoon.flowbook.design.adapter.inbound.web.compact
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.text
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.textOrNull
 import xyz.robinjoon.flowbook.design.application.model.BodyText
 import xyz.robinjoon.flowbook.design.application.model.FlowOp
 import xyz.robinjoon.flowbook.design.application.model.Going

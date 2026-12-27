@@ -109,13 +109,5 @@ internal val Enum<*>.code: String get() = name.lowercase()
 
 internal inline fun <reified E : Enum<E>> codes(): List<String> = enumValues<E>().map { it.code }
 
-/** 비어 있는 값을 빼서 응답을 줄인다. */
-internal fun compact(vararg entries: Pair<String, Any?>): Map<String, Any> =
-    entries
-        .mapNotNull { (name, value) -> value?.let { name to it } }
-        .filterNot { (_, value) ->
-            value == false || (value is Collection<*> && value.isEmpty()) || (value is Map<*, *> && value.isEmpty())
-        }.toMap(LinkedHashMap())
-
 /** 답에 적을 때의 바이트 수. */
 internal fun jsonSize(value: Any): Int = JsonMapper.shared().writeValueAsBytes(value).size

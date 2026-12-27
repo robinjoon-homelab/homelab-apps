@@ -34,7 +34,10 @@ data class Comment(
             at: Instant,
         ): Comment = Comment(id, author, checked(body), at)
 
+        // PostgreSQL은 글자 안의 NUL을 저장하지 못한다.
+        private const val NUL = '\u0000'
+
         private fun checked(body: String): String =
-            body.takeIf { it.hasVisibleText() && it.length <= MAX_TEXT } ?: throw InvalidValueException("body")
+            body.takeIf { it.hasVisibleText() && it.length <= MAX_TEXT && NUL !in it } ?: throw InvalidValueException("body")
     }
 }

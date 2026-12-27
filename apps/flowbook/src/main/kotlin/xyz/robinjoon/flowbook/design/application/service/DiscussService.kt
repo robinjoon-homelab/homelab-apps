@@ -16,6 +16,7 @@ import xyz.robinjoon.flowbook.design.application.port.input.TrashedException
 import xyz.robinjoon.flowbook.design.application.port.output.FlowRepository
 import xyz.robinjoon.flowbook.design.application.port.output.ThreadListStore
 import xyz.robinjoon.flowbook.design.application.port.output.ThreadRepository
+import xyz.robinjoon.flowbook.design.domain.InvalidValueException
 import xyz.robinjoon.flowbook.design.domain.flow.Flow
 import xyz.robinjoon.flowbook.design.domain.flow.FlowId
 import xyz.robinjoon.flowbook.design.domain.thread.Anchor
@@ -117,6 +118,7 @@ class DiscussService(
         action: ThreadAction.Open,
     ): Pair<Flow, Thread> {
         val flow = writable(requester, action.flow, "flow")
+        if (action.element != null && action.node == null) throw InvalidValueException("node")
         val anchor = Anchor(action.version ?: flow.version, action.node, action.element)
         val seen = earlier(flow, setOf(anchor.version))[anchor.version] ?: throw NotFoundException("version")
         if (anchor.targetIn(seen) == null) throw NotFoundException(if (action.element == null) "node" else "el")

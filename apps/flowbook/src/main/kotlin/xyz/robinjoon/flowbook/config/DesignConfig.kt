@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Configuration
 import xyz.robinjoon.flowbook.design.adapter.outbound.image.HeaderImageInspector
 import xyz.robinjoon.flowbook.design.adapter.outbound.look.AllowListLookVerifier
 import xyz.robinjoon.flowbook.design.application.port.input.AssetUseCase
+import xyz.robinjoon.flowbook.design.application.port.input.BrowseUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.DiscussUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.FindUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.ManageUseCase
@@ -12,6 +13,7 @@ import xyz.robinjoon.flowbook.design.application.port.input.ReadUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.WriteFlowUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.WriteKitUseCase
 import xyz.robinjoon.flowbook.design.application.port.output.AssetStore
+import xyz.robinjoon.flowbook.design.application.port.output.BrowseStore
 import xyz.robinjoon.flowbook.design.application.port.output.FlowListStore
 import xyz.robinjoon.flowbook.design.application.port.output.FlowRepository
 import xyz.robinjoon.flowbook.design.application.port.output.KitRepository
@@ -22,6 +24,7 @@ import xyz.robinjoon.flowbook.design.application.port.output.ThreadListStore
 import xyz.robinjoon.flowbook.design.application.port.output.ThreadRepository
 import xyz.robinjoon.flowbook.design.application.port.output.UploadGrantStore
 import xyz.robinjoon.flowbook.design.application.service.AssetService
+import xyz.robinjoon.flowbook.design.application.service.BrowseService
 import xyz.robinjoon.flowbook.design.application.service.DiscussService
 import xyz.robinjoon.flowbook.design.application.service.FindService
 import xyz.robinjoon.flowbook.design.application.service.FlowWriteService
@@ -62,6 +65,12 @@ class DesignConfig(
 
     @Bean
     fun find(list: FlowListStore): FindUseCase = FindService(spaces, list)
+
+    @Bean
+    fun browse(
+        pages: BrowseStore,
+        versions: KitVersions,
+    ): BrowseUseCase = BrowseService(pages, flows, spaces, versions)
 
     @Bean
     fun read(

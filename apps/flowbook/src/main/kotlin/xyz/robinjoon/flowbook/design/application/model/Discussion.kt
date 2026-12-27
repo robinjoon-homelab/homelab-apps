@@ -73,9 +73,3 @@ data class AnchoredThread(
     val now: Flow,
     val space: SpaceRow,
 )
-
-/** 스레드가 바뀌면 값이 달라지는 표시. 본문을 읽지 않고 바뀌었는지 알 수 있다. */
-data class DiscussionMark(
-    val version: Int,
-    val discussion: Int,
-)

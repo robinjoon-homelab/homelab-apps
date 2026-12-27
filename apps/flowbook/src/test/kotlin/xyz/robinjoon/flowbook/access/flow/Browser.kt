@@ -59,6 +59,14 @@ class Browser(
         body: String,
     ): HttpResponse<String> = send(request(path, "Content-Type" to "application/json").POST(BodyPublishers.ofString(body)))
 
+    fun call(
+        method: String,
+        path: String,
+        body: String,
+        vararg headers: Pair<String, String>,
+    ): HttpResponse<String> =
+        send(request(path, "Content-Type" to "application/json", *headers).method(method, BodyPublishers.ofString(body)))
+
     /** 길이를 밝히지 않고 보낸다. */
     fun stream(
         path: String,

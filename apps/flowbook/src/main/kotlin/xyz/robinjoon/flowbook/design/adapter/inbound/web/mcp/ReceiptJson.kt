@@ -1,5 +1,6 @@
 package xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp
 
+import xyz.robinjoon.flowbook.design.adapter.inbound.web.compact
 import xyz.robinjoon.flowbook.design.application.model.Receipt
 
 /** 저장한 결과. 본문은 되돌려 주지 않는다. */

@@ -14,6 +14,7 @@ import org.springframework.restdocs.operation.preprocess.Preprocessors.modifyHea
 import org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessRequest
 import org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessResponse
 import org.springframework.restdocs.operation.preprocess.Preprocessors.prettyPrint
+import org.springframework.restdocs.operation.preprocess.Preprocessors.replacePattern
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import tools.jackson.databind.JsonNode
@@ -25,6 +26,7 @@ import xyz.robinjoon.flowbook.support.McpTest
 import xyz.robinjoon.flowbook.support.McpTestServer
 import xyz.robinjoon.flowbook.support.PostgresConfig
 import java.util.UUID
+import java.util.regex.Pattern
 
 /** 도구 계약 문서의 예시를 실제 요청과 응답으로 만든다. */
 @SpringBootTest
@@ -37,6 +39,7 @@ class McpApiDocumentationTest
         private val mvc: MockMvc,
     ) {
         private val caller = McpClient.register(Caller(CallerKind.AGENT, "owner", CallerPermission.EDIT, client = "claude-code"))
+        private val uploadSecret = Pattern.compile("(?<=X-Upload-Token: )[\\w-]+")
         private val slug = "docs-${UUID.randomUUID().toString().take(8)}"
 
         @Test
@@ -92,6 +95,13 @@ class McpApiDocumentationTest
             val late = listOf(mapOf("set" to "a/title", "inputs" to mapOf("text" to "늦은 수정")))
             val conflict = call("conflict", "write", "flow" to flow, "base" to 1, "opId" to "a-2", "ops" to late)
             assertThat(conflict.path("version").intValue()).isEqualTo(2)
+
+            val opened = arrayOf("action" to "open", "flow" to flow, "at" to "a/title", "text" to "제목을 그대로 둘까요?", "opId" to "c-1")
+            val thread = call("comment-open", "comment", *opened).path("thread").asString()
+            call("comment-list", "comment", "action" to "list", "flow" to flow)
+            val reply = arrayOf("thread" to thread, "text" to "그대로 두었습니다", "answered" to true, "opId" to "c-2")
+            call("comment-reply", "comment", "action" to "reply", *reply)
+            call("upload", "upload", "space" to slug, "description" to "첫 화면 사진")
         }
 
         private fun call(
@@ -133,7 +143,7 @@ class McpApiDocumentationTest
                         document(
                             "mcp-$document",
                             preprocessRequest(prettyPrint(), onlyContract, modifyHeaders().set("Authorization", "Bearer ACCESS_TOKEN")),
-                            preprocessResponse(prettyPrint(), onlyContract),
+                            preprocessResponse(replacePattern(uploadSecret, "UPLOAD_TOKEN"), prettyPrint(), onlyContract),
                         ),
                     ).andReturn()
                     .response

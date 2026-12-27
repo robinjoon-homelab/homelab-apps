@@ -15,16 +15,12 @@ import org.jetbrains.exposed.v1.jdbc.select
 import xyz.robinjoon.flowbook.design.application.model.FlowListQuery
 import xyz.robinjoon.flowbook.design.application.model.FlowRow
 import xyz.robinjoon.flowbook.design.application.port.output.FlowListStore
-import xyz.robinjoon.flowbook.design.domain.SpaceId
-import xyz.robinjoon.flowbook.design.domain.flow.FlowId
-import xyz.robinjoon.flowbook.design.domain.flow.FlowLabel
-import xyz.robinjoon.flowbook.design.domain.flow.Stage
 
 class ExposedFlowListStore : FlowListStore {
     override fun list(query: FlowListQuery): List<FlowRow> {
         val rows =
             FlowsTable
-                .select(FlowsTable.id, FlowsTable.space, FlowsTable.title, FlowsTable.path, FlowsTable.stage, FlowsTable.version)
+                .select(FlowRows.columns)
                 .where { FlowsTable.space inList query.spaces.map { it.value } }
                 .andWhere { if (query.trashed) FlowsTable.trashedAt.isNotNull() else FlowsTable.trashedAt.isNull() }
         query.text?.lowercase()?.let { text ->
@@ -37,15 +33,11 @@ class ExposedFlowListStore : FlowListStore {
                     ((FlowsTable.path eq after.path) and (FlowsTable.id greater after.id.value))
             }
         }
-        return rows.orderBy(FlowsTable.path).orderBy(FlowsTable.id).limit(query.limit).map {
-            FlowRow(
-                id = FlowId(it[FlowsTable.id]),
-                space = SpaceId(it[FlowsTable.space]),
-                label = FlowLabel.stored(it[FlowsTable.title], it[FlowsTable.path]),
-                stage = Stage.valueOf(it[FlowsTable.stage]),
-                version = it[FlowsTable.version],
-            )
-        }
+        return rows
+            .orderBy(FlowsTable.path)
+            .orderBy(FlowsTable.id)
+            .limit(query.limit)
+            .map(FlowRows::read)
     }
 
     // 검색어에 든 %와 _는 글자 그대로 찾는다.

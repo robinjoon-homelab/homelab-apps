@@ -1,6 +1,7 @@
 package xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp
 
 import io.modelcontextprotocol.spec.McpSchema
+import xyz.robinjoon.flowbook.design.adapter.inbound.web.compact
 import xyz.robinjoon.flowbook.design.application.model.Requester
 
 /** `tools/list`에 나가는 설명. 에이전트가 대화마다 읽으므로 짧게 적고 자세한 문법은 `grammar`로 미룬다. */

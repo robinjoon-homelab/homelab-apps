@@ -12,6 +12,7 @@ import xyz.robinjoon.flowbook.design.domain.flow.graph.Paths
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Transition
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Trigger
 import xyz.robinjoon.flowbook.design.domain.flow.graph.findings
+import xyz.robinjoon.flowbook.design.domain.flow.screen.Amounts
 import xyz.robinjoon.flowbook.design.domain.flow.screen.BodyReview
 import xyz.robinjoon.flowbook.design.domain.flow.screen.Drawing
 import xyz.robinjoon.flowbook.design.domain.flow.screen.Drawings
@@ -75,6 +76,9 @@ class Flow private constructor(
 
     /** 실제로 그릴 본문. 상태면 주인 화면에 다른 점을 적용한 결과다. */
     fun drawn(node: NodeId): ScreenBody? = drawings.of(node)?.body
+
+    /** 예외 비율을 볼 때 센 수. */
+    fun amounts(node: NodeId): Amounts? = drawings.of(node)?.amounts
 
     /** 사용자에게 보이는 내용이 있는 요소만 자식까지 펼친 목록. */
     fun seen(node: NodeId): List<Element>? = drawings.of(node)?.seen?.map { it.element }

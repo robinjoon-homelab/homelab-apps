@@ -4,10 +4,8 @@ import xyz.robinjoon.flowbook.design.domain.Finding
 
 /** 직접 그린 예외가 디자인 시스템을 대신하지 못하게 한다. 사용자에게 보이는 요소만 센다. */
 internal object ExemptionLimits {
-    // 배치용 부품은 겹겹이 넣어도 화면에 보이는 것이 늘지 않아 부품 수에서 뺀다.
     fun drawing(drawing: Drawing): List<Finding> {
-        val pieces = drawing.seen.sumOf { (it.element as? Exemption)?.pieces?.size ?: 0 }
-        val parts = drawing.seen.count { it.element is PartUse && !it.layout }
+        val (parts, pieces) = drawing.amounts
         val total = parts + pieces
         return listOfNotNull(
             Finding(ScreenRule.EMPTY_BODY).takeIf { drawing.seen.all(SeenElement::layout) },
