@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{ui/layout :: head('SOXL 모의매매')}"></head>
+<body th:replace="~{ui/layout :: shell('dashboard', ~{::section})}">
+<section class="dashboard">
+    <div class="ui-page-head">
+        <div>
+            <div class="ui-toolbar">
+                <h1>SOXL 모의매매</h1>
+                <span th:replace="~{ui/layout :: badge(${view.running ? '운용 중' : '정지'}, ${view.running ? 'success' : null})}"></span>
+            </div>
+            <p class="ui-muted">SOXX 신호에 따라 가상 자금으로만 거래합니다. 실제 계좌 잔고를 조회하거나 주문을 보내지 않습니다.</p>
+        </div>
+        <div class="ui-toolbar">
+            <a class="ui-button" th:href="@{/}">새로고침</a>
+            <a class="ui-button ui-button-primary" th:unless="${view.connected}" href="#clientId">API 키 등록하기</a>
+            <form th:if="${view.connected and !view.running}" th:action="@{/start}" method="post">
+                <button class="ui-button ui-button-primary" type="submit">모의매매 시작</button>
+            </form>
+            <form th:if="${view.running}" th:action="@{/stop}" method="post">
+                <button class="ui-button ui-button-danger" type="submit" aria-describedby="stop-hint">모의매매 정지</button>
+            </form>
+        </div>
+    </div>
+    <p th:replace="~{ui/layout :: notice(${notice}, ${noticeError})}"></p>
+    <p th:if="${view.running}" id="stop-hint" class="ui-muted">정지하면 매수와 매도를 모두 멈추고 보유 수량을 유지합니다.</p>
+    <dl class="account">
+        <div>
+            <dt>가상 현금</dt>
+            <dd th:text="${view.dollars(view.balance.cash)}">$1,000.00</dd>
+        </div>
+        <div>
+            <dt>누적 실현 손익</dt>
+            <dd th:text="${view.profit(view.balance.realizedProfit)}">$0.00</dd>
+        </div>
+        <div>
+            <dt>SOXL 보유</dt>
+            <dd th:text="${view.holding == null ? '0주' : view.holding.quantity + '주'}">0주</dd>
+        </div>
+        <div>
+            <dt>매수 한도</dt>
+            <dd th:text="${view.dollars(view.operation.limit)}">$300.00</dd>
+        </div>
+    </dl>
+    <div class="ui-page-head ui-muted">
+        <p>가상 원금 $1,000.00 · 미국 동부 시간 기준</p>
+        <p th:if="${view.balance.lastEntryDate != null}" th:text="|최근 매수일 ${view.balance.lastEntryDate}|"></p>
+    </div>
+    <div class="workspace">
+        <div class="monitor">
+            <div th:if="${view.holding != null}" class="position" th:with="holding=${view.holding}">
+                <div class="ui-page-head">
+                    <h2>SOXL 보유 내역</h2>
+                    <th:block th:if="${holding.exitPending}">
+                        <span th:replace="~{ui/layout :: badge('매도 미체결', 'warning')}"></span>
+                    </th:block>
+                </div>
+                <dl class="values">
+                    <div><dt>매수가</dt><dd th:text="${view.dollars(holding.price)}"></dd></div>
+                    <div><dt>매수 총액 (수수료 포함)</dt><dd th:text="${view.dollars(holding.cost)}"></dd></div>
+                    <div><dt>손절 기준</dt><dd th:text="${view.dollars(holding.stopPrice)}"></dd></div>
+                </dl>
+                <p class="ui-muted" th:text="|매수 시각 ${view.time(holding.acquiredAt)}|"></p>
+                <p th:if="${view.running and holding.exitPending}" class="ui-notice">시세 지연이나 잔량 부족이 계속되면 다음 정규장까지 보유할 수 있습니다.</p>
+                <p th:unless="${view.running}" class="ui-notice">정지 중에는 손절과 폐장 전 매도도 멈춥니다. 보유 수량은 유지됩니다.</p>
+            </div>
+            <div class="decision">
+                <div class="ui-page-head">
+                    <h2>최근 판단</h2>
+                    <span th:if="${view.operation.lastCheckAt != null}" class="ui-muted" th:text="${view.time(view.operation.lastCheckAt)}"></span>
+                </div>
+                <p class="decision-text" th:text="${view.operation.status}"></p>
+                <p th:if="${view.running and view.operation.nextCheckAt != null}" class="ui-muted"
+                   th:text="|다음 확인 ${view.time(view.operation.nextCheckAt)}|"></p>
+                <th:block th:if="${view.signal != null}">
+                    <div th:replace="~{app/market :: signal(${view.signal})}"></div>
+                </th:block>
+                <th:block th:if="${view.book != null}">
+                    <div th:replace="~{app/market :: book(${view.book})}"></div>
+                </th:block>
+                <details th:replace="~{app/strategy :: strategy}"></details>
+            </div>
+            <div id="history">
+                <h2>거래 기록</h2>
+                <th:block th:if="${view.events.isEmpty()}">
+                    <div th:replace="~{ui/layout :: emptyState('아직 기록이 없습니다', '모의매매를 시작하면 판단 근거와 호가, 체결 결과가 여기에 표시됩니다.')}"></div>
+                </th:block>
+                <ol class="history" th:unless="${view.events.isEmpty()}">
+                    <li th:each="event : ${view.events}">
+                        <div class="ui-page-head">
+                            <h3 th:text="${event.kind}"></h3>
+                            <time class="ui-muted" th:attr="datetime=${event.at}" th:text="${view.time(event.at)}"></time>
+                        </div>
+                        <p th:text="${event.description}"></p>
+                        <dl th:if="${event.fill != null}" class="values" th:with="fill=${event.fill}">
+                            <div><dt>체결</dt><dd th:text="|${view.dollars(fill.price)} × ${fill.quantity}주|"></dd></div>
+                            <div><dt>비용</dt><dd th:text="${view.dollars(fill.fees)}"></dd></div>
+                            <div th:if="${fill.profit != null}"><dt>실현 손익</dt><dd th:text="${view.profit(fill.profit)}"></dd></div>
+                        </dl>
+                        <details th:if="${event.book != null or event.signal != null}">
+                            <summary>판단 당시 시세 보기</summary>
+                            <th:block th:if="${event.signal != null}">
+                                <div th:replace="~{app/market :: signal(${event.signal})}"></div>
+                            </th:block>
+                            <th:block th:if="${event.book != null}">
+                                <div th:replace="~{app/market :: book(${event.book})}"></div>
+                            </th:block>
+                        </details>
+                    </li>
+                </ol>
+            </div>
+        </div>
+        <div th:replace="~{app/settings :: settings}"></div>
+    </div>
+</section>
+</body>
+</html>

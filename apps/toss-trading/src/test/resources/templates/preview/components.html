@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{ui/layout :: head('공용 구성 요소')}"></head>
+<body th:replace="~{ui/layout :: shell('dashboard', ~{::section})}">
+<section>
+    <h1>공용 구성 요소</h1>
+    <p th:replace="~{ui/layout :: notice('저장했습니다.', false)}"></p>
+    <p th:replace="~{ui/layout :: notice('저장하지 못했습니다.', true)}"></p>
+    <div class="ui-toolbar">
+        <span th:replace="~{ui/layout :: badge('완료', 'success')}"></span>
+        <span th:replace="~{ui/layout :: badge('대기', 'warning')}"></span>
+        <span th:replace="~{ui/layout :: badge('실패', 'danger')}"></span>
+    </div>
+    <div th:replace="~{ui/layout :: emptyState('항목이 없습니다', '새 항목을 추가하면 여기에 표시됩니다.')}"></div>
+</section>
+</body>
+</html>

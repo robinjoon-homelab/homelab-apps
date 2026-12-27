@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="brand" class="ui-brand">모의매매</div>
+<nav th:fragment="items(current)" aria-label="주요 메뉴">
+    <a class="ui-nav-link" th:href="@{/}" th:aria-current="${current == 'dashboard'} ? 'page'">현황</a>
+    <a class="ui-nav-link" th:href="@{/#history}">거래 기록</a>
+    <a class="ui-nav-link" th:href="@{/#settings}">설정</a>
+</nav>
+<form th:fragment="logout" th:action="@{/logout}" method="post">
+    <button class="ui-button" type="submit">로그아웃</button>
+</form>
+</body>
+</html>
