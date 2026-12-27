@@ -56,6 +56,17 @@ class ClientDirectoryTest {
         assertThat(errorOf { directory.resolve("client_unknown") }).isEqualTo("invalid_client")
     }
 
+    @Test
+    fun `문서 호스트는 대소문자를 가리지 않는다`() {
+        every { clients.find(any()) } returns null
+        every { documents.fetch(any()) } answers
+            { ClientMetadataDocument(firstArg(), "Claude Code", listOf("http://localhost/callback"), "none") }
+        val configured = ClientDirectory(clients, documents, setOf("Claude.AI"), secrets, AccessFixtures.clock)
+
+        assertThat(configured.resolve(CLAUDE_CODE).host).isEqualTo("claude.ai")
+        assertThat(directory.resolve("https://CLAUDE.ai/a").metadata.name).isEqualTo("Claude Code")
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [

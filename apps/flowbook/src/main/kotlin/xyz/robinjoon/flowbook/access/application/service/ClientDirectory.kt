@@ -22,10 +22,12 @@ import java.time.Duration
 class ClientDirectory(
     private val clients: OAuthClientRepository,
     private val documents: ClientMetadataSource,
-    private val documentHosts: Set<String>,
+    documentHosts: Set<String>,
     private val secrets: SecretSource,
     private val clock: Clock,
 ) {
+    private val documentHosts = documentHosts.map(String::lowercase).toSet()
+
     fun find(clientId: String): OAuthClient? = clients.find(clientId)
 
     fun resolve(clientId: String): OAuthClient {
@@ -92,7 +94,7 @@ class ClientDirectory(
         val host =
             uri?.host?.takeIf { plain }
                 ?: throw OAuthException("invalid_client", "a client_id URL must be https with a path and no fragment or dot segments")
-        if (host !in documentHosts || uri.port != -1) {
+        if (host.lowercase() !in documentHosts || uri.port != -1) {
             throw OAuthException("invalid_client", "metadata documents are not read from this host; register the client instead")
         }
         return host
