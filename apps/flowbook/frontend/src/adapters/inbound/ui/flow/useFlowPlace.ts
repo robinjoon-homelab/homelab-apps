@@ -1,9 +1,12 @@
 import { useCallback, useMemo } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import type { Filter } from '../../../../domain/flow/filter';
+import { routeOf, showingNode, stopsOf } from '../../../../domain/flow/filter';
 import type { Flow, Transition } from '../../../../domain/flow/flow';
 import { firstNode, nodeOf } from '../../../../domain/flow/flow';
 import type { Place } from '../../../../domain/flow/walk';
 import { follow, placeAt, survivingTrail } from '../../../../domain/flow/walk';
+import { readFilter, writeFilter } from './filterAddress';
 
 const TRAIL_LIMIT = 50;
 
@@ -19,10 +22,13 @@ export interface FlowPlace {
   readonly open: (node: string, el?: string) => void;
   readonly pick: (el: string | undefined) => void;
   readonly backTo: (index: number) => void;
+  /** 그래프에서 무엇을 볼지. 고른 노드는 늘 보인다. */
+  readonly filter: Filter;
+  readonly refine: (filter: Filter) => void;
 }
 
 /**
- * 보고 있는 자리를 주소에 둔다. 노드와 요소는 검색 값이라 링크로 전할 수 있고, 지나온 길은 방문 기록에만
+ * 보고 있는 자리와 필터를 주소에 둔다. 노드와 요소, 필터는 검색 값이라 링크로 전할 수 있고, 지나온 길은 방문 기록에만
  * 남아 브라우저의 뒤로 가기와 함께 움직인다.
  */
 export function useFlowPlace(flow: Flow): FlowPlace {
@@ -47,16 +53,20 @@ export function useFlowPlace(flow: Flow): FlowPlace {
   const trail = useMemo(() => steps.map((step) => step.place), [steps]);
   const { place, visit } = steps.at(-1) ?? { place: { at: '', layers: [] }, visit: 0 };
 
+  const filter = useMemo(() => showingNode(flow, readFilter(params), place.at), [flow, params, place.at]);
+
   const show = useCallback(
-    (next: readonly Step[], element: string | undefined, replace: boolean) => {
+    (next: readonly Step[], element: string | undefined, replace: boolean, look = filter) => {
       const search = new URLSearchParams(params);
-      search.set('node', next.at(-1)?.place.at ?? '');
+      const at = next.at(-1)?.place.at ?? '';
+      search.set('node', at);
+      writeFilter(search, showingNode(flow, look, at));
       if (element === undefined) search.delete('el');
       else search.set('el', element);
       const state = { steps: next.slice(-TRAIL_LIMIT) };
       void navigate({ search: `?${search.toString()}` }, { state, replace, preventScrollReset: true });
     },
-    [params, navigate],
+    [flow, filter, params, navigate],
   );
   const advance = (next: Place, element?: string) =>
     show([...steps, { place: next, visit: visit + 1 }], element, false);
@@ -76,6 +86,16 @@ export function useFlowPlace(flow: Flow): FlowPlace {
     backTo: (index) => {
       const to = steps[index]?.visit ?? visit;
       if (to < visit) void navigate(to - visit);
+    },
+    filter,
+    refine: (look) => {
+      const route = routeOf(flow, look);
+      const away =
+        look.route !== undefined && route !== undefined && !stopsOf(look.route, route).includes(place.at);
+      // 보던 자리가 새 길에 없으면 길의 출발로 옮긴다. 옮기지 않으면 고른 노드를 보이려고 길을 거두게 된다.
+      if (away)
+        show([...steps, { place: placeAt(flow, look.route.from), visit: visit + 1 }], undefined, false, look);
+      else show(steps, el, true, look);
     },
   };
 }

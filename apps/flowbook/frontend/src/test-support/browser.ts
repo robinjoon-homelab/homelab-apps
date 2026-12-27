@@ -16,6 +16,8 @@ export function fillBrowserGaps(width = 1440): void {
       unobserve(): void {}
       disconnect(): void {}
     };
+    Element.prototype.scrollIntoView = () => undefined;
+    Element.prototype.setPointerCapture = () => undefined;
     SVGElement.prototype.getBBox = () => ({ x: 0, y: 0, width: 10, height: 10 }) as DOMRect;
     HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
       this.open = true;

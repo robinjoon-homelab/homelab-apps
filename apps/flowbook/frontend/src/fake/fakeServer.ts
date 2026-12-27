@@ -1,3 +1,4 @@
+import { shopBodies, shopNodes } from './bigFlow';
 import { notesBodies, notesNodes, shareGaps, shareNodes, statsBodies, statsNodes } from './memoFlows';
 import { memoParts, memoTokens } from './memoKit';
 
@@ -203,9 +204,35 @@ const flows: readonly FakeFlow[] = [
       },
     ],
   },
+  {
+    id: 'shop',
+    space: 'lab',
+    path: 'shop',
+    versions: [{ version: 4, summary: '주문 내역을 더함', by: claude, at: ago(8) }],
+    history: [
+      {
+        title: '쇼핑 앱',
+        stage: 'COMPLETE',
+        frame: 'PHONE',
+        release: 2,
+        nodes: shopNodes,
+        bodies: shopBodies,
+        warnings: [
+          { rule: 'EXEMPTION_REPEATED', at: ['cart-failed'], values: ['cart-failed', 'orders-failed'] },
+        ],
+      },
+    ],
+  },
 ];
 
 const threads: FakeThread[] = [
+  {
+    id: 't6',
+    flow: 'shop',
+    status: 'OPEN',
+    anchor: { version: 4, node: 'cart-empty' },
+    comments: [{ id: 'c9', by: owner, at: ago(4), body: '비었을 때 무엇을 살지 추천해 주면 좋겠어요.' }],
+  },
   {
     id: 't1',
     flow: 'notes',

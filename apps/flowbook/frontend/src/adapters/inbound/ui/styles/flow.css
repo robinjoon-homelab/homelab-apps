@@ -78,6 +78,185 @@
   min-height: 0;
 }
 
+/* 그래프에서 볼 것을 고르는 줄. 고른 것이 없으면 테두리 없이 가볍게 둔다. */
+.graph-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+  font-size: var(--hl-label-size);
+}
+
+.graph-filter > button {
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.graph-near {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.graph-near select {
+  min-height: 30px;
+  font-size: inherit;
+}
+
+.graph-seen {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin-inline-start: auto;
+  padding: 4px 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.node-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.node-picker > .icon {
+  position: absolute;
+  inset-inline-start: 9px;
+  color: var(--ui-text-muted);
+  pointer-events: none;
+}
+
+.node-picker input {
+  width: 100%;
+  min-height: var(--hl-compact-min);
+  padding: 0 10px;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.node-picker > .icon + input {
+  padding-inline-start: 30px;
+}
+
+.graph-tools .node-picker {
+  flex: 0 1 220px;
+  min-width: 0;
+}
+
+.node-options {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 2px);
+  left: 0;
+  width: max(100%, min(300px, calc(100vw - 32px)));
+  max-height: min(320px, 50vh);
+  overflow: auto;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+
+.node-options li {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.node-options li > .icon {
+  margin-block-start: 4px;
+}
+
+.node-options li:hover {
+  background: var(--ui-bg);
+}
+
+.node-options li[aria-selected='true'] {
+  background: var(--ui-hover);
+  box-shadow: inset 3px 0 var(--ui-accent);
+}
+
+.node-options small {
+  display: block;
+  color: var(--ui-text-muted);
+}
+
+.node-options p {
+  padding: 8px 10px;
+}
+
+.route-finder {
+  display: grid;
+  gap: 6px;
+  max-height: 40vh;
+  padding: 8px 12px;
+  overflow: auto;
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+}
+
+/* 목록이 스크롤에 잘리지 않게, 고르는 동안에는 넘치게 둔다. */
+.route-finder:has([aria-expanded='true']) {
+  overflow: visible;
+}
+
+.route-ends {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.route-ends > span {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.route-ends .node-picker {
+  flex: 1;
+  min-width: 0;
+}
+
+.route-steps {
+  counter-reset: step;
+}
+
+.route-steps li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, auto) minmax(0, 1fr);
+  gap: 0 8px;
+  align-items: baseline;
+  padding: 3px 0;
+  counter-increment: step;
+}
+
+.route-steps li::before {
+  content: counter(step);
+  color: var(--ui-text-muted);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.route-steps span {
+  color: var(--ui-text-muted);
+}
+
+.route-steps button[aria-current] {
+  font-weight: 700;
+}
+
 .graph-tools,
 .screen-tools {
   display: flex;
@@ -88,6 +267,15 @@
   padding: 5px 10px;
   border-bottom: 1px solid var(--ui-line);
   background: var(--ui-surface);
+}
+
+/* 좁은 폭에서도 찾기 칸을 줄여 한 줄에 둔다. */
+.graph-tools {
+  flex-wrap: nowrap;
+}
+
+.graph-tools > .tool-group {
+  flex: none;
 }
 
 .tool-group {
@@ -218,6 +406,48 @@
   pointer-events: none;
 }
 
+/* 가는 선을 누르기 쉽게 넓힌 자리. 보이지 않는다. */
+.edge-reach {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+[data-edge]:hover > .edge {
+  stroke: var(--ui-text);
+  opacity: 1;
+}
+
+.edge-count {
+  pointer-events: all;
+  cursor: pointer;
+}
+
+.edge-count rect {
+  fill: var(--ui-surface);
+  stroke: var(--ui-edge);
+}
+
+.edge-count.via rect {
+  stroke: var(--ui-accent);
+  stroke-width: 2;
+}
+
+.edge-count text {
+  fill: var(--ui-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+/* 줄여 그리는 동안에는 수를 읽을 수 없다. */
+.graph-content:not([data-size='full']) .edge-count {
+  display: none;
+}
+
 .edge {
   fill: none;
   stroke: var(--ui-edge);
@@ -299,7 +529,8 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-accent) 40%, transparent);
 }
 
-/* 이름을 읽을 수 없는 배율에서 그리는 모양. 선도 배율만큼 가늘어지므로 굵게 그린다. */
+/* 이동을 읽을 수 없는 배율에서 그리는 모양. 이름만 크게 쓰고, 그보다 작으면 종류의 모양만 그린다. 선도 배율만큼
+   가늘어지므로 굵게 그린다. */
 button.graph-simple {
   width: 100%;
   height: 100%;
@@ -310,21 +541,83 @@ button.graph-simple {
   border-radius: inherit;
 }
 
-[data-simple] .graph-node {
+.graph-simple > span {
+  display: grid;
+  padding: 0 10px;
+  text-align: center;
+  word-break: keep-all;
+}
+
+.graph-simple strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.graph-simple small {
+  overflow: hidden;
+  color: var(--ui-text-muted);
+  font-size: 0.85em;
+  font-weight: 400;
+}
+
+/* 지적이 있는 카드는 상자의 글자색을 물려받아 어느 배율에서도 눈에 띈다. */
+.graph-simple[data-finding] small {
+  color: inherit;
+}
+
+[data-size='name'] .graph-node {
+  border-width: 3px;
+}
+
+[data-size='name'] .graph-node[data-selected] {
+  box-shadow: 0 0 0 9px var(--ui-accent);
+}
+
+[data-size='name'] .edge {
+  stroke-width: 3;
+}
+
+[data-size='name'] .edge.via {
+  stroke-width: 7;
+}
+
+[data-size='shape'] .graph-node {
   border-width: 8px;
 }
 
-[data-simple] .graph-node[data-selected] {
+[data-size='shape'] .graph-node[data-selected] {
   border-color: var(--ui-accent);
   box-shadow: 0 0 0 24px var(--ui-accent);
 }
 
-[data-simple] .edge {
+[data-size='shape'] .edge {
   stroke-width: 6;
 }
 
-[data-simple] .edge.via {
+[data-size='shape'] .edge.via {
   stroke-width: 14;
+}
+
+/* 자리를 옮기거나 다시 놓은 뒤에 고른 카드를 바로 찾게 한다. */
+@media (prefers-reduced-motion: no-preference) {
+  .graph-node[data-selected] {
+    animation: graph-arrive 0.5s ease-out;
+  }
+}
+
+@keyframes graph-arrive {
+  from {
+    outline: 14px solid color-mix(in srgb, var(--ui-accent) 55%, transparent);
+    outline-offset: 10px;
+  }
+
+  to {
+    outline: 0 solid transparent;
+    outline-offset: 0;
+  }
 }
 
 .graph-hint {
@@ -378,6 +671,17 @@ button.graph-name {
   font-weight: 500;
 }
 
+.graph-order {
+  min-width: 18px;
+  border-radius: 9px;
+  background: var(--ui-accent);
+  color: var(--ui-on-accent);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
 .graph-comments {
   display: inline-flex;
   align-items: center;
@@ -415,8 +719,32 @@ button.graph-go {
   font-weight: 400;
 }
 
-.graph-label {
+/* 접힌 상태와 가려진 이동. 이동이 아니라 더 볼 것이 있다는 표시라 흐리게 적는다. */
+button.graph-states,
+button.graph-hidden {
   flex: 1;
+  justify-content: flex-start;
+  min-height: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--ui-text-muted);
+  font-size: 12.5px;
+}
+
+.graph-states > span {
+  margin-inline-start: auto;
+}
+
+.graph-more {
+  flex: none;
+  color: var(--ui-text-muted);
+}
+
+.graph-label {
+  flex: 0 1 auto;
+  margin-inline-end: auto;
   overflow: hidden;
   text-align: start;
   text-overflow: ellipsis;
@@ -451,7 +779,8 @@ button.graph-go {
   gap: 6px;
 }
 
-.graph-reasons {
+.graph-reasons,
+.graph-moves {
   display: flex;
   align-items: start;
   justify-content: space-between;
@@ -459,8 +788,23 @@ button.graph-go {
   max-height: 30%;
   padding: 8px 12px;
   overflow: auto;
+}
+
+.graph-reasons {
   border-top: 3px solid var(--ui-warning-text);
   background: var(--ui-warning-bg);
+}
+
+.graph-moves {
+  border-top: 3px solid var(--ui-accent);
+  background: var(--ui-surface);
+}
+
+.graph-moves li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 0;
 }
 
 /* 화면 */
