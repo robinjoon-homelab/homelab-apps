@@ -2,9 +2,13 @@
 
 미국 정규장의 SOXX 가격을 보고 SOXL 매수·매도를 모의 체결한다. 한 명의 운영자가 가상 원금 1,000달러로 사용한다. 실제 계좌 조회, 주문, 환전 경로는 없다. 기본 상태는 정지다.
 
+[SOXL 모의매매](https://toss-trading.homelab.robinjoon.xyz/)의 [배포 모드](deploy/release-mode)는 `auto`다. `main`에 반영한 앱 변경을 CI가 검증한 뒤 기존 워크로드의 이미지 태그를 갱신한다. 자동 배포는 모의매매를 시작하지 않는다.
+
 ## 첫 배포
 
-1. [공통 첫 배포 절차](../../docs/release.md#main-병합과-첫-배포)에 따라 `toss-trading`의 초기 이미지를 게시하고 검증한 태그를 사용한다. [현재 모드](deploy/release-mode)는 `bootstrap`이다. 공통 등록부 변경을 병합하면 기존 `auto` 앱도 릴리스 대상이 된다.
+워크로드가 없을 때만 아래 절차를 사용한다. 기존 워크로드에 초기 생성 요청을 반복하지 않는다.
+
+1. [공통 첫 배포 절차](../../docs/release.md#main-병합과-첫-배포)에 따라 `toss-trading`의 초기 이미지를 게시하고 검증한 태그를 사용한다. 초기 게시에는 `bootstrap` 모드를 사용한다. 운영 이미지와 기동 상태를 확인한 뒤 `auto`로 전환한다.
 2. 아래 명령으로 [초기 설정](deploy/bootstrap.json)을 배포 요청 본문으로 변환한다. `IMAGE_TAG`에는 검증한 불변 태그만 넣는다. 이 명령은 출력만 한다. 실제 생성은 [배포 요청 API](https://deploy.homelab.robinjoon.xyz/)의 `POST /v1/apps/toss-trading`으로 진행한다.
 3. 하네스가 `toss-trading` 네임스페이스와 논리 DB `toss_trading`을 만들고 공용 DB 접속 설정을 제공한다. 네임스페이스가 생기면 [SMS](https://secrets.homelab.robinjoon.xyz)에서 아래 실행용 Secret을 등록한다. 등록 전까지 컨테이너는 시작하지 않는다.
 4. Argo CD에서 동기화·상태·이미지 digest를 확인한 뒤 HTTPS `/actuator/health/readiness`가 200인지 확인한다. `https://toss-trading.homelab.robinjoon.xyz/`에서 로그인하고 API 키를 등록한다. 모의매매를 시작해야 시세를 주기적으로 확인한다.
