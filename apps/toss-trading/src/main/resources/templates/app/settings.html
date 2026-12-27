@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="settings" class="ui-panel settings" id="settings">
+    <h2>설정</h2>
+    <p th:if="${view.running}" class="ui-muted">모의매매를 정지하면 한도와 키를 변경할 수 있습니다.</p>
+    <p th:if="${view.running}" th:text="|수수료를 포함한 1회 매수 한도 ${view.dollars(view.operation.limit)}|"></p>
+    <form th:unless="${view.running}" th:action="@{/settings}" method="post">
+        <div class="ui-field">
+            <label for="limit">1회 매수 한도 (USD)</label>
+            <div class="limit-row">
+                <input class="ui-input" type="number" inputmode="decimal" name="limit" id="limit" min="0.01"
+                       max="300" step="0.01" required th:value="${view.limit}"
+                       aria-describedby="limit-hint">
+                <button class="ui-button" type="submit">한도 저장</button>
+            </div>
+            <p class="ui-muted" id="limit-hint">수수료를 포함해 0.01~300달러까지 설정할 수 있습니다.</p>
+        </div>
+    </form>
+    <div class="ui-page-head connection-heading">
+        <h3>토스증권 API</h3>
+        <span th:replace="~{ui/layout :: badge(${view.connected ? '키 등록됨' : '미등록'}, ${view.connected ? 'success' : 'warning'})}"></span>
+    </div>
+    <p th:if="${view.connected}" class="ui-muted" th:text="|최근 등록 ${view.time(view.operation.connectedAt)}|"></p>
+    <form th:unless="${view.running}" th:action="@{/connection}" method="post" autocomplete="off">
+        <p class="ui-muted" id="key-hint" th:text="${view.connected ? '새 키와 시크릿을 함께 입력하면 기존 키를 교체합니다.' : '시세 조회에 사용할 키와 시크릿을 등록하세요.'}"></p>
+        <div class="ui-field">
+            <label for="clientId">API 키 (Client ID)</label>
+            <input class="ui-input" type="password" id="clientId" name="clientId" required
+                   autocomplete="new-password" aria-describedby="key-hint">
+        </div>
+        <div class="ui-field">
+            <label for="clientSecret">시크릿 (Client Secret)</label>
+            <input class="ui-input" type="password" id="clientSecret" name="clientSecret" required
+                   autocomplete="new-password" aria-describedby="key-hint">
+        </div>
+        <button class="ui-button" type="submit" th:classappend="${!view.connected} ? 'ui-button-primary'"
+                th:text="${view.connected ? '키 교체' : '키 등록'}">키 등록</button>
+    </form>
+</div>
+</body>
+</html>

@@ -59,7 +59,7 @@ python3 delivery/ci.py select --plan --event workflow_dispatch
 로컬 이미지 검증에는 Docker가 필요하다. `APP`에 검증할 ID를 설정한다. `image-context`가 해당 앱의 JAR, Dockerfile, 신뢰 검사 소스와 .dockerignore만 준비하고 사용할 Java 이미지 버전을 출력한다.
 
 ```sh
-APP=agent-docs  # notion-blog, scraping-platform, flowbook도 가능
+APP=agent-docs  # notion-blog, scraping-platform, flowbook, toss-trading도 가능
 ./gradlew ":apps:${APP}:build"
 git diff --exit-code
 temp_dir=$(mktemp -d)
@@ -69,7 +69,7 @@ docker buildx build --platform linux/amd64 --pull --load \
 bash delivery/verify-runtime-image.sh "$APP:local" "apps/$APP/build/libs/application.jar"
 ```
 
-검사기는 이미지 안의 JAR와 빌드한 JAR의 SHA-256, 플랫폼, UID/GID, 런타임 신뢰 저장소를 확인한다. 블로그·Agent Docs·Flowbook의 Java 이미지 버전은 `25.0.5.1_2`, 수집 플랫폼은 `25`다. 앱별 최초 생성 설정은 `apps/<id>/deploy/bootstrap.json`에 있다. 운영 릴리스는 기존 워크로드의 이미지 태그만 바꾼다. [런타임 신뢰 검증](../delivery/security/README.md)
+검사기는 이미지 안의 JAR와 빌드한 JAR의 SHA-256, 플랫폼, UID/GID, 런타임 신뢰 저장소를 확인한다. 블로그·Agent Docs·Flowbook·SOXL 모의매매의 Java 이미지 버전은 `25.0.5.1_2`, 수집 플랫폼은 `25`다. 앱별 최초 생성 설정은 `apps/<id>/deploy/bootstrap.json`에 있다. 운영 릴리스는 기존 워크로드의 이미지 태그만 바꾼다. [런타임 신뢰 검증](../delivery/security/README.md)
 
 ## 새 앱
 
@@ -79,9 +79,9 @@ bash delivery/verify-runtime-image.sh "$APP:local" "apps/$APP/build/libs/applica
 
 서버와 예제에 [ArchUnit·DDD·BC·Spring Modulith 검사](architecture.md#자동-검사와-완료-조건)를 기본 적용한다. `architecture-tests`를 선택 기능으로 적지 않는다. 각 모듈은 자기 시작 클래스와 BC·어그리게이트를 등록한다. 공통 모듈을 추가할 때는 [CI 소비자 선택](../delivery/ci.py)과 [검증 사례](../delivery/tests/test_ci.py)도 함께 갱신한다.
 
-- `thymeleaf-kit`은 공통 정적 자원·템플릿과 UI 검사에 사용한다. 블로그·수집 플랫폼·독립 예제가 선택한다.
+- `thymeleaf-kit`은 공통 정적 자원·템플릿과 UI 검사에 사용한다. 블로그·수집 플랫폼·[SOXL 모의매매](../apps/toss-trading/README.md)·독립 예제가 선택한다.
 - `postgres-test-support`는 PostgreSQL 전용 SQL을 검증한다. `h2-test-support`는 H2와 Flyway로 어댑터 테스트를 준비한다.
-- `admin-login`은 블로그와 수집 플랫폼의 공통 로그인 동작을 연결한다. 두 앱은 `loginTestContracts` 산출물을 `testImplementation`으로만 추가한다. 각 앱이 시계·잠금 상태·보안 체인을 따로 만든다.
+- `admin-login`은 블로그·수집 플랫폼·SOXL 모의매매의 공통 로그인 동작을 연결한다. 세 앱은 `loginTestContracts` 산출물을 `testImplementation`으로만 추가한다. 각 앱이 시계·잠금 상태·보안 체인을 따로 만든다.
 - `ai-client`는 [텍스트 생성 클라이언트](#ai-클라이언트)를 연결한다. 선택하지 않은 앱에는 모델 SDK가 추가되지 않는다.
 - `react-vite`는 `frontend/`의 고정 lockfile과 `pnpm check`를 사용해 `dist/`를 만들고 `bootJar`의 정적 자산으로 포함한다.
 - `kotlin-cli`는 독립 `cli` 하위 프로젝트를 등록하고 앱의 `check`에서 CLI `check`를 실행한다. 관례 플러그인은 CLI의 단위 테스트와 설치본 파일 대조를 `check`에 연결한다. 설치본의 `help` 실행은 CLI의 `build.gradle.kts`에서 `check`에 연결한다. 현재 이 기능을 선택한 앱은 없다.

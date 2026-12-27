@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="signal(signal)" class="market">
+    <p class="ui-muted" th:text="|SOXX 신호 · ${signal.date}|"></p>
+    <dl class="values">
+        <div><dt>직전 정규장 종가</dt><dd th:text="${view.dollars(signal.previousClose)}"></dd></div>
+        <div><dt>시가</dt><dd th:text="${view.dollars(signal.opening)}"></dd></div>
+        <div><dt>첫 15분봉 종가</dt><dd th:text="${view.dollars(signal.firstClose)}"></dd></div>
+    </dl>
+</div>
+<div th:fragment="book(book)" class="market">
+    <p class="ui-muted" th:text="|SOXL 호가 · ${view.time(book.at)}|"></p>
+    <dl class="values">
+        <div><dt>매도 1호가</dt><dd th:text="${view.quote(book.ask)}"></dd></div>
+        <div><dt>매수 1호가</dt><dd th:text="${view.quote(book.bid)}"></dd></div>
+    </dl>
+</div>
+</body>
+</html>

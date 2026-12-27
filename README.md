@@ -9,6 +9,7 @@
 | [Agent Docs](apps/agent-docs/README.md) | 화면 흐름 문서와 댓글을 웹, REST와 MCP로 제공한다. | [agent-docs.homelab.robinjoon.xyz](https://agent-docs.homelab.robinjoon.xyz) · `agent_docs` |
 | [Agent Mailbox](apps/agent-mailbox/README.md) | 인증한 에이전트의 요청과 결과를 전달하고 Slack과 Orca 세션을 연결한다. | [agent-mailbox.homelab.robinjoon.xyz](https://agent-mailbox.homelab.robinjoon.xyz/v1/docs/index.html) · PostgreSQL |
 | [Flowbook](apps/flowbook/README.md) | 흐름 그래프와 디자인 시스템을 먼저 완성해야 화면을 그릴 수 있는 MCP 도구와, 흐름을 보고 댓글을 남기는 웹 화면을 제공한다. | [flowbook.homelab.robinjoon.xyz](https://flowbook.homelab.robinjoon.xyz) · `flowbook` |
+| [SOXL 모의매매](apps/toss-trading/README.md) | 토스증권 SOXX 시세로 SOXL 가상 매매를 판단하고 호가·체결 근거를 기록한다. | `toss-trading.homelab.robinjoon.xyz` (첫 배포 전) · `toss_trading` |
 
 ## 빌드
 
@@ -20,6 +21,7 @@ JDK 25를 선택하고 저장소 **루트**에서 실행한다.
 ./gradlew :apps:agent-docs:build
 ./gradlew :apps:agent-mailbox:build
 ./gradlew :apps:flowbook:build
+./gradlew :apps:toss-trading:build
 ./gradlew :samples:architecture:build
 ./gradlew build
 ```

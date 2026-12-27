@@ -1,6 +1,6 @@
 # 운영 배포와 롤백
 
-`auto` 앱의 변경을 `main`에 병합하면 CI가 현재 운영 태그와 병합 커밋을 비교해 해당 앱을 자동 배포한다. 모드는 각 앱 디렉터리에 둔다. [블로그 모드](../apps/notion-blog/deploy/release-mode) · [수집 플랫폼 모드](../apps/scraping-platform/deploy/release-mode) · [Agent Docs 모드](../apps/agent-docs/deploy/release-mode) · [Flowbook 모드](../apps/flowbook/deploy/release-mode)
+`auto` 앱의 변경을 `main`에 병합하면 CI가 현재 운영 태그와 병합 커밋을 비교해 해당 앱을 자동 배포한다. 모드는 각 앱 디렉터리에 둔다. [블로그 모드](../apps/notion-blog/deploy/release-mode) · [수집 플랫폼 모드](../apps/scraping-platform/deploy/release-mode) · [Agent Docs 모드](../apps/agent-docs/deploy/release-mode) · [Flowbook 모드](../apps/flowbook/deploy/release-mode) · [SOXL 모의매매 모드](../apps/toss-trading/deploy/release-mode)
 
 ## 대상 선정
 
@@ -28,7 +28,7 @@
 
 ## `main` 병합과 첫 배포
 
-워크로드가 없는 새 앱은 다음 순서로 첫 이미지를 게시한다.
+워크로드가 없는 새 앱은 다음 순서로 첫 이미지를 게시한다. SOXL 모의매매의 실행용 Secret과 시세 권한은 [앱별 첫 배포](../apps/toss-trading/README.md#첫-배포)에서 확인한다.
 
 1. `apps/<app>/deploy/release-mode`에 `bootstrap`을 기록하고 PR 검증 후 `main`에 병합한다.
 2. `APP`에 등록된 앱 ID 하나를 지정하고 `gh workflow run ci.yml --repo robinjoon-homelab/homelab-apps --ref main -f operation=publish-initial -f app="$APP"`을 실행한다. CI는 해당 앱 전체와 이미지를 검증하고 앱별 큐에서 최신 `main`의 등록·모드·변경을 재확인한다. `zot` 자격만 로드하며 하네스 태그를 읽거나 변경하지 않는다.

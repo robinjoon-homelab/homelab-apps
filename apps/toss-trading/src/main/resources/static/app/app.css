@@ -1,0 +1,194 @@
+.dashboard {
+    font-variant-numeric: tabular-nums;
+    word-break: var(--hl-title-break);
+}
+
+.dashboard h3 {
+    margin: 0;
+    font-size: var(--hl-editor-size);
+    line-height: var(--hl-editor-leading);
+}
+
+.dashboard dl,
+.dashboard dd,
+.history {
+    margin: 0;
+}
+
+.dashboard dt {
+    color: var(--ui-text-muted);
+    font-size: var(--hl-label-size);
+    line-height: var(--hl-label-leading);
+}
+
+.dashboard :is(h1, h2, h3) + .ui-badge {
+    padding: var(--hl-space-4) var(--hl-space-8);
+    border-radius: var(--hl-radius-control);
+    background: var(--ui-bg);
+}
+
+.account {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--hl-space-20);
+    padding: var(--hl-space-24);
+    background: var(--hl-wash);
+    border-radius: var(--hl-radius-group);
+}
+
+.account dd {
+    margin-top: var(--hl-space-4);
+    font-size: var(--hl-heading-size);
+    font-weight: var(--hl-heading-weight);
+    line-height: var(--hl-heading-leading);
+    letter-spacing: -0.04em;
+}
+
+.account + .ui-page-head {
+    margin-top: calc(-1 * var(--hl-space-12));
+    font-size: var(--hl-label-size);
+    line-height: var(--hl-label-leading);
+}
+
+.workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(20rem, 1fr);
+    gap: var(--hl-space-40);
+    align-items: start;
+}
+
+.monitor,
+.position,
+.decision,
+.history li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--hl-space-12);
+}
+
+.monitor {
+    gap: var(--hl-space-32);
+}
+
+.decision-text {
+    font-size: var(--hl-reading-size);
+    line-height: var(--hl-reading-leading);
+    font-weight: var(--hl-reading-weight);
+}
+
+.market {
+    padding-block: var(--hl-space-12);
+    border-top: 1px solid var(--ui-line);
+}
+
+.market p {
+    margin-bottom: var(--hl-space-8);
+}
+
+.dashboard .ui-toolbar + p {
+    margin-top: var(--hl-space-8);
+}
+
+.values {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: var(--hl-space-12);
+}
+
+.values dd {
+    font-size: var(--hl-editor-size);
+    line-height: var(--hl-editor-leading);
+    font-weight: var(--hl-heading-weight);
+}
+
+.account > div:first-child dd {
+    color: var(--ui-accent);
+}
+
+.dashboard summary {
+    padding-block: var(--hl-space-12);
+    min-height: var(--hl-touch-min);
+    color: var(--ui-accent);
+    font-weight: var(--hl-ui-weight);
+    cursor: pointer;
+}
+
+.strategy dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--hl-space-12) var(--hl-space-20);
+    padding: var(--hl-space-16);
+    border-radius: var(--hl-radius-group);
+    background: var(--ui-bg);
+}
+
+.strategy ul {
+    margin-block: var(--hl-space-8) 0;
+    padding-inline-start: var(--hl-space-20);
+}
+
+.history {
+    padding: 0;
+    list-style: none;
+}
+
+.history li {
+    padding-block: var(--hl-space-20);
+    border-bottom: 1px solid var(--ui-line);
+}
+
+.history time {
+    font-size: var(--hl-label-size);
+    line-height: var(--hl-label-leading);
+}
+
+.settings {
+    background: var(--ui-bg);
+}
+
+.settings,
+#history,
+.settings .ui-input {
+    scroll-margin-top: var(--hl-space-24);
+}
+
+#history .ui-empty {
+    margin-top: var(--hl-space-16);
+}
+
+.connection-heading {
+    border-top: 1px solid var(--ui-line);
+    padding-top: var(--hl-space-16);
+}
+
+.limit-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--hl-space-8);
+}
+
+@media (width < 1024px) {
+    .workspace {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--hl-space-24);
+    }
+
+    .account dd {
+        font-size: var(--hl-section-size);
+        line-height: var(--hl-section-leading);
+        font-weight: var(--hl-section-weight);
+    }
+}
+
+@media (width <= 40rem) {
+    .account {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--hl-space-16);
+        padding: var(--hl-space-16);
+    }
+
+    .account + .ui-page-head {
+        gap: var(--hl-space-4);
+    }
+}

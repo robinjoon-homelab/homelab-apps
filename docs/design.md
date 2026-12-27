@@ -21,7 +21,8 @@
 - [블로그](../apps/notion-blog/docs/frontend.md#공개-페이지-예외)에서는 사용자 머리글, 첫 글의 실제 표지, 표지 없는 목록, 태그와 검색어 해제의 조합을 확인한다. [표시 조건](../apps/notion-blog/docs/ddd-architecture.md#홈과-카테고리)에 맞춰 사이트 삽화와 글 표지를 구분한다.
 - [수집 플랫폼](../apps/scraping-platform/docs/frontend.md#최근-요청)에서는 접수와 저장 결과, 요약 행과 전체 열, 상세 복귀 후 선택한 조건과 초점을 확인한다.
 - [Agent Docs](../apps/agent-docs/docs/frontend-architecture.md#화면과-입력-복구)에서는 저장 실패 후 재시도, 권한 변경 시 입력 복구, 충돌 선택과 댓글 복귀를 확인한다.
-- 두 Thymeleaf 앱과 [예제](../samples/architecture/README.md#검증)는 [공용 상단 탐색](../platform/thymeleaf-kit/src/main/resources/templates/ui/layout.html)을 사용한다. Tab으로 첫 링크를 열고 Enter로 본문에 진입한 뒤 다음 Tab이 본문 조작 요소로 이동하는지 확인한다.
+- [SOXL 모의매매](../apps/toss-trading/README.md)에서는 키 등록 전과 운용 중, 보유 중 정지 및 매도 대기 상태에서 잔고·한도·다음 확인 시각과 조작 가능 여부를 확인한다.
+- Thymeleaf 앱과 [예제](../samples/architecture/README.md#검증)는 [공용 상단 탐색](../platform/thymeleaf-kit/src/main/resources/templates/ui/layout.html)을 사용한다. Tab으로 첫 링크를 열고 Enter로 본문에 진입한 뒤 다음 Tab이 본문 조작 요소로 이동하는지 확인한다.
 
 ## 역할과 조합
 
