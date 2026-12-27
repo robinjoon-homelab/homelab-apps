@@ -34,7 +34,7 @@ MCP 클라이언트에 `<PUBLIC_URL>/mcp`를 등록하면 클라이언트가 브
 
 `CLIENT_DOCUMENT_HOSTS`에 없는 호스트의 문서를 ID로 쓰는 클라이언트는 연결할 수 없다. 동적 등록을 쓰게 하거나 호스트를 추가한다.
 
-`/login`에서 로그인하고 로그아웃한다. API는 빌드한 뒤 `apps/flowbook/build/docs/asciidoc/index.html`에서 확인한다.
+`/login`에서 로그인하고 로그아웃한다. 로그인하면 `/`로 간다. API는 빌드한 뒤 `apps/flowbook/build/docs/asciidoc/index.html`에서 확인한다.
 
 ## 이름 바꾸기
 

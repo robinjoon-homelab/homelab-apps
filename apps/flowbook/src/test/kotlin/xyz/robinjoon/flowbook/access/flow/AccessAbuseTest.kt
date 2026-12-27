@@ -9,7 +9,6 @@ import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.boot.test.web.server.LocalServerPort
 import xyz.robinjoon.flowbook.access.AccessFixtures.CLAUDE_CODE
 import xyz.robinjoon.flowbook.support.MovableClock
-import java.net.Socket
 import java.time.Duration
 import java.util.Base64
 import javax.sql.DataSource
@@ -243,18 +242,11 @@ class AccessAbuseTest
             redirectUri: String,
         ) = McpClient(port, register(name, redirectUri).text("client_id"), redirectUri)
 
-        /** HTTP 클라이언트가 막는 모양의 요청을 보내고 상태 줄을 읽는다. */
         private fun raw(
             target: String,
             headers: String,
             body: String = "",
-        ): String =
-            Socket("localhost", port).use { socket ->
-                socket.soTimeout = 5_000
-                val head = "$target HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n$headers\r\n\r\n"
-                socket.getOutputStream().write((head + body).toByteArray())
-                socket.getInputStream().bufferedReader().readLine()
-            }
+        ): String = rawRequest(port, target, headers, body)
 
         private fun count(from: String): Int =
             dataSource.connection.use { connection ->

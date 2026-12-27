@@ -29,7 +29,7 @@ class SignInSuccessHandler(
                 return
             }
         cookie.write(response, token)
-        response.sendRedirect(ReturnPath.take(request) ?: "/login")
+        response.sendRedirect(ReturnPath.take(request) ?: "/")
     }
 
     private companion object {

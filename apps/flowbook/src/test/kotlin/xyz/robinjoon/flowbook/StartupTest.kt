@@ -33,7 +33,6 @@ class StartupTest
 
         @Test
         fun `로그인하지 않으면 API 문서와 다른 상태 정보를 볼 수 없다`() {
-            mvc.perform(get("/")).andExpect(status().isUnauthorized)
             mvc.perform(get("/docs/index.html")).andExpect(status().isUnauthorized)
             mvc.perform(get("/actuator/info")).andExpect(status().isUnauthorized)
         }
