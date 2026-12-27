@@ -15,6 +15,7 @@ pnpm check        # 린트, 계층 규칙, 테스트, 타입 검사와 빌드
 
 - `dev:fake`의 주소에 `?fake=slow`, `fail`, `offline`, `signed-out`을 붙이면 불러오는 중, 서버 오류, 연결 끊김, 로그인 만료를 볼 수 있다.
 - `pnpm dev`로 댓글을 쓰려면 서버의 `PUBLIC_URL`을 개발 서버 주소로 맞춘다. 서버는 `Origin`이 다른 쓰기 요청을 거절한다.
+- `pnpm test`는 서버 테스트가 `build/generated-snippets`에 남긴 실제 응답도 웹의 읽기 코드로 읽는다. 없으면 건너뛴다. 서버의 답을 바꿨으면 Gradle로 돌린다. Gradle은 서버 테스트를 먼저 돌린다.
 - 운영과 같은 보안 정책으로 예제를 보려면 `VITE_FAKE_API=true pnpm vite build --outDir <임시 폴더>`로 빌드하고 `pnpm vite preview --outDir <임시 폴더>`로 연다. 개발 서버에는 이 정책을 걸 수 없다.
 
 ## 구조
