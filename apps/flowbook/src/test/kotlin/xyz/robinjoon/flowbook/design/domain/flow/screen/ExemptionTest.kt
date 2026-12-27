@@ -106,8 +106,8 @@ class ExemptionTest {
     @Test
     fun `상태에서만 예외를 늘려도 상태마다 따로 검사한다`() {
         val screen = "s1" to ScreenBody(labels(9) + exemption("sign"))
-        val more = Edit.Insert(ElementId("sign"), Position.After, exemption("extra", dot))
-        val padded = listOf(more) + (1..9).map { Edit.Insert(ElementId("sign"), Position.After, label("more-$it")) }
+        val more = Edit.Insert(ElementId("sign"), Position.After, listOf(exemption("extra", dot)))
+        val padded = listOf(more) + (1..9).map { Edit.Insert(ElementId("sign"), Position.After, listOf(label("more-$it"))) }
 
         assertThat(flow.draw(screen, "s1-state" to StateBody(listOf(more))).rejected()).containsExactly(ratio("s1-state", 2, 11))
         assertThat(flow.draw(screen, "s1-state" to StateBody(padded)).warned()).isEmpty()
@@ -161,7 +161,7 @@ class ExemptionTest {
     @Test
     fun `상태에 나온 예외는 주인 화면에 나온 것으로 센다`() {
         val plain = ScreenBody(labels(9))
-        val sign = StateBody(listOf(Edit.Insert(ElementId("label-1"), Position.After, exemption("sign"))))
+        val sign = StateBody(listOf(Edit.Insert(ElementId("label-1"), Position.After, listOf(exemption("sign")))))
         val two =
             arrayOf(
                 "s1" to ScreenBody(labels(9) + exemption("sign")),

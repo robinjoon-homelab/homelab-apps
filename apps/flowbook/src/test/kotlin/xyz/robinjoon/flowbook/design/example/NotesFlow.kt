@@ -226,10 +226,10 @@ object NotesFlow {
     private fun swap(
         target: String,
         element: Element,
-    ) = Edit.Replace(ElementId(target), element)
+    ) = Edit.Replace(ElementId(target), listOf(element))
 
     private fun after(
         target: String,
         element: Element,
-    ) = Edit.Insert(ElementId(target), Position.After, element)
+    ) = Edit.Insert(ElementId(target), Position.After, listOf(element))
 }

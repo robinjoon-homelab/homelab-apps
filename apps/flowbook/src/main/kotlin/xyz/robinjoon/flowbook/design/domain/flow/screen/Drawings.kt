@@ -15,8 +15,8 @@ internal class Drawing(
     val screen: Node,
     val body: ScreenBody,
 ) {
-    val elements = body.flattened()
-    val shown = body.shown().flattened()
+    val elements = body.placed()
+    val shown = body.shown().placed()
 
     /** 상태를 보는 동안에도 주인 화면의 이동을 쓸 수 있다. */
     val usable: Set<TransitionId> = (node.transitions + screen.transitions).map { it.id }.toSet()

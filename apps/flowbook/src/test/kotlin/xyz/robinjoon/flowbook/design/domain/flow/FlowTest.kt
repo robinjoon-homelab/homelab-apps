@@ -25,13 +25,14 @@ import xyz.robinjoon.flowbook.design.domain.flow.screen.ScreenBody
 import xyz.robinjoon.flowbook.design.domain.flow.screen.ScreenRule
 import xyz.robinjoon.flowbook.design.domain.flow.screen.StateBody
 import xyz.robinjoon.flowbook.design.domain.rejected
+import java.time.Instant
 import java.util.UUID
 
 class FlowTest {
     private val designed = designedFlow()
     private val next = button("go", "s1-next")
     private val screenBody = "s1" to ScreenBody(listOf(next))
-    private val stateBody = "s1-state" to StateBody(listOf(Edit.Insert(ElementId("go"), Position.After, button("back", "s1-back"))))
+    private val stateBody = "s1-state" to StateBody(listOf(Edit.Insert(ElementId("go"), Position.After, listOf(button("back", "s1-back")))))
     private val drawn = designed.draw(screenBody).accepted()
 
     @Test
@@ -44,7 +45,7 @@ class FlowTest {
     @Test
     fun `빈틈이 없고 필요한 역할의 부품이 있으면 화면 단계다`() {
         val needy = designed.firstScreen().copy(needs = setOf(Role.ACTION, Role.CHART, Role.TABLE))
-        val lacking = designed.change(listOf(FlowChange.ReplaceNode(needy))).accepted()
+        val lacking = designed.change(listOf(FlowChange.PutNode(needy))).accepted()
 
         assertThat(designed.stage).isEqualTo(Stage.SCREENS)
         assertThat(lacking.stage).isEqualTo(Stage.DESIGN)
@@ -70,7 +71,9 @@ class FlowTest {
         val nested = "s1" to ScreenBody(listOf(label("title"), box("outer", next).withVisible(false)))
         val shownInState =
             "s1-state" to
-                StateBody(listOf(Edit.Show(ElementId("go")), Edit.Insert(ElementId("title"), Position.After, button("back", "s1-back"))))
+                StateBody(
+                    listOf(Edit.Show(ElementId("go")), Edit.Insert(ElementId("title"), Position.After, listOf(button("back", "s1-back")))),
+                )
 
         assertThat(designed.draw(hidden, shownInState).accepted().remaining).containsExactly(missing)
         assertThat(designed.draw(nested).accepted().remaining).contains(missing)
@@ -89,15 +92,15 @@ class FlowTest {
 
         assertThat(unfinished.draw(screenBody).rejected())
             .containsExactly(Finding(GapRule.END_MISSING), Finding(GapRule.TARGET_MISSING, listOf("s1", "s1-next"), listOf("end")))
-        assertThat(newFlow().change(listOf(FlowChange.AddNode(node("s1", screen))) + draw(screenBody)).rejected())
+        assertThat(newFlow().change(listOf(FlowChange.PutNode(node("s1", screen))) + draw(screenBody)).rejected())
             .containsExactly(Finding(GapRule.START_MISSING), Finding(GapRule.END_MISSING), Finding(StageRule.KIT_MISSING))
     }
 
     @Test
     fun `본문이 있으면 설계로 되돌아가는 변경을 거절하고 본문을 함께 지우면 받아들인다`() {
-        val lonely = FlowChange.AddNode(node("lonely", screen))
+        val lonely = FlowChange.PutNode(node("lonely", screen))
         val smaller = FlowChange.UseKit(catalog.copy(version = 2, parts = catalog.parts.filter { it.role != Role.ACTION }))
-        val needy = FlowChange.ReplaceNode(designed.firstScreen().copy(needs = setOf(Role.ACTION)))
+        val needy = FlowChange.PutNode(designed.firstScreen().copy(needs = setOf(Role.ACTION)))
 
         assertThat(drawn.change(listOf(lonely)).rejected())
             .containsExactly(Finding(GapRule.UNREACHABLE, listOf("lonely")), Finding(GapRule.NO_WAY_TO_END, listOf("lonely")))
@@ -111,7 +114,7 @@ class FlowTest {
 
     @Test
     fun `여러 변경은 중간이 아니라 마지막 결과로 판정한다`() {
-        val nodes = designed.content.nodes.map(FlowChange::AddNode)
+        val nodes = designed.content.nodes.map(FlowChange::PutNode)
 
         val atOnce = newFlow().change(draw(stateBody, screenBody) + nodes.reversed() + FlowChange.UseKit(catalog)).accepted()
 
@@ -126,9 +129,9 @@ class FlowTest {
             drawn
                 .change(
                     listOf(
-                        FlowChange.ReplaceNode(node("end", NodeKind.End).copy(needs = setOf(Role.BODY))),
-                        FlowChange.AddNode(node("s1", screen)),
-                        FlowChange.ReplaceNode(node("ghost", screen)),
+                        FlowChange.PutNode(node("end", NodeKind.End).copy(needs = setOf(Role.BODY))),
+                        FlowChange.PutNode(node("extra", screen)),
+                        FlowChange.PutNode(node("extra", NodeKind.Process)),
                         FlowChange.RemoveNode(NodeId("phantom")),
                         FlowChange.EraseBody(NodeId("s1-state")),
                     ),
@@ -136,8 +139,7 @@ class FlowTest {
 
         assertThat(findings)
             .containsExactly(
-                Finding(IdRule.DUPLICATE_ID, listOf("s1")),
-                Finding(IdRule.UNKNOWN_ID, listOf("ghost")),
+                Finding(IdRule.DUPLICATE_ID, listOf("extra")),
                 Finding(IdRule.UNKNOWN_ID, listOf("phantom")),
                 Finding(IdRule.UNKNOWN_ID, listOf("s1-state")),
             )
@@ -149,7 +151,7 @@ class FlowTest {
         val complete = drawn.draw(stateBody).accepted()
         val withoutState = complete.firstScreen().let { it.copy(transitions = it.transitions.take(1)) }
 
-        val smaller = complete.change(listOf(FlowChange.RemoveNode(NodeId("s1-state")), FlowChange.ReplaceNode(withoutState))).accepted()
+        val smaller = complete.change(listOf(FlowChange.RemoveNode(NodeId("s1-state")), FlowChange.PutNode(withoutState))).accepted()
 
         assertThat(smaller.content.bodies.keys).containsExactly(NodeId("s1"))
         assertThat(complete.change(listOf(FlowChange.RemoveNode(NodeId("s1")))).rejected())
@@ -180,22 +182,121 @@ class FlowTest {
                 )
             }
 
-        assertThat(drawn.change(listOf(FlowChange.ReplaceNode(renamed))).rejected())
+        assertThat(drawn.change(listOf(FlowChange.PutNode(renamed))).rejected())
             .containsExactly(Finding(ScreenRule.FOREIGN_TRANSITION, listOf("s1", "go"), listOf("s1-next")))
     }
 
     @Test
-    fun `저장한 내용을 복원하면 같은 흐름이고 규칙을 어긴 내용은 복원하지 않는다`() {
+    fun `저장한 내용을 복원하면 같은 흐름이다`() {
         val complete = drawn.draw(stateBody).accepted()
 
-        val restored = Flow.restore(complete.id, complete.space, complete.content)
+        val restored = Flow.restore(stored(complete.content))
 
         assertThat(restored.content).isEqualTo(complete.content)
         assertThat(restored.stage).isEqualTo(Stage.COMPLETE)
-        assertThatThrownBy { Flow.restore(complete.id, complete.space, complete.content.copy(kit = null)) }
-            .isInstanceOf(IllegalArgumentException::class.java)
-        assertThatThrownBy { Flow.restore(complete.id, complete.space, FlowContent(nodes = List(2) { node("a", screen) })) }
-            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(restored.violations).isEmpty()
+    }
+
+    @Test
+    fun `지금 규칙을 어긴 흐름도 복원해 어긴 점을 보여 주고 고치면 받아들인다`() {
+        val crowded = ScreenBody(listOf(next, exemption("sign")))
+        val ratio = Finding(ScreenRule.EXEMPTION_RATIO_EXCEEDED, listOf("s1"), listOf("1", "2"))
+
+        val restored = Flow.restore(stored(designed.content.copy(bodies = mapOf(NodeId("s1") to crowded))))
+
+        assertThat(restored.violations).containsExactly(ratio)
+        assertThat(restored.stage).isEqualTo(Stage.SCREENS)
+        assertThat(restored.draw(stateBody).rejected()).contains(ratio)
+        assertThat(restored.draw(screenBody).accepted().violations).isEmpty()
+    }
+
+    @Test
+    fun `노드를 구별할 수 없거나 붙을 노드가 없는 본문은 깨진 저장으로 본다`() {
+        val twice = FlowContent(nodes = List(2) { node("a", screen) })
+        val orphan = FlowContent(bodies = mapOf(NodeId("a") to screenBody.second))
+
+        for (broken in listOf(twice, orphan)) {
+            assertThatThrownBy { Flow.restore(stored(broken)) }.isInstanceOf(IllegalArgumentException::class.java)
+        }
+    }
+
+    @Test
+    fun `내용을 바꿀 때만 버전이 늘고 이전 내용으로 되돌리는 것도 새 버전이다`() {
+        val renamed = drawn.relabel(FlowLabel("새 제목", "moved/flow")).trash(Instant.EPOCH).untrash()
+
+        assertThat(listOf(newFlow(), designed, drawn, renamed).map { it.version }).containsExactly(0, 1, 2, 2)
+        val reverted = renamed.revert(designed.content).accepted()
+        assertThat(reverted.version).isEqualTo(3)
+        assertThat(reverted.content).isEqualTo(designed.content)
+        assertThat(reverted.label.path).isEqualTo("moved/flow")
+    }
+
+    @Test
+    fun `휴지통에 다시 버려도 처음 버린 시각을 지킨다`() {
+        assertThat(drawn.trash(Instant.EPOCH).trash(Instant.MAX).trashedAt).isEqualTo(Instant.EPOCH)
+    }
+
+    @Test
+    fun `요소 하나의 입력값과 이동만 고친다`() {
+        val inputs = mapOf("label" to InputValue.Text("다음"), "wide" to InputValue.Flag(true))
+        val change = FlowChange.SetElement(NodeId("s1"), ElementId("go"), inputs)
+        val nested = designed.draw("s1" to ScreenBody(listOf(box("outer", next)))).accepted()
+
+        val edited = nested.change(listOf(change)).accepted()
+        val stay = Connection(reasonForNone = "준비 중")
+        val cleared = edited.change(listOf(change.copy(inputs = mapOf("wide" to null), connection = stay))).accepted()
+
+        assertThat(edited.drawn(NodeId("s1"))).isEqualTo(ScreenBody(listOf(box("outer", next.copy(inputs = inputs)))))
+        assertThat(cleared.drawn(NodeId("s1")))
+            .isEqualTo(ScreenBody(listOf(box("outer", next.copy(inputs = inputs - "wide", connection = stay)))))
+    }
+
+    @Test
+    fun `상태에서는 새로 놓은 요소를 그 자리에서 고치고 물려받은 요소는 입력값만 바꾼다`() {
+        val complete = drawn.draw(stateBody).accepted()
+        val text = mapOf("label" to InputValue.Text("다시"))
+
+        fun set(
+            element: String,
+            connection: Connection? = null,
+        ) = FlowChange.SetElement(NodeId("s1-state"), ElementId(element), text, connection)
+
+        val edited = complete.change(listOf(set("back"), set("go"))).accepted()
+
+        val inserted = Edit.Insert(ElementId("go"), Position.After, listOf(button("back", "s1-back").copy(inputs = text)))
+        assertThat(edited.content.bodies[NodeId("s1-state")])
+            .isEqualTo(StateBody(listOf(inserted, Edit.ChangeInputs(ElementId("go"), text))))
+        assertThat(complete.change(listOf(set("go", Connection(reasonForNone = "x")))).rejected())
+            .containsExactly(Finding(IdRule.UNKNOWN_ID, listOf("s1-state", "go")))
+    }
+
+    @Test
+    fun `없는 요소와 예외의 입력값은 고칠 수 없다`() {
+        val signed = designed.draw("s1" to ScreenBody(labels(9) + exemption("sign"))).accepted()
+
+        fun set(element: String) = FlowChange.SetElement(NodeId("s1"), ElementId(element), mapOf("text" to InputValue.Text("x")))
+
+        assertThat(signed.change(listOf(set("ghost"), set("sign"))).rejected())
+            .containsExactly(
+                Finding(IdRule.UNKNOWN_ID, listOf("s1", "ghost")),
+                Finding(ScreenRule.UNKNOWN_INPUT, listOf("s1", "sign", "text")),
+            )
+    }
+
+    @Test
+    fun `읽은 뒤에 바뀐 대상을 고치거나 참조하면 겹친 곳을 알려 준다`() {
+        val end = node("end", NodeKind.End).copy(needs = setOf(Role.BODY))
+        val movedEnd = designed.change(listOf(FlowChange.PutNode(end))).accepted()
+        val base = designed.content
+
+        assertThat(designed.overlaps(draw(screenBody), base)).isEmpty()
+        assertThat(movedEnd.overlaps(draw(screenBody), base)).isEmpty()
+        assertThat(movedEnd.overlaps(listOf(FlowChange.PutNode(designed.firstScreen())), base))
+            .containsExactly(FlowTarget.OfNode(NodeId("end")))
+        assertThat(drawn.overlaps(draw(screenBody), base)).containsExactly(FlowTarget.OfBody(NodeId("s1")))
+        assertThat(drawn.overlaps(draw(stateBody), base)).containsExactly(FlowTarget.OfBody(NodeId("s1")))
+        val upgraded = designed.change(listOf(FlowChange.UseKit(catalog.copy(version = 2)))).accepted()
+        assertThat(upgraded.overlaps(draw(screenBody), base)).containsExactly(FlowTarget.OfKit)
     }
 
     @Test
@@ -211,9 +312,9 @@ class FlowTest {
         val links = next.transitions.toMutableList()
         val children = mutableListOf(next.copy(inputs = inputs, connection = Connection(links)))
         val elements = mutableListOf(box("outer").copy(slots = mapOf("content" to children)))
-        val edits = mutableListOf<Edit>(Edit.Hide(ElementId("go")), Edit.Insert(ElementId("outer"), Position.After, label("x")))
+        val edits = mutableListOf<Edit>(Edit.Hide(ElementId("go")), Edit.Insert(ElementId("outer"), Position.After, listOf(label("x"))))
         val changes =
-            listOf(FlowChange.ReplaceNode(designed.firstScreen().copy(transitions = transitions))) +
+            listOf(FlowChange.PutNode(designed.firstScreen().copy(transitions = transitions))) +
                 draw("s1" to ScreenBody(elements), "s1-state" to StateBody(edits))
         val flow = designed.change(changes).accepted()
 
@@ -236,6 +337,8 @@ class FlowTest {
 
     private fun draw(vararg bodies: Pair<String, Body>): List<FlowChange> =
         bodies.map { (node, body) -> FlowChange.DrawBody(NodeId(node), body) }
+
+    private fun stored(content: FlowContent) = FlowSnapshot(designed.id, space, flowLabel, content, 7)
 
     private fun Flow.firstScreen(): Node = content.nodes.single { it.id == NodeId("s1") }
 

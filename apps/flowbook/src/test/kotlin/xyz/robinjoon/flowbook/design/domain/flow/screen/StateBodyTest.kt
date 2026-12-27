@@ -33,9 +33,9 @@ class StateBodyTest {
                 Edit.ChangeInputs(ElementId("title"), text),
                 Edit.Hide(ElementId("first")),
                 Edit.Show(ElementId("note")),
-                Edit.Insert(ElementId("title"), Position.Before, label("above")),
-                Edit.Insert(ElementId("title"), Position.After, label("below")),
-                Edit.Insert(ElementId("rows"), Position.Into("content"), label("last")),
+                Edit.Insert(ElementId("title"), Position.Before, listOf(label("above"))),
+                Edit.Insert(ElementId("title"), Position.After, listOf(label("below"))),
+                Edit.Insert(ElementId("rows"), Position.Into("content"), listOf(label("last"))),
             )
 
         val drawn = draw(*state).accepted()
@@ -52,7 +52,7 @@ class StateBodyTest {
         val retry = button("retry", "s1-back")
 
         assertThat(
-            draw(Edit.Replace(ElementId("rows"), retry)).accepted().drawn(NodeId("s1-state")),
+            draw(Edit.Replace(ElementId("rows"), listOf(retry))).accepted().drawn(NodeId("s1-state")),
         ).isEqualTo(ScreenBody(listOf(title, retry)))
     }
 
@@ -64,7 +64,9 @@ class StateBodyTest {
         assertThat(draw(Edit.ChangeInputs(ElementId("title"), title.inputs)).rejected()).containsExactly(same)
         assertThat(draw(Edit.Hide(ElementId("note"))).rejected()).containsExactly(same)
         assertThat(draw(Edit.Hide(ElementId("title")), Edit.Show(ElementId("title"))).rejected()).containsExactly(same)
-        assertThat(draw(Edit.Insert(ElementId("title"), Position.After, label("ghost", visible = false))).rejected()).containsExactly(same)
+        assertThat(
+            draw(Edit.Insert(ElementId("title"), Position.After, listOf(label("ghost", visible = false)))).rejected(),
+        ).containsExactly(same)
         assertThat(draw(Edit.Hide(ElementId("title"))).accepted().content.bodies).hasSize(2)
     }
 
@@ -83,7 +85,7 @@ class StateBodyTest {
     fun `예외에는 입력값도 자리도 없다`() {
         val screen = "s1" to ScreenBody(labels(9) + exemption("sign"))
         val sign = ElementId("sign")
-        val edits = listOf(Edit.ChangeInputs(sign, text), Edit.Insert(sign, Position.Into("content"), label("x")))
+        val edits = listOf(Edit.ChangeInputs(sign, text), Edit.Insert(sign, Position.Into("content"), listOf(label("x"))))
 
         assertThat(flow.draw(screen, "s1-state" to StateBody(edits)).rejected())
             .containsExactly(
@@ -97,8 +99,8 @@ class StateBodyTest {
         val edits =
             arrayOf(
                 Edit.ChangeInputs(ElementId("title"), mapOf("text" to InputValue.Flag(true))),
-                Edit.Insert(ElementId("title"), Position.After, label("first")),
-                Edit.Insert(ElementId("title"), Position.Into("footer"), label("x")),
+                Edit.Insert(ElementId("title"), Position.After, listOf(label("first"))),
+                Edit.Insert(ElementId("title"), Position.Into("footer"), listOf(label("x"))),
             )
 
         assertThat(draw(*edits).rejected())
@@ -111,7 +113,7 @@ class StateBodyTest {
 
     @Test
     fun `상태에서는 자신의 이동과 주인 화면의 이동을 모두 연결할 수 있다`() {
-        fun insert(transition: String) = Edit.Insert(ElementId("title"), Position.After, button("go", transition))
+        fun insert(transition: String) = Edit.Insert(ElementId("title"), Position.After, listOf(button("go", transition)))
         assertThat(draw(insert("s1-back")).accepted().content.bodies).hasSize(2)
         assertThat(draw(insert("s1-next")).accepted().content.bodies).hasSize(2)
         assertThat(

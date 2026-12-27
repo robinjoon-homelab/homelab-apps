@@ -22,12 +22,14 @@ data class KitDesign(
             duplicateIds(parts.map { listOf(it.id.value) }) +
             parts.flatMap(::errors)
 
+    // 부품 ID와 입력값 이름은 화면을 적는 문법에서 태그와 속성 이름이 된다.
     private fun errors(part: Part): List<Finding> {
         val id = part.id.value
         val inputs = part.spec.inputs.map { listOf(id, it.name) }
         val slots = part.spec.slots.map { listOf(id, it.name) }
-        return (inputs + slots).filter { it.last().isBlank() }.map { Finding(IdRule.INVALID_ID, it) } +
-            duplicateIds(inputs) + duplicateIds(slots) +
+        return invalidIds(inputs + slots) + duplicateIds(inputs) + duplicateIds(slots) +
+            (listOf(listOf(id)).filter { id in reservedParts } + inputs.filter { it.last() in reservedInputs })
+                .map { Finding(KitRule.RESERVED_NAME, it) } +
             part.spec.inputs
                 .filter { input -> input.default?.let(input.type::accepts) == false }
                 .map { Finding(KitRule.DEFAULT_MISMATCH, listOf(id, it.name), it.type.expected()) }
@@ -61,6 +63,8 @@ data class KitDesign(
     }
 
     private companion object {
+        val reservedParts = setOf("exception", "slot")
+        val reservedInputs = setOf("el", "go", "stay", "repeat", "hidden")
         val requiredTokens = listOf(TokenKind.COLOR, TokenKind.TEXT, TokenKind.SPACE, TokenKind.RADIUS)
         val requiredStates =
             mapOf(

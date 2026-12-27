@@ -1,20 +1,20 @@
 package xyz.robinjoon.flowbook.design.domain.flow
 
+import xyz.robinjoon.flowbook.design.domain.InputValue
 import xyz.robinjoon.flowbook.design.domain.PartCatalog
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Node
 import xyz.robinjoon.flowbook.design.domain.flow.graph.NodeId
 import xyz.robinjoon.flowbook.design.domain.flow.screen.Body
+import xyz.robinjoon.flowbook.design.domain.flow.screen.Connection
+import xyz.robinjoon.flowbook.design.domain.flow.screen.ElementId
 
 sealed interface FlowChange {
     data class UseKit(
         val catalog: PartCatalog,
     ) : FlowChange
 
-    data class AddNode(
-        val node: Node,
-    ) : FlowChange
-
-    data class ReplaceNode(
+    /** 있으면 바꾸고 없으면 더한다. */
+    data class PutNode(
         val node: Node,
     ) : FlowChange
 
@@ -27,6 +27,14 @@ sealed interface FlowChange {
     data class DrawBody(
         val node: NodeId,
         val body: Body,
+    ) : FlowChange
+
+    /** 본문에 있는 요소 하나만 고친다. 적은 입력값만 바꾸고 null은 지운다. [connection]이 null이면 이동은 그대로 둔다. */
+    data class SetElement(
+        val node: NodeId,
+        val element: ElementId,
+        val inputs: Map<String, InputValue?> = emptyMap(),
+        val connection: Connection? = null,
     ) : FlowChange
 
     data class EraseBody(

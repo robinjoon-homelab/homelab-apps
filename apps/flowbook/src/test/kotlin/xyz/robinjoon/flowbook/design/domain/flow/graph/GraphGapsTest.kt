@@ -199,7 +199,7 @@ class GraphGapsTest {
 
     private fun gaps(vararg nodes: Node): List<Finding> =
         newFlow()
-            .change(nodes.map(FlowChange::AddNode))
+            .change(nodes.map(FlowChange::PutNode))
             .accepted()
             .graph
             .gaps()

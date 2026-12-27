@@ -9,6 +9,7 @@ import xyz.robinjoon.flowbook.design.domain.accepted
 import xyz.robinjoon.flowbook.design.domain.flow.Flow
 import xyz.robinjoon.flowbook.design.domain.flow.FlowChange
 import xyz.robinjoon.flowbook.design.domain.flow.FlowId
+import xyz.robinjoon.flowbook.design.domain.flow.FlowLabel
 import xyz.robinjoon.flowbook.design.domain.flow.Stage
 import xyz.robinjoon.flowbook.design.domain.flow.StageRule
 import xyz.robinjoon.flowbook.design.domain.kit.Kit
@@ -17,11 +18,11 @@ import java.util.UUID
 
 class NotesExampleTest {
     private val space = SpaceId(UUID(0, 1))
-    private val empty = Flow.start(FlowId(UUID(0, 2)), space)
+    private val empty = Flow.start(FlowId(UUID(0, 2)), space, FlowLabel("메모 앱", "notes"))
 
     @Test
     fun `메모 앱을 설계부터 완성까지 만든다`() {
-        val designing = empty.change(NotesFlow.nodes.map(FlowChange::AddNode)).accepted()
+        val designing = empty.change(NotesFlow.nodes.map(FlowChange::PutNode)).accepted()
         assertThat(designing.stage).isEqualTo(Stage.DESIGN)
         assertThat(designing.gaps).containsExactly(Finding(StageRule.KIT_MISSING))
         assertThat(designing.change(NotesFlow.bodies).rejected()).containsExactly(Finding(StageRule.KIT_MISSING))
@@ -43,19 +44,18 @@ class NotesExampleTest {
 
     @Test
     fun `모든 변경을 한 번에 보내도 완성된다`() {
-        val changes = listOf(FlowChange.UseKit(publishedCatalog())) + NotesFlow.nodes.map(FlowChange::AddNode) + NotesFlow.bodies
+        val changes = listOf(FlowChange.UseKit(publishedCatalog())) + NotesFlow.nodes.map(FlowChange::PutNode) + NotesFlow.bodies
 
         assertThat(empty.change(changes).accepted().stage).isEqualTo(Stage.COMPLETE)
     }
 
-    private fun publishedCatalog(): PartCatalog {
-        val kit =
-            Kit
-                .start(space)
-                .change(NotesKit.changes)
-                .accepted()
-                .publish()
-                .accepted()
-        return checkNotNull(kit.catalog(1))
-    }
+    private fun publishedCatalog(): PartCatalog =
+        Kit
+            .start(space)
+            .change(NotesKit.changes)
+            .accepted()
+            .publish()
+            .accepted()
+            .release
+            .catalog(space)
 }

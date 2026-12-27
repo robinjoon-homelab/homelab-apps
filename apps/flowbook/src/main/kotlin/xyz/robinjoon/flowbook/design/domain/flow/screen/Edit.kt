@@ -18,6 +18,9 @@ sealed interface Position {
 sealed interface Edit {
     val target: ElementId
 
+    /** 상태에서 새로 놓는 요소. */
+    val elements: List<Element> get() = emptyList()
+
     fun detached(): Edit = this
 
     /** 적은 입력값만 바꾸고 나머지는 화면 본문의 값을 쓴다. */
@@ -38,16 +41,16 @@ sealed interface Edit {
 
     data class Replace(
         override val target: ElementId,
-        val element: Element,
+        override val elements: List<Element>,
     ) : Edit {
-        override fun detached(): Edit = copy(element = element.detached())
+        override fun detached(): Edit = copy(elements = elements.map(Element::detached).snapshot())
     }
 
     data class Insert(
         override val target: ElementId,
         val position: Position,
-        val element: Element,
+        override val elements: List<Element>,
     ) : Edit {
-        override fun detached(): Edit = copy(element = element.detached())
+        override fun detached(): Edit = copy(elements = elements.map(Element::detached).snapshot())
     }
 }

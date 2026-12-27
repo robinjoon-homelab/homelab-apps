@@ -45,7 +45,7 @@ object NotesKit {
             part(PartSpec(PartId("button"), Role.ACTION, listOf(label, tone, Input("busy", InputType.Flag))), "누르면 일이 일어날 때"),
         )
 
-    val changes: List<KitChange> = tokens.map(KitChange::AddToken) + parts.map(KitChange::AddPart)
+    val changes: List<KitChange> = tokens.map(KitChange::PutToken) + parts.map(KitChange::PutPart)
 
     private fun part(
         spec: PartSpec,

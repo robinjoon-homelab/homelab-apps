@@ -24,25 +24,35 @@ class KitTest {
     private val ready = kit(tokens, listOf(stack))
 
     @Test
-    fun `발행할 때마다 번호가 1부터 늘고 이전 버전은 그대로 읽힌다`() {
+    fun `발행할 때마다 번호가 1부터 늘고 이전에 발행한 값은 변하지 않는다`() {
         val first = ready.publish().accepted()
+        val changes = listOf(part("stack", Role.LAYOUT, name = "세로 배치"), part("title", Role.HEADING)).map(KitChange::PutPart)
         val second =
-            first
-                .change(
-                    listOf(
-                        KitChange.ReplacePart(part("stack", Role.LAYOUT, name = "세로 배치")),
-                        KitChange.AddPart(part("title", Role.HEADING)),
-                    ),
-                ).accepted()
+            first.kit
+                .change(changes)
+                .accepted()
                 .publish()
                 .accepted()
 
-        assertThat(second.releases.map { it.version }).containsExactly(1, 2)
-        assertThat(second.release(1)).isEqualTo(Release(1, ready.draft))
-        assertThat(second.catalog(1)?.parts).containsExactly(stack.spec)
-        assertThat(second.catalog(2)?.parts?.map { it.id.value }).containsExactly("stack", "title")
-        assertThat(second.release(0)).isNull()
-        assertThat(second.release(3)).isNull()
+        assertThat(listOf(first, second).map { it.release.version }).containsExactly(1, 2)
+        assertThat(second.kit.released).isEqualTo(2)
+        assertThat(first.release).isEqualTo(Release(1, ready.draft))
+        assertThat(first.release.catalog(space).parts).containsExactly(stack.spec)
+        assertThat(
+            second.release
+                .catalog(space)
+                .parts
+                .map { it.id.value },
+        ).containsExactly("stack", "title")
+    }
+
+    @Test
+    fun `초안 번호는 고칠 때만 늘고 발행할 때는 그대로다`() {
+        val published = ready.publish().accepted().kit
+
+        assertThat(ready.revision).isEqualTo(1)
+        assertThat(published.revision).isEqualTo(1)
+        assertThat(published.change(listOf(KitChange.RemovePart(PartId("stack")))).accepted().revision).isEqualTo(2)
     }
 
     @Test
@@ -60,7 +70,12 @@ class KitTest {
 
     @Test
     fun `그림자 토큰은 없어도 되지만 나머지 종류는 하나라도 빠지면 발행하지 못한다`() {
-        assertThat(ready.publish().accepted().releases).hasSize(1)
+        assertThat(
+            ready
+                .publish()
+                .accepted()
+                .release.version,
+        ).isEqualTo(1)
         tokens.forEach { left ->
             assertThat(kit(tokens - left, listOf(stack)).publish().rejected())
                 .containsExactly(Finding(KitRule.TOKEN_MISSING, values = listOf(left.kind.name)))
@@ -97,7 +112,12 @@ class KitTest {
                 else -> emptySet()
             }
 
-        assertThat(kit(tokens, listOf(stack, part("part", role, states = required))).publish().accepted().releases).hasSize(1)
+        assertThat(
+            kit(tokens, listOf(stack, part("part", role, states = required)))
+                .publish()
+                .accepted()
+                .release.version,
+        ).isEqualTo(1)
         required.forEach { left ->
             assertThat(kit(tokens, listOf(stack, part("part", role, states = required - left))).publish().rejected())
                 .containsExactly(Finding(KitRule.PART_STATE_MISSING, listOf("part"), listOf(left.name)))
@@ -105,13 +125,14 @@ class KitTest {
     }
 
     @Test
-    fun `겹치거나 없는 이름을 바꾸면 어느 변경도 적용하지 않는다`() {
+    fun `한 번에 같은 이름을 두 번 넣거나 없는 이름을 지우면 어느 변경도 적용하지 않는다`() {
         val changes =
             listOf(
-                KitChange.RemoveToken("color"),
-                KitChange.AddToken(token(TokenKind.TEXT)),
-                KitChange.ReplaceToken(token(TokenKind.SHADOW)),
-                KitChange.AddPart(stack),
+                KitChange.PutToken(token(TokenKind.TEXT)),
+                KitChange.PutToken(token(TokenKind.TEXT)),
+                KitChange.RemoveToken("shadow"),
+                KitChange.PutPart(part("title", Role.HEADING)),
+                KitChange.PutPart(part("title", Role.BODY)),
                 KitChange.RemovePart(PartId("ghost")),
             )
 
@@ -119,10 +140,31 @@ class KitTest {
             .containsExactly(
                 Finding(IdRule.DUPLICATE_ID, listOf("text")),
                 Finding(IdRule.UNKNOWN_ID, listOf("shadow")),
-                Finding(IdRule.DUPLICATE_ID, listOf("stack")),
+                Finding(IdRule.DUPLICATE_ID, listOf("title")),
                 Finding(IdRule.UNKNOWN_ID, listOf("ghost")),
             )
         assertThat(ready.draft).isEqualTo(KitDesign(tokens, listOf(stack)))
+    }
+
+    @Test
+    fun `화면을 적는 문법이 쓰는 이름은 부품과 입력값에 쓸 수 없다`() {
+        val reserved = listOf("el", "go", "stay", "repeat", "hidden")
+        val card =
+            part("card", Role.GROUP).copy(
+                spec =
+                    PartSpec(
+                        PartId("card"),
+                        Role.GROUP,
+                        (reserved + "label").map {
+                            Input(it, InputType.Text)
+                        },
+                    ),
+            )
+
+        assertThat(ready.change(listOf(KitChange.PutPart(card))).rejected())
+            .containsExactlyElementsOf(reserved.map { Finding(KitRule.RESERVED_NAME, listOf("card", it)) })
+        assertThat(ready.change(listOf("exception", "slot").map { KitChange.PutPart(part(it, Role.BODY)) }).rejected())
+            .containsExactly(Finding(KitRule.RESERVED_NAME, listOf("exception")), Finding(KitRule.RESERVED_NAME, listOf("slot")))
     }
 
     @Test
@@ -131,7 +173,7 @@ class KitTest {
         val slot = Slot("content", setOf(Role.BODY))
         val broken = PartSpec(PartId("Card"), Role.GROUP, listOf(text, text), listOf(slot, slot, Slot(" ", emptySet())))
 
-        assertThat(ready.change(listOf(KitChange.AddPart(part("card", Role.GROUP).copy(spec = broken)))).rejected())
+        assertThat(ready.change(listOf(KitChange.PutPart(part("card", Role.GROUP).copy(spec = broken)))).rejected())
             .containsExactly(
                 Finding(IdRule.INVALID_ID, listOf("Card")),
                 Finding(IdRule.INVALID_ID, listOf("Card", " ")),
@@ -148,12 +190,12 @@ class KitTest {
 
         assertThat(
             ready
-                .change(listOf(KitChange.AddPart(badge)))
+                .change(listOf(KitChange.PutPart(badge)))
                 .accepted()
                 .draft.parts,
         ).hasSize(2)
         val wrong = badge.copy(spec = spec.copy(inputs = listOf(tone.copy(default = InputValue.Text("loud")))))
-        assertThat(ready.change(listOf(KitChange.AddPart(wrong))).rejected())
+        assertThat(ready.change(listOf(KitChange.PutPart(wrong))).rejected())
             .containsExactly(Finding(KitRule.DEFAULT_MISMATCH, listOf("badge", "tone"), listOf("plain", "danger")))
     }
 
@@ -165,9 +207,9 @@ class KitTest {
         val states = mutableSetOf(PartState.DEFAULT)
         val spec = PartSpec(PartId("card"), Role.GROUP, inputs, listOf(Slot("actions", accepts)))
         val card = part("card", Role.GROUP).copy(spec = spec, states = states)
-        val kit =
+        val (kit, release) =
             ready
-                .change(listOf(KitChange.AddPart(card)))
+                .change(listOf(KitChange.PutPart(card)))
                 .accepted()
                 .publish()
                 .accepted()
@@ -185,47 +227,40 @@ class KitTest {
                 listOf(Slot("actions", setOf(Role.ACTION))),
             )
         assertThat(kit.draft.parts.last()).isEqualTo(card.copy(spec = kept, states = setOf(PartState.DEFAULT)))
-        assertThat(kit.catalog(1)?.part(PartId("card"))).isEqualTo(kept)
-        assertThat(kit.releases).isUnmodifiable()
+        assertThat(release.catalog(space).part(PartId("card"))).isEqualTo(kept)
         assertThat(kit.draft.parts).isUnmodifiable()
-        assertThat(kit.catalog(1)?.parts).isUnmodifiable()
+        assertThat(release.catalog(space).parts).isUnmodifiable()
     }
 
     @Test
     fun `저장한 디자인 시스템을 복원해 이어서 발행한다`() {
-        val published = ready.publish().accepted()
+        val published = ready.publish().accepted().kit
 
-        val restored = Kit.restore(space, published.draft, published.releases)
+        val restored = Kit.restore(space, published.draft, published.revision, published.released)
 
-        assertThat(
-            restored
-                .publish()
-                .accepted()
-                .releases
-                .map { it.version },
-        ).containsExactly(1, 2)
+        assertThat(restored.publish().accepted().release).isEqualTo(Release(2, ready.draft))
     }
 
     @Test
-    fun `발행 조건이 달라져도 이미 발행한 버전은 복원하고 번호나 ID가 깨진 것은 거절한다`() {
-        val old = Release(1, KitDesign(parts = listOf(stack)))
+    fun `지금 규칙을 어긴 초안도 복원해 고칠 수 있고 부품을 구별할 수 없는 초안만 거절한다`() {
+        val old = part("Old Card", Role.GROUP)
 
-        assertThat(Kit.restore(space, KitDesign(), listOf(old)).catalog(1)?.parts).hasSize(1)
-        assertThatThrownBy {
-            Kit.restore(
-                space,
-                KitDesign(),
-                listOf(old.copy(version = 2)),
-            )
-        }.isInstanceOf(IllegalArgumentException::class.java)
-        assertThatThrownBy { Kit.restore(space, KitDesign(parts = listOf(stack, stack)), listOf(old)) }
+        val restored = Kit.restore(space, KitDesign(tokens, listOf(stack, old)), 3, 0)
+
+        assertThat(
+            restored
+                .change(listOf(KitChange.RemovePart(old.id)))
+                .accepted()
+                .draft.parts,
+        ).containsExactly(stack)
+        assertThatThrownBy { Kit.restore(space, KitDesign(parts = listOf(stack, stack)), 1, 0) }
             .isInstanceOf(IllegalArgumentException::class.java)
     }
 
     private fun kit(
         tokens: List<Token>,
         parts: List<Part>,
-    ): Kit = Kit.start(space).change(tokens.map(KitChange::AddToken) + parts.map(KitChange::AddPart)).accepted()
+    ): Kit = Kit.start(space).change(tokens.map(KitChange::PutToken) + parts.map(KitChange::PutPart)).accepted()
 
     private fun token(kind: TokenKind) = Token(kind.name.lowercase(), kind, "1", "테스트")
 

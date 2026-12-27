@@ -57,5 +57,5 @@ class GraphErrorsTest {
             .containsExactly(Finding(StructureRule.TRANSITION_FROM_END, listOf("end"), listOf("again")))
     }
 
-    private fun add(vararg nodes: Node): Verdict<Flow> = newFlow().change(nodes.map(FlowChange::AddNode))
+    private fun add(vararg nodes: Node): Verdict<Flow> = newFlow().change(nodes.map(FlowChange::PutNode))
 }

@@ -1,75 +1,59 @@
 package xyz.robinjoon.flowbook.design.domain.kit
 
 import xyz.robinjoon.flowbook.design.domain.Entries
-import xyz.robinjoon.flowbook.design.domain.PartCatalog
 import xyz.robinjoon.flowbook.design.domain.SpaceId
 import xyz.robinjoon.flowbook.design.domain.Verdict
-import xyz.robinjoon.flowbook.design.domain.snapshot
 import xyz.robinjoon.flowbook.domain.AggregateRoot
 
-data class Release(
-    val version: Int,
-    val design: KitDesign,
-)
-
-/** 스페이스마다 하나뿐이라 스페이스 ID로 구별한다. */
+/** 스페이스마다 하나뿐이라 스페이스 ID로 구별한다. [revision]은 초안을 고칠 때마다, [released]는 발행할 때마다 늘어난다. */
 @AggregateRoot
 class Kit private constructor(
     val space: SpaceId,
     val draft: KitDesign,
-    val releases: List<Release>,
+    val revision: Int,
+    val released: Int,
 ) {
+    /** 발행하려면 채워야 하는 조건. */
+    val unpublishable get() = draft.unpublishable()
+
     fun change(changes: List<KitChange>): Verdict<Kit> {
         val tokens = Entries(draft.tokens.associateBy { it.name })
         val parts = Entries(draft.parts.associateBy { it.id })
         for (change in changes) {
             when (change) {
-                is KitChange.AddToken -> tokens.add(change.token.name, change.token)
-                is KitChange.ReplaceToken -> tokens.replace(change.token.name, change.token)
+                is KitChange.PutToken -> tokens.put(change.token.name, change.token)
                 is KitChange.RemoveToken -> tokens.remove(change.name)
-                is KitChange.AddPart -> parts.add(change.part.id, change.part)
-                is KitChange.ReplacePart -> parts.replace(change.part.id, change.part)
+                is KitChange.PutPart -> parts.put(change.part.id, change.part)
                 is KitChange.RemovePart -> parts.remove(change.id)
             }
         }
         val next = KitDesign(tokens.current.values.toList(), parts.current.values.toList()).detached()
         val findings = tokens.findings + parts.findings + next.errors()
-        return if (findings.isEmpty()) Verdict.Accepted(Kit(space, next, releases)) else Verdict.Rejected(findings)
+        return if (findings.isEmpty()) Verdict.Accepted(Kit(space, next, revision + 1, released)) else Verdict.Rejected(findings)
     }
 
     /** 초안은 다음 수정의 출발점으로 남는다. */
-    fun publish(): Verdict<Kit> {
-        val missing = draft.unpublishable()
+    fun publish(): Verdict<Publication> {
+        val missing = unpublishable
         if (missing.isNotEmpty()) return Verdict.Rejected(missing)
-        return Verdict.Accepted(Kit(space, draft, (releases + Release(releases.size + 1, draft)).snapshot()))
+        val version = released + 1
+        return Verdict.Accepted(Publication(Kit(space, draft, revision, version), Release(version, draft)))
     }
 
-    fun release(version: Int): Release? = releases.getOrNull(version - 1)
-
-    /** 흐름이 [Kit]을 참조하지 않고 화면을 검사할 수 있게 발행한 버전 하나를 옮긴다. */
-    fun catalog(version: Int): PartCatalog? =
-        release(version)?.let {
-            PartCatalog(
-                space,
-                version,
-                it.design.parts
-                    .map(Part::spec)
-                    .snapshot(),
-            )
-        }
-
     companion object {
-        fun start(space: SpaceId): Kit = Kit(space, KitDesign(), emptyList())
+        fun start(space: SpaceId): Kit = Kit(space, KitDesign(), 0, 0)
 
-        /** 발행 조건은 다시 보지 않는다. 조건이 나중에 늘어도 이미 발행한 버전은 계속 읽을 수 있어야 한다. */
+        /** 규칙이 바뀌어도 저장한 초안은 읽고 고칠 수 있어야 하므로 부품과 토큰을 구별할 수 있는지만 본다. */
         fun restore(
             space: SpaceId,
             draft: KitDesign,
-            releases: List<Release>,
+            revision: Int,
+            released: Int,
         ): Kit {
-            require(releases.map { it.version } == (1..releases.size).toList()) { "Release versions must count up from 1." }
-            require((releases.map { it.design } + draft).all { it.errors().isEmpty() }) { "Stored kit has invalid or duplicate IDs." }
-            return Kit(space, draft.detached(), releases.map { it.copy(design = it.design.detached()) }.snapshot())
+            require(revision >= 0 && released >= 0) { "Stored kit has a negative version." }
+            require(draft.tokens.distinctBy { it.name }.size == draft.tokens.size) { "Stored kit repeats a token." }
+            require(draft.parts.distinctBy { it.id }.size == draft.parts.size) { "Stored kit repeats a part." }
+            return Kit(space, draft.detached(), revision, released)
         }
     }
 }

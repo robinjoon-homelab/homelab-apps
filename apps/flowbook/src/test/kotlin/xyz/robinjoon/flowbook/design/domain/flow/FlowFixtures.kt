@@ -48,7 +48,9 @@ fun go(
     trigger: Trigger = Trigger.SYSTEM,
 ) = Transition(TransitionId(id), NodeId(to), trigger, id)
 
-fun newFlow(): Flow = Flow.start(flowId, space)
+val flowLabel = FlowLabel("시험 흐름", "test/flow")
+
+fun newFlow(): Flow = Flow.start(flowId, space, flowLabel)
 
 fun Flow.draw(vararg bodies: Pair<String, Body>): Verdict<Flow> =
     change(bodies.map { (node, body) -> FlowChange.DrawBody(NodeId(node), body) })
@@ -87,7 +89,7 @@ fun designedFlow(screens: Int = 1): Flow {
             )
         }
     val nodes = listOf(node("start", NodeKind.Start, go("open", "s1"))) + pages + node("end", NodeKind.End)
-    return newFlow().change(listOf(FlowChange.UseKit(catalog)) + nodes.map(FlowChange::AddNode)).accepted()
+    return newFlow().change(listOf(FlowChange.UseKit(catalog)) + nodes.map(FlowChange::PutNode)).accepted()
 }
 
 fun label(

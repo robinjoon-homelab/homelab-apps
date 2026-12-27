@@ -13,7 +13,7 @@ internal fun ScreenBody.edited(edits: List<Edit>): EditedBody {
     var body = this
     val findings = mutableListOf<Finding>()
     for (edit in edits) {
-        findings += edit.problems(body.flattened().firstOrNull { it.id == edit.target })
+        findings += edit.problems(body.placed().firstOrNull { it.id == edit.target })
         body = ScreenBody(body.elements.edited(edit))
     }
     return EditedBody(body, findings)
@@ -33,21 +33,21 @@ private fun Edit.on(found: Element): List<Element> =
         is Edit.ChangeInputs -> listOf(if (found is PartUse) found.copy(inputs = found.inputs + inputs) else found)
         is Edit.Hide -> listOf(found.withVisible(false))
         is Edit.Show -> listOf(found.withVisible(true))
-        is Edit.Replace -> listOf(element)
+        is Edit.Replace -> elements
         is Edit.Insert -> inserted(found)
     }
 
 private fun Edit.Insert.inserted(found: Element): List<Element> =
     when (position) {
-        Position.Before -> listOf(element, found)
-        Position.After -> listOf(found, element)
-        is Position.Into -> listOf(if (found is PartUse) found.filled(position.slot, element) else found)
+        Position.Before -> elements + found
+        Position.After -> listOf(found) + elements
+        is Position.Into -> listOf(if (found is PartUse) found.filled(position.slot, elements) else found)
     }
 
 private fun PartUse.filled(
     slot: String,
-    child: Element,
-): PartUse = copy(slots = slots + (slot to slots[slot].orEmpty() + child))
+    children: List<Element>,
+): PartUse = copy(slots = slots + (slot to slots[slot].orEmpty() + children))
 
 // 예외에는 입력값도 자리도 없다.
 private fun Edit.problems(found: Element?): List<Finding> =

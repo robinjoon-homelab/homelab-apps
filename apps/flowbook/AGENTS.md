@@ -4,7 +4,7 @@
 
 ## 작업별 읽기 경로
 
-- **업무 규칙 변경:** [도메인 결정](docs/domain.md)에서 이유를 먼저 확인한다. 규칙을 바꾸면 통과와 거절 테스트를 함께 고친다. 저장된 흐름을 다시 읽을 때도 같은 규칙으로 검사하므로 [규칙을 엄격하게 바꿀 때](docs/domain.md#판정)의 조건을 따른다.
+- **업무 규칙 변경:** [도메인 결정](docs/domain.md)에서 이유를 먼저 확인한다. 규칙을 바꾸면 통과와 거절 테스트를 함께 고친다. 저장된 흐름은 새 규칙을 어겨도 읽히고 [위반 목록](docs/domain.md#판정)에 나온다.
 - **애플리케이션 코드 변경:** [패키지·의존 규칙과 빈 조립](../../docs/architecture.md#패키지-배치)과 [코드 품질](../../docs/code-quality.md)을 확인한다.
 - **테스트 작성·변경:** [테스트 범위](../../docs/testing.md)를 따른다. 규칙을 모두 지킨 예시가 필요하면 [메모 앱 흐름](src/test/kotlin/xyz/robinjoon/flowbook/design/example/NotesFlow.kt)과 [디자인 시스템](src/test/kotlin/xyz/robinjoon/flowbook/design/example/NotesKit.kt)을 쓴다.
 - **앱 이름 변경:** [고칠 곳](README.md#이름-바꾸기)을 확인한다.

@@ -13,12 +13,27 @@ import xyz.robinjoon.flowbook.design.domain.flow.screen.Drawings
 import xyz.robinjoon.flowbook.design.domain.flow.screen.ScreenBody
 import xyz.robinjoon.flowbook.design.domain.snapshot
 import xyz.robinjoon.flowbook.domain.AggregateRoot
+import java.time.Instant
 
+/** 저장한 흐름을 되살릴 때 쓰는 값. */
+data class FlowSnapshot(
+    val id: FlowId,
+    val space: SpaceId,
+    val label: FlowLabel,
+    val content: FlowContent,
+    val version: Int,
+    val trashedAt: Instant? = null,
+)
+
+/** [version]은 [content]가 바뀔 때만 늘어난다. 제목과 경로, 휴지통은 버전을 만들지 않는다. */
 @AggregateRoot
 class Flow private constructor(
     val id: FlowId,
     val space: SpaceId,
+    val label: FlowLabel,
     val content: FlowContent,
+    val version: Int,
+    val trashedAt: Instant?,
 ) {
     val graph = Graph(content.nodes.associateBy { it.id })
     private val drawings by lazy { Drawings(graph, content.bodies) }
@@ -35,13 +50,16 @@ class Flow private constructor(
             .snapshot()
     }
 
+    /** 지금 규칙으로는 저장할 수 없는 점. 저장한 뒤에 규칙이 바뀌었을 때만 생긴다. */
+    val violations: List<Finding> by lazy { (graph.errors() + review?.violations.orEmpty()).snapshot() }
+
     val warnings: List<Finding> get() = review?.warnings.orEmpty()
 
     val stage: Stage
         get() =
             when {
                 gaps.isNotEmpty() -> Stage.DESIGN
-                remaining.isNotEmpty() -> Stage.SCREENS
+                violations.isNotEmpty() || remaining.isNotEmpty() -> Stage.SCREENS
                 else -> Stage.COMPLETE
             }
 
@@ -52,11 +70,33 @@ class Flow private constructor(
     fun change(changes: List<FlowChange>): Verdict<Flow> {
         val draft = FlowDraft(content)
         changes.forEach(draft::apply)
-        val next = Flow(id, space, draft.content)
-        val catalog = next.content.kit
-        require(catalog == null || catalog.space == space) { "The part catalog belongs to another space." }
-        val findings = (draft.findings + next.graph.errors()).ifEmpty { next.bodyFindings() }
-        return if (findings.isEmpty()) Verdict.Accepted(next, next.warnings) else Verdict.Rejected(findings)
+        return judged(draft.content, draft.findings)
+    }
+
+    /** [base]를 읽고 만든 변경이, 그 뒤에 다른 요청이 바꾼 대상과 겹치는 곳. 비어 있으면 지금 내용에 그대로 적용해도 된다. */
+    fun overlaps(
+        changes: List<FlowChange>,
+        base: FlowContent,
+    ): Set<FlowTarget> = targetsOf(changes, content.nodes) intersect content.changedSince(base)
+
+    /** 이전 내용으로 되돌린다. 지금 규칙을 어기는 내용이면 새로 쓸 때처럼 거절한다. */
+    fun revert(earlier: FlowContent): Verdict<Flow> = judged(earlier.detached(), emptyList())
+
+    fun relabel(label: FlowLabel): Flow = Flow(id, space, label, content, version, trashedAt)
+
+    /** 이미 휴지통에 있으면 처음 버린 시각을 지킨다. */
+    fun trash(now: Instant): Flow = Flow(id, space, label, content, version, trashedAt ?: now)
+
+    fun untrash(): Flow = Flow(id, space, label, content, version, null)
+
+    private fun judged(
+        next: FlowContent,
+        problems: List<Finding>,
+    ): Verdict<Flow> {
+        require(next.kit == null || next.kit.space == space) { "The part catalog belongs to another space." }
+        val flow = Flow(id, space, label, next, version + 1, trashedAt)
+        val findings = (problems + flow.graph.errors()).ifEmpty { flow.bodyFindings() }
+        return if (findings.isEmpty()) Verdict.Accepted(flow, flow.warnings) else Verdict.Rejected(findings)
     }
 
     // 본문은 설계를 마친 흐름에만 있을 수 있다. 본문을 처음 저장할 때와 설계를 되돌릴 때 모두 이 조건에 걸린다.
@@ -92,25 +132,19 @@ class Flow private constructor(
         fun start(
             id: FlowId,
             space: SpaceId,
-        ): Flow = Flow(id, space, FlowContent())
+            label: FlowLabel,
+        ): Flow = Flow(id, space, label, FlowContent(), 0, null)
 
-        /** 저장된 내용도 새 변경과 같은 규칙으로 검사한다. */
-        fun restore(
-            id: FlowId,
-            space: SpaceId,
-            content: FlowContent,
-        ): Flow {
-            val changes =
-                listOfNotNull(content.kit?.let(FlowChange::UseKit)) +
-                    content.nodes.map(FlowChange::AddNode) +
-                    content.bodies.map { (node, body) -> FlowChange.DrawBody(node, body) }
-            return when (val verdict = start(id, space).change(changes)) {
-                is Verdict.Accepted -> verdict.value
-
-                is Verdict.Rejected -> throw IllegalArgumentException(
-                    "Stored flow $id breaks ${verdict.findings.map { it.rule.name }.distinct()}.",
-                )
-            }
+        /**
+         * 규칙을 어긴 흐름도 되살린다. 읽지 못하면 고칠 수도 없으므로 어긴 점은 [violations]로 알린다.
+         * 노드를 구별할 수 없거나 붙을 곳이 없는 본문만 깨진 저장으로 보고 거절한다.
+         */
+        fun restore(stored: FlowSnapshot): Flow {
+            val content = stored.content.detached()
+            val ids = content.nodes.map { it.id }.toSet()
+            require(ids.size == content.nodes.size) { "Stored flow ${stored.id} repeats a node." }
+            require(ids.containsAll(content.bodies.keys)) { "Stored flow ${stored.id} has a body without a node." }
+            return Flow(stored.id, stored.space, stored.label, content, stored.version, stored.trashedAt)
         }
     }
 }
