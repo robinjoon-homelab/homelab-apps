@@ -164,6 +164,9 @@ describe('댓글', () => {
     expect(within(panel()).getByText(/댓글을 단 자리가 지워졌습니다/)).toBeTruthy();
     const link = within(panel()).getByRole('link', { name: '그때 화면 보기 (버전 11)' });
     expect(link.getAttribute('href')).toBe('/flows/notes?version=11&node=notes&el=write');
+    // 답해 고친 버전이 지금 버전이면 버전을 고정하지 않는다.
+    const answer = within(panel()).getByRole('link', { name: '버전 12' });
+    expect(answer.getAttribute('href')).toBe('/flows/notes?node=notes&el=write');
   });
 
   it('쓰던 댓글은 예전 버전을 보고 와도 남는다', async () => {

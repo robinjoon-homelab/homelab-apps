@@ -54,7 +54,7 @@
 | `keyword` | 적힌 낱말 하나 |
 | `font` | `var(--토큰)`이나 `inherit` 하나 |
 | `color` | `var(--토큰)`과 `colorKeywords`. 공백으로 나눠 여러 개를 쓸 수 있다. |
-| `line` | 숫자, `lineKeywords`, 색을 섞은 값 |
+| `line` | 단위가 있는 숫자와 `0`, `lineKeywords`, 색을 섞은 값 |
 | `shadow` | `var(--토큰)`이나 `none` 하나 |
 | `string` | 따옴표로 감싼 글자 |
 

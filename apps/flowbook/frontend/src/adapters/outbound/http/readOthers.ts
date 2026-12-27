@@ -125,6 +125,7 @@ function threadOf(thread: Reader): Thread {
       el: anchor.maybeText('el'),
     },
     target: thread.oneOf('target', targets, 'SAME'),
+    answers: thread.numbers('answers'),
     comments: thread.list('comments', (comment) => ({
       id: comment.text('id'),
       by: readAuthor(comment, 'by') ?? { login: '' },

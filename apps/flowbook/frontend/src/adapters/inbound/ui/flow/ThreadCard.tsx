@@ -104,6 +104,7 @@ export function ThreadCard({
           </li>
         ))}
       </ul>
+      <Answers thread={thread} flow={flow} />
       {failure !== undefined && (
         <p className="error" role="alert">
           바꾸지 못했습니다. {failureText(failure)}
@@ -192,12 +193,34 @@ function AnchorLink({
   );
 }
 
+/** 에이전트가 이 대화에 답해 고친 버전. 무엇이 달라졌는지 그 자리에서 볼 수 있다. */
+function Answers({ thread: { anchor, answers }, flow }: { readonly thread: Thread; readonly flow: Flow }) {
+  if (answers.length === 0) return null;
+  return (
+    <p className="answers-in quiet">
+      고친 버전:{' '}
+      {answers.map((version, index) => (
+        <span key={version}>
+          {index > 0 && ', '}
+          <Link to={addressAt(flow, anchor, version)}>버전 {version}</Link>
+        </span>
+      ))}
+    </p>
+  );
+}
+
+function addressAt(flow: Flow, anchor: Anchor, version: number): string {
+  const search = new URLSearchParams();
+  if (version !== flow.latest) search.set('version', String(version));
+  if (anchor.node !== undefined) search.set('node', anchor.node);
+  if (anchor.el !== undefined) search.set('el', anchor.el);
+  const query = search.toString();
+  return `/flows/${encodeURIComponent(flow.id)}${query === '' ? '' : `?${query}`}`;
+}
+
 /** 댓글을 단 자리가 그 뒤로 달라졌으면 알리고 그때 화면으로 가는 길을 준다. */
 function Drift({ thread: { anchor, target }, flow }: { readonly thread: Thread; readonly flow: Flow }) {
   if (target === 'SAME') return null;
-  const search = new URLSearchParams({ version: String(anchor.version) });
-  if (anchor.node !== undefined) search.set('node', anchor.node);
-  if (anchor.el !== undefined) search.set('el', anchor.el);
   return (
     <p className="drift">
       <Icon name="history" />
@@ -207,9 +230,7 @@ function Drift({ thread: { anchor, target }, flow }: { readonly thread: Thread; 
       {anchor.version === flow.version ? (
         <span>지금 보는 화면이 댓글을 단 버전입니다.</span>
       ) : (
-        <Link to={`/flows/${encodeURIComponent(flow.id)}?${search.toString()}`}>
-          그때 화면 보기 (버전 {anchor.version})
-        </Link>
+        <Link to={addressAt(flow, anchor, anchor.version)}>그때 화면 보기 (버전 {anchor.version})</Link>
       )}
     </p>
   );

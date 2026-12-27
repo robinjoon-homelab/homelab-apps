@@ -191,6 +191,16 @@ class GraphGapsTest {
     }
 
     @Test
+    fun `팝업 안에서 바뀐 화면은 팝업이 아니라서 닫기를 요구하지 않는다`() {
+        val base = node("a", screen, go("ask", "b").copy(opening = Opening.POPUP), go("done", "end"))
+        val close = go("close", "a").copy(trigger = Trigger.USER, opening = Opening.CLOSE)
+        val popup = node("b", screen, close, go("next", "c").copy(opening = Opening.IN_PLACE))
+        val next = node("c", screen, go("next-done", "end"))
+
+        assertThat(gaps(start("a"), base, popup, next, end)).isEmpty()
+    }
+
+    @Test
     fun `사용자가 닫을 수 없는 팝업은 닫기가 없는 것과 같다`() {
         val closing = node("b", screen, go("close", "a").copy(opening = Opening.CLOSE))
         val base = node("a", screen, go("ask", "b").copy(opening = Opening.POPUP), go("done", "end"))

@@ -19,11 +19,12 @@ export interface Sample {
  * 꼭 채워야 하는 값만 넣는다. 오류 문구 같은 선택 값까지 늘 넣으면 기본 모습이 오류처럼 보인다.
  */
 export function samplesOf(part: Part, asset: string): readonly Sample[] {
-  const states: readonly PartState[] = part.states.length === 0 ? ['DEFAULT'] : part.states;
+  // 서버는 기본 말고 더 갖춘 상태만 알려 준다.
+  const states = new Set<PartState>(['DEFAULT', ...part.states]);
   const inputs = fillings(part, asset, (input) => input.required);
   const optional = part.inputs.some((input) => !input.required && fills(input));
   return [
-    ...states.map((state) => sample(part, stateNames[state], inputs, state)),
+    ...[...states].map((state) => sample(part, stateNames[state], inputs, state)),
     ...part.inputs.flatMap((input) => variations(part, input, inputs)),
     ...(optional
       ? [

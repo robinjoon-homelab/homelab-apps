@@ -33,5 +33,5 @@ tasks.named<PnpmTask>("frontendCheck") {
     inputs.dir("look")
     inputs.dir(answers)
     inputs.file(isolated.rootProject.projectDirectory.file("platform/thymeleaf-kit/src/main/resources/static/ui/tokens.css"))
-    environment.put("SERVER_ANSWERS", answers.map { it.asFile.absolutePath })
+    environment.put("VITE_NEED_SERVER_ANSWERS", "true")
 }

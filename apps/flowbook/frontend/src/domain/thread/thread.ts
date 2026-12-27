@@ -20,6 +20,8 @@ export interface Thread {
   readonly status: ThreadStatus;
   readonly anchor: Anchor;
   readonly target: AnchorTarget;
+  /** 이 대화에 답해 저장한 흐름의 버전들. */
+  readonly answers: readonly number[];
   readonly comments: readonly Comment[];
 }
 

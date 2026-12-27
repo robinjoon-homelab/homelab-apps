@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { Kit, KitVersion } from '../../../../domain/kit/kit';
 import { useBackend } from '../common/BackendContext';
-import { Empty, Ready, usePageTitle } from '../common/parts';
+import { Ready, usePageTitle } from '../common/parts';
 import { plain, useResource } from '../common/useResource';
 import { preparedKit } from '../look/preparedKit';
 import { PartCard } from './PartCard';
@@ -29,8 +29,6 @@ export function KitPage() {
   const name = space.loaded.state === 'ready' ? space.loaded.value.name : slug;
   const address = `/spaces/${encodeURIComponent(slug)}`;
   usePageTitle(`${name} 디자인 시스템`);
-  const unpublished =
-    version === undefined && kit.loaded.state === 'failed' && kit.loaded.kind === 'notFound';
   return (
     <div className="page wide">
       <nav aria-label="현재 위치" className="crumbs">
@@ -38,17 +36,9 @@ export function KitPage() {
         <Link to={address}>{name}</Link>
       </nav>
       <h1>디자인 시스템</h1>
-      {unpublished ? (
-        <Empty title="발행한 버전이 없습니다">
-          <p>
-            <Link to={`${address}/kit?version=draft`}>초안 보기</Link>
-          </p>
-        </Empty>
-      ) : (
-        <Ready resource={kit} what="디자인 시스템">
-          {(value) => <KitContent key={String(value.version)} kit={value} address={`${address}/kit`} />}
-        </Ready>
-      )}
+      <Ready resource={kit} what="디자인 시스템">
+        {(value) => <KitContent key={String(value.version)} kit={value} address={`${address}/kit`} />}
+      </Ready>
     </div>
   );
 }

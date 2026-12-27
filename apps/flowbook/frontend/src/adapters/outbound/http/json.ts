@@ -74,6 +74,12 @@ export class Reader {
     );
   }
 
+  numbers(name: string): readonly number[] {
+    return this.items(name).map((item) =>
+      typeof item === 'number' ? item : fail(this.path(name), '숫자 목록'),
+    );
+  }
+
   entries(name: string): readonly (readonly [string, unknown])[] {
     return this.has(name) ? Object.entries(this.object(name).source) : [];
   }

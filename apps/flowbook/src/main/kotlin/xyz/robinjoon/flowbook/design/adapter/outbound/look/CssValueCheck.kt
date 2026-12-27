@@ -69,8 +69,9 @@ internal class CssValueCheck(
             }
         }
 
-    private fun isLine(piece: CssPiece): Boolean =
-        isColor(piece) || isWord(piece, allowed.lineKeywords) || (piece is CssPiece.Number && piece.unit in allowed.units)
+    private fun isLine(piece: CssPiece): Boolean = isColor(piece) || isWord(piece, allowed.lineKeywords) || isLength(piece)
+
+    private fun isLength(piece: CssPiece): Boolean = piece is CssPiece.Number && (piece.unit in allowed.units || piece.amount == 0.0)
 
     private fun isColor(piece: CssPiece): Boolean = isToken(piece) || isWord(piece, allowed.colorKeywords)
 

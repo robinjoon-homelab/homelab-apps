@@ -14,6 +14,7 @@ interface FakeThread {
   status: string;
   readonly anchor: Json;
   readonly target?: string;
+  readonly answers?: readonly number[];
   comments: { id: string; by: Json; at: string; editedAt?: string; body: string }[];
 }
 
@@ -211,6 +212,7 @@ const threads: FakeThread[] = [
     status: 'ANSWERED',
     anchor: { version: 11, node: 'notes', el: 'write' },
     target: 'CHANGED',
+    answers: [12],
     comments: [
       {
         id: 'c1',
@@ -342,11 +344,12 @@ function flowSummary(flow: FakeFlow): Json {
 let nextId = 100;
 const newId = () => `n${(nextId += 1)}`;
 const now = () => new Date().toISOString();
-const publicThread = ({ id, status, anchor, target, comments }: FakeThread): Json => ({
+const publicThread = ({ id, status, anchor, target, answers, comments }: FakeThread): Json => ({
   id,
   status,
   anchor,
   target,
+  answers,
   comments,
 });
 
@@ -385,7 +388,8 @@ const routes: readonly (readonly [method: string, path: RegExp, handle: Handler]
       const version = url.searchParams.get('version');
       if (space === undefined) return null;
       if ('release' in space) return kit(version);
-      return version === 'draft' ? { version: 'draft', releases: [], tokens: [], parts: [] } : null;
+      // 발행한 적이 없으면 버전을 생략해도 초안을 준다.
+      return version === null || version === 'draft' ? { version: 'draft' } : null;
     },
   ],
   [

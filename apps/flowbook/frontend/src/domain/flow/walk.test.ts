@@ -101,6 +101,21 @@ describe('바로 열기', () => {
     expect(layers(placeAt(memoFlow, 'form'))).toEqual(['PAGE form']);
   });
 
+  it('처리나 판단이 연 팝업도 그 앞에서 보던 화면 위에 띄운다', () => {
+    const checked = flow([
+      node('home', 'SCREEN', [transition('ask', 'check')]),
+      node('check', 'PROCESS', [transition('ok', 'allowed', { by: 'SYSTEM' })]),
+      node('allowed', 'DECISION', [
+        transition('yes', 'popup', { by: 'SYSTEM', open: 'POPUP' }),
+        transition('no', 'help', { by: 'SYSTEM' }),
+      ]),
+      node('popup', 'SCREEN', [transition('again', 'allowed', { open: 'IN_PLACE' })]),
+      node('help', 'SCREEN'),
+    ]);
+    expect(layers(placeAt(checked, 'popup'))).toEqual(['PAGE home', 'POPUP popup']);
+    expect(layers(placeAt(checked, 'help'))).toEqual(['PAGE help']);
+  });
+
   it('팝업이 서로를 열어도 끝난다', () => {
     const looped = flow([
       node('a', 'SCREEN', [transition('to-b', 'b', { open: 'POPUP' })]),

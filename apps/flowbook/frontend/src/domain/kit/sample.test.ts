@@ -16,7 +16,7 @@ const button: Part = {
   role: 'ACTION',
   whenToUse: '',
   whenNotToUse: '',
-  states: ['DEFAULT', 'BUSY'],
+  states: ['BUSY'],
   inputs: [
     input('label', 'TEXT', { required: true }),
     input('error', 'TEXT'),

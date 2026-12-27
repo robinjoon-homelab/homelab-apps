@@ -1,5 +1,5 @@
 {
-  "about": "서버와 웹이 함께 읽는 판정 사례. pass는 그대로 받고 refuse는 거절한다. html과 css의 사례는 모두 아래 part와 tokens를 쓴다. rule은 서버가 답하는 규칙 이름이다.",
+  "about": "서버와 웹이 함께 읽는 판정 사례. pass는 그대로 받고 refuse는 거절한다. html과 css의 사례는 모두 아래 part와 tokens를 쓴다. rule은 서버가 답하는 규칙 이름이다. drawn이 있으면 서버는 거절하지만 웹은 그대로 그려도 되는 사례이고, 그 값은 까닭이다. 토큰 값의 거절 사례는 서버만 본다.",
   "tokens": [
     "ink",
     "surface",
@@ -66,7 +66,8 @@
       },
       {
         "value": "<div><slot name=\"icon\"></slot><!-- 설명 --></div>",
-        "rule": "TAG_NOT_ALLOWED"
+        "rule": "TAG_NOT_ALLOWED",
+        "drawn": "주석은 그려지지 않는다."
       },
       {
         "value": "<div><slot name=\"icon\"></slot><path d=\"M0 0\"></path></div>",
@@ -126,15 +127,18 @@
       },
       {
         "value": "<div>{{photo}}<slot name=\"icon\"></slot></div>",
-        "rule": "VALUE_NOT_ALLOWED"
+        "rule": "VALUE_NOT_ALLOWED",
+        "drawn": "이미지 ID가 글자로 보일 뿐이다."
       },
       {
         "value": "<div>{{label<slot name=\"icon\"></slot></div>",
-        "rule": "VALUE_NOT_ALLOWED"
+        "rule": "VALUE_NOT_ALLOWED",
+        "drawn": "짝이 없는 괄호는 글자 그대로 보인다."
       },
       {
         "value": "<div>{{ label }}<slot name=\"icon\"></slot></div>",
-        "rule": "VALUE_NOT_ALLOWED"
+        "rule": "VALUE_NOT_ALLOWED",
+        "drawn": "이름 앞뒤의 공백을 떼고 읽는다."
       },
       {
         "value": "<div><input type=\"file\"><slot name=\"icon\"></slot></div>",
@@ -170,19 +174,23 @@
       },
       {
         "value": "<div><span data-when=\"variant=loud\"></span><slot name=\"icon\"></slot></div>",
-        "rule": "VALUE_NOT_ALLOWED"
+        "rule": "VALUE_NOT_ALLOWED",
+        "drawn": "그 값이 될 수 없어 늘 빠질 뿐이다."
       },
       {
         "value": "<div><slot name=\"icon\"></slot><slot name=\"ghost\"></slot></div>",
-        "rule": "LOOK_SLOT_UNKNOWN"
+        "rule": "LOOK_SLOT_UNKNOWN",
+        "drawn": "넣을 요소가 없어 비어 있을 뿐이다."
       },
       {
         "value": "<div><slot name=\"icon\"></slot><slot></slot></div>",
-        "rule": "LOOK_SLOT_UNKNOWN"
+        "rule": "LOOK_SLOT_UNKNOWN",
+        "drawn": "넣을 요소가 없어 비어 있을 뿐이다."
       },
       {
         "value": "<div>{{label}}</div>",
-        "rule": "LOOK_SLOT_MISSING"
+        "rule": "LOOK_SLOT_MISSING",
+        "drawn": "그 자리에 넣은 요소가 보이지 않을 뿐이고, 보이지 않는 부품으로 센다."
       },
       {
         "value": "<div><slot name=\"icon\"></slot></div><div></div>",
@@ -198,7 +206,8 @@
       },
       {
         "value": "<div><slot name=\"icon\"></slot>",
-        "rule": "LOOK_BROKEN"
+        "rule": "LOOK_BROKEN",
+        "drawn": "브라우저가 태그를 닫아 준다."
       },
       {
         "value": "<div><slot name=\"icon\"></slot></div></body><script>alert(1)</script>",
@@ -206,19 +215,23 @@
       },
       {
         "value": "<div><slot name=\"icon\"></slot></div><body onload=\"alert(1)\">",
-        "rule": "LOOK_BROKEN"
+        "rule": "LOOK_BROKEN",
+        "drawn": "부품 안에서는 body를 읽지 않아 속성도 남지 않는다."
       },
       {
         "value": "<tr><td><slot name=\"icon\"></slot></td></tr>",
-        "rule": "LOOK_BROKEN"
+        "rule": "LOOK_BROKEN",
+        "drawn": "부품 안에서는 홀로 쓴 tr도 읽는다."
       },
       {
         "value": "<div><slot name=\"icon\"></slot></span></div>",
-        "rule": "LOOK_BROKEN"
+        "rule": "LOOK_BROKEN",
+        "drawn": "짝이 없는 닫는 태그는 버려진다."
       },
       {
         "value": "<div><strong data-when=\"photo=true\"></strong><slot name=\"icon\"></slot></div>",
-        "rule": "VALUE_NOT_ALLOWED"
+        "rule": "VALUE_NOT_ALLOWED",
+        "drawn": "그 값이 될 수 없어 늘 빠질 뿐이다."
       },
       {
         "value": "<div><strong data-when=\"ghost=false\"></strong><slot name=\"icon\"></slot></div>",
@@ -239,6 +252,7 @@
       "::slotted(*) { flex: 1 1 0 }",
       ".a { font: var(--title); line-height: inherit }",
       ".a { border: 1px solid var(--line); outline: 2px dashed currentcolor; border-bottom: none }",
+      ".a { border: 0; outline: 0 none }",
       ".a { border-color: var(--line) transparent; box-shadow: var(--shadow) }",
       ".a { box-shadow: none; position: sticky; top: 0; z-index: 1 }",
       ".a { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); width: calc(100% - 2 * 8px); height: min(50%, 20rem) }",
@@ -285,7 +299,8 @@
       },
       {
         "value": "* { color: inherit }",
-        "rule": "SELECTOR_NOT_ALLOWED"
+        "rule": "SELECTOR_NOT_ALLOWED",
+        "drawn": "부품 안의 요소만 고른다."
       },
       {
         "value": "body { color: inherit }",
@@ -297,7 +312,8 @@
       },
       {
         "value": ":host(.a) { color: inherit }",
-        "rule": "SELECTOR_NOT_ALLOWED"
+        "rule": "SELECTOR_NOT_ALLOWED",
+        "drawn": "호스트에는 클래스가 없어 아무것도 고르지 않는다."
       },
       {
         "value": ":has(a) { color: inherit }",
@@ -412,7 +428,7 @@
         "rule": "VALUE_NOT_ALLOWED"
       },
       {
-        "value": ".a { border: 0 }",
+        "value": ".a { border: 5 solid }",
         "rule": "VALUE_NOT_ALLOWED"
       },
       {

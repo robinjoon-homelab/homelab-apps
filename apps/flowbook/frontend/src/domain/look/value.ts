@@ -94,7 +94,8 @@ function isColor(part: string): boolean {
 function isLine(part: string): boolean {
   if (allowedValues.lineKeywords.has(part.toLowerCase())) return true;
   const [word, ...more] = words(part) ?? [];
-  return more.length === 0 && word?.kind === 'number' && hasAllowedUnit(word.text);
+  if (more.length > 0 || word?.kind !== 'number' || !hasAllowedUnit(word.text)) return false;
+  return Number.parseFloat(word.text) === 0 || /[a-z%]$/i.test(word.text);
 }
 
 function anyValue(rest: string): boolean {

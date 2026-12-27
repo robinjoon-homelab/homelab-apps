@@ -45,30 +45,33 @@ function openerOf(
   screen: FlowNode,
 ): { readonly from: FlowNode; readonly opening: 'SHEET' | 'POPUP' } | undefined {
   for (const from of flow.nodes.filter(drawable)) {
-    if (screenOf(flow, from) === screen) continue;
-    for (const transition of from.go) {
-      if (isOverlay(transition.open) && opens(flow, transition, screen)) {
-        return { from, opening: transition.open };
-      }
-    }
+    const opening = screenOf(flow, from) === screen ? undefined : openingTo(flow, from, screen);
+    if (opening !== undefined) return { from, opening };
   }
   return undefined;
 }
 
-/** 이동이 화면을 바로 열거나, 판단을 거쳐 여는지 본다. */
-function opens(flow: Flow, transition: Transition, screen: FlowNode): boolean {
+/** [from]에서 다른 화면을 거치지 않고 [screen]을 팝업이나 시트로 여는 길이 있으면 그 방식. */
+function openingTo(flow: Flow, from: FlowNode, screen: FlowNode): 'SHEET' | 'POPUP' | undefined {
   const seen = new Set<string>();
-  const waiting = [transition.to];
-  for (let id = waiting.pop(); id !== undefined; id = waiting.pop()) {
-    const node = nodeOf(flow, id);
-    if (node === undefined || seen.has(id)) continue;
-    seen.add(id);
-    if (drawable(node) && screenOf(flow, node) === screen) return true;
-    if (node.kind === 'DECISION') {
-      waiting.push(...node.go.filter((next) => next.open !== 'CLOSE').map((next) => next.to));
+  const waiting = from.go.map((transition) => ({ transition, pending: undefined as Place['pending'] }));
+  for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+    const { transition, pending } = next;
+    const target = nodeOf(flow, transition.to);
+    const opening = isOverlay(transition.open) ? transition.open : pending;
+    if (target === undefined || transition.open === 'CLOSE') continue;
+    if (drawable(target)) {
+      if (opening !== undefined && screenOf(flow, target) === screen) return opening;
+      continue;
     }
+    // 판단은 여는 방식을 이어 가고, 처리와 외부는 새로 정한다. follow와 같은 규칙이다.
+    const carried = target.kind === 'DECISION' ? opening : undefined;
+    const visit = `${target.id} ${carried ?? ''}`;
+    if (seen.has(visit)) continue;
+    seen.add(visit);
+    waiting.push(...target.go.map((after) => ({ transition: after, pending: carried })));
   }
-  return false;
+  return undefined;
 }
 
 /** 이동 하나를 따라간다. 도착 노드가 없으면 갈 수 없다. */
