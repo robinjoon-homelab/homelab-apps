@@ -5,6 +5,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -16,12 +17,15 @@ import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedOperati
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedReleaseStore
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedSpaceRepository
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.FlowsTable
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.OperationsTable
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.SpacesTable
 import xyz.robinjoon.flowbook.design.application.model.FlowListQuery
 import xyz.robinjoon.flowbook.design.application.model.Progress
 import xyz.robinjoon.flowbook.design.application.model.Receipt
 import xyz.robinjoon.flowbook.design.application.model.RequestMark
+import xyz.robinjoon.flowbook.design.application.model.Requester
 import xyz.robinjoon.flowbook.design.application.model.Revision
+import xyz.robinjoon.flowbook.design.application.service.WriteJournal
 import xyz.robinjoon.flowbook.design.application.service.progress
 import xyz.robinjoon.flowbook.design.domain.Finding
 import xyz.robinjoon.flowbook.design.domain.InputValue
@@ -61,7 +65,10 @@ import xyz.robinjoon.flowbook.design.domain.space.GitRemote
 import xyz.robinjoon.flowbook.design.domain.space.Space
 import xyz.robinjoon.flowbook.design.example.NotesFlow
 import xyz.robinjoon.flowbook.design.example.NotesKit
+import java.time.Clock
+import java.time.Duration
 import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 
 class ExposedStoresTest {
@@ -242,6 +249,36 @@ class ExposedStoresTest {
             assertThat(flows.find(flow.id)?.label?.path).isEqualTo("new/main")
             assertThat(spaces.find(space)?.name).isEqualTo("새 이름")
         }
+    }
+
+    @Test
+    fun `7일이 지난 재전송 기록은 새 저장을 처리할 때 100개까지만 치운다`() {
+        val operations = ExposedOperationStore()
+        val now = Instant.parse("2026-12-27T00:00:00Z")
+        val journal = WriteJournal(operations, Clock.fixed(now, ZoneOffset.UTC))
+        val requester = Requester("agent:1", "owner", "codex", commenter = true, editor = true, spaces = null)
+        val week = Duration.ofDays(7)
+        database.inTransaction {
+            for (index in 1..130) {
+                operations.claim(
+                    "agent:1",
+                    RequestMark("old-$index", "f"),
+                    now - week - Duration.ofSeconds(index.toLong()),
+                )
+            }
+            operations.claim("agent:1", RequestMark("recent", "f"), now - week)
+            operations.complete("agent:1", RequestMark("recent", "f"), Receipt(space))
+        }
+
+        fun left() = database.inTransaction { OperationsTable.selectAll().map { it[OperationsTable.opId] } }
+        database.inTransaction { journal.once(requester, RequestMark("new-1", "f")) { Receipt(space) } }
+
+        assertThat(left()).hasSize(32).contains("recent", "new-1", "old-1", "old-30").doesNotContain("old-31", "old-130")
+        // 다시 보낸 요청은 저장하지 않으므로 치우지도 않는다.
+        database.inTransaction { journal.once(requester, RequestMark("recent", "f")) { error("다시 저장하면 안 된다") } }
+        assertThat(left()).hasSize(32)
+        database.inTransaction { journal.once(requester, RequestMark("new-2", "f")) { Receipt(space) } }
+        assertThat(left()).containsExactlyInAnyOrder("recent", "new-1", "new-2")
     }
 
     @Test

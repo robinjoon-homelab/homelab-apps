@@ -2,6 +2,8 @@ package xyz.robinjoon.flowbook.design.mcp
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import xyz.robinjoon.flowbook.design.domain.kit.KitChange
+import xyz.robinjoon.flowbook.design.example.NotesKit
 import xyz.robinjoon.flowbook.support.McpClient
 import xyz.robinjoon.flowbook.support.McpTest
 import java.io.File
@@ -9,10 +11,10 @@ import java.util.UUID
 
 class McpNotesTest : McpTest() {
     @Test
-    fun `에이전트가 도구만 써서 메모 앱을 처음부터 완성까지 만든다`() {
+    fun `에이전트가 도구만 써서 부품의 모양까지 갖춘 메모 앱을 처음부터 완성한다`() {
         val remote = "git@github.com:notes/${UUID.randomUUID()}.git"
         assertThat(agent.ok("find", "remote" to remote).path("spaces").size()).isZero()
-        agent.ok("read", "ask" to listOf("node", "kit").map { mapOf("q" to "grammar", "topic" to it) })
+        agent.ok("read", "ask" to listOf("node", "kit", "look").map { mapOf("q" to "grammar", "topic" to it) })
         val slug = "notes-${UUID.randomUUID()}"
         agent.ok("manage", "action" to "create_space", "name" to "메모", "slug" to slug, "remote" to remote, "opId" to "space")
 
@@ -29,9 +31,23 @@ class McpNotesTest : McpTest() {
         val done = agent.ok("write", "flow" to flow, "base" to 2, "opId" to "states", "ops" to NotesOps.states)
         assertThat(done.path("stage").asString()).isEqualTo("complete")
 
+        // 여기까지가 만드는 데 든 양이다. 아래는 저장한 것을 확인한다.
+        File("build/mcp-notes.txt").writeText("calls=${agent.calls} sent=${agent.sentBytes} received=${agent.receivedBytes}\n")
+        val parts = NotesKit.changes.filterIsInstance<KitChange.PutPart>().map { it.part.id.value }
+        val looks =
+            agent
+                .ask(
+                    flow,
+                    "q" to "kit",
+                    "ids" to parts,
+                    "look" to true,
+                ).path("parts")
+                .values()
+                .map { it.path("look").path("html") }
+        assertThat(looks).hasSize(parts.size).allMatch { it.asString().startsWith("<") }
+
         val status = agent.ask(flow, "q" to "status")
         assertThat(status.path("total").intValue()).isZero()
-        File("build/mcp-notes.txt").writeText("calls=${agent.calls} sent=${agent.sentBytes} received=${agent.receivedBytes}")
         assertStored(agent, flow)
         assertThat(
             agent

@@ -66,3 +66,5 @@ CREATE TABLE operations (
     created_at timestamptz NOT NULL,
     PRIMARY KEY (requester, op_id)
 );
+
+CREATE INDEX operations_age ON operations (created_at);

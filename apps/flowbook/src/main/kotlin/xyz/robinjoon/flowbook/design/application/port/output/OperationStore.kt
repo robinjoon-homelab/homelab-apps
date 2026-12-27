@@ -21,6 +21,12 @@ interface OperationStore {
         at: Instant,
     ): DoneOperation?
 
+    /** [before]보다 오래된 결과를 오래된 것부터 [limit]개까지 잊는다. 다른 요청이 치우고 있는 것은 기다리지 않고 넘어간다. */
+    fun forget(
+        before: Instant,
+        limit: Int,
+    )
+
     fun complete(
         requester: String,
         mark: RequestMark,

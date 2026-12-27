@@ -160,10 +160,10 @@ class McpLimitsTest : McpTest() {
         val space = space()
         val flow = flow(space, screen("a", SCREEN_A))
 
-        // 재전송 자리 잡기, 흐름 잠그고 읽기, 흐름 갱신, 버전 추가, 재전송 결과 남기기.
-        assertThat(statements.during { write(flow, 1, screen("b", SCREEN_B)) }).isEqualTo(5)
+        // 재전송 자리 잡기, 오래된 기록 치우기, 흐름 잠그고 읽기, 흐름 갱신, 버전 추가, 재전송 결과 남기기.
+        assertThat(statements.during { write(flow, 1, screen("b", SCREEN_B)) }).isEqualTo(6)
         // 읽은 버전이 다르면 그때의 본문을 한 번 더 읽는다.
-        assertThat(statements.during { write(flow, 1, mapOf("frame" to "phone")) }).isEqualTo(6)
+        assertThat(statements.during { write(flow, 1, mapOf("frame" to "phone")) }).isEqualTo(7)
         val set = mapOf("set" to "a/title", "inputs" to mapOf("text" to "바꿈"))
         assertThat(
             statements.during { agent.ok("write", "flow" to flow, "base" to 3, "ops" to listOf(set), "dryRun" to true) },
