@@ -4,36 +4,19 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.test.system.CapturedOutput
 import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.boot.test.web.server.LocalServerPort
-import org.springframework.context.annotation.Bean
-import org.springframework.context.annotation.Import
-import org.springframework.context.annotation.Primary
-import org.springframework.test.context.DynamicPropertyRegistrar
-import org.springframework.web.bind.annotation.GetMapping
-import org.springframework.web.bind.annotation.RestController
-import xyz.robinjoon.flowbook.access.application.model.ClientMetadataDocument
-import xyz.robinjoon.flowbook.access.application.port.output.ClientMetadataSource
-import xyz.robinjoon.flowbook.application.model.Caller
-import xyz.robinjoon.flowbook.application.model.CallerPrincipal
-import xyz.robinjoon.flowbook.application.model.SpaceSummary
-import xyz.robinjoon.flowbook.application.port.output.SpaceCatalog
+import xyz.robinjoon.flowbook.access.AccessFixtures.CLAUDE_CODE
+import xyz.robinjoon.flowbook.access.AccessFixtures.OWNER
 import xyz.robinjoon.flowbook.support.MovableClock
-import xyz.robinjoon.flowbook.support.PostgresConfig
 import java.net.http.HttpResponse
-import java.security.Principal
-import java.time.Clock
 import java.time.Duration
-import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
 
 /** 실제 서버에 브라우저와 에이전트로 접속해 로그인부터 회수까지 확인한다. GitHub과 스페이스 목록, MCP 처리기만 가짜다. */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Import(PostgresConfig::class, AccessFlowTest.OutsideConfig::class, AccessFlowTest.CallerController::class)
+@AccessServerTest
 @ExtendWith(OutputCaptureExtension::class)
 class AccessFlowTest
     @Autowired
@@ -42,45 +25,6 @@ class AccessFlowTest
         private val clock: MovableClock,
         private val dataSource: DataSource,
     ) {
-        @TestConfiguration(proxyBeanMethods = false)
-        class OutsideConfig {
-            @Bean
-            fun github(): FakeGitHub = FakeGitHub()
-
-            @Bean
-            fun githubAddresses(github: FakeGitHub): DynamicPropertyRegistrar =
-                DynamicPropertyRegistrar { registry ->
-                    registry.add("spring.security.oauth2.client.provider.github.token-uri") { github.url("/token") }
-                    registry.add("spring.security.oauth2.client.provider.github.user-info-uri") { github.url("/user") }
-                }
-
-            @Bean
-            @Primary
-            fun movableClock(): MovableClock = MovableClock(Instant.parse("2026-12-27T00:00:00Z"))
-
-            @Bean
-            @Primary
-            fun twoSpaces(): SpaceCatalog =
-                object : SpaceCatalog {
-                    override fun list(): List<SpaceSummary> = listOf(SpaceSummary(notes, "메모 <앱>"), SpaceSummary(shop, "쇼핑"))
-                }
-
-            @Bean
-            @Primary
-            fun claudeCodeDocument(): ClientMetadataSource =
-                object : ClientMetadataSource {
-                    override fun fetch(clientId: String): ClientMetadataDocument =
-                        ClientMetadataDocument(clientId, "Claude Code", listOf("http://localhost/callback"), "none")
-                }
-        }
-
-        /** 저장 갈래가 만들 MCP 처리기를 대신해 요청에 실린 요청자를 그대로 돌려준다. */
-        @RestController
-        class CallerController {
-            @GetMapping("/mcp/caller")
-            fun caller(principal: Principal): Caller = (principal as CallerPrincipal).caller
-        }
-
         private val claudeCode = McpClient(port, CLAUDE_CODE, "http://localhost:50111/callback")
 
         @Test
@@ -111,7 +55,7 @@ class AccessFlowTest
 
         @Test
         fun `30일 동안 쓰지 않은 로그인은 끝나고 그 안에 쓰면 이어진다`() {
-            val browser = owner()
+            val browser = Browser(port).signedIn()
 
             clock.advance(Duration.ofDays(29))
             assertThat(browser.get("/api/me").statusCode()).isEqualTo(200)
@@ -132,14 +76,25 @@ class AccessFlowTest
             assertThat(page.statusCode()).isEqualTo(200)
             assertThat(page.headers().firstValue("X-Frame-Options")).hasValue("DENY")
             assertThat(page.body())
-                .contains("Claude Code", "claude.ai", "http://localhost:50111/callback", "메모 &lt;앱&gt;", notes.toString())
-                .contains("value=\"comment\" checked")
+                .contains(
+                    "Claude Code",
+                    "claude.ai",
+                    "http://localhost:50111/callback",
+                    "메모 &lt;앱&gt;",
+                    AccessServerConfig.notes.toString(),
+                ).contains("value=\"comment\" checked")
                 .doesNotContain("메모 <앱>")
         }
 
         @Test
         fun `고른 권한과 스페이스만 에이전트 요청자에 실린다`() {
-            val approved = approve(owner(), claudeCode, "permission" to "comment", "range" to "selected", "space" to "$shop")
+            val approved =
+                Browser(port).signedIn().approve(
+                    claudeCode,
+                    "permission" to "comment",
+                    "range" to "selected",
+                    "space" to "${AccessServerConfig.shop}",
+                )
 
             assertThat(approved).startsWith("http://localhost:50111/callback?")
             assertThat(parameter(approved, "state")).isEqualTo("a b&c")
@@ -153,9 +108,9 @@ class AccessFlowTest
             assertThat(caller.path("kind").stringValue()).isEqualTo("AGENT")
             assertThat(caller.path("login").stringValue()).isEqualTo(OWNER)
             assertThat(caller.path("permission").stringValue()).isEqualTo("COMMENT")
-            assertThat(caller.path("spaces").values().map { it.stringValue() }).containsExactly("$shop")
+            assertThat(caller.path("spaces").values().map { it.stringValue() }).containsExactly("${AccessServerConfig.shop}")
             assertThat(caller.path("client").stringValue()).isEqualTo("Claude Code (claude.ai)")
-            assertThat(caller.path("connection").stringValue()).isIn(connectionIds(owner()))
+            assertThat(caller.path("connection").stringValue()).isIn(connectionIds(Browser(port).signedIn()))
         }
 
         @Test
@@ -164,20 +119,20 @@ class AccessFlowTest
                 Browser(port).json("/oauth/register", """{"client_name":"Codex","redirect_uris":["http://127.0.0.1:1455/cb"]}""")
             val codex = McpClient(port, registered.text("client_id"), "http://127.0.0.1:1456/cb")
 
-            val tokens = codex.exchange(codeIn(approve(owner(), codex, "permission" to "edit", "range" to "all")))
+            val tokens = codex.exchange(codeIn(Browser(port).signedIn().approve(codex, "permission" to "edit", "range" to "all")))
 
             val caller = codex.callMcp(tokens.text("access_token")).json()
             assertThat(caller.path("permission").stringValue()).isEqualTo("EDIT")
             assertThat(caller.path("spaces").isNull).isTrue()
-            assertThat(caller.path("client").stringValue()).isEqualTo("Codex")
+            assertThat(caller.path("client").stringValue()).isEqualTo("Codex (출처 미확인)")
         }
 
         @Test
         fun `거절하면 클라이언트에 알리고 같은 요청을 다시 승인할 수 없다`() {
-            val browser = owner()
+            val browser = Browser(port).signedIn()
             val approval = browser.get(claudeCode.authorizeUrl()).location()
 
-            val denied = decide(browser, approval, "decision" to "deny")
+            val denied = browser.decide(approval, "decision" to "deny")
 
             assertThat(denied.statusCode()).isEqualTo(303)
             assertThat(parameter(denied.location(), "error")).isEqualTo("access_denied")
@@ -187,33 +142,31 @@ class AccessFlowTest
 
         @Test
         fun `범위를 고르지 않거나 섞어 보내면 승인하지 않고 요청을 남겨 둔다`() {
-            val browser = owner()
+            val browser = Browser(port).signedIn()
             val approval = browser.get(claudeCode.authorizeUrl()).location()
             val invalid =
                 listOf(
                     arrayOf("permission" to "read"),
                     arrayOf("range" to "all"),
                     arrayOf("permission" to "read", "range" to "selected"),
-                    arrayOf("permission" to "read", "range" to "all", "space" to "$notes"),
+                    arrayOf("permission" to "read", "range" to "all", "space" to "${AccessServerConfig.notes}"),
                     arrayOf("permission" to "read", "range" to "selected", "space" to "${UUID.randomUUID()}"),
                 )
 
             for (choice in invalid) {
-                assertThat(decide(browser, approval, "decision" to "approve", *choice).statusCode()).isEqualTo(400)
+                assertThat(browser.decide(approval, "decision" to "approve", *choice).statusCode()).isEqualTo(400)
             }
             assertThat(browser.get(approval).statusCode()).isEqualTo(200)
         }
 
         @Test
-        fun `다른 사이트가 보낸 승인은 거절하고 요청을 남겨 둔다`() {
-            val browser = owner()
+        fun `CSRF 토큰 없이 보낸 승인은 거절하고 요청을 남겨 둔다`() {
+            val browser = Browser(port).signedIn()
             val approval = browser.get(claudeCode.authorizeUrl()).location()
             val form =
                 arrayOf("request" to approval.substringAfter("request="), "decision" to "approve", "permission" to "edit", "range" to "all")
 
             assertThat(browser.submit("/oauth/authorize", *form).statusCode()).isEqualTo(403)
-            val foreign = owner().get("/login").csrf()
-            assertThat(browser.submit("/oauth/authorize", *form, "_csrf" to foreign).statusCode()).isEqualTo(403)
             assertThat(browser.get(approval).statusCode()).isEqualTo(200)
         }
 
@@ -234,7 +187,7 @@ class AccessFlowTest
 
         @Test
         fun `코드는 신청할 때와 같은 값으로 한 번만 바꿀 수 있다`() {
-            val code = codeIn(approve(owner(), claudeCode, "permission" to "read", "range" to "all"))
+            val code = codeIn(Browser(port).signedIn().approve(claudeCode, "permission" to "read", "range" to "all"))
             val mismatches =
                 listOf(
                     "code_verifier" to "w".repeat(64),
@@ -249,9 +202,9 @@ class AccessFlowTest
 
         @Test
         fun `승인을 기다리는 요청과 승인한 코드는 10분 뒤 끝난다`() {
-            val browser = owner()
+            val browser = Browser(port).signedIn()
             val approval = browser.get(claudeCode.authorizeUrl()).location()
-            val code = codeIn(approve(browser, claudeCode, "permission" to "read", "range" to "all"))
+            val code = codeIn(browser.approve(claudeCode, "permission" to "read", "range" to "all"))
 
             clock.advance(Duration.ofMinutes(10))
 
@@ -288,13 +241,13 @@ class AccessFlowTest
         @Test
         fun `소유자가 회수한 연결만 끝난다`() {
             val kept = connect()
-            val before = connectionIds(owner())
+            val before = connectionIds(Browser(port).signedIn())
             val tokens = connect()
-            val browser = owner()
+            val browser = Browser(port).signedIn()
             val id = (connectionIds(browser) - before.toSet()).single()
 
             assertThat(browser.delete("/api/connections/$id").statusCode()).isEqualTo(403)
-            val token = "X-XSRF-TOKEN" to requireNotNull(browser.cookie("XSRF-TOKEN"))
+            val token = "X-CSRF-TOKEN" to browser.get("/api/me").text("csrfToken")
             assertThat(browser.delete("/api/connections/$id", token).statusCode()).isEqualTo(204)
 
             assertThat(claudeCode.callMcp(tokens.text("access_token")).statusCode()).isEqualTo(401)
@@ -317,7 +270,7 @@ class AccessFlowTest
         @Test
         fun `에이전트 토큰과 사람의 쿠키는 서로의 경로에서 통하지 않는다`() {
             val token = "Authorization" to "Bearer ${connect().text("access_token")}"
-            val browser = owner()
+            val browser = Browser(port).signedIn()
 
             assertThat(Browser(port).get("/api/connections", token).statusCode()).isEqualTo(401)
             assertThat(Browser(port).get("/api/me", token).statusCode()).isEqualTo(401)
@@ -339,8 +292,8 @@ class AccessFlowTest
 
         @Test
         fun `토큰과 코드 원문은 데이터베이스와 로그에 남지 않는다`(output: CapturedOutput) {
-            val browser = owner()
-            val code = codeIn(approve(browser, claudeCode, "permission" to "read", "range" to "all"))
+            val browser = Browser(port).signedIn()
+            val code = codeIn(browser.approve(claudeCode, "permission" to "read", "range" to "all"))
             val tokens = claudeCode.exchange(code)
             val refreshed = claudeCode.refresh(tokens.text("refresh_token"))
             claudeCode.exchange(code)
@@ -355,35 +308,8 @@ class AccessFlowTest
             assertThat(storedRows()).isNotEmpty.allSatisfy { row -> assertThat(row).doesNotContain(secrets) }
         }
 
-        private fun owner(): Browser = Browser(port).apply { signIn(OWNER) }
-
-        private fun decide(
-            browser: Browser,
-            approval: String,
-            vararg choice: Pair<String, String>,
-        ): HttpResponse<String> =
-            browser.submit(
-                "/oauth/authorize",
-                "_csrf" to browser.get(approval).csrf(),
-                "request" to approval.substringAfter("request="),
-                *choice,
-            )
-
-        private fun approve(
-            browser: Browser,
-            client: McpClient,
-            vararg choice: Pair<String, String>,
-        ): String {
-            val approval = browser.get(client.authorizeUrl()).location()
-            val approved = decide(browser, approval, "decision" to "approve", *choice)
-            assertThat(approved.statusCode()).isEqualTo(303)
-            return approved.location()
-        }
-
         private fun connect(): HttpResponse<String> =
-            claudeCode.exchange(codeIn(approve(owner(), claudeCode, "permission" to "read", "range" to "all")))
-
-        private fun codeIn(location: String): String = requireNotNull(parameter(location, "code"))
+            claudeCode.exchange(codeIn(Browser(port).signedIn().approve(claudeCode, "permission" to "read", "range" to "all")))
 
         private fun connectionIds(browser: Browser): List<String> =
             browser
@@ -404,11 +330,4 @@ class AccessFlowTest
                     generateSequence { if (rows.next()) rows.getString(1) else null }.toList()
                 }
             }
-
-        private companion object {
-            const val OWNER = "robinjoon"
-            const val CLAUDE_CODE = "https://claude.ai/oauth/claude-code-client-metadata"
-            val notes: UUID = UUID.fromString("33333333-3333-4333-8333-333333333333")
-            val shop: UUID = UUID.fromString("44444444-4444-4444-8444-444444444444")
-        }
     }

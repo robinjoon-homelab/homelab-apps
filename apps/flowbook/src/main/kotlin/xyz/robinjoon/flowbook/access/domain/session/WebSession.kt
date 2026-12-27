@@ -11,7 +11,6 @@ import java.time.Instant
 data class WebSession private constructor(
     val tokenHash: TokenHash,
     val login: String,
-    val startedAt: Instant,
     val lastUsedAt: Instant,
 ) {
     fun acceptsAt(at: Instant): Boolean = at < lastUsedAt.plus(idleLimit)
@@ -27,13 +26,12 @@ data class WebSession private constructor(
             tokenHash: TokenHash,
             login: String,
             at: Instant,
-        ): WebSession = WebSession(tokenHash, login, at, at)
+        ): WebSession = WebSession(tokenHash, login, at)
 
         fun restore(
             tokenHash: TokenHash,
             login: String,
-            startedAt: Instant,
             lastUsedAt: Instant,
-        ): WebSession = WebSession(tokenHash, login, startedAt, lastUsedAt)
+        ): WebSession = WebSession(tokenHash, login, lastUsedAt)
     }
 }

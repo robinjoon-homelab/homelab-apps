@@ -19,10 +19,14 @@ import xyz.robinjoon.flowbook.access.application.port.output.SecretSource
 import xyz.robinjoon.flowbook.access.application.service.ClientDirectory
 
 class ClientDirectoryTest {
-    private val clients = mockk<OAuthClientRepository> { justRun { save(any()) } }
+    private val clients =
+        mockk<OAuthClientRepository> {
+            justRun { save(any()) }
+            justRun { deleteUnusedSince(any(), any()) }
+        }
     private val documents = mockk<ClientMetadataSource>()
     private val secrets = mockk<SecretSource> { every { next() } returns "random" }
-    private val directory = ClientDirectory(clients, documents, secrets, AccessFixtures.clock)
+    private val directory = ClientDirectory(clients, documents, setOf("claude.ai"), secrets, AccessFixtures.clock)
 
     @Test
     fun `문서가 바뀌면 이미 아는 클라이언트도 새 내용으로 확인한다`() {
@@ -62,9 +66,14 @@ class ClientDirectoryTest {
             "https://user@claude.ai/a",
             "https://claude.ai/a b",
             "https:///a",
+            "https://claude.ai:8443/a",
+            "https://claude.ai.evil.example/a",
+            "https://other.example/a",
+            "https://127.0.0.1/a",
+            "client_a\u0000",
         ],
     )
-    fun `문서 주소로 쓸 수 없는 ID는 부르지 않고 거절한다`(clientId: String) {
+    fun `정한 호스트의 문서가 아니면 부르지 않고 거절한다`(clientId: String) {
         assertThat(errorOf { directory.resolve(clientId) }).isEqualTo("invalid_client")
     }
 
@@ -81,9 +90,10 @@ class ClientDirectoryTest {
                 ClientRegistration("도구", redirects, "client_secret_post", emptyList()),
                 ClientRegistration("도구", redirects, "none", listOf("client_credentials")),
                 ClientRegistration("도구", emptyList(), "none", emptyList()),
+                ClientRegistration("도\u200B구", redirects, "none", emptyList()),
             )
         assertThat(refused.map { errorOf { directory.register(it) } })
-            .containsExactly("invalid_client_metadata", "invalid_client_metadata", "invalid_redirect_uri")
+            .containsExactly("invalid_client_metadata", "invalid_client_metadata", "invalid_redirect_uri", "invalid_client_metadata")
     }
 
     private fun errorOf(action: () -> Unit): String =

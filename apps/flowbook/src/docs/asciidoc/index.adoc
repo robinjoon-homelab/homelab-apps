@@ -6,7 +6,9 @@
 
 사람은 GitHub 로그인으로 받은 쿠키로, 에이전트는 OAuth로 받은 토큰으로 접속합니다. 쿠키는 `/mcp`에서, 토큰은 `/mcp` 밖에서 통하지 않습니다.
 
-쿠키로 보내는 `POST`와 `DELETE` 요청에는 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 함께 보냅니다. 인증하지 않은 요청에는 401과 함께 `WWW-Authenticate` 헤더로 메타데이터 위치를 알려 줍니다.
+쿠키로 보내는 `POST`와 `DELETE` 요청에는 <<me,현재 사용자>>의 `csrfToken`을 `X-CSRF-TOKEN` 헤더로 함께 보냅니다. `Origin`이 이 서버의 공개 주소와 다르거나 없으면 403으로 답합니다.
+
+인증하지 않은 요청의 본문은 64KB까지 받고 넘으면 413으로 답합니다. 인증하지 않은 요청에는 401과 함께 `WWW-Authenticate` 헤더로 메타데이터 위치를 알려 줍니다.
 
 == 연결
 
@@ -108,6 +110,7 @@ include::{snippets}/mcp-manage/http-response.adoc[]
 include::{snippets}/health/http-request.adoc[]
 include::{snippets}/health/http-response.adoc[]
 
+[#me]
 == 현재 사용자
 
 include::{snippets}/me/http-request.adoc[]
@@ -149,7 +152,9 @@ include::{snippets}/oauth-authorization-server/http-response.adoc[]
 
 === 클라이언트 등록
 
-메타데이터 문서를 공개한 클라이언트는 문서의 https 주소를 `client_id`로 쓰므로 등록하지 않습니다.
+180일 동안 쓰지 않고 연결한 적도 없는 등록은 지울 수 있습니다. 그러면 다시 등록해야 합니다.
+
+서버가 정한 호스트에 메타데이터 문서를 공개한 클라이언트는 문서의 https 주소를 `client_id`로 쓰므로 등록하지 않습니다.
 
 include::{snippets}/oauth-register/http-request.adoc[]
 include::{snippets}/oauth-register/request-fields.adoc[]
@@ -157,7 +162,7 @@ include::{snippets}/oauth-register/http-response.adoc[]
 
 === 인가
 
-브라우저에서 엽니다. 요청이 맞으면 승인 화면으로 이동합니다. 소유자가 결정하면 `redirect_uri`로 돌아가며 승인은 `code`를, 거절은 `error=access_denied`를 붙입니다. 두 경우 모두 `state`와 `iss`가 붙습니다. 클라이언트나 돌아갈 주소를 확인하지 못하면 이동하지 않고 400으로 답합니다.
+브라우저에서 엽니다. 요청이 맞으면 승인 화면으로 이동합니다. 소유자가 결정하면 `redirect_uri`로 돌아가며 승인은 `code`를, 거절은 `error=access_denied`를 붙입니다. 두 경우 모두 `state`와 `iss`가 붙습니다. 클라이언트나 돌아갈 주소를 확인하지 못하면 이동하지 않고 400으로 답합니다. 등록한 클라이언트의 https 주소로는 소유자가 결정하기 전의 오류를 보내지 않고 400으로 답합니다.
 
 include::{snippets}/oauth-authorize/http-request.adoc[]
 include::{snippets}/oauth-authorize/query-parameters.adoc[]

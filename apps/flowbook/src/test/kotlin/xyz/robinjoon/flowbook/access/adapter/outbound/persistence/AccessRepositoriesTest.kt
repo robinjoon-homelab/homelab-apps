@@ -11,10 +11,17 @@ import xyz.robinjoon.flowbook.access.domain.Permission
 import xyz.robinjoon.flowbook.access.domain.TokenHash
 import xyz.robinjoon.flowbook.access.domain.authorization.Approval
 import xyz.robinjoon.flowbook.access.domain.authorization.AuthorizationDecision
+import xyz.robinjoon.flowbook.access.domain.authorization.AuthorizationRequest
+import xyz.robinjoon.flowbook.access.domain.authorization.AuthorizationRequestId
 import xyz.robinjoon.flowbook.access.domain.authorization.CodeExchange
 import xyz.robinjoon.flowbook.access.domain.client.ClientMetadata
+import xyz.robinjoon.flowbook.access.domain.client.OAuthClient
+import xyz.robinjoon.flowbook.access.domain.connection.ClientRef
+import xyz.robinjoon.flowbook.access.domain.connection.Connection
+import xyz.robinjoon.flowbook.access.domain.connection.ConnectionId
 import xyz.robinjoon.flowbook.access.domain.session.WebSession
 import java.time.Duration
+import java.util.UUID
 
 class AccessRepositoriesTest {
     private val database = MigratedPostgresDatabase()
@@ -45,7 +52,10 @@ class AccessRepositoriesTest {
     @Test
     fun `같은 클라이언트를 다시 저장하면 이름과 주소를 바꾼다`() {
         val clients = ExposedOAuthClientRepository()
-        val changed = AccessFixtures.client.refreshed(ClientMetadata.of("새 이름", listOf("https://a.example/1", "https://a.example/2")))
+        val changed =
+            AccessFixtures.client
+                .refreshed(ClientMetadata.of("새 이름", listOf("https://a.example/1", "https://a.example/2")))
+                .usedAt(now.plusSeconds(60))
 
         database.inTransaction {
             clients.save(AccessFixtures.client)
@@ -54,6 +64,54 @@ class AccessRepositoriesTest {
 
         assertThat(database.inTransaction { clients.find(AccessFixtures.CLAUDE_CODE) }).isEqualTo(changed)
         assertThat(database.inTransaction { clients.find("client_unknown") }).isNull()
+    }
+
+    @Test
+    fun `오래 쓰지 않은 클라이언트 중 연결과 인가 요청이 없는 것만 정한 개수까지 지운다`() {
+        val clients = ExposedOAuthClientRepository()
+        val metadata = AccessFixtures.client.metadata
+        val idle = List(3) { OAuthClient.register("client_idle_$it", metadata, now) }
+        val recent = OAuthClient.register("client_recent", metadata, now).usedAt(now.plusSeconds(1))
+        val delegation = AccessFixtures.connection().delegation
+        val connected =
+            Connection.issue(
+                ConnectionId(UUID.randomUUID()),
+                delegation.copy(client = ClientRef("client_connected", "도구", null)),
+                AccessFixtures.credentials("connected", now),
+                now,
+            )
+        database.inTransaction {
+            (idle + recent + OAuthClient.register("client_connected", metadata, now) + AccessFixtures.client).forEach(clients::save)
+            ExposedConnectionRepository().add(connected)
+            ExposedAuthorizationRequestRepository().add(AccessFixtures.request())
+        }
+
+        fun left() = database.inTransaction { idle.count { clients.find(it.clientId) != null } }
+        database.inTransaction { clients.deleteUnusedSince(now.plusSeconds(1), 2) }
+        assertThat(left()).isEqualTo(1)
+        database.inTransaction { clients.deleteUnusedSince(now.plusSeconds(1), 2) }
+        assertThat(left()).isZero()
+        for (id in listOf("client_recent", "client_connected", AccessFixtures.CLAUDE_CODE)) {
+            assertThat(database.inTransaction { clients.find(id) }).describedAs(id).isNotNull
+        }
+    }
+
+    @Test
+    fun `만료된 인가 요청만 정한 개수까지 지운다`() {
+        val requests = ExposedAuthorizationRequestRepository()
+        val expired = List(3) { AuthorizationRequest.start(AuthorizationRequestId(UUID.randomUUID()), AccessFixtures.request().ask, now) }
+        val open = AuthorizationRequest.start(AuthorizationRequestId(UUID.randomUUID()), AccessFixtures.request().ask, now.plusSeconds(1))
+        database.inTransaction {
+            ExposedOAuthClientRepository().save(AccessFixtures.client)
+            (expired + open).forEach(requests::add)
+        }
+
+        fun left() = database.inTransaction { expired.count { requests.find(it.id) != null } }
+        database.inTransaction { requests.deleteExpired(expired.first().expiresAt, 2) }
+        assertThat(left()).isEqualTo(1)
+        database.inTransaction { requests.deleteExpired(expired.first().expiresAt, 2) }
+        assertThat(left()).isZero()
+        assertThat(database.inTransaction { requests.find(open.id) }).isEqualTo(open)
     }
 
     @Test

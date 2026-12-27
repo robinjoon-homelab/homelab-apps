@@ -13,7 +13,7 @@ class McpClient(
     private val clientId: String,
     private val redirectUri: String,
 ) {
-    private val http = Browser(port)
+    private val http = Browser(port, origin = null)
     private val verifier = "verifier-".padEnd(64, 'v')
     private val challenge =
         Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))

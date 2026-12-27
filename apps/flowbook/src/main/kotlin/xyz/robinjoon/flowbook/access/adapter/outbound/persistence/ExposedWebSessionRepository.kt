@@ -16,7 +16,6 @@ class ExposedWebSessionRepository : WebSessionRepository {
         WebSessionsTable.insert {
             it[tokenHash] = session.tokenHash.value
             it[login] = session.login
-            it[startedAt] = session.startedAt.utc()
             it[lastUsedAt] = session.lastUsedAt.utc()
         }
     }
@@ -34,7 +33,6 @@ class ExposedWebSessionRepository : WebSessionRepository {
                 WebSession.restore(
                     TokenHash(it[WebSessionsTable.tokenHash]),
                     it[WebSessionsTable.login],
-                    it[WebSessionsTable.startedAt].toInstant(),
                     it[WebSessionsTable.lastUsedAt].toInstant(),
                 )
             }

@@ -40,7 +40,7 @@ class ConnectedAgentTest
 
         private val json = JsonMapper.shared()
         private val http = HttpClient.newHttpClient()
-        private val owner = Browser(port).apply { signIn("robinjoon") }
+        private val owner = Browser(port).signedIn()
 
         @Test
         fun `등록하고 승인받은 토큰으로 도구를 쓰고 회수하면 바로 막힌다`() {
@@ -57,7 +57,7 @@ class ConnectedAgentTest
                     .path(0)
                     .path("id")
                     .stringValue()
-            val csrf = "X-XSRF-TOKEN" to requireNotNull(owner.cookie("XSRF-TOKEN"))
+            val csrf = "X-CSRF-TOKEN" to owner.get("/api/me").text("csrfToken")
             assertThat(owner.delete("/api/connections/$connection", csrf).statusCode()).isEqualTo(204)
             assertThat(post(token, "find").statusCode()).isEqualTo(401)
         }
@@ -87,17 +87,7 @@ class ConnectedAgentTest
         private fun connect(vararg choice: Pair<String, String>): String {
             val registration = """{"client_name":"Codex","redirect_uris":["http://127.0.0.1:1455/cb"]}"""
             val agent = McpClient(port, Browser(port).json("/oauth/register", registration).text("client_id"), "http://127.0.0.1:1455/cb")
-            val approval = owner.get(agent.authorizeUrl()).location()
-            val approved =
-                owner.submit(
-                    "/oauth/authorize",
-                    "_csrf" to owner.get(approval).csrf(),
-                    "request" to approval.substringAfter("request="),
-                    "decision" to "approve",
-                    *choice,
-                )
-            assertThat(approved.statusCode()).isEqualTo(303)
-            return agent.exchange(requireNotNull(parameter(approved.location(), "code"))).text("access_token")
+            return agent.exchange(codeIn(owner.approve(agent, *choice))).text("access_token")
         }
 
         private fun tool(
