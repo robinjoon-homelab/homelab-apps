@@ -8,6 +8,7 @@ import xyz.robinjoon.flowbook.design.application.model.Progress
 import xyz.robinjoon.flowbook.design.application.model.Receipt
 import xyz.robinjoon.flowbook.design.application.model.Requester
 import xyz.robinjoon.flowbook.design.application.port.input.BaseRequiredException
+import xyz.robinjoon.flowbook.design.application.port.input.BaseUnknownException
 import xyz.robinjoon.flowbook.design.application.port.input.ConflictException
 import xyz.robinjoon.flowbook.design.application.port.input.NotFoundException
 import xyz.robinjoon.flowbook.design.application.port.input.RejectedException
@@ -48,8 +49,8 @@ class KitWriteService(
         val changed = if (changes.isEmpty()) kit else kit.change(changes, looks::verify).orReject(causes)
         val published = if (KitOp.Publish in request.ops) changed.publish().orReject(causes) else null
         val next = published?.kit ?: changed
-        if (request.mark != null) save(requester, request, next, published?.release)
-        return Receipt(space, version = next.revision, released = next.released, progress = Progress(null, next.unpublishable.size))
+        if (request.mark != null) save(requester, request, next, published?.release?.takeIf { it.version > kit.released })
+        return Receipt(space, version = next.revision, released = next.released, progress = next.progress())
     }
 
     // 초안은 지난 내용을 남기지 않아 무엇이 바뀌었는지 견줄 수 없다. 읽은 뒤에 바뀌었으면 고치려던 것의 지금 값을 돌려준다.
@@ -59,7 +60,8 @@ class KitWriteService(
         changes: List<KitChange>,
     ) {
         if (base == kit.revision) return
-        if (base == null || base !in 0..kit.revision) throw BaseRequiredException(kit.revision)
+        if (base == null) throw BaseRequiredException(kit.revision)
+        if (base !in 0..kit.revision) throw BaseUnknownException(kit.revision)
         throw ConflictException(kit.revision, changes.map { current(kit, it) }.distinct())
     }
 

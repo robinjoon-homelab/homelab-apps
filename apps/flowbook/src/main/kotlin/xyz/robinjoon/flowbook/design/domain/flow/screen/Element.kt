@@ -10,6 +10,7 @@ sealed interface Element {
     val id: ElementId
     val transitions: List<TransitionId>
     val visible: Boolean
+    val pressable: Boolean
 
     fun withVisible(visible: Boolean): Element
 
@@ -40,6 +41,7 @@ data class PartUse(
 ) : Element {
     override val transitions: List<TransitionId> get() = connection.transitions
     override val visible: Boolean get() = display.visible
+    override val pressable: Boolean get() = display.state.pressable
 
     override fun withVisible(visible: Boolean): PartUse = copy(display = display.copy(visible = visible))
 
@@ -91,6 +93,8 @@ data class Exemption(
     override val transitions: List<TransitionId> = emptyList(),
     override val visible: Boolean = true,
 ) : Element {
+    override val pressable: Boolean get() = true
+
     /**
      * 되풀이해 그렸는지 견줄 모양들. 하나만 겹쳐도 되풀이한 것이다.
      *

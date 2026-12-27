@@ -41,7 +41,7 @@ fun node(
     id: String,
     kind: NodeKind,
     vararg transitions: Transition,
-) = Node(NodeId(id), kind, Description(id, "테스트"), transitions = transitions.toList())
+) = Node(NodeId(id), kind, Description("노드 $id", "테스트"), transitions = transitions.toList())
 
 fun go(
     id: String,

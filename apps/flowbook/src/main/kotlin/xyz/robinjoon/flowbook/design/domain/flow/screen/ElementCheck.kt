@@ -3,6 +3,8 @@ package xyz.robinjoon.flowbook.design.domain.flow.screen
 import xyz.robinjoon.flowbook.design.domain.Finding
 import xyz.robinjoon.flowbook.design.domain.Input
 import xyz.robinjoon.flowbook.design.domain.InputValue
+import xyz.robinjoon.flowbook.design.domain.MAX_NOTE
+import xyz.robinjoon.flowbook.design.domain.MAX_TEXT
 import xyz.robinjoon.flowbook.design.domain.PartCatalog
 import xyz.robinjoon.flowbook.design.domain.PartSpec
 import xyz.robinjoon.flowbook.design.domain.Slot
@@ -12,6 +14,7 @@ import xyz.robinjoon.flowbook.design.domain.flow.graph.TransitionId
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Trigger
 import xyz.robinjoon.flowbook.design.domain.hasVisibleText
 import xyz.robinjoon.flowbook.design.domain.invalidIds
+import xyz.robinjoon.flowbook.design.domain.tooLong
 
 /** 요소가 부품 계약과 그래프에 맞는지 본다. 상태에서 다시 보일 수 있으므로 숨긴 요소도 검사한다. */
 internal class ElementCheck(
@@ -24,7 +27,7 @@ internal class ElementCheck(
     }
 
     private fun element(element: Element): List<Finding> =
-        foreignTransitions(element) +
+        foreignTransitions(element) + tooLong(element) +
             when (element) {
                 is PartUse -> partUse(element)
                 is Exemption -> exemption(element)
@@ -33,6 +36,21 @@ internal class ElementCheck(
     private fun foreignTransitions(element: Element): List<Finding> {
         val foreign = element.transitions.filter { it !in usable }
         return if (foreign.isEmpty()) emptyList() else listOf(element.finding(ScreenRule.FOREIGN_TRANSITION, foreign.map { it.value }))
+    }
+
+    private fun tooLong(element: Element): List<Finding> {
+        val id = element.id.value
+        return when (element) {
+            is PartUse -> {
+                element.inputs.mapNotNull { (name, value) -> tooLong(listOf(id, name), (value as? InputValue.Text)?.value, MAX_TEXT) } +
+                    listOfNotNull(tooLong(listOf(id, "stay"), element.connection.reasonForNone, MAX_NOTE))
+            }
+
+            is Exemption -> {
+                element.pieces.filter { it.kind == PieceKind.TEXT }.mapNotNull { tooLong(listOf(id, "text"), it.content, MAX_TEXT) } +
+                    listOfNotNull(tooLong(listOf(id, "reason"), element.reason, MAX_NOTE))
+            }
+        }
     }
 
     private fun partUse(use: PartUse): List<Finding> {

@@ -1,5 +1,6 @@
 package xyz.robinjoon.flowbook.design.application.port.output
 
+import xyz.robinjoon.flowbook.design.application.model.FlowVersion
 import xyz.robinjoon.flowbook.design.application.model.Revision
 import xyz.robinjoon.flowbook.design.domain.flow.Flow
 import xyz.robinjoon.flowbook.design.domain.flow.FlowContent
@@ -15,6 +16,12 @@ interface FlowRepository {
         id: FlowId,
         version: Int,
     ): FlowContent?
+
+    /** 새 버전부터 최대 [limit]개를 본문 없이 준다. */
+    fun versions(
+        id: FlowId,
+        limit: Int,
+    ): List<FlowVersion>
 
     /** 흐름과 첫 버전을 함께 저장한다. 경로가 겹치면 TakenException을 던진다. */
     fun add(

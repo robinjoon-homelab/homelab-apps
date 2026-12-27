@@ -32,11 +32,31 @@ internal class MarkupWriter(
 
     private fun change(edit: Edit): StateOp =
         when (edit) {
-            is Edit.Change -> StateOp.Change(edit.target, edit.inputs.mapValues { text(it.value) ?: "true" }, edit.state)
-            is Edit.Hide -> StateOp.Hide(edit.target)
-            is Edit.Show -> StateOp.Show(edit.target)
-            is Edit.Replace -> StateOp.Replace(edit.target, write(edit.elements))
-            is Edit.Insert -> StateOp.Insert(edit.target, edit.position, write(edit.elements))
+            is Edit.Change -> {
+                StateOp.Change(
+                    edit.target,
+                    edit.inputs.mapValues { (_, value) ->
+                        value?.let { text(it) ?: "true" }
+                    },
+                    edit.state,
+                )
+            }
+
+            is Edit.Hide -> {
+                StateOp.Hide(edit.target)
+            }
+
+            is Edit.Show -> {
+                StateOp.Show(edit.target)
+            }
+
+            is Edit.Replace -> {
+                StateOp.Replace(edit.target, write(edit.elements))
+            }
+
+            is Edit.Insert -> {
+                StateOp.Insert(edit.target, edit.position, write(edit.elements))
+            }
         }
 
     private fun element(element: Element): Markup =

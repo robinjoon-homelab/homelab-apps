@@ -73,6 +73,8 @@ sealed interface Question {
     ) : Question
 
     data object Changes : Question
+
+    data object Versions : Question
 }
 
 /** [kit]은 흐름이 쓰는 디자인 시스템 버전이다. */
@@ -130,6 +132,11 @@ sealed interface Answer {
 
     data class OfChanges(
         val targets: Set<FlowTarget>,
+    ) : Answer
+
+    /** 새 버전부터 준다. */
+    data class OfVersions(
+        val versions: List<FlowVersion>,
     ) : Answer
 
     /** 물은 대상이 없다. 다른 질문에는 그대로 답한다. */

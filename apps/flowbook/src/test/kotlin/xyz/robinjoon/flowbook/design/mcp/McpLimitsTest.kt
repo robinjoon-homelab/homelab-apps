@@ -2,6 +2,10 @@ package xyz.robinjoon.flowbook.design.mcp
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import xyz.robinjoon.flowbook.access.flow.json
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.text
+import xyz.robinjoon.flowbook.design.domain.flow.node
+import xyz.robinjoon.flowbook.design.domain.flow.screen
 import xyz.robinjoon.flowbook.support.McpClient
 import xyz.robinjoon.flowbook.support.McpTest
 import java.io.File
@@ -87,6 +91,66 @@ class McpLimitsTest : McpTest() {
 
         assertThat(status.path("left").size()).isEqualTo(20)
         assertThat(status.path("total").intValue()).isEqualTo(60)
+    }
+
+    @Test
+    fun `한도를 넘으면 자리와 한도를 알려 준다`() {
+        val flow = flow(space())
+        val labels = "<label>x</label>"
+        val state = mapOf("node" to mapOf("id" to "a-off", "kind" to "state", "of" to "a", "state" to "other", "name" to "꺼짐"))
+        val hides = mapOf("state" to "a-off", "changes" to List(201) { mapOf("hide" to "title") })
+        val long = "가".repeat(5_001)
+        val cases =
+            mapOf(
+                listOf(mapOf("node" to mapOf("id" to "x", "kind" to "end", "name" to "가".repeat(101)))) to "TOO_LONG x/name 100",
+                listOf(mapOf("node" to mapOf("id" to "x", "kind" to "end", "name" to "x", "purpose" to "가".repeat(501)))) to
+                    "TOO_LONG x/purpose 500",
+                listOf(screen("a", "$labels$SCREEN_A".replace("첫 화면", long))) to "TOO_LONG a/title/text 5000",
+                listOf(screen("a", labels.repeat(1_001))) to "TOO_MANY_ELEMENTS a 1000",
+                listOf(screen("a", SCREEN_A), state, hides) to "TOO_MANY_CHANGES a-off 200",
+            )
+
+        for ((ops, expected) in cases) {
+            val answer = write(flow, 1, *ops.toTypedArray())
+            val found =
+                answer.path("findings").values().map {
+                    "${it.path("rule").asString()} ${it.path("at").asString()} ${it.path("values").path(0).asString()}"
+                }
+            assertThat(found).describedAs(expected).contains(expected)
+            assertThat(answer.toString().toByteArray().size).isLessThanOrEqualTo(1_000)
+        }
+    }
+
+    @Test
+    fun `흐름 하나에 노드를 500개까지 둔다`() {
+        val space = space()
+        val more = (1..497).map { node("n$it", "external", "g$it" to "end") }
+        val flow = flow(space, *more.take(400).toTypedArray())
+
+        assertThat(write(flow, 1, *more.drop(400).take(96).toTypedArray()).path("version").intValue()).isEqualTo(2)
+        val refused = write(flow, 2, more.last())
+
+        assertThat(refused.path("findings")).isEqualTo(json("""[{"op":0,"rule":"TOO_MANY_NODES","values":["500"]}]"""))
+    }
+
+    @Test
+    fun `충돌한 값이 8000바이트를 넘으면 대상만 알려 준다`() {
+        val flow = flow(space())
+        val wide = """<stack>${"<label>긴 화면에 되풀이해 놓은 글</label>".repeat(200)}<button go="next">다음</button></stack>"""
+        write(flow, 1, screen("a", wide), mapOf("frame" to "phone"))
+
+        val answer =
+            agent.text(
+                "write",
+                mapOf(
+                    "flow" to flow,
+                    "base" to 1,
+                    "opId" to opId(),
+                    "ops" to listOf(screen("a", SCREEN_A), mapOf("frame" to "tablet")),
+                ),
+            )
+
+        assertThat(json(answer)).isEqualTo(json("""{"error":"conflict","version":2,"changed":["body a","frame"]}"""))
     }
 
     @Test

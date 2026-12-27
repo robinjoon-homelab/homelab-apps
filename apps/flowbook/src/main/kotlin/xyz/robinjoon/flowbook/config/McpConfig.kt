@@ -17,6 +17,7 @@ import tools.jackson.databind.json.JsonMapper
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.FindTool
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.ManageTool
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.McpCalls
+import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.McpEnvelope
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.McpInstructions
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.McpTool
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.ReadTool
@@ -87,5 +88,6 @@ class McpConfig {
     // 서버를 만들 때 자신을 전송의 처리기로 등록하므로 경로는 그 뒤에 연다.
     @Bean
     @DependsOn("mcpServer")
-    fun mcpRoutes(transport: WebMvcStatelessServerTransport): RouterFunction<ServerResponse> = transport.routerFunction
+    fun mcpRoutes(transport: WebMvcStatelessServerTransport): RouterFunction<ServerResponse> =
+        transport.routerFunction.filter(McpEnvelope())
 }

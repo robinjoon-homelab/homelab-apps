@@ -1,29 +1,30 @@
 # screen
-{"screen":"list","body":"<stack><title>Notes</title><button el=\"new\" variant=\"primary\" go=\"create\">New note</button></stack>"}
-A tag is a part id from the kit. Other attributes are its inputs; a flag may stand alone: <field wide/>.
+Draw a screen with the kit's parts: {"screen":"list","body":"<stack><title>Notes</title><button el=\"new\" go=\"create\">New note</button></stack>"}
+A tag is a part id. Other attributes are its inputs; a flag may stand alone: <field wide/>. read the kit question with ids for them.
 Text goes to the first text input of a part without slots. Children go to the only slot; with several use <slot name="actions">.
 Reserved attributes
 - el: element id, unique in the body. Omitted ones are named after the part (button, button-2). Name what states will change.
 - go: transition ids of this node, space separated. stay: why pressing goes nowhere. Roles action, link, input, choice and
   navigation need a user transition or stay.
 - state: disabled | error | busy | selected, if the part has it. repeat: one of many. hidden: not shown until a state shows it.
-Escape & < as &amp; &lt;. No DTD, entities or processing instructions. Up to 100000 characters and 64 levels.
-Change one element: {"set":"list/new","inputs":{"variant":"plain"},"state":"busy","go":"create"}; null removes an input.
-{"erase":"list"} removes the body.
+Escape & < as &amp; &lt;. No DTD, entities or processing instructions.
+Change parts of it instead of sending it again:
+- {"edit":"list","after":"title","body":"<label>5 notes</label>"}; also before, replace, or into with slot
+- {"edit":"list","remove":"new"}
+- {"set":"list/new","inputs":{"variant":"plain"},"state":"busy","go":"create"}; null removes an input. stay as in the body.
+- {"erase":"list"} removes the body.
+States show the change too: restyled in the answer lists the ones that now look different. Check them.
 
-Draw by hand only when no part fits:
-<exception reason="why no part fits" tried="table"><vector d="M0 30L40 12"/></exception>
-Pieces: <text>words</text>, <image src="asset id"/>, <icon d=""/> path on a 24x24 grid, <vector d=""/> path in px,
-  <shape form="circle 40"/> or ellipse 60 40, rect 60 40 8, line 60, <box size="240 80 8"/> width height radius
-Every piece counts; pieces may be at most 1 in 10 of visible parts plus pieces. Layout parts and empty parts do not count.
-
-Markup: MARKUP_BROKEN, MARKUP_TOO_LONG, MARKUP_TOO_DEEP, MARKUP_EMPTY: values are line and column.
-TEXT_NOT_ALLOWED: this part takes no text here. SLOT_NAME_NEEDED: pick one of values. UNKNOWN_ATTRIBUTE. UNKNOWN_PIECE.
-Body: BODY_NOT_ALLOWED: only screens have one. EMPTY_BODY: nothing visible besides layout. BODY_TOO_DEEP.
+Markup: MARKUP_BROKEN, MARKUP_TOO_DEEP, MARKUP_EMPTY, MARKUP_TOO_LONG: 100000 characters. values are line and column.
+TEXT_NOT_ALLOWED: no text here. SLOT_NAME_NEEDED: pick one of values. UNKNOWN_ATTRIBUTE.
+Body: BODY_NOT_ALLOWED: only screens and states have one, and edit is for screens. EMPTY_BODY: nothing visible besides layout.
+BODY_TOO_DEEP: 64. TOO_MANY_ELEMENTS: 1000. TOO_LONG: text 5000, stay 500.
 Parts: UNKNOWN_PART. UNKNOWN_INPUT: values are the inputs it has. INPUT_MISMATCH: values are what it takes.
 INPUT_MISSING: required and empty. STATE_NOT_SUPPORTED: values are its states. UNKNOWN_SLOT. ROLE_NOT_ACCEPTED: values are the
   roles the slot takes. CONNECTION_MISSING: needs a user transition or stay. FOREIGN_TRANSITION: values belong to another node.
-Exceptions: EXEMPTION_REASON_MISSING. EXEMPTION_REVIEW_MISSING: tried is empty. EXEMPTION_EMPTY: a piece has no content.
-PIECE_INVALID: the piece cannot be drawn from this value.
-EXEMPTION_RATIO_EXCEEDED: values are pieces and the total. EXEMPTION_REPEATED: the same piece on a third screen (a warning on
-  the second); make it a part. try lists parts to use instead.
+After use_kit the same problem of one part is one finding with its first place and count.
+Left in screens: BODY_MISSING. TRANSITION_NOT_CONNECTED: a user transition has no visible element in its own node's body.
+Pressing a disabled or busy part does nothing, so it does not count.
+USER_ACTION_MISSING (skip on the node): nothing visible to press; not asked of loading and submitting.
+NO_WAY_TO_END: what can be pressed here never leads to the end.
+When no part fits, see topic exception.

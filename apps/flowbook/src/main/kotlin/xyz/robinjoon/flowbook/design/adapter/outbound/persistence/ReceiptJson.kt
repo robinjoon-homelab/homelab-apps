@@ -7,6 +7,7 @@ import xyz.robinjoon.flowbook.design.domain.Finding
 import xyz.robinjoon.flowbook.design.domain.Rule
 import xyz.robinjoon.flowbook.design.domain.SpaceId
 import xyz.robinjoon.flowbook.design.domain.flow.Stage
+import xyz.robinjoon.flowbook.design.domain.flow.graph.NodeId
 import java.util.UUID
 
 /** 다시 보낸 요청에 돌려줄 결과. 규칙이 없어져도 읽을 수 있게 규칙은 이름만 남긴다. */
@@ -38,13 +39,19 @@ internal object ReceiptJson {
     }
 
     private fun progress(progress: Progress) =
-        fields("stage" to progress.stage?.name, "left" to progress.left, "warnings" to progress.warnings.map(::finding))
+        fields(
+            "stage" to progress.stage?.name,
+            "left" to progress.left,
+            "warnings" to progress.warnings.map(::finding),
+            "restyled" to progress.restyled.map { it.value },
+        )
 
     private fun progress(json: JsonNode) =
         Progress(
             json.textOrNull("stage")?.let { enumValueOf<Stage>(it) },
-            json.required("left").intValue(),
+            json.entries("left", JsonNode::intValue),
             json.items("warnings", ::finding),
+            json.texts("restyled").map(::NodeId),
         )
 
     private fun finding(finding: Finding) = fields("rule" to finding.rule.name, "target" to finding.target, "values" to finding.values)

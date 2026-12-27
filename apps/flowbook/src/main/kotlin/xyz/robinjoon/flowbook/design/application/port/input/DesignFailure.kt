@@ -26,10 +26,15 @@ class ConflictException(
     val current: List<CurrentValue>,
 ) : DesignFailure("conflict")
 
-/** 읽은 버전을 적지 않았거나 없는 버전을 적었다. */
+/** 읽은 버전을 적지 않았다. */
 class BaseRequiredException(
     val version: Int,
 ) : DesignFailure("base required")
+
+/** 읽었다고 적은 버전이 없다. */
+class BaseUnknownException(
+    val version: Int,
+) : DesignFailure("base unknown")
 
 /** 같은 opId를 다른 내용에 다시 썼다. */
 class OperationReusedException : DesignFailure("opId was used for another request")

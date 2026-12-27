@@ -8,3 +8,5 @@ internal fun <T> Collection<T>.snapshot(): List<T> = Collections.unmodifiableLis
 internal fun <T> Set<T>.snapshot(): Set<T> = Collections.unmodifiableSet(LinkedHashSet(this))
 
 internal fun <K, V> Map<K, V>.snapshot(): Map<K, V> = Collections.unmodifiableMap(LinkedHashMap(this))
+
+internal fun <K, V : Any> Map<K, V?>.withoutNulls(): Map<K, V> = mapNotNull { (key, value) -> value?.let { key to it } }.toMap()

@@ -3,6 +3,7 @@ package xyz.robinjoon.flowbook.design.adapter.outbound.persistence
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.jdbc.Query
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
@@ -12,12 +13,9 @@ import xyz.robinjoon.flowbook.design.domain.space.GitRemote
 import xyz.robinjoon.flowbook.design.domain.space.Space
 
 class ExposedSpaceRepository : SpaceRepository {
-    override fun find(id: SpaceId): Space? =
-        SpacesTable
-            .selectAll()
-            .where { SpacesTable.id eq id.value }
-            .singleOrNull()
-            ?.let(::space)
+    override fun find(id: SpaceId): Space? = row(id).singleOrNull()?.let(::space)
+
+    override fun lock(id: SpaceId): Space? = row(id).forUpdate().singleOrNull()?.let(::space)
 
     override fun findBySlug(slug: String): Space? =
         SpacesTable
@@ -49,6 +47,8 @@ class ExposedSpaceRepository : SpaceRepository {
             it[remotes] = space.remotes.map(GitRemote::value)
         }
     }
+
+    private fun row(id: SpaceId): Query = SpacesTable.selectAll().where { SpacesTable.id eq id.value }
 
     private fun space(row: ResultRow) =
         Space.restore(

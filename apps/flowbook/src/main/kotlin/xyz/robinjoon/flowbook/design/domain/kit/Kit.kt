@@ -6,14 +6,30 @@ import xyz.robinjoon.flowbook.design.domain.SpaceId
 import xyz.robinjoon.flowbook.design.domain.Verdict
 import xyz.robinjoon.flowbook.domain.AggregateRoot
 
-/** 스페이스마다 하나뿐이라 스페이스 ID로 구별한다. [revision]은 초안을 고칠 때마다, [released]는 발행할 때마다 늘어난다. */
+/** 저장한 디자인 시스템을 되살릴 때 쓰는 값. */
+data class KitSnapshot(
+    val space: SpaceId,
+    val draft: KitDesign,
+    val revision: Int,
+    val released: Int,
+    val releasedRevision: Int,
+)
+
+/**
+ * 스페이스마다 하나뿐이라 스페이스 ID로 구별한다. [revision]은 초안이 바뀔 때마다, [released]는 발행할 때마다 늘어난다.
+ * [releasedRevision]은 마지막에 발행한 초안의 번호다.
+ */
 @AggregateRoot
 class Kit private constructor(
     val space: SpaceId,
     val draft: KitDesign,
     val revision: Int,
     val released: Int,
+    val releasedRevision: Int,
 ) {
+    /** 마지막 발행 뒤에 초안이 바뀌었는지. 발행한 적이 없으면 바뀐 것이다. */
+    val draftChanged: Boolean get() = released == 0 || revision != releasedRevision
+
     /** 발행하려면 채워야 하는 조건. */
     val unpublishable get() = draft.unpublishable()
 
@@ -34,31 +50,32 @@ class Kit private constructor(
         }
         val next = KitDesign(tokens.current.values.toList(), parts.current.values.toList()).detached()
         val findings = (tokens.findings + parts.findings + next.errors()).ifEmpty { inspectLooks(next) }
-        return if (findings.isEmpty()) Verdict.Accepted(Kit(space, next, revision + 1, released)) else Verdict.Rejected(findings)
+        return when {
+            findings.isNotEmpty() -> Verdict.Rejected(findings)
+            next == draft -> Verdict.Accepted(this)
+            else -> Verdict.Accepted(Kit(space, next, revision + 1, released, releasedRevision))
+        }
     }
 
-    /** 초안은 다음 수정의 출발점으로 남는다. */
+    /** 초안은 다음 수정의 출발점으로 남는다. 마지막 발행 뒤에 바뀐 것이 없으면 같은 내용의 버전을 또 만들지 않는다. */
     fun publish(): Verdict<Publication> {
+        if (!draftChanged) return Verdict.Accepted(Publication(this, Release(released, draft)))
         val missing = unpublishable
         if (missing.isNotEmpty()) return Verdict.Rejected(missing)
         val version = released + 1
-        return Verdict.Accepted(Publication(Kit(space, draft, revision, version), Release(version, draft)))
+        return Verdict.Accepted(Publication(Kit(space, draft, revision, version, revision), Release(version, draft)))
     }
 
     companion object {
-        fun start(space: SpaceId): Kit = Kit(space, KitDesign(), 0, 0)
+        fun start(space: SpaceId): Kit = Kit(space, KitDesign(), 0, 0, 0)
 
         /** 규칙이 바뀌어도 저장한 초안은 읽고 고칠 수 있어야 하므로 부품과 토큰을 구별할 수 있는지만 본다. */
-        fun restore(
-            space: SpaceId,
-            draft: KitDesign,
-            revision: Int,
-            released: Int,
-        ): Kit {
-            require(revision >= 0 && released >= 0) { "Stored kit has a negative version." }
+        fun restore(stored: KitSnapshot): Kit {
+            val draft = stored.draft
+            require(minOf(stored.revision, stored.released, stored.releasedRevision) >= 0) { "Stored kit has a negative version." }
             require(draft.tokens.distinctBy { it.name }.size == draft.tokens.size) { "Stored kit repeats a token." }
             require(draft.parts.distinctBy { it.id }.size == draft.parts.size) { "Stored kit repeats a part." }
-            return Kit(space, draft.detached(), revision, released)
+            return Kit(stored.space, draft.detached(), stored.revision, stored.released, stored.releasedRevision)
         }
     }
 }

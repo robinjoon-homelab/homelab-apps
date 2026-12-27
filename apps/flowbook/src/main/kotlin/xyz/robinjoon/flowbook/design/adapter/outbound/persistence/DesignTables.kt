@@ -17,6 +17,7 @@ internal object KitsTable : Table("kits") {
     val format = integer("draft_format")
     val revision = integer("revision")
     val released = integer("released")
+    val releasedRevision = integer("released_revision")
 }
 
 internal object KitReleasesTable : Table("kit_releases") {

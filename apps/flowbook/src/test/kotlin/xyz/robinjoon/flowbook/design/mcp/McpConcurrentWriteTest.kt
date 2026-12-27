@@ -3,6 +3,11 @@ package xyz.robinjoon.flowbook.design.mcp
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.JsonNode
+import xyz.robinjoon.flowbook.access.flow.json
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.entries
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.text
+import xyz.robinjoon.flowbook.design.domain.flow.node
+import xyz.robinjoon.flowbook.design.domain.flow.screen
 import xyz.robinjoon.flowbook.support.McpClient
 import xyz.robinjoon.flowbook.support.McpTest
 import java.util.concurrent.Callable
@@ -42,14 +47,15 @@ class McpConcurrentWriteTest : McpTest() {
     }
 
     @Test
-    fun `읽은 버전을 적지 않거나 없는 버전을 적으면 거절한다`() {
+    fun `읽은 버전을 적지 않은 것과 없는 버전을 적은 것을 구별해 거절한다`() {
         val flow = flow(space())
         val ops = listOf(screen("a", SCREEN_A))
-        val expected = json("""{"error":"base_required","version":1}""")
+        val unknown = json("""{"error":"base_unknown","version":1}""")
 
-        assertThat(agent.call("write", "flow" to flow, "opId" to opId(), "ops" to ops)).isEqualTo(expected)
-        assertThat(write(flow, 9, ops[0])).isEqualTo(expected)
-        assertThat(write(flow, 0, ops[0])).isEqualTo(expected)
+        assertThat(agent.call("write", "flow" to flow, "opId" to opId(), "ops" to ops))
+            .isEqualTo(json("""{"error":"base_required","version":1}"""))
+        assertThat(write(flow, 9, ops[0])).isEqualTo(unknown)
+        assertThat(write(flow, 0, ops[0])).isEqualTo(unknown)
     }
 
     @Test
@@ -120,6 +126,43 @@ class McpConcurrentWriteTest : McpTest() {
     }
 
     @Test
+    fun `읽은 뒤에 새로 이어진 노드를 모르고 지우면 충돌로 알린다`() {
+        val flow = flow(space())
+        write(flow, 1, node("c", "screen", "to-b" to "b"))
+
+        val conflict = write(flow, 1, mapOf("drop" to "b"), node("a", "screen", "next" to "end"))
+
+        assertThat(conflict.path("error").asString()).isEqualTo("conflict")
+        assertThat(conflict.path("current").values().map { it.path("node").path("id").asString() }).containsExactly("c")
+        // 처음부터 가리키던 노드는 에이전트가 알고 지우는 것이다.
+        val known = write(flow, 2, mapOf("frame" to "phone"))
+        assertThat(write(flow, 2, mapOf("drop" to "b"), node("a", "screen", "next" to "end")).path("version").intValue())
+            .isEqualTo(known.path("version").intValue() + 1)
+    }
+
+    @Test
+    fun `같은 초안을 동시에 여러 번 발행해도 버전은 하나만 생긴다`() {
+        val space = space()
+        val token = mapOf("token" to mapOf("name" to "color", "kind" to "color", "value" to "#000", "usage" to "글자"))
+        agent.ok("write", "kit" to space, "base" to 1, "opId" to opId(), "ops" to listOf(token))
+
+        val answers =
+            together(
+                List(4) { { agent.ok("write", "kit" to space, "base" to 2, "opId" to opId(), "ops" to listOf(mapOf("publish" to true))) } },
+            )
+
+        assertThat(answers.map { it.path("released").intValue() }).containsOnly(2)
+        assertThat(
+            agent
+                .ok("read", "space" to space, "ask" to listOf(mapOf("q" to "status")))
+                .path("answers")
+                .path(0)
+                .path("released")
+                .intValue(),
+        ).isEqualTo(2)
+    }
+
+    @Test
     fun `서로 다른 화면을 동시에 저장하면 둘 다 남는다`() {
         val flow = flow(space())
 
@@ -139,7 +182,7 @@ class McpConcurrentWriteTest : McpTest() {
             vararg ops: Map<String, Any?>,
         ) = agent.call("write", "kit" to space, "base" to base, "opId" to opId(), "ops" to ops.toList())
 
-        assertThat(kit(1, mapOf("token" to token))).isEqualTo(json("""{"version":2,"released":1,"left":0}"""))
+        assertThat(kit(1, mapOf("token" to token))).isEqualTo(json("""{"version":2,"released":1}"""))
         assertThat(kit(1, mapOf("drop" to mapOf("token" to "color")), mapOf("drop" to mapOf("part" to "ghost"))))
             .isEqualTo(
                 json(
@@ -153,13 +196,5 @@ class McpConcurrentWriteTest : McpTest() {
         assertThat(kit(2, mapOf("publish" to true)).path("released").intValue()).isEqualTo(2)
     }
 
-    private fun version(flow: String): Int =
-        agent.ok("read", "flow" to flow, "ask" to listOf(mapOf("q" to "status"))).path("version").intValue()
-
-    private fun json(text: String): JsonNode = McpClient.json.readTree(text)
-
     private fun quoted(text: String): String = McpClient.json.writeValueAsString(text)
-
-    private fun together(actions: List<() -> JsonNode>): List<JsonNode> =
-        Executors.newFixedThreadPool(actions.size).use { pool -> pool.invokeAll(actions.map { Callable(it) }).map { it.get() } }
 }

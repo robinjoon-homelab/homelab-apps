@@ -11,6 +11,7 @@ import xyz.robinjoon.flowbook.design.domain.flow.screen.Position
 sealed interface StateOp {
     val target: ElementId
 
+    /** 값이 null인 입력값은 지운다. */
     data class Change(
         override val target: ElementId,
         val inputs: Map<String, String?>,
@@ -25,6 +26,7 @@ sealed interface StateOp {
         override val target: ElementId,
     ) : StateOp
 
+    /** [body]가 비어 있으면 지우기만 한다. */
     data class Replace(
         override val target: ElementId,
         val body: List<Markup>,
@@ -70,6 +72,12 @@ sealed interface FlowOp {
     data class DrawState(
         val node: NodeId,
         val changes: List<StateOp>,
+    ) : FlowOp
+
+    /** 화면 본문에 요소를 더하거나 바꾸거나 뺀다. [change]는 [StateOp.Insert]나 [StateOp.Replace]다. */
+    data class EditScreen(
+        val node: NodeId,
+        val change: StateOp,
     ) : FlowOp
 
     data class SetElement(

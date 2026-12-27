@@ -8,7 +8,10 @@ import xyz.robinjoon.flowbook.design.domain.flow.graph.GapRule
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Graph
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Node
 import xyz.robinjoon.flowbook.design.domain.flow.graph.NodeId
+import xyz.robinjoon.flowbook.design.domain.flow.graph.Paths
+import xyz.robinjoon.flowbook.design.domain.flow.graph.Transition
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Trigger
+import xyz.robinjoon.flowbook.design.domain.flow.graph.findings
 import xyz.robinjoon.flowbook.design.domain.flow.screen.BodyReview
 import xyz.robinjoon.flowbook.design.domain.flow.screen.Drawing
 import xyz.robinjoon.flowbook.design.domain.flow.screen.Drawings
@@ -50,6 +53,7 @@ class Flow private constructor(
         graph.nodes
             .filter { it.kind.drawable }
             .flatMap(::unfinished)
+            .ifEmpty(::trapped)
             .snapshot()
     }
 
@@ -86,7 +90,28 @@ class Flow private constructor(
     fun overlaps(
         changes: List<FlowChange>,
         base: FlowContent,
-    ): Set<FlowTarget> = targetsOf(changes, content.nodes) intersect content.changedSince(base)
+    ): Set<FlowTarget> {
+        val removed = changes.filterIsInstance<FlowChange.RemoveNode>().map { it.id }.toSet()
+        return (targetsOf(changes, content.nodes) intersect content.changedSince(base)) + content.pointingAnewAt(removed, base)
+    }
+
+    /** 화면 본문이 [before]와 달라지면서 함께 달라 보이게 된 상태. 직접 고친 상태는 넣지 않는다. */
+    fun restyledSince(before: Flow): List<NodeId> =
+        graph.nodes
+            .filter { node ->
+                graph.screenOf(node)?.let { it != node.id && inheritedChange(it, node.id, before) } == true
+            }.map { it.id }
+
+    private fun inheritedChange(
+        screen: NodeId,
+        state: NodeId,
+        before: Flow,
+    ): Boolean {
+        val unchanged = state in content.bodies && content.bodies[state] == before.content.bodies[state]
+        if (!unchanged || content.bodies[screen] == before.content.bodies[screen]) return false
+        val earlier = before.drawings.of(state) ?: return true
+        return drawings.of(state)?.looksLike(earlier) == false
+    }
 
     /** 이전 내용으로 되돌린다. 지금 규칙을 어기는 내용이면 새로 쓸 때처럼 거절한다. */
     fun revert(earlier: FlowContent): Verdict<Flow> = judged(earlier.detached(), emptyList())
@@ -134,7 +159,7 @@ class Flow private constructor(
         val drawing = drawings.of(node.id) ?: return listOf(Finding(StageRule.BODY_MISSING, listOf(node.id.value)))
         val unconnected =
             node.transitions
-                .filter { it.trigger == Trigger.USER && !drawing.connects(it) }
+                .filter { it.trigger == Trigger.USER && it !in drawing.pressable }
                 .map { Finding(StageRule.TRANSITION_NOT_CONNECTED, listOf(node.id.value, it.id.value)) }
         return unconnected.ifEmpty {
             listOfNotNull(
@@ -147,7 +172,27 @@ class Flow private constructor(
     private fun idle(
         node: Node,
         drawing: Drawing,
-    ): Boolean = !node.kind.waiting && !drawing.offersUserAction() && !node.skipped(GapRule.USER_ACTION_MISSING)
+    ): Boolean = !node.kind.waiting && drawing.pressable.isEmpty() && !node.skipped(GapRule.USER_ACTION_MISSING)
+
+    // 이동을 모두 연결했어도 상태가 화면의 버튼을 숨기거나 막으면 거기서 나갈 수 없다. 막힌 채 두기로 한 화면은 그래프만 본다.
+    private fun trapped(): List<Finding> =
+        Paths(graph) { node -> if (node.skipped(GapRule.USER_ACTION_MISSING)) reachable(node) else pressable(node) }
+            .stuckBefore(graph.ends)
+            .findings(GapRule.NO_WAY_TO_END)
+
+    private fun pressable(node: Node): List<Transition> {
+        val pressable = drawings.of(node.id)?.pressable.orEmpty()
+        return if (node.kind.waiting) pressable.filter { it in node.transitions } else pressable
+    }
+
+    private fun reachable(node: Node): List<Transition> =
+        node.transitions +
+            graph
+                .screenOf(node)
+                ?.takeUnless { node.kind.waiting }
+                ?.let(graph::node)
+                ?.transitions
+                .orEmpty()
 
     companion object {
         fun start(

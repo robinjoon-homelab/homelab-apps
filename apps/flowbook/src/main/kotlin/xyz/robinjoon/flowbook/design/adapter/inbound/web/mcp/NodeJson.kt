@@ -77,7 +77,7 @@ internal object NodeJson {
         return Node(
             id = NodeId(json.text("id")),
             kind = kind,
-            description = Description(json.textOrNull("name") ?: json.text("id"), json.textOrNull("purpose").orEmpty()),
+            description = Description(json.text("name"), json.textOrNull("purpose").orEmpty()),
             needs = json.choices<Role>("needs").toSet(),
             skips = skips(json),
             transitions = json.children("go").map { transition(it, usualTrigger(kind)) },
@@ -117,6 +117,6 @@ internal object NodeJson {
         )
     }
 
-    // 사용자는 화면과 상태에서만 이동을 일으킬 수 있다.
-    private fun usualTrigger(kind: NodeKind): Trigger = if (kind.drawable) Trigger.USER else Trigger.SYSTEM
+    // 사용자는 화면과 상태에서만 이동을 일으킬 수 있다. 기다리는 상태는 대개 저절로 끝난다.
+    private fun usualTrigger(kind: NodeKind): Trigger = if (kind.drawable && !kind.waiting) Trigger.USER else Trigger.SYSTEM
 }

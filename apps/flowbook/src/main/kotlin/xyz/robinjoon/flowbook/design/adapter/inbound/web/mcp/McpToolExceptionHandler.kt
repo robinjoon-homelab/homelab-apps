@@ -1,6 +1,7 @@
 package xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp
 
 import xyz.robinjoon.flowbook.design.application.port.input.BaseRequiredException
+import xyz.robinjoon.flowbook.design.application.port.input.BaseUnknownException
 import xyz.robinjoon.flowbook.design.application.port.input.ConflictException
 import xyz.robinjoon.flowbook.design.application.port.input.DesignFailure
 import xyz.robinjoon.flowbook.design.application.port.input.ForbiddenException
@@ -13,6 +14,15 @@ import xyz.robinjoon.flowbook.design.domain.TakenException
 
 /** 아는 실패를 짧은 JSON으로 바꾼다. 나머지는 그대로 던져 바깥 경계가 처리하게 한다. */
 internal object McpToolExceptionHandler {
+    private val forms =
+        mapOf(
+            "path" to listOf("a-z 0-9 - in parts joined by /, like notes/main, up to 200"),
+            "slug" to listOf("a-z 0-9 -, up to 50"),
+            "title" to listOf("1-100 characters"),
+            "name" to listOf("1-100 characters"),
+            "remote" to listOf("a git URL like https://host/owner/repo.git"),
+        )
+
     fun handle(call: () -> Map<String, Any?>): Map<String, Any?> =
         try {
             call()
@@ -21,7 +31,7 @@ internal object McpToolExceptionHandler {
         } catch (invalid: InvalidInputException) {
             error("invalid", "at" to invalid.at, "values" to invalid.values)
         } catch (invalid: InvalidValueException) {
-            error("invalid", "at" to invalid.field)
+            error("invalid", "at" to invalid.field, "values" to forms[invalid.field])
         } catch (taken: TakenException) {
             error("taken", "at" to taken.field)
         }
@@ -41,15 +51,15 @@ internal object McpToolExceptionHandler {
             }
 
             is ConflictException -> {
-                error(
-                    "conflict",
-                    "version" to failure.version,
-                    "current" to failure.current.map(CurrentValueJson::write),
-                )
+                error("conflict", "version" to failure.version) + CurrentValueJson.write(failure.current)
             }
 
             is BaseRequiredException -> {
                 error("base_required", "version" to failure.version)
+            }
+
+            is BaseUnknownException -> {
+                error("base_unknown", "version" to failure.version)
             }
 
             is OperationReusedException -> {
@@ -64,5 +74,5 @@ internal object McpToolExceptionHandler {
     private fun error(
         code: String,
         vararg details: Pair<String, Any?>,
-    ): Map<String, Any> = mapOf("error" to code) + compact(*details)
+    ): Map<String, Any?> = mapOf("error" to code) + compact(*details)
 }

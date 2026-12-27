@@ -15,8 +15,11 @@ internal object UnexpectedFailureExceptionHandler {
     ): Map<String, Any?> =
         try {
             call()
-        } catch (exception: RuntimeException) {
-            val chain = generateSequence<Throwable>(exception) { it.cause }.toList()
+        } catch (failure: OutOfMemoryError) {
+            // 메모리가 모자라면 답을 만들 수도 없고 다른 요청도 온전하지 않다.
+            throw failure
+        } catch (failure: Throwable) {
+            val chain = generateSequence(failure) { it.cause }.toList()
             val frames = chain.last().stackTrace.take(FRAMES)
             log.error("{} 실패: {} at {}", what, chain.joinToString(" < ") { it.javaClass.name }, frames)
             mapOf("error" to "internal")

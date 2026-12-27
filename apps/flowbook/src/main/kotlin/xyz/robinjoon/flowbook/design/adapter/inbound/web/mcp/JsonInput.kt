@@ -1,6 +1,7 @@
 package xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp
 
 import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
 
 /** 도구 입력이 틀린 곳과 거기에 적을 수 있는 값. */
 internal class InvalidInputException(
@@ -115,3 +116,6 @@ internal fun compact(vararg entries: Pair<String, Any?>): Map<String, Any> =
         .filterNot { (_, value) ->
             value == false || (value is Collection<*> && value.isEmpty()) || (value is Map<*, *> && value.isEmpty())
         }.toMap(LinkedHashMap())
+
+/** 답에 적을 때의 바이트 수. */
+internal fun jsonSize(value: Any): Int = JsonMapper.shared().writeValueAsBytes(value).size

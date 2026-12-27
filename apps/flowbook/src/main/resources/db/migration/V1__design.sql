@@ -11,7 +11,8 @@ CREATE TABLE kits (
     draft text NOT NULL,
     draft_format integer NOT NULL,
     revision integer NOT NULL,
-    released integer NOT NULL
+    released integer NOT NULL,
+    released_revision integer NOT NULL
 );
 
 CREATE TABLE kit_releases (

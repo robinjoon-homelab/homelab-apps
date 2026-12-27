@@ -78,11 +78,11 @@ internal object BodyJson {
 
     private fun state(json: JsonNode): PartState? = json.textOrNull("state")?.let { enumValueOf<PartState>(it) }
 
-    private fun edit(edit: Edit): Map<String, Any> {
+    private fun edit(edit: Edit): Map<String, Any?> {
         val rest =
             when (edit) {
                 is Edit.Change -> {
-                    fields("set" to edit.target.value) + ("inputs" to edit.inputs.mapValues { it.value.stored() }) +
+                    fields("set" to edit.target.value) + ("inputs" to edit.inputs.mapValues { it.value?.stored() }) +
                         fields("state" to edit.state?.name)
                 }
 
@@ -117,7 +117,7 @@ internal object BodyJson {
         val target = ElementId(json.text(kind))
         val elements = json.items("elements", ::element)
         return when (kind) {
-            "set" -> Edit.Change(target, json.entries<InputValue>("inputs", JsonNode::inputValue), state(json))
+            "set" -> Edit.Change(target, json.entries("inputs") { if (it.isNull) null else it.inputValue() }, state(json))
             "hide" -> Edit.Hide(target)
             "show" -> Edit.Show(target)
             "replace" -> Edit.Replace(target, elements)

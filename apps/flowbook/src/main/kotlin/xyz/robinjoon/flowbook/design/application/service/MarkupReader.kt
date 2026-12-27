@@ -62,7 +62,8 @@ internal class MarkupReader(
         markup: Markup,
         spec: PartSpec?,
     ): PartState {
-        val name = markup.attributes[STATE] ?: return PartState.DEFAULT
+        if (STATE !in markup.attributes) return PartState.DEFAULT
+        val name = markup.attributes[STATE].orEmpty()
         val state = PartState.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
         if (state ==
             null
@@ -143,10 +144,24 @@ internal class MarkupReader(
         id: ElementId,
         markup: Markup,
     ): Piece? {
+        // 조각 안에 적은 태그는 그릴 수 없다. 조용히 버리지 않고 모르는 조각으로 알린다.
         val form = PieceForm.entries.firstOrNull { it.tag == markup.tag }
-        if (form == null) {
-            found += Finding(MarkupRule.UNKNOWN_PIECE, listOf(node.value, id.value, markup.tag), PieceForm.entries.map { it.tag })
-            return null
+        val unknown = markup.children.map { it.tag } + listOfNotNull(markup.tag.takeIf { form == null })
+        found +=
+            unknown.map {
+                Finding(
+                    MarkupRule.UNKNOWN_PIECE,
+                    listOf(node.value, id.value, it),
+                    PieceForm.entries.map { piece ->
+                        piece.tag
+                    },
+                )
+            }
+        if (form == null) return null
+        if (form.attribute != null &&
+            markup.text.isNotEmpty()
+        ) {
+            found += Finding(MarkupRule.TEXT_NOT_ALLOWED, listOf(node.value, id.value, markup.tag))
         }
         found +=
             (markup.attributes.keys - form.attribute).map { Finding(MarkupRule.UNKNOWN_ATTRIBUTE, listOf(node.value, id.value, "$it")) }

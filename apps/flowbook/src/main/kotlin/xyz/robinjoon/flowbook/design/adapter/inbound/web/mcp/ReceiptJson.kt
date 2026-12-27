@@ -16,6 +16,7 @@ internal object ReceiptJson {
             "stage" to progress?.stage?.code,
             "left" to progress?.left,
             "warnings" to progress?.warnings?.map(FindingJson::write),
+            "restyled" to progress?.restyled?.map { it.value },
             "dry_run" to dryRun,
         ).ifEmpty { mapOf("ok" to true) }
     }

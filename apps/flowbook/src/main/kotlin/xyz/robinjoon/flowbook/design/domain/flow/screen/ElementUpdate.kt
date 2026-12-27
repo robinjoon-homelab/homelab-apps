@@ -2,6 +2,7 @@ package xyz.robinjoon.flowbook.design.domain.flow.screen
 
 import xyz.robinjoon.flowbook.design.domain.InputValue
 import xyz.robinjoon.flowbook.design.domain.PartState
+import xyz.robinjoon.flowbook.design.domain.withoutNulls
 
 /** 요소 하나의 입력값, 상태, 이동을 고친다. */
 internal class ElementUpdate(
@@ -13,18 +14,33 @@ internal class ElementUpdate(
     /** 고칠 요소가 이 본문에 없으면 null이다. */
     fun on(body: Body): Body? =
         when (body) {
-            is ScreenBody -> if (body.places(element)) ScreenBody(body.elements.updated()) else null
+            is ScreenBody -> if (body.elements.any(::holds)) ScreenBody(body.elements.updated()) else null
             is StateBody -> onState(body)
         }
 
-    // 상태에서 새로 놓은 요소는 그 자리에서 고친다. 화면에서 물려받은 요소는 입력값과 상태만 달라질 수 있다.
+    // 같은 요소를 여러 번 고쳤으면 마지막 것이 보인다. 앞에 합치면 저장했다고 답하고도 화면이 그대로다.
     private fun onState(body: StateBody): StateBody? {
-        if (body.places(element)) return StateBody(body.edits.map(::updated))
-        val values = inputs.mapNotNull { (name, value) -> value?.let { name to it } }.toMap()
-        if (connection != null || values.size < inputs.size) return null
-        val earlier = body.edits.filterIsInstance<Edit.Change>().firstOrNull { it.target == element }
-        val merged = Edit.Change(element, earlier?.inputs.orEmpty() + values, state ?: earlier?.state)
-        return StateBody(if (earlier == null) body.edits + merged else body.edits.map { if (it === earlier) merged else it })
+        val placed = body.edits.indexOfLast { it.elements.any(::holds) }
+        val changed = body.edits.indexOfLast { it is Edit.Change && it.target == element }
+        if (placed > changed) return StateBody(body.edits.mapIndexed { index, edit -> if (index == placed) updated(edit) else edit })
+        if (connection != null && placed < 0) return null
+        return StateBody(
+            reconnected(body.edits, placed).filterIndexed { index, _ -> index != changed } + merged(body.edits.getOrNull(changed)),
+        )
+    }
+
+    // 맨 뒤에 둬야 그 사이에 요소를 없앤 상태라면 없는 요소라고 거절된다.
+    private fun merged(earlier: Edit?): Edit {
+        val change = earlier as? Edit.Change
+        return Edit.Change(element, change?.inputs.orEmpty() + inputs, state ?: change?.state)
+    }
+
+    private fun reconnected(
+        edits: List<Edit>,
+        placed: Int,
+    ): List<Edit> {
+        val going = ElementUpdate(element, emptyMap(), null, connection)
+        return edits.mapIndexed { index, edit -> if (index == placed) going.updated(edit) else edit }
     }
 
     private fun updated(edit: Edit): Edit =
@@ -56,8 +72,7 @@ internal class ElementUpdate(
             display = found.display.copy(state = state ?: found.display.state),
         )
 
-    private fun Map<String, InputValue>.updated(): Map<String, InputValue> =
-        (this + inputs).mapNotNull { (name, value) -> value?.let { name to it } }.toMap()
+    private fun Map<String, InputValue>.updated(): Map<String, InputValue> = (this + inputs).withoutNulls()
 
-    private fun Body.places(id: ElementId): Boolean = placed().any { it.id == id }
+    private fun holds(found: Element): Boolean = ScreenBody(listOf(found)).placed().any { it.id == element }
 }

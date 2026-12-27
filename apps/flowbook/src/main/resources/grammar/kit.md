@@ -7,7 +7,8 @@ Token values: color: a CSS color or light-dark(#fff, #111). text: a full font va
 {"part":{"id":"button","role":"action","name":"Button","use":"when pressing does something","avoid":"for moving to a page",
  "states":["disabled","busy"],"inputs":[{"name":"label","type":"text","required":true},
  {"name":"variant","type":"choice","options":["plain","primary"],"default":"plain"}],"slots":[{"name":"icon","accepts":["media"]}],"look":{"html":"","css":""}}}
-{"drop":{"part":"button"}}, {"drop":{"token":"ink"}}, {"publish":true}: releases the draft after all other ops
+{"drop":{"part":"button"}}, {"drop":{"token":"ink"}}, {"publish":true}: releases the draft after all other ops. With no change since the
+  last release it answers that number again.
 role: action, link, input, choice, navigation (pressable), heading, body, media, list, table, form, dialog, alert, chart, group,
   layout. input type: text | flag | choice | image. accepts: roles or "any". states: disabled | error | busy | selected.
 Writing a part or token replaces all of it, except that a part without look keeps the look it had. See the look topic.
@@ -16,7 +17,7 @@ Always rejected: INVALID_ID: part, input and slot names, and token names, use lo
   hyphens. DUPLICATE_ID. UNKNOWN_ID.
 RESERVED_NAME: parts exception, slot; inputs el, go, stay, state, repeat, hidden; flags and choices also not
   class, style, id, slot, on..., data-..., aria-.... DEFAULT_MISMATCH: values are what it takes.
-TOKEN_VALUE_INVALID: the value does not fit its kind.
+TOKEN_VALUE_INVALID: the value does not fit its kind. TOO_LONG: names 100, use, avoid, usage and values 500, defaults 5000.
 To publish: TOKEN_MISSING: at least one color, text, space and radius. PART_MISSING. LAYOUT_PART_MISSING.
   LOOK_MISSING: every part needs a look.
 TOKEN_VALUE_MISSING, TOKEN_USAGE_MISSING, PART_NAME_MISSING, OPTIONS_MISSING: a choice without options.

@@ -62,6 +62,7 @@ class ReadService(
             is Question.Search -> answers.search(question.filter)
             is Question.Kit -> kit(flow.space, question.choice, flow.content.kit?.version)
             Question.Changes -> changes(flow, since)
+            Question.Versions -> Answer.OfVersions(flows.versions(flow.id, MAX_VERSIONS))
         }
 
     private fun changes(
@@ -95,5 +96,9 @@ class ReadService(
             }
         val design = if (version == null) kits.find(space)?.draft else releases.find(space, version)?.design
         return design?.let { Answer.OfKit(version, it) } ?: Answer.Missing("version")
+    }
+
+    private companion object {
+        const val MAX_VERSIONS = 20
     }
 }

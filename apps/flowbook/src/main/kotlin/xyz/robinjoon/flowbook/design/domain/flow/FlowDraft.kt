@@ -7,7 +7,10 @@ import xyz.robinjoon.flowbook.design.domain.flow.graph.NodeId
 import xyz.robinjoon.flowbook.design.domain.flow.screen.Body
 import xyz.robinjoon.flowbook.design.domain.flow.screen.ElementUpdate
 import xyz.robinjoon.flowbook.design.domain.flow.screen.Exemption
+import xyz.robinjoon.flowbook.design.domain.flow.screen.ScreenBody
 import xyz.robinjoon.flowbook.design.domain.flow.screen.ScreenRule
+import xyz.robinjoon.flowbook.design.domain.flow.screen.at
+import xyz.robinjoon.flowbook.design.domain.flow.screen.edited
 import xyz.robinjoon.flowbook.design.domain.flow.screen.unknownOnExemption
 import xyz.robinjoon.flowbook.design.domain.snapshot
 
@@ -20,17 +23,19 @@ internal class FlowDraft(
     private val nodes = Entries(content.nodes.associateBy { it.id })
     private val bodies = Entries<NodeId, Body>(content.bodies)
     private val problems = mutableListOf<Finding>()
+    private val settings = mutableSetOf<String>()
 
     val findings: List<Finding> get() = nodes.findings + bodies.findings + problems
     val content: FlowContent get() = FlowContent(kit, nodes.current.values.snapshot(), bodies.current, frame)
 
     fun apply(change: FlowChange) {
         when (change) {
-            is FlowChange.UseKit -> kit = change.catalog.detached()
-            is FlowChange.UseFrame -> frame = change.frame
+            is FlowChange.UseKit -> kit = change.catalog.detached().also { once("use_kit") }
+            is FlowChange.UseFrame -> frame = change.frame.also { once("frame") }
             is FlowChange.PutNode -> nodes.put(change.node.id, change.node.detached())
             is FlowChange.RemoveNode -> removeNode(change.id)
             is FlowChange.DrawBody -> draw(change)
+            is FlowChange.EditScreen -> edit(change)
             is FlowChange.SetElement -> setElement(change)
             is FlowChange.EraseBody -> bodies.remove(change.node)
         }
@@ -41,11 +46,23 @@ internal class FlowDraft(
         bodies.discard(id)
     }
 
+    private fun once(setting: String) {
+        if (!settings.add(setting)) problems += Finding(IdRule.DUPLICATE_ID, listOf(setting))
+    }
+
     private fun draw(change: FlowChange.DrawBody) {
-        if (change.body.tooDeep()) {
-            problems += Finding(ScreenRule.BODY_TOO_DEEP, listOf(change.node.value), listOf("${Body.MAX_DEPTH}"))
+        if (fits(change.node, change.body)) bodies.put(change.node, change.body.detached())
+    }
+
+    private fun edit(change: FlowChange.EditScreen) {
+        val body = bodies[change.node]
+        if (body is ScreenBody) {
+            val edited = body.edited(listOf(change.edit))
+            problems += edited.findings.map { it.at(change.node) }
+            if (edited.body != null) bodies.revise(change.node, edited.body.detached())
         } else {
-            bodies.overwrite(change.node, change.body.detached())
+            val rule = if (body == null) IdRule.UNKNOWN_ID else ScreenRule.BODY_NOT_ALLOWED
+            problems += Finding(rule, listOf(change.node.value, change.edit.target.value))
         }
     }
 
@@ -57,9 +74,18 @@ internal class FlowDraft(
             problems += Finding(IdRule.UNKNOWN_ID, target)
             return
         }
-        bodies.overwrite(change.node, updated.detached())
+        if (fits(change.node, updated)) bodies.revise(change.node, updated.detached())
         if (updated.placed().any { it.id == change.element && it is Exemption }) {
             problems += unknownOnExemption(target, change.inputs.keys, change.state)
         }
+    }
+
+    private fun fits(
+        node: NodeId,
+        body: Body,
+    ): Boolean {
+        val excess = body.excess() ?: return true
+        problems += excess.at(node)
+        return false
     }
 }

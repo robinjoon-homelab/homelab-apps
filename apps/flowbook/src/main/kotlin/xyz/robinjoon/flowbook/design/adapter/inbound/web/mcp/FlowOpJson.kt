@@ -15,8 +15,9 @@ import xyz.robinjoon.flowbook.design.domain.flow.screen.Position
 /** 흐름의 연산과 상태의 다른 점을 읽고 적는다. */
 internal object FlowOpJson {
     // 요소를 고치는 set에도 state가 있으므로 set을 먼저 본다.
-    private val kinds = listOf("node", "drop", "use_kit", "frame", "screen", "set", "state", "erase")
+    private val kinds = listOf("node", "drop", "use_kit", "frame", "screen", "edit", "set", "state", "erase")
     private val changeKinds = listOf("set", "hide", "show", "replace", "before", "after", "into")
+    private val editKinds = listOf("before", "after", "into", "replace", "remove")
 
     fun ops(items: List<JsonInput>): List<FlowOp> = items.mapIndexed(::op)
 
@@ -30,6 +31,7 @@ internal object FlowOpJson {
             "use_kit" -> FlowOp.UseKit(version(json.allow("use_kit")))
             "frame" -> FlowOp.UseFrame(json.allow("frame").choice("frame"))
             "screen" -> screen(index, json.allow("screen", "body"))
+            "edit" -> edit(index, json)
             "state" -> state(index, json.allow("state", "changes"))
             "set" -> set(json.allow("set", "inputs", "state", "go", "stay"))
             else -> FlowOp.Erase(NodeId(json.allow("erase").text("erase")))
@@ -51,6 +53,21 @@ internal object FlowOpJson {
     ): FlowOp {
         val node = NodeId(json.text("state"))
         return FlowOp.DrawState(node, json.children("changes").map { change(it, node, index) })
+    }
+
+    private fun edit(
+        index: Int,
+        json: JsonInput,
+    ): FlowOp {
+        val node = NodeId(json.text("edit"))
+        val kind = json.kind(editKinds)
+        val change =
+            if (kind == "remove") {
+                StateOp.Replace(ElementId(json.allow("edit", "remove").text("remove")), emptyList())
+            } else {
+                placing(kind, json.allow("edit", *namesOf(kind)), node, index)
+            }
+        return FlowOp.EditScreen(node, change)
     }
 
     // `노드/요소`로 적는다. search가 주는 주소를 그대로 쓸 수 있다.
@@ -82,26 +99,34 @@ internal object FlowOpJson {
         index: Int,
     ): StateOp {
         val kind = json.kind(changeKinds)
-        val target = ElementId(json.text(kind))
         return when (kind) {
-            "set" -> StateOp.Change(target, inputs(json.allow("set", "inputs", "state")), json.choiceOrNull("state"))
-            "hide" -> StateOp.Hide(target).also { json.allow("hide") }
-            "show" -> StateOp.Show(target).also { json.allow("show") }
-            "replace" -> StateOp.Replace(target, markup(json.allow("replace", "body"), node, index))
-            "before" -> StateOp.Insert(target, Position.Before, markup(json.allow("before", "body"), node, index))
-            "after" -> StateOp.Insert(target, Position.After, markup(json.allow("after", "body"), node, index))
-            else -> StateOp.Insert(target, Position.Into(json.allow("into", "slot", "body").text("slot")), markup(json, node, index))
+            "set" -> change(json.allow("set", "inputs", "state"))
+            "hide" -> StateOp.Hide(ElementId(json.allow("hide").text("hide")))
+            "show" -> StateOp.Show(ElementId(json.allow("show").text("show")))
+            else -> placing(kind, json.allow(*namesOf(kind)), node, index)
         }
     }
 
-    // 상태에는 화면과 다른 값만 적으므로 지운다는 뜻의 null을 받지 않는다.
-    private fun inputs(json: JsonInput): Map<String, String?> {
-        val values = json.values("inputs")
-        values.entries
-            .firstOrNull {
-                it.value == null
-            }?.let { throw InvalidInputException(json.path("inputs/${it.key}"), listOf("string", "true", "false")) }
-        return values
+    private fun change(json: JsonInput): StateOp =
+        StateOp.Change(ElementId(json.text("set")), json.values("inputs"), json.choiceOrNull("state"))
+
+    private fun namesOf(kind: String): Array<String> = if (kind == "into") arrayOf(kind, "slot", "body") else arrayOf(kind, "body")
+
+    /** 요소를 새로 놓는 변경. 화면을 고치는 edit과 상태의 changes가 같은 문법을 쓴다. */
+    private fun placing(
+        kind: String,
+        json: JsonInput,
+        node: NodeId,
+        op: Int,
+    ): StateOp {
+        val body = markup(json, node, op)
+        val target = ElementId(json.text(kind))
+        return when (kind) {
+            "replace" -> StateOp.Replace(target, body)
+            "before" -> StateOp.Insert(target, Position.Before, body)
+            "after" -> StateOp.Insert(target, Position.After, body)
+            else -> StateOp.Insert(target, Position.Into(json.text("slot")), body)
+        }
     }
 
     private fun markup(

@@ -8,6 +8,9 @@ interface SpaceRepository {
 
     fun findBySlug(slug: String): Space?
 
+    /** 저장을 마칠 때까지 다른 요청이 같은 스페이스를 고치지 못하게 한다. */
+    fun lock(id: SpaceId): Space?
+
     /** 이름 순서다. [ids]가 null이면 모두 읽는다. */
     fun findAll(ids: Set<SpaceId>?): List<Space>
 

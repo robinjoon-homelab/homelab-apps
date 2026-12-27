@@ -31,8 +31,9 @@ internal class ReadTool(
                             "{q:status} stage and what is left; {q:graph,node?} nodes, or one with its neighbors; " +
                                 "{q:screen,node,el?} body as you would write it; {q:rows,node} what is visible as [el,part,text,go]; " +
                                 "{q:search,text?,part?,role?,go?} elements as node/el; {q:changes} what changed after since; " +
+                                "{q:versions} the last 20 with who, when and why; " +
                                 "{q:kit,version?:n|\"draft\",ids?:[],look?} parts and tokens, in full for ids; " +
-                                "{q:grammar,topic?:node|screen|state|kit|look} how to write and what rules mean, needs no flow",
+                                "{q:grammar,topic?:node|screen|exception|state|kit|look} how to write and what rules mean, needs no flow",
                         ),
                 ),
             required = listOf("ask"),
@@ -48,6 +49,7 @@ internal class ReadTool(
         val questions = asked.map(::question)
         val aim = aim(input)
         if (aim == null && questions.any { it != null }) throw InvalidInputException("flow", listOf("flow or space"))
+        if (aim == null && input.has("since")) throw InvalidInputException("since", listOf("with flow or space"))
         if (aim == null) return mapOf("answers" to asked.map(::grammar))
         val result = reading.read(requester, ReadRequest(aim, input.intOrNull("since"), questions.filterNotNull()))
         val answers = result.answers?.iterator() ?: return mapOf("version" to result.version, "unchanged" to true)
@@ -68,6 +70,7 @@ internal class ReadTool(
 
     private fun aim(input: JsonInput): ReadAim? =
         when {
+            input.has("flow") && input.has("space") -> throw InvalidInputException("space", listOf("flow or space, not both"))
             input.has("flow") -> ReadAim.OfFlow(input.flow())
             input.has("space") -> ReadAim.OfSpace(input.text("space"))
             else -> null
@@ -90,11 +93,13 @@ internal class ReadTool(
 
             "changes" -> Question.Changes.also { json.allow("q") }
 
+            "versions" -> Question.Versions.also { json.allow("q") }
+
             "grammar" -> null.also { json.allow("q", "topic") }
 
             else -> throw InvalidInputException(
                 json.path("q"),
-                listOf("status", "graph", "screen", "rows", "search", "kit", "changes", "grammar"),
+                listOf("status", "graph", "screen", "rows", "search", "kit", "changes", "versions", "grammar"),
             )
         }
 

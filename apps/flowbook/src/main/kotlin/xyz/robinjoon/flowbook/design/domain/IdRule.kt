@@ -6,7 +6,7 @@ enum class IdRule : Rule {
     UNKNOWN_ID,
 }
 
-private val wellFormed = Regex("[a-z0-9-]+")
+private val wellFormed = Regex("[a-z0-9-]{1,$MAX_NAME}")
 
 internal fun isWellFormedId(id: String): Boolean = wellFormed.matches(id)
 

@@ -8,6 +8,7 @@ import xyz.robinjoon.flowbook.design.application.model.Receipt
 import xyz.robinjoon.flowbook.design.application.model.RequestMark
 import xyz.robinjoon.flowbook.design.application.model.Requester
 import xyz.robinjoon.flowbook.design.application.port.input.BaseRequiredException
+import xyz.robinjoon.flowbook.design.application.port.input.BaseUnknownException
 import xyz.robinjoon.flowbook.design.application.port.input.ConflictException
 import xyz.robinjoon.flowbook.design.application.port.input.ForbiddenException
 import xyz.robinjoon.flowbook.design.application.port.input.ManageUseCase
@@ -46,8 +47,8 @@ class ManageService(
             is Management.CreateSpace -> create(requester, management)
             is Management.LinkRemote -> space(requester, management.space) { it.link(management.remote) }
             is Management.RenameSpace -> space(requester, management.space) { it.rename(management.name) }
-            is Management.RenameFlow -> relabel(requester, management.flow) { it.relabel(it.label.copy(title = management.title)) }
-            is Management.MoveFlow -> relabel(requester, management.flow) { it.relabel(it.label.copy(path = management.path)) }
+            is Management.RenameFlow -> relabel(requester, management.flow) { it.relabel(it.label.titled(management.title)) }
+            is Management.MoveFlow -> relabel(requester, management.flow) { it.relabel(it.label.moved(management.path)) }
             is Management.TrashFlow -> flow(requester, management.flow) { it.trash(journal.now()) }
             is Management.UntrashFlow -> flow(requester, management.flow, Flow::untrash)
             is Management.RestoreFlow -> restore(requester, management)
@@ -71,10 +72,11 @@ class ManageService(
         ref: String,
         change: (Space) -> Space,
     ): Receipt {
-        val space = spaces.seenBy(requester, ref)
+        val id = spaces.seenBy(requester, ref).id
         requester.requireEditor()
-        spaces.save(change(space))
-        return Receipt(space.id)
+        // 잠근 뒤에 다시 읽지 않으면 동시에 고친 이름이나 주소를 옛 값으로 덮어쓴다.
+        spaces.save(change(checkNotNull(spaces.lock(id))))
+        return Receipt(id)
     }
 
     private fun relabel(
@@ -102,7 +104,8 @@ class ManageService(
         val flow = flows.lock(management.flow).seenBy(requester)
         requester.requireEditor()
         if (flow.trashedAt != null) throw TrashedException()
-        val base = management.base?.takeIf { it in 1..flow.version } ?: throw BaseRequiredException(flow.version)
+        val base = management.base ?: throw BaseRequiredException(flow.version)
+        if (base !in 1..flow.version) throw BaseUnknownException(flow.version)
         if (base != flow.version) throw ConflictException(flow.version, emptyList())
         val earlier = flows.contentAt(flow.id, management.version) ?: throw NotFoundException("version")
         val next =
@@ -111,6 +114,6 @@ class ManageService(
                 is Verdict.Rejected -> throw RejectedException(verdict.findings.map(::LocatedFinding))
             }
         flows.save(next, journal.revision(requester, "버전 ${management.version} 복원"))
-        return Receipt(flow.space, version = next.version, progress = Progress(next.stage, next.left.size, next.warnings))
+        return Receipt(flow.space, version = next.version, progress = next.progressFrom(flow))
     }
 }

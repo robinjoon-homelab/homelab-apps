@@ -4,11 +4,13 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.FlowOpJson
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.Grammar
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.JsonInput
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.KitJson
-import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.MarkupParser
-import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.NodeJson
 import xyz.robinjoon.flowbook.design.application.model.MarkupRule
 import xyz.robinjoon.flowbook.design.domain.IdRule
 import xyz.robinjoon.flowbook.design.domain.PartState
@@ -54,29 +56,48 @@ class GrammarTest {
     }
 
     @Test
-    fun `예시로 적은 노드와 부품과 화면을 그대로 읽을 수 있다`() {
-        val node =
-            Grammar
-                .topic("node")
-                .orEmpty()
-                .substringAfter("# node\n")
-                .substringBefore("\nids:")
-        val part =
-            Grammar
-                .topic("kit")
-                .orEmpty()
-                .lines()
-                .filter { it.startsWith("{\"token\"") }
-                .map { it.substringBefore("   kind:") }
-        val screen = McpClient.json.readTree(Grammar.topic("screen").orEmpty().lines()[1])
+    fun `예시로 적은 연산을 그대로 보낼 수 있다`() {
+        val flow = listOf("node", "screen", "state").flatMap(::examples).filter(::isFlowOp)
+        val kit = examples("kit").filter { it.propertyNames().first() in setOf("token", "part", "drop", "publish") }
 
-        assertThat(NodeJson.read(JsonInput(McpClient.json.readTree(node))).transitions).hasSize(2)
-        assertThat(part.map { KitJson.op(JsonInput(McpClient.json.readTree(it))) }).hasSize(1)
-        assertThat(MarkupParser.parse(screen.path("body").asString())).hasSize(1)
+        assertThat(FlowOpJson.ops(flow.map(::JsonInput)).map { it::class.simpleName }.distinct())
+            .containsExactlyInAnyOrder(
+                "PutNode",
+                "Drop",
+                "UseKit",
+                "UseFrame",
+                "DrawScreen",
+                "EditScreen",
+                "SetElement",
+                "Erase",
+                "DrawState",
+            )
+        assertThat(kit.map { KitJson.op(JsonInput(it)) }).hasSize(5)
     }
 
+    // 글 사이에 적은 JSON을 여는 중괄호부터 하나씩 읽는다. 안쪽 객체는 바깥 예시에 이미 들어 있다.
+    private fun examples(topic: String): List<JsonNode> {
+        val text = Grammar.topic(topic).orEmpty()
+        val reader = JsonMapper.builder().disable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build()
+        val starts = Regex("""(?<=^|[\s,.])\{"(?!RULE)""", RegexOption.MULTILINE).findAll(text).map { it.range.first }
+        return starts
+            .filter {
+                text.substring(0, it).lines().last().count { char ->
+                    char == '['
+                } == 0
+            }.map { reader.readTree(text.substring(it)) }
+            .toList()
+    }
+
+    // 상태의 changes에 적는 set은 요소만 적고, 쓰기 연산 set은 노드까지 적는다.
+    private fun isFlowOp(example: JsonNode): Boolean =
+        when (val kind = example.propertyNames().first()) {
+            "set" -> '/' in example.path(kind).asString()
+            else -> kind in setOf("node", "drop", "use_kit", "frame", "screen", "edit", "state", "erase")
+        }
+
     @ParameterizedTest
-    @ValueSource(strings = ["node", "screen", "state", "kit", "look"])
+    @ValueSource(strings = ["node", "screen", "exception", "state", "kit", "look"])
     fun `주제 하나는 4000바이트를 넘지 않는다`(topic: String) {
         assertThat(
             Grammar

@@ -3,8 +3,14 @@ package xyz.robinjoon.flowbook.design.mcp
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.JsonNode
+import xyz.robinjoon.flowbook.access.flow.json
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.text
+import xyz.robinjoon.flowbook.design.domain.flow.node
+import xyz.robinjoon.flowbook.design.domain.flow.screen
+import xyz.robinjoon.flowbook.design.domain.flow.screen.at
 import xyz.robinjoon.flowbook.support.McpClient
 import xyz.robinjoon.flowbook.support.McpTest
+import java.time.Instant
 import java.util.UUID
 
 class McpReadTest : McpTest() {
@@ -63,6 +69,40 @@ class McpReadTest : McpTest() {
     }
 
     @Test
+    fun `버전 기록은 새것부터 20개까지 누가 왜 고쳤는지 준다`() {
+        val flow = flow(space())
+        val frames = listOf("phone", "tablet")
+        for (base in 1..21) {
+            agent.ok(
+                "write",
+                "flow" to flow,
+                "base" to base,
+                "opId" to opId(),
+                "ops" to listOf(mapOf("frame" to frames[base % 2])),
+                "summary" to "이유 $base",
+            )
+        }
+
+        val versions = agent.ask(flow, "q" to "versions").path("versions")
+
+        assertThat(versions.values().map { it.path("version").intValue() }).isEqualTo((22 downTo 3).toList())
+        assertThat(versions.path(0).path("summary").asString()).isEqualTo("이유 21")
+        assertThat(versions.path(0).path("by").asString()).isEqualTo("owner")
+        assertThat(versions.path(0).path("client").asString()).isEqualTo("test-agent")
+        assertThat(Instant.parse(versions.path(0).path("at").asString())).isBefore(Instant.now())
+    }
+
+    @Test
+    fun `답에 쓰이지 않을 값은 버리지 않고 거절한다`() {
+        val space = space()
+        val ask = "ask" to listOf(mapOf("q" to "status"))
+
+        assertThat(agent.call("read", "flow" to flow(space), "space" to space, ask).path("at").asString()).isEqualTo("space")
+        assertThat(agent.call("read", "since" to 1, "ask" to listOf(mapOf("q" to "grammar", "topic" to "node"))).path("at").asString())
+            .isEqualTo("since")
+    }
+
+    @Test
     fun `노드를 주면 바로 이어진 노드만 준다`() {
         val flow = flow(space())
 
@@ -87,9 +127,9 @@ class McpReadTest : McpTest() {
 
     @Test
     fun `상태에서는 화면과 달라진 요소만 찾는다`() {
-        val failed = mapOf("id" to "b-failed", "kind" to "state", "of" to "b", "state" to "failed")
+        val failed = mapOf("id" to "b-failed", "name" to "실패", "kind" to "state", "of" to "b", "state" to "failed")
         val lost = mapOf("id" to "lost", "to" to "b-failed", "by" to "system")
-        val second = mapOf("id" to "b", "kind" to "screen", "go" to listOf(mapOf("id" to "done", "to" to "end"), lost))
+        val second = mapOf("id" to "b", "name" to "b", "kind" to "screen", "go" to listOf(mapOf("id" to "done", "to" to "end"), lost))
         val note = mapOf("after" to "title", "body" to "<label>실패했습니다</label>")
         val drawn = mapOf("state" to "b-failed", "changes" to listOf(note))
         val flow = flow(space(), screen("a", SCREEN_A))
@@ -173,6 +213,4 @@ class McpReadTest : McpTest() {
         assertThat(agent.ok("find", "space" to space, "text" to path.uppercase()).path("flows").size()).isEqualTo(1)
         assertThat(agent.ok("find", "space" to space, "text" to "%").path("flows").size()).isZero()
     }
-
-    private fun json(text: String): JsonNode = McpClient.json.readTree(text)
 }

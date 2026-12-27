@@ -6,6 +6,7 @@ import xyz.robinjoon.flowbook.design.domain.SpaceId
 import xyz.robinjoon.flowbook.design.domain.flow.FlowId
 import xyz.robinjoon.flowbook.design.domain.flow.FlowLabel
 import xyz.robinjoon.flowbook.design.domain.flow.Stage
+import xyz.robinjoon.flowbook.design.domain.flow.graph.NodeId
 import xyz.robinjoon.flowbook.design.domain.kit.KitChange
 import java.util.UUID
 
@@ -54,11 +55,15 @@ data class KitWrite(
     val summary: String?,
 )
 
-/** [stage]는 흐름에만 있다. [left]는 지금 단계를 끝내려면 남은 일의 수다. */
+/**
+ * [stage]는 흐름에만 있다. [left]는 지금 단계를 끝내려면 남은 일을 규칙 이름마다 센 수다.
+ * [restyled]는 화면을 고치면서 함께 달라 보이게 된 상태다.
+ */
 data class Progress(
     val stage: Stage?,
-    val left: Int,
+    val left: Map<String, Int>,
     val warnings: List<Finding> = emptyList(),
+    val restyled: List<NodeId> = emptyList(),
 )
 
 /** 저장한 결과. [created]는 새로 만든 흐름이나 스페이스의 ID다. */
@@ -70,9 +75,14 @@ data class Receipt(
     val progress: Progress? = null,
 )
 
-/** [op]는 원인이 된 연산의 자리다. 여러 연산이 함께 만든 문제면 null이다. [alternatives]는 예외 대신 써 볼 부품이다. */
+/**
+ * [op]는 원인이 된 연산의 자리다. 하나로 고를 수 없으면 null이다. [alternatives]는 예외 대신 써 볼 부품이다.
+ * [count]가 1보다 크면 부품 [part]의 같은 문제를 묶은 것이고 [finding]은 그 첫 자리다.
+ */
 data class LocatedFinding(
     val finding: Finding,
     val op: Int? = null,
     val alternatives: List<PartId> = emptyList(),
+    val part: PartId? = null,
+    val count: Int = 1,
 )

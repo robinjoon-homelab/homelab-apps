@@ -9,6 +9,7 @@ import xyz.robinjoon.flowbook.design.application.model.Progress
 import xyz.robinjoon.flowbook.design.application.model.Receipt
 import xyz.robinjoon.flowbook.design.application.model.Requester
 import xyz.robinjoon.flowbook.design.application.port.input.BaseRequiredException
+import xyz.robinjoon.flowbook.design.application.port.input.BaseUnknownException
 import xyz.robinjoon.flowbook.design.application.port.input.ConflictException
 import xyz.robinjoon.flowbook.design.application.port.input.RejectedException
 import xyz.robinjoon.flowbook.design.application.port.input.TrashedException
@@ -63,7 +64,7 @@ class FlowWriteService(
         val catalog = versions.after(request.ops, flow)
         val plan = FlowOpReader(flow, catalog, request.ops).read()
         if (request.aim is FlowAim.Existing) requireNoOverlap(flow, request.aim.base, plan.changes)
-        val causes = FlowCauses(request.ops, plan, catalog)
+        val causes = FlowCauses(request.ops, plan, flow, catalog)
         if (plan.problems.isNotEmpty()) throw RejectedException(plan.problems)
         val next =
             when (val verdict = flow.change(plan.changes)) {
@@ -71,7 +72,7 @@ class FlowWriteService(
                 is Verdict.Rejected -> throw RejectedException(causes.locate(verdict.findings, flow.left))
             }
         if (request.mark != null) save(requester, request, next)
-        return receipt(next, created = request.aim is FlowAim.New && request.mark != null)
+        return receipt(flow, next, created = request.aim is FlowAim.New && request.mark != null)
     }
 
     // 판정만 할 때는 다른 요청을 막지 않는다.
@@ -90,7 +91,8 @@ class FlowWriteService(
         changes: List<FlowChange>,
     ) {
         if (base == flow.version) return
-        val read = base?.takeIf { it in 1..flow.version }?.let { flows.contentAt(flow.id, it) } ?: throw BaseRequiredException(flow.version)
+        if (base == null) throw BaseRequiredException(flow.version)
+        val read = base.takeIf { it in 1..flow.version }?.let { flows.contentAt(flow.id, it) } ?: throw BaseUnknownException(flow.version)
         val overlaps = flow.overlaps(changes, read)
         if (overlaps.isNotEmpty()) throw ConflictException(flow.version, overlaps.map { current(flow, it) })
     }
@@ -130,12 +132,13 @@ class FlowWriteService(
     }
 
     private fun receipt(
+        before: Flow,
         flow: Flow,
         created: Boolean,
     ) = Receipt(
         space = flow.space,
         created = flow.id.value.takeIf { created },
         version = flow.version,
-        progress = Progress(flow.stage, flow.left.size, flow.warnings),
+        progress = flow.progressFrom(before),
     )
 }

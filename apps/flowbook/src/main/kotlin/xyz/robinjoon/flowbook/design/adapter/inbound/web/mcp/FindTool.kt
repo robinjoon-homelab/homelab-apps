@@ -57,8 +57,8 @@ internal class FindTool(
     }
 
     private fun cursor(text: String): FlowCursor {
-        val id = runCatching { UUID.fromString(text.substringAfter(':')) }.getOrNull() ?: throw InvalidInputException("cursor")
-        return FlowCursor(text.substringBefore(':'), FlowId(id))
+        val id = runCatching { UUID.fromString(text.substringAfterLast(':')) }.getOrNull() ?: throw InvalidInputException("cursor")
+        return FlowCursor(text.substringBeforeLast(':'), FlowId(id))
     }
 }
 

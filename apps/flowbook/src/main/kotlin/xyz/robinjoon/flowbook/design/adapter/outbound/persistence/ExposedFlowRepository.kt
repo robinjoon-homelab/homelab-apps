@@ -1,6 +1,7 @@
 package xyz.robinjoon.flowbook.design.adapter.outbound.persistence
 
 import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.innerJoin
@@ -10,6 +11,7 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
+import xyz.robinjoon.flowbook.design.application.model.FlowVersion
 import xyz.robinjoon.flowbook.design.application.model.Revision
 import xyz.robinjoon.flowbook.design.application.port.output.FlowRepository
 import xyz.robinjoon.flowbook.design.application.port.output.ReleaseStore
@@ -41,6 +43,26 @@ class ExposedFlowRepository(
             ?.let {
                 val kit = catalog(SpaceId(it[FlowsTable.space]), it[FlowVersionsTable.kitVersion])
                 FlowContentJson.read(it[FlowVersionsTable.body], it[FlowVersionsTable.format], kit)
+            }
+
+    override fun versions(
+        id: FlowId,
+        limit: Int,
+    ): List<FlowVersion> =
+        FlowVersionsTable
+            .select(
+                FlowVersionsTable.version,
+                FlowVersionsTable.summary,
+                FlowVersionsTable.author,
+                FlowVersionsTable.client,
+                FlowVersionsTable.createdAt,
+            ).where { FlowVersionsTable.flow eq id.value }
+            .orderBy(FlowVersionsTable.version, SortOrder.DESC)
+            .limit(limit)
+            .map {
+                val at = it[FlowVersionsTable.createdAt].toInstant()
+                val revision = Revision(it[FlowVersionsTable.summary], it[FlowVersionsTable.author], it[FlowVersionsTable.client], at)
+                FlowVersion(it[FlowVersionsTable.version], revision)
             }
 
     override fun add(
@@ -120,7 +142,7 @@ class ExposedFlowRepository(
             FlowSnapshot(
                 id = FlowId(row[FlowsTable.id]),
                 space = space,
-                label = FlowLabel(row[FlowsTable.title], row[FlowsTable.path]),
+                label = FlowLabel.stored(row[FlowsTable.title], row[FlowsTable.path]),
                 content = FlowContentJson.read(row[FlowsTable.body], row[FlowsTable.format], kit),
                 version = row[FlowsTable.version],
                 trashedAt = row[FlowsTable.trashedAt]?.toInstant(),

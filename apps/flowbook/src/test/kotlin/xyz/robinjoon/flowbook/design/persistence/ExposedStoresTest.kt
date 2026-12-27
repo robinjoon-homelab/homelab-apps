@@ -3,18 +3,26 @@ package xyz.robinjoon.flowbook.design.persistence
 import homelab.testing.postgres.MigratedPostgresDatabase
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.flowbook.design.adapter.outbound.look.AllowListLookVerifier
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedFlowListStore
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedFlowRepository
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedKitRepository
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedOperationStore
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedReleaseStore
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedSpaceRepository
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.FlowsTable
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.SpacesTable
+import xyz.robinjoon.flowbook.design.application.model.FlowListQuery
 import xyz.robinjoon.flowbook.design.application.model.Progress
 import xyz.robinjoon.flowbook.design.application.model.Receipt
 import xyz.robinjoon.flowbook.design.application.model.RequestMark
 import xyz.robinjoon.flowbook.design.application.model.Revision
+import xyz.robinjoon.flowbook.design.application.service.progress
 import xyz.robinjoon.flowbook.design.domain.Finding
 import xyz.robinjoon.flowbook.design.domain.InputValue
 import xyz.robinjoon.flowbook.design.domain.PartState
@@ -27,6 +35,7 @@ import xyz.robinjoon.flowbook.design.domain.flow.FlowId
 import xyz.robinjoon.flowbook.design.domain.flow.FlowLabel
 import xyz.robinjoon.flowbook.design.domain.flow.FlowSnapshot
 import xyz.robinjoon.flowbook.design.domain.flow.Stage
+import xyz.robinjoon.flowbook.design.domain.flow.catalog
 import xyz.robinjoon.flowbook.design.domain.flow.exemption
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Frame
 import xyz.robinjoon.flowbook.design.domain.flow.graph.GapRule
@@ -204,11 +213,50 @@ class ExposedStoresTest {
     }
 
     @Test
+    fun `지금 규칙에 어긋난 이름과 경로와 주소도 읽고 고칠 수 있다`() {
+        prepare(Space.create(space, "메모", "notes"))
+        val flow = Flow.start(FlowId(UUID.randomUUID()), space, label)
+        database.inTransaction {
+            flows.add(flow, revision)
+            FlowsTable.update({ FlowsTable.id eq flow.id.value }) {
+                it[path] = "옛 규칙/Main"
+                it[title] = "가".repeat(300)
+            }
+            SpacesTable.update({ SpacesTable.id eq space.value }) {
+                it[name] = "나".repeat(300)
+                it[remotes] = listOf("옛 주소")
+            }
+        }
+
+        database.inTransaction {
+            val stored = requireNotNull(flows.find(flow.id))
+            assertThat(ExposedFlowListStore().list(FlowListQuery(setOf(space), null, false, null, 10)).map { it.label.path })
+                .containsExactly("옛 규칙/Main")
+            flows.relabel(stored.relabel(stored.label.moved("new/main")))
+            val kept = requireNotNull(spaces.lock(space))
+            assertThat(kept.link(GitRemote.of("git@github.com:org/new.git")).remotes.map { it.value })
+                .containsExactly("옛 주소", "github.com/org/new")
+            spaces.save(kept.rename("새 이름"))
+        }
+        database.inTransaction {
+            assertThat(flows.find(flow.id)?.label?.path).isEqualTo("new/main")
+            assertThat(spaces.find(space)?.name).isEqualTo("새 이름")
+        }
+    }
+
+    @Test
     fun `끝낸 요청의 결과를 그대로 돌려주고 요청자가 다르면 따로 센다`() {
         val operations = ExposedOperationStore()
         val mark = RequestMark("op", "f")
         val warning = Finding(ScreenRule.EXEMPTION_REPEATED, listOf("a", "sign"), listOf("a", "b"))
-        val receipt = Receipt(space, UUID.randomUUID(), 3, 2, Progress(Stage.SCREENS, 4, listOf(warning)))
+        val receipt =
+            Receipt(
+                space,
+                UUID.randomUUID(),
+                3,
+                2,
+                Progress(Stage.SCREENS, mapOf("BODY_MISSING" to 4), listOf(warning), listOf(NodeId("a-empty"))),
+            )
 
         database.inTransaction {
             assertThat(operations.claim("agent:1", mark, Instant.EPOCH)).isNull()
@@ -219,7 +267,7 @@ class ExposedStoresTest {
             val done = operations.claim("agent:1", mark.copy(fingerprint = "other"), Instant.EPOCH)
             assertThat(done?.fingerprint).isEqualTo("f")
             assertThat(done?.receipt?.copy(progress = null)).isEqualTo(receipt.copy(progress = null))
-            assertThat(done?.receipt?.progress?.left).isEqualTo(4)
+            assertThat(done?.receipt?.progress?.left).isEqualTo(mapOf("BODY_MISSING" to 4))
             val restored =
                 done
                     ?.receipt

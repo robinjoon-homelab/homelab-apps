@@ -6,6 +6,8 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
 import tools.jackson.databind.JsonNode
 import java.util.UUID
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 
 /** 앱을 실제 포트와 PostgreSQL로 띄우고 `/mcp`를 부르는 테스트의 바탕. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -33,9 +35,23 @@ abstract class McpTest {
         vararg more: Map<String, Any?>,
     ): String =
         agent
-            .ok("write", "space" to space, "path" to "p-${UUID.randomUUID()}", "title" to "시험", "opId" to opId(), "ops" to graph + more)
-            .path("id")
+            .ok(
+                "write",
+                "space" to space,
+                "path" to "p-${UUID.randomUUID()}",
+                "title" to "시험",
+                "opId" to opId(),
+                "ops" to graphWith(more.toList()),
+            ).path("id")
             .asString()
+
+    // 같은 ID의 노드를 [more]에 적으면 그것을 쓴다. 한 요청에 같은 노드를 두 번 보내면 거절된다.
+    private fun graphWith(more: List<Map<String, Any?>>): List<Map<String, Any?>> {
+        val replaced = more.mapNotNull(::nodeId).toSet()
+        return graph.filter { nodeId(it) == null || nodeId(it) !in replaced } + more
+    }
+
+    private fun nodeId(op: Map<String, Any?>) = (op["node"] as? Map<*, *>)?.get("id")
 
     protected fun opId() = UUID.randomUUID().toString()
 
@@ -44,6 +60,14 @@ abstract class McpTest {
         base: Int,
         vararg ops: Map<String, Any?>,
     ): JsonNode = agent.call("write", "flow" to flow, "base" to base, "opId" to opId(), "ops" to ops.toList())
+
+    protected fun together(actions: List<() -> JsonNode>): List<JsonNode> =
+        Executors.newFixedThreadPool(actions.size).use { pool -> pool.invokeAll(actions.map { Callable(it) }).map { it.get() } }
+
+    protected fun json(text: String): JsonNode = McpClient.json.readTree(text)
+
+    protected fun version(flow: String): Int =
+        agent.ok("read", "flow" to flow, "ask" to listOf(mapOf("q" to "status"))).path("version").intValue()
 
     protected fun screen(
         node: String,
@@ -114,7 +138,18 @@ abstract class McpTest {
             id: String,
             kind: String,
             vararg go: Pair<String, String>,
-        ) = mapOf("node" to mapOf("id" to id, "kind" to kind, "go" to go.map { (transition, to) -> mapOf("id" to transition, "to" to to) }))
+        ) = mapOf(
+            "node" to
+                mapOf(
+                    "id" to id,
+                    "kind" to kind,
+                    "name" to id,
+                    "go" to
+                        go.map { (transition, to) ->
+                            mapOf("id" to transition, "to" to to)
+                        },
+                ),
+        )
 
         val graph: List<Map<String, Any?>> =
             listOf(

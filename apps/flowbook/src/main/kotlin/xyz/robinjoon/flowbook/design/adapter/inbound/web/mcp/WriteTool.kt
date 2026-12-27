@@ -33,6 +33,7 @@ internal class WriteTool(
                         objects(
                             "Flow: {node:{}} add or replace; {drop:node}; {use_kit:n|\"latest\"}; {frame:phone|tablet|desktop}; " +
                                 "{screen:node,body:markup}; " +
+                                "{edit:node,after|before|into|replace|remove:el,slot?,body?} one change to a screen; " +
                                 "{state:node,changes:[]}; {set:\"node/el\",inputs?:{},state?,go?,stay?}; {erase:node}. " +
                                 "Kit: {token:{}}; {part:{}}; {drop:{part|token:id}}; {publish:true}",
                         ),
@@ -48,7 +49,7 @@ internal class WriteTool(
         requester: Requester,
     ): Map<String, Any?> {
         val ops = input.children("ops")
-        if (ops.size > MAX_OPS) throw InvalidInputException("ops", listOf("at most $MAX_OPS"))
+        if (ops.size !in 1..MAX_OPS) throw InvalidInputException("ops", listOf("1-$MAX_OPS ops"))
         val summary = input.textOrNull("summary")
         if (summary != null &&
             summary.length > MAX_SUMMARY
@@ -59,6 +60,7 @@ internal class WriteTool(
         val mark = if (dryRun) null else RequestMarks.of(definition.name, input)
         val receipt: Receipt =
             if (input.has("kit")) {
+                only(input, "kit", "base")
                 kits.write(requester, KitWrite(input.text("kit"), input.intOrNull("base"), ops.map(KitJson::op), mark, summary))
             } else {
                 flows.write(requester, FlowWrite(aim(input), FlowOpJson.ops(ops), mark, summary))
@@ -68,13 +70,35 @@ internal class WriteTool(
 
     private fun aim(input: JsonInput): FlowAim =
         when {
-            input.has("flow") -> FlowAim.Existing(input.flow(), input.intOrNull("base"))
-            input.has("space") -> FlowAim.New(input.text("space"), FlowLabel(input.text("title"), input.text("path")))
-            else -> throw InvalidInputException("flow", listOf("flow, space or kit"))
+            input.has("flow") -> {
+                only(input, "flow", "base")
+                FlowAim.Existing(input.flow(), input.intOrNull("base"))
+            }
+
+            input.has("space") -> {
+                only(input, "space", "path", "title")
+                FlowAim.New(input.text("space"), FlowLabel(input.text("title"), input.text("path")))
+            }
+
+            else -> {
+                throw InvalidInputException("flow", listOf("flow, space or kit"))
+            }
         }
+
+    // 쓰지 않을 값을 받아 두면 에이전트는 반영된 줄 안다.
+    private fun only(
+        input: JsonInput,
+        vararg names: String,
+    ) {
+        input.names.firstOrNull { it !in names && it !in common }?.let { name ->
+            throw InvalidInputException(name, listOfNotNull(elsewhere[name]).ifEmpty { names.toList() })
+        }
+    }
 
     private companion object {
         const val MAX_OPS = 500
         const val MAX_SUMMARY = 500
+        val common = setOf("opId", "ops", "summary", "dryRun")
+        val elsewhere = mapOf("title" to "manage rename", "path" to "manage move")
     }
 }

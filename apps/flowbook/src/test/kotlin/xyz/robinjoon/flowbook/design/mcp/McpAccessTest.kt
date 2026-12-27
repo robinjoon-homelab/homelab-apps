@@ -58,9 +58,4 @@ class McpAccessTest : McpTest() {
         assertThat(reader.call("manage", "action" to "trash", "flow" to flow)).isEqualTo(forbidden)
         assertThat(version(flow)).isEqualTo(1)
     }
-
-    private fun version(flow: String): Int =
-        agent.ok("read", "flow" to flow, "ask" to listOf(mapOf("q" to "status"))).path("version").intValue()
-
-    private fun json(text: String): JsonNode = McpClient.json.readTree(text)
 }

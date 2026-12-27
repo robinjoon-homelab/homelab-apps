@@ -41,7 +41,7 @@ class ExposedFlowListStore : FlowListStore {
             FlowRow(
                 id = FlowId(it[FlowsTable.id]),
                 space = SpaceId(it[FlowsTable.space]),
-                label = FlowLabel(it[FlowsTable.title], it[FlowsTable.path]),
+                label = FlowLabel.stored(it[FlowsTable.title], it[FlowsTable.path]),
                 stage = Stage.valueOf(it[FlowsTable.stage]),
                 version = it[FlowsTable.version],
             )

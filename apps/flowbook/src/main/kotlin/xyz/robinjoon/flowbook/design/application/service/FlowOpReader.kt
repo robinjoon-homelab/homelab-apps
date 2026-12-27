@@ -22,6 +22,7 @@ import xyz.robinjoon.flowbook.design.domain.flow.screen.ElementId
 import xyz.robinjoon.flowbook.design.domain.flow.screen.PartUse
 import xyz.robinjoon.flowbook.design.domain.flow.screen.ScreenBody
 import xyz.robinjoon.flowbook.design.domain.flow.screen.StateBody
+import xyz.robinjoon.flowbook.design.domain.flow.screen.edited
 
 /** 연산을 도메인의 변경으로 옮긴 결과. [problems]가 있으면 적용하지 않는다. */
 internal class FlowPlan(
@@ -40,6 +41,7 @@ internal class FlowOpReader(
     private val ops: List<FlowOp>,
 ) {
     private val problems = mutableListOf<LocatedFinding>()
+    private val changes = arrayOfNulls<FlowChange>(ops.size)
     private val bodies = flow.content.bodies.toMutableMap()
     private val owners =
         (flow.content.nodes + ops.filterIsInstance<FlowOp.PutNode>().map { it.node })
@@ -47,9 +49,21 @@ internal class FlowOpReader(
             .toMap()
 
     fun read(): FlowPlan {
-        ops.forEachIndexed { index, op -> if (op is FlowOp.DrawScreen) bodies[op.node] = screen(index, op) }
-        ops.forEachIndexed { index, op -> if (op is FlowOp.DrawState) bodies[op.node] = state(index, op) }
-        return FlowPlan(ops.mapIndexedNotNull(::change), problems)
+        ops.forEachIndexed { index, op ->
+            if (op is FlowOp.DrawScreen) draw(index, op.node, screen(index, op))
+            if (op is FlowOp.EditScreen) changes[index] = edit(index, op)
+        }
+        ops.forEachIndexed { index, op -> if (op is FlowOp.DrawState) draw(index, op.node, state(index, op)) }
+        return FlowPlan(ops.mapIndexedNotNull { index, op -> changes[index] ?: change(index, op) }, problems)
+    }
+
+    private fun draw(
+        index: Int,
+        node: NodeId,
+        body: Body,
+    ) {
+        bodies[node] = body
+        changes[index] = FlowChange.DrawBody(node, body)
     }
 
     private fun change(
@@ -61,13 +75,10 @@ internal class FlowOpReader(
             is FlowOp.Drop -> FlowChange.RemoveNode(op.node)
             is FlowOp.UseKit -> useKit(index, op)
             is FlowOp.UseFrame -> FlowChange.UseFrame(op.frame)
-            is FlowOp.DrawScreen -> draw(op.node)
-            is FlowOp.DrawState -> draw(op.node)
             is FlowOp.SetElement -> set(op)
             is FlowOp.Erase -> FlowChange.EraseBody(op.node)
+            is FlowOp.DrawScreen, is FlowOp.DrawState, is FlowOp.EditScreen -> error("Bodies are read first.")
         }
-
-    private fun draw(node: NodeId) = FlowChange.DrawBody(node, bodies.getValue(node))
 
     private fun set(op: FlowOp.SetElement) =
         FlowChange.SetElement(op.node, op.element, typed(op.node, op.element, op.inputs), op.state, op.going?.connection())
@@ -81,14 +92,33 @@ internal class FlowOpReader(
         return null
     }
 
-    // 이미 있는 상태가 만든 ID와도 겹치지 않게 한다.
     private fun screen(
         index: Int,
         op: FlowOp.DrawScreen,
-    ): Body {
-        val states = owners.filterValues { it == op.node }.keys.mapNotNull { flow.content.bodies[it] }
-        return ScreenBody(elements(index, op.node, op.body, explicit(op.body) + states.flatMap(::placed)))
+    ): Body = ScreenBody(elements(index, op.node, op.body, explicit(op.body) + placedByStates(op.node)))
+
+    // 뒤의 연산이 새로 넣은 요소를 가리킬 수 있게 적용한 결과를 남긴다.
+    private fun edit(
+        index: Int,
+        op: FlowOp.EditScreen,
+    ): FlowChange {
+        val body = bodies[op.node]
+        val taken = explicit(op.change.body()) + body?.let(::placed).orEmpty() + placedByStates(op.node)
+        val reader = MarkupReader(op.node, catalog, ElementIds(taken))
+        val edit = edit(op.change, reader, body)
+        problems += reader.problems.map { LocatedFinding(it, index) }
+        (body as? ScreenBody)?.edited(listOf(edit))?.body?.let { bodies[op.node] = it }
+        return FlowChange.EditScreen(op.node, edit)
     }
+
+    // 이미 있는 상태가 만든 ID와도 겹치지 않게 한다.
+    private fun placedByStates(screen: NodeId): Set<String> =
+        owners
+            .filterValues { it == screen }
+            .keys
+            .mapNotNull { flow.content.bodies[it] }
+            .flatMap(::placed)
+            .toSet()
 
     private fun state(
         index: Int,
@@ -108,7 +138,7 @@ internal class FlowOpReader(
         screen: Body?,
     ): Edit =
         when (op) {
-            is StateOp.Change -> Edit.Change(op.target, typed(partOf(screen, op.target), op.inputs).mapNotNullValues(), op.state)
+            is StateOp.Change -> Edit.Change(op.target, typed(partOf(screen, op.target), op.inputs), op.state)
             is StateOp.Hide -> Edit.Hide(op.target)
             is StateOp.Show -> Edit.Show(op.target)
             is StateOp.Replace -> Edit.Replace(op.target, reader.read(op.body))
@@ -166,7 +196,4 @@ internal class FlowOpReader(
         }
 
     private fun Going.connection() = Connection(transitions.map(::TransitionId), stay)
-
-    private fun <V : Any> Map<String, V?>.mapNotNullValues(): Map<String, V> =
-        mapNotNull { (key, value) -> value?.let { key to it } }.toMap()
 }

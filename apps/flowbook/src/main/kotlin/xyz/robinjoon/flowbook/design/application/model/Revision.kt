@@ -9,3 +9,8 @@ data class Revision(
     val client: String?,
     val at: Instant,
 )
+
+data class FlowVersion(
+    val number: Int,
+    val revision: Revision,
+)

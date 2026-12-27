@@ -10,6 +10,7 @@ import org.jetbrains.exposed.v1.jdbc.update
 import xyz.robinjoon.flowbook.design.application.port.output.KitRepository
 import xyz.robinjoon.flowbook.design.domain.SpaceId
 import xyz.robinjoon.flowbook.design.domain.kit.Kit
+import xyz.robinjoon.flowbook.design.domain.kit.KitSnapshot
 
 class ExposedKitRepository : KitRepository {
     override fun find(space: SpaceId): Kit? = row(space).singleOrNull()?.let(::kit)
@@ -37,13 +38,17 @@ class ExposedKitRepository : KitRepository {
         row[KitsTable.format] = STORED_FORMAT
         row[KitsTable.revision] = kit.revision
         row[KitsTable.released] = kit.released
+        row[KitsTable.releasedRevision] = kit.releasedRevision
     }
 
     private fun kit(row: ResultRow) =
         Kit.restore(
-            SpaceId(row[KitsTable.space]),
-            KitDesignJson.read(row[KitsTable.draft], row[KitsTable.format]),
-            row[KitsTable.revision],
-            row[KitsTable.released],
+            KitSnapshot(
+                space = SpaceId(row[KitsTable.space]),
+                draft = KitDesignJson.read(row[KitsTable.draft], row[KitsTable.format]),
+                revision = row[KitsTable.revision],
+                released = row[KitsTable.released],
+                releasedRevision = row[KitsTable.releasedRevision],
+            ),
         )
 }

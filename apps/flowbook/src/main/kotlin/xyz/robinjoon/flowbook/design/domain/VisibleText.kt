@@ -23,3 +23,15 @@ private fun isVisibleBeyondBasicPlane(codePoint: Int): Boolean =
     Character.isSupplementaryCodePoint(codePoint) &&
         Character.getType(codePoint).toByte() !in
         setOf(Character.FORMAT, Character.UNASSIGNED, Character.NON_SPACING_MARK, Character.PRIVATE_USE)
+
+// 앞 글자의 모양만 고르거나 글자를 묶을 뿐 스스로는 보이지 않는 문자.
+private val silentMarks = setOf(0x034F) + (0x180B..0x180F) + (0xFE00..0xFE0F) + (0xE0100..0xE01EF)
+private val silentKinds = setOf(Character.CONTROL, Character.FORMAT, Character.UNASSIGNED)
+
+/** 두 글이 똑같아 보이는지 견줄 때 쓴다. 보이지 않는 문자와 앞뒤 공백을 뺀다. */
+internal fun String.asSeen(): String = buildString { this@asSeen.codePoints().filter { !isSilent(it) }.forEach(::appendCodePoint) }.trim()
+
+private fun isSilent(codePoint: Int): Boolean =
+    codePoint in silentMarks ||
+        (codePoint <= Char.MAX_VALUE.code && codePoint.toChar() in blankLetters) ||
+        (Character.getType(codePoint).toByte() in silentKinds && !Character.isWhitespace(codePoint))

@@ -3,6 +3,7 @@ package xyz.robinjoon.flowbook.design.mcp
 import io.modelcontextprotocol.common.McpTransportContext
 import io.modelcontextprotocol.spec.McpSchema
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.boot.test.system.CapturedOutput
@@ -41,6 +42,12 @@ class McpCallsTest {
 
         assertThat(answer).isEqualTo("""{"error":"internal"}""")
         assertThat(output.all).doesNotContain(secret).contains("probe 실패", "java.lang.IllegalArgumentException")
+    }
+
+    @Test
+    fun `스택이 넘쳐도 짧게 답하고 메모리가 모자란 것은 숨기지 않는다`() {
+        assertThat(answer(CallerPrincipal(caller)) { throw StackOverflowError() }).isEqualTo("""{"error":"internal"}""")
+        assertThatThrownBy { answer(CallerPrincipal(caller)) { throw OutOfMemoryError("시험") } }.isInstanceOf(OutOfMemoryError::class.java)
     }
 
     @Test

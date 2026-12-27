@@ -16,6 +16,8 @@ import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.Role
 import xyz.robinjoon.flowbook.design.domain.Slot
 import xyz.robinjoon.flowbook.design.domain.accepted
+import xyz.robinjoon.flowbook.design.domain.flow.catalog
+import xyz.robinjoon.flowbook.design.domain.flow.screen.look
 import xyz.robinjoon.flowbook.design.domain.flow.space
 import xyz.robinjoon.flowbook.design.domain.rejected
 
@@ -284,10 +286,23 @@ class KitTest {
     }
 
     @Test
+    fun `바뀐 것이 없으면 새 버전을 발행하지 않고 마지막 버전을 준다`() {
+        val published = ready.publish().accepted()
+
+        val again = published.kit.publish().accepted()
+        val rewritten = published.kit.change(ready.draft.parts.map(KitChange::PutPart)) { emptyList() }.accepted()
+
+        assertThat(again).isEqualTo(Publication(published.kit, published.release))
+        assertThat(rewritten.revision).isEqualTo(published.kit.revision)
+        assertThat(rewritten.draftChanged).isFalse()
+        assertThat(ready.draftChanged).isTrue()
+    }
+
+    @Test
     fun `저장한 디자인 시스템을 복원해 이어서 발행한다`() {
         val published = ready.publish().accepted().kit
 
-        val restored = Kit.restore(space, published.draft, published.revision, published.released)
+        val restored = Kit.restore(KitSnapshot(space, published.draft, published.revision, published.released, 0))
 
         assertThat(restored.publish().accepted().release).isEqualTo(Release(2, ready.draft))
     }
@@ -296,7 +311,7 @@ class KitTest {
     fun `지금 규칙을 어긴 초안도 복원해 고칠 수 있고 부품을 구별할 수 없는 초안만 거절한다`() {
         val old = part("Old Card", Role.GROUP)
 
-        val restored = Kit.restore(space, KitDesign(tokens, listOf(stack, old)), 3, 0)
+        val restored = Kit.restore(KitSnapshot(space, KitDesign(tokens, listOf(stack, old)), 3, 0, 0))
 
         assertThat(
             restored
@@ -304,7 +319,7 @@ class KitTest {
                 .accepted()
                 .draft.parts,
         ).containsExactly(stack)
-        assertThatThrownBy { Kit.restore(space, KitDesign(parts = listOf(stack, stack)), 1, 0) }
+        assertThatThrownBy { Kit.restore(KitSnapshot(space, KitDesign(parts = listOf(stack, stack)), 1, 0, 0)) }
             .isInstanceOf(IllegalArgumentException::class.java)
     }
 

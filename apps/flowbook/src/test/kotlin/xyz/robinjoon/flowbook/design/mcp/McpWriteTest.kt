@@ -5,6 +5,9 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import tools.jackson.databind.JsonNode
+import xyz.robinjoon.flowbook.access.flow.json
+import xyz.robinjoon.flowbook.design.domain.flow.node
+import xyz.robinjoon.flowbook.design.domain.flow.screen
 import xyz.robinjoon.flowbook.support.McpClient
 import xyz.robinjoon.flowbook.support.McpTest
 
@@ -16,10 +19,10 @@ class McpWriteTest : McpTest() {
 
         val judged = agent.ok("write", *request, "dryRun" to true)
 
-        assertThat(judged).isEqualTo(json("""{"stage":"screens","left":1,"dry_run":true}"""))
+        assertThat(judged).isEqualTo(json("""{"stage":"screens","left":{"BODY_MISSING":1},"dry_run":true}"""))
         assertThat(version(flow)).isEqualTo(1)
         val saved = agent.ok("write", *request, "opId" to opId())
-        assertThat(saved).isEqualTo(json("""{"version":2,"stage":"screens","left":1}"""))
+        assertThat(saved).isEqualTo(json("""{"version":2,"stage":"screens","left":{"BODY_MISSING":1}}"""))
         val refused = agent.call("write", "flow" to flow, "base" to 2, "ops" to listOf(screen("b", "<ghost/>")), "dryRun" to true)
         assertThat(refused.path("error").asString()).isEqualTo("rejected")
     }
@@ -61,10 +64,13 @@ class McpWriteTest : McpTest() {
     @Test
     fun `적지 않은 요소 ID는 적은 ID나 이미 있는 상태의 ID와 겹치지 않게 붙인다`() {
         val label = "<label>글</label>"
-        val failed = mapOf("node" to mapOf("id" to "b-failed", "kind" to "state", "of" to "b", "state" to "failed"))
+        val failed = mapOf("node" to mapOf("id" to "b-failed", "name" to "실패", "kind" to "state", "of" to "b", "state" to "failed"))
         val note = mapOf("state" to "b-failed", "changes" to listOf(mapOf("before" to "title", "body" to label)))
         val lost = mapOf("id" to "lost", "to" to "b-failed", "by" to "system")
-        val second = mapOf("node" to mapOf("id" to "b", "kind" to "screen", "go" to listOf(mapOf("id" to "done", "to" to "end"), lost)))
+        val second =
+            mapOf(
+                "node" to mapOf("id" to "b", "name" to "b", "kind" to "screen", "go" to listOf(mapOf("id" to "done", "to" to "end"), lost)),
+            )
         val flow = flow(space())
         assertThat(write(flow, 1, second, failed, screen("b", SCREEN_B), note).path("version").intValue()).isEqualTo(2)
 
@@ -155,9 +161,36 @@ class McpWriteTest : McpTest() {
                     {"op":0,"rule":"VALUE_NOT_ALLOWED","at":"label/css","values":["1","5","red"]}]""",
                 ),
             )
-        assertThat(put(1, text).path("left").intValue()).isZero()
+        assertThat(put(1, text).has("left")).isFalse()
         assertThat(put(2, label).path("findings"))
             .isEqualTo(json("""[{"op":0,"rule":"LOOK_INPUT_UNKNOWN","at":"label/html","values":["1","4","text"]}]"""))
+    }
+
+    @Test
+    fun `반영하지 않을 값은 버리지 않고 어디에 적어야 하는지 알려 준다`() {
+        val space = space()
+        val flow = flow(space)
+        val ops = "ops" to listOf(mapOf("frame" to "phone"))
+
+        fun refused(vararg input: Pair<String, Any?>) =
+            agent.call("write", "opId" to opId(), *input).let { "${it.path("at").asString()} ${it.path("values").path(0).asString()}" }
+
+        assertThat(refused("flow" to flow, "base" to 1, "title" to "새 제목", ops)).isEqualTo("title manage rename")
+        assertThat(refused("flow" to flow, "base" to 1, "path" to "new", ops)).isEqualTo("path manage move")
+        assertThat(refused("space" to space, "path" to "p", "title" to "t", "base" to 1, ops)).isEqualTo("base space")
+        assertThat(refused("kit" to space, "flow" to flow, "base" to 1, ops)).isEqualTo("flow kit")
+        assertThat(refused("flow" to flow, "base" to 1, "ops" to emptyList<Any>())).isEqualTo("ops 1-500 ops")
+        assertThat(version(flow)).isEqualTo(1)
+    }
+
+    @Test
+    fun `노드에는 이름이 있어야 한다`() {
+        val flow = flow(space())
+
+        fun name(vararg name: Pair<String, String>) = write(flow, 1, mapOf("node" to mapOf("id" to "x", "kind" to "end") + name))
+
+        assertThat(name()).isEqualTo(json("""{"error":"invalid","at":"ops/0/node/name","values":["string"]}"""))
+        assertThat(name("name" to " ").path("findings")).isEqualTo(json("""[{"op":0,"rule":"NAME_MISSING","at":"x"}]"""))
     }
 
     @Test
@@ -195,12 +228,14 @@ class McpWriteTest : McpTest() {
                     mapOf(
                         "id" to "a-busy",
                         "kind" to "state",
+                        "name" to "보내는 중",
                         "of" to "a",
                         "state" to "submitting",
                         "go" to listOf(mapOf("id" to "sent", "to" to "b", "by" to "system")),
                     ),
             )
-        val enter = mapOf("node" to mapOf("id" to "a", "kind" to "screen", "go" to listOf(mapOf("id" to "next", "to" to "a-busy"))))
+        val enter =
+            mapOf("node" to mapOf("id" to "a", "name" to "a", "kind" to "screen", "go" to listOf(mapOf("id" to "next", "to" to "a-busy"))))
         val busy = mapOf("state" to "a-busy", "changes" to listOf(mapOf("set" to "go", "state" to "busy")))
         val flow = flow(space())
         check(write(flow, 1, state, enter, screen("a", SCREEN_A), busy).path("version").intValue() == 2)
@@ -227,15 +262,7 @@ class McpWriteTest : McpTest() {
         assertThat(at(mapOf("node" to mapOf("id" to "x", "kind" to "page")))).isEqualTo("ops/0/node/kind")
         assertThat(at(mapOf("node" to mapOf("id" to "x", "kind" to "screen", "color" to "red")))).isEqualTo("ops/0/node/color")
         assertThat(at(mapOf("set" to "a", "inputs" to mapOf("x" to "y")))).isEqualTo("ops/0/set")
-        assertThat(
-            at(mapOf("state" to "a", "changes" to listOf(mapOf("set" to "x", "inputs" to mapOf("y" to null))))),
-        ).isEqualTo("ops/0/changes/0/inputs/y")
         val noOpId = agent.call("write", "flow" to flow, "base" to 1, "ops" to listOf(mapOf("frame" to "phone")))
         assertThat(noOpId.path("at").asString()).isEqualTo("opId")
     }
-
-    private fun version(flow: String): Int =
-        agent.ok("read", "flow" to flow, "ask" to listOf(mapOf("q" to "status"))).path("version").intValue()
-
-    private fun json(text: String): JsonNode = McpClient.json.readTree(text)
 }
