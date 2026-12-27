@@ -501,8 +501,11 @@ button.graph-go {
 }
 
 .trail li[aria-current] {
+  display: block;
   flex: none;
   max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin-inline-end: auto;
   font-weight: 600;
 }

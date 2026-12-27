@@ -33,6 +33,7 @@ tasks.named<PnpmTask>("frontendCheck") {
     val answers = layout.buildDirectory.dir("generated-snippets")
     dependsOn(tasks.test)
     inputs.dir("look")
+    inputs.dir("src/main/resources/grammar")
     inputs.dir(answers)
     inputs.file(isolated.rootProject.projectDirectory.file("platform/thymeleaf-kit/src/main/resources/static/ui/tokens.css"))
     environment.put("VITE_NEED_SERVER_ANSWERS", "true")

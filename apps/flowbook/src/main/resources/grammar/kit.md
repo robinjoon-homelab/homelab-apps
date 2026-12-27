@@ -10,7 +10,7 @@ Token values: color: a CSS color or light-dark(#fff, #111). text: a full font va
 {"drop":{"part":"button"}}, {"drop":{"token":"ink"}}, {"publish":true}: releases the draft after all other ops. With no change since the
   last release it answers that number again.
 role: action, link, input, choice, navigation (pressable), heading, body, media, list, table, form, dialog, alert, chart, group,
-  layout. input type: text | flag | choice | image. accepts: roles or "any". states: disabled | error | busy | selected.
+  layout. input type: text | flag | choice | image. accepts: a list of roles, or "any". states: disabled | error | busy | selected.
 Writing a part or token replaces all of it, except that a part without look keeps the look it had. See the look topic.
 
 Always rejected: INVALID_ID: part, input and slot names, and token names, use lowercase letters, digits,

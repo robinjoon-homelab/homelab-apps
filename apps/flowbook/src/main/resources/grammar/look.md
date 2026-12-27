@@ -14,6 +14,8 @@ html: exactly one root element, every tag closed, no comments
 - attributes: class role aria-* data-when alt type placeholder value checked disabled colspan rowspan, and svg shape attributes.
   svg fill and stroke: var(--token), currentColor or none.
 css: plain rules only, no @rules, nesting or !important
+- A screen is drawn in a frame of 390x844 px (phone), 834x1112 (tablet) or 1280x800 (desktop) and scrolls when longer. The part
+  around a whole screen fills it with :host { min-height: 100%; background: var(--surface) }. A height in px leaves a gap.
 - Flags and choices are attributes of the host, and so is the state: :host([tone="danger"]) button {}, :host([state="busy"]) {}
 - selectors: :host, :host([attr]), tags, .class, [attr], > + ~, :not(), :hover :focus-visible :active :checked :disabled,
   first/last/only/nth-child and -of-type, ::before ::after ::placeholder ::slotted(*)

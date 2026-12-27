@@ -11,6 +11,7 @@ import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.FlowOpJson
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.Grammar
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.JsonInput
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.KitJson
+import xyz.robinjoon.flowbook.design.application.model.KitOp
 import xyz.robinjoon.flowbook.design.application.model.MarkupRule
 import xyz.robinjoon.flowbook.design.domain.IdRule
 import xyz.robinjoon.flowbook.design.domain.LimitRule
@@ -28,6 +29,7 @@ import xyz.robinjoon.flowbook.design.domain.flow.graph.StateKind
 import xyz.robinjoon.flowbook.design.domain.flow.graph.StructureRule
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Trigger
 import xyz.robinjoon.flowbook.design.domain.flow.screen.ScreenRule
+import xyz.robinjoon.flowbook.design.domain.kit.KitChange
 import xyz.robinjoon.flowbook.design.domain.kit.KitRule
 import xyz.robinjoon.flowbook.design.domain.kit.LookRule
 import xyz.robinjoon.flowbook.design.domain.kit.TokenKind
@@ -74,6 +76,20 @@ class GrammarTest {
                 "DrawState",
             )
         assertThat(kit.map { KitJson.op(JsonInput(it)) }).hasSize(5)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["\"any\"", "[\"any\"]"])
+    fun `모든 부품을 받는 자리는 글자로 적어도 목록에 담아 적어도 된다`(accepts: String) {
+        val part = """{"part":{"id":"page","role":"layout","slots":[{"name":"content","accepts":$accepts}]}}"""
+        val change = KitJson.op(JsonInput(JsonMapper.shared().readTree(part))) as KitOp.Change
+
+        assertThat(
+            (change.change as KitChange.PutPart)
+                .part.spec.slots
+                .single()
+                .accepts,
+        ).isEqualTo(Role.entries.toSet())
     }
 
     // 글 사이에 적은 JSON을 여는 중괄호부터 하나씩 읽는다. 안쪽 객체는 바깥 예시에 이미 들어 있다.

@@ -123,7 +123,10 @@ internal object KitJson {
 
     private fun slot(json: JsonInput): Slot {
         json.allow("name", "accepts")
-        val any = json.raw("accepts")?.let { it.isString && it.stringValue() == ANY } == true
+        // 역할은 목록으로 적으므로 ["any"]로 적는 일이 잦다. 뜻이 분명하니 그대로 받는다.
+        val accepts = json.raw("accepts")
+        val single = if (accepts?.isArray == true && accepts.size() == 1) accepts.path(0) else accepts
+        val any = single?.let { it.isString && it.stringValue() == ANY } == true
         return Slot(json.text("name"), if (any) Role.entries.toSet() else json.choices<Role>("accepts").toSet())
     }
 

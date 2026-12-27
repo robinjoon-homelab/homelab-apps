@@ -31,7 +31,7 @@ internal class WriteTool(
                     "title" to string(),
                     "kit" to string("kit: space id or slug"),
                     "base" to integer(),
-                    "opId" to string("unique per change; resend the same to retry safely"),
+                    "opId" to string("required unless dryRun; unique per change, resend the same to retry safely"),
                     "ops" to
                         objects(
                             "Flow: {node:{}} add or replace; {drop:node}; {use_kit:n|\"latest\"}; {frame:phone|tablet|desktop}; " +

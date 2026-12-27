@@ -35,7 +35,8 @@ internal class ReadTool(
                                 "{q:search,text?,part?,role?,go?} elements as node/el; {q:changes} what changed after since; " +
                                 "{q:versions} the last 20 with who, when and why; " +
                                 "{q:kit,version?:n|\"draft\",ids?:[],look?} parts and tokens, in full for ids; " +
-                                "{q:grammar,topic?:node|screen|exception|state|kit|look|comment} how to write and what rules mean, needs no flow",
+                                "{q:grammar,topic?:node|screen|exception|state|kit|look|comment} how to write and what rules mean, " +
+                                "needs no flow; without topic you get them all",
                         ),
                 ),
             required = listOf("ask"),
