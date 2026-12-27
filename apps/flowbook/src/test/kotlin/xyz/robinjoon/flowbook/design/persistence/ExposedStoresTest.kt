@@ -193,6 +193,7 @@ class ExposedStoresTest {
                 error("취소")
             }
         }
+        assertThat(database.inTransaction { releases.find(space, 2) }).isNull()
         val real = other.publish().accepted().release
         database.inTransaction { releases.add(space, real, revision) }
 

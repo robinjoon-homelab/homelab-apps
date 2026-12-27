@@ -13,7 +13,7 @@ import xyz.robinjoon.flowbook.design.application.model.Requester
 import xyz.robinjoon.flowbook.design.domain.SpaceId
 import java.security.Principal
 
-/** 도구를 공식 MCP SDK에 연결한다. 프로토콜과 입력 스키마 검사, 모르는 도구 이름은 SDK가 처리한다. */
+/** 도구를 공식 MCP SDK에 연결한다. 프로토콜과 모르는 도구 이름은 SDK가 처리하고, 입력은 도구가 검사한다. */
 internal class McpCalls(
     private val json: JsonMapper,
 ) {
@@ -32,7 +32,14 @@ internal class McpCalls(
         val answer =
             UnexpectedFailureExceptionHandler.handle(tool.definition.name) {
                 McpToolExceptionHandler.handle {
-                    tool.call(JsonInput(json.valueToTree<JsonNode>(request.arguments().orEmpty())), requester(principal))
+                    val input = JsonInput(json.valueToTree<JsonNode>(request.arguments().orEmpty()))
+                    tool.call(
+                        input.allow(
+                            *tool.definition.properties.keys
+                                .toTypedArray(),
+                        ),
+                        requester(principal),
+                    )
                 }
             }
         return McpSchema.CallToolResult

@@ -7,7 +7,7 @@ import xyz.robinjoon.flowbook.design.application.model.Requester
 internal class ToolDefinition(
     val name: String,
     private val description: String,
-    private val properties: Map<String, Map<String, Any>>,
+    val properties: Map<String, Map<String, Any>>,
     private val required: List<String>,
     private val readOnly: Boolean,
 ) {

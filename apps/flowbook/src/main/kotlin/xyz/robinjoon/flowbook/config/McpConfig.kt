@@ -65,6 +65,8 @@ class McpConfig {
             ).tools(tools.map(McpCalls(json)::specification))
             .jsonMapper(mapper)
             .immediateExecution(true)
+            // SDK는 틀린 입력에 서버 언어로 된 문장으로 답한다. 도구가 자리와 값을 짧은 JSON으로 알려 주게 한다.
+            .validateToolInputs(false)
             .build()
 
     @Bean

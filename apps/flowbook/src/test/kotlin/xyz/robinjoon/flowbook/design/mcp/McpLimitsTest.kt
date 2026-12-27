@@ -55,6 +55,19 @@ class McpLimitsTest : McpTest() {
     }
 
     @Test
+    fun `스키마에 맞지 않는 입력도 자리와 값을 JSON으로 알려 준다`() {
+        val flow = flow(space())
+        val write = mapOf("flow" to flow, "base" to 1, "opId" to opId(), "ops" to listOf(screen("a", SCREEN_A)))
+
+        assertThat(agent.text("write", write + ("base" to "하나"))).isEqualTo("""{"error":"invalid","at":"base","values":["integer"]}""")
+        assertThat(agent.text("write", write + ("ops" to "screen"))).isEqualTo("""{"error":"invalid","at":"ops","values":["array"]}""")
+        assertThat(agent.text("write", write + ("ops" to listOf(1)))).isEqualTo("""{"error":"invalid","at":"ops/0","values":["object"]}""")
+        assertThat(agent.text("read", mapOf("flow" to flow))).isEqualTo("""{"error":"invalid","at":"ask","values":["1-8 questions"]}""")
+        assertThat(agent.text("find", mapOf("repository" to "x")))
+            .isEqualTo("""{"error":"invalid","at":"repository","values":["remote","space","text","trashed","cursor"]}""")
+    }
+
+    @Test
     fun `빈틈이 없을 때 상태만 묻는 답은 500바이트를 넘지 않는다`() {
         val flow = flow(space(), screen("a", SCREEN_A), screen("b", SCREEN_B))
 
