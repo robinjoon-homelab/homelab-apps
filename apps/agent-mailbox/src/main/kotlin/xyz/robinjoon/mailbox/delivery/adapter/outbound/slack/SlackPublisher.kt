@@ -1,6 +1,7 @@
 package xyz.robinjoon.mailbox.delivery.adapter.outbound.slack
 
 import tools.jackson.databind.JsonNode
+import xyz.robinjoon.mailbox.delivery.application.model.LinkedText
 import xyz.robinjoon.mailbox.delivery.application.port.output.SlackOutcome
 import xyz.robinjoon.mailbox.delivery.application.port.output.SlackPort
 import xyz.robinjoon.mailbox.delivery.application.port.output.SlackPost
@@ -99,12 +100,8 @@ internal class SlackPublisher(
         channel: String,
         target: String?,
     ): Map<String, Any> {
-        val escaped =
-            post.text
-                .replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-        val text = if (target == null) escaped else "<@$target> $escaped"
+        val body = LinkedText(post.text).slack()
+        val text = if (target == null) body else "<@$target> $body"
         val dispatch = requireNotNull(workspace.cursors).dispatchId(post.id)
         val metadata = mapOf("event_type" to "mailbox_delivery", "event_payload" to mapOf("dispatch_id" to dispatch.toString()))
         return buildMap {
@@ -113,7 +110,6 @@ internal class SlackPublisher(
             put("metadata", metadata)
             put("unfurl_links", false)
             put("unfurl_media", false)
-            put("parse", "none")
             if (post.threadTs != null) put("thread_ts", post.threadTs)
         }
     }

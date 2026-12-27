@@ -896,6 +896,56 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(job["state"], "post_unknown")
         self.assertEqual(sum(a[1] == "post" for a, _ in self.events), 1)
 
+    def post_links(self, source, rendered, read):
+        with patch.dict(os.environ, ORCA_AGENT_SESSION_ID=self.sid):
+            self.r.draft("planning", None, None, source)
+        ref = self.mailbox[-1]["body"].split(":")[1]
+        self.api.responses["/v1/relay/outbox"] = (200, dict(id=self.post, channel="planning",
+                                                          slack_channel="C1", text=rendered))
+        real = self.cli
+
+        def slack(*args, body="", record=None):
+            result = real(*args, body=body, record=record)
+            if args[:2] == ("slack", "post"):
+                self.posted = body
+                self.read[-1]["text"] = body.replace(rendered, read)
+            return result
+        with patch.object(relay, "cli", side_effect=slack):
+            self.r.run("deliver", ref)
+        return self.r.get(ref)
+
+    def test_links_survive_post_and_receipt(self):
+        url = "https://a.test/?x=1&y=2"
+        escaped = "https://a.test/?x=1&amp;y=2"
+        cases = [
+            (f"<{url}|G&마켓>", f"[G&amp;마켓]({url})", f"<{escaped}|G&amp;마켓>"),
+            (f"[표]({url}) <끝>", f"[표]({url}) &lt;끝&gt;", f"<{escaped}|표> &lt;끝&gt;"),
+            (f"[표]({url}) <끝>", f"[표]({url}) &lt;끝&gt;", f"[표]({url}) <끝>"),
+            (url, url, f"<{escaped}>"),
+            (f"<{url}>", f"[{escaped}]({url})", f"<{escaped}|{escaped}>"),
+            ("[위키](https://a.test/A_(b))", "[위키](https://a.test/A_%28b%29)", "<https://a.test/A_(b)|위키>"),
+            ("<https://a.test/1|[공지] 글>", "[[공지] 글](https://a.test/1)", "<https://a.test/1|[공지] 글>"),
+            ("&lt;https://a.test/1&gt;", "&amp;lt;https://a.test/1&amp;gt;", "&amp;lt;<https://a.test/1&amp;gt;>"),
+            ("https://a.test/한글", "https://a.test/한글", "<https://a.test/%ED%95%9C%EA%B8%80>"),
+        ]
+        for source, rendered, read in cases:
+            with self.subTest(source=source, read=read):
+                self.assertEqual(self.post_links(source, rendered, read)["state"], "done")
+                self.assertTrue(self.posted.endswith("\n" + rendered))
+                self.read.pop()
+
+    def test_changed_link_is_not_confirmed_or_posted(self):
+        source = "[표](https://a.test/1)"
+        for read in ("<https://a.test/2|표>", "<https://a.test/1|다른 이름>", "표"):
+            with self.subTest(read=read), self.assertRaises(relay.Hold):
+                self.post_links(source, source, read)
+            self.read.pop()
+        posts = sum(a[1] == "post" for a, _ in self.events)
+        for rendered in ("[표](https://a.test/2)", source + " <@U3>", source + " <!here>"):
+            with self.subTest(rendered=rendered), self.assertRaises(relay.Hold):
+                self.post_links(source, rendered, rendered)
+        self.assertEqual(sum(a[1] == "post" for a, _ in self.events), posts)
+
     def test_temporary_receipt_requires_direct_resolution(self):
         job = self.unknown_post()
         self.r.save(job, proof="slack:T1:C1::queued-123")

@@ -148,6 +148,25 @@ class SlackAdapterTest {
     }
 
     @Test
+    fun `맨 주소와 이름 붙은 링크를 Slack에서 누를 수 있게 게시한다`() {
+        val workspace =
+            workspace { exchange ->
+                requests.add(json.readTree(exchange.requestBody))
+                """{"ok":true,"channel":"C1","ts":"$reply"}"""
+            }
+        val text = "https://a.test/1?x=1&y=2 <https://b.test/2|G마켓> [오늘의집](https://c.test/3) <!here>"
+        val sent = SlackPublisher(workspace).publish(post.copy(threadTs = null, mention = null, text = text))
+        assertEquals("SENT", sent.status)
+        val body = requests.single()
+        assertEquals(
+            "https://a.test/1?x=1&amp;y=2 <https://b.test/2|G마켓> <https://c.test/3|오늘의집> &lt;!here&gt;",
+            body.path("text").asString(),
+        )
+        // parse=none이면 Slack이 맨 주소를 링크로 바꾸지 않는다.
+        assertFalse(body.has("parse"))
+    }
+
+    @Test
     fun `응답이 끊기면 재게시 없이 이력 전체에서 유일한 영수증을 찾는다`() {
         val match = """{"user":"UDOT","ts":"$reply","thread_ts":"$root",
         "metadata":{"event_type":"mailbox_delivery","event_payload":{"dispatch_id":"${cursors.dispatchId(post.id)}"}}}"""
