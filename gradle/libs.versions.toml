@@ -39,6 +39,8 @@ exposed-json = { module = "org.jetbrains.exposed:exposed-json", version.ref = "e
 postgresql = { module = "org.postgresql:postgresql", version = "42.7.15" }
 mockk = { module = "io.mockk:mockk", version = "1.14.11" }
 jsoup = { module = "org.jsoup:jsoup", version = "1.23.2" }
+imageio-webp = { module = "com.twelvemonkeys.imageio:imageio-webp", version = "3.15.3" }
+ph-css = { module = "com.helger:ph-css", version = "8.4.1" }
 archunit = { module = "com.tngtech.archunit:archunit", version = "1.5.1" }
 aws-s3 = { module = "software.amazon.awssdk:s3", version = "2.56.0" }
 json-schema-validator = { module = "com.networknt:json-schema-validator", version = "3.0.6" }

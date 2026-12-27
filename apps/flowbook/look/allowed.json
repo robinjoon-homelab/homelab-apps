@@ -1,0 +1,107 @@
+{
+  "maxBytes": { "html": 8192, "css": 8192 },
+  "tags": {
+    "html": [
+      "div", "span", "p", "strong", "em", "small", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "dl",
+      "dt", "dd", "table", "thead", "tbody", "tr", "th", "td", "button", "a", "input", "textarea", "select",
+      "option", "label", "fieldset", "legend", "progress", "img", "hr", "section", "header", "footer", "nav",
+      "main", "article", "aside", "figure", "figcaption", "slot"
+    ],
+    "svg": ["svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon"]
+  },
+  "attributes": {
+    "common": ["class", "role", "data-when"],
+    "commonPrefixes": ["aria-"],
+    "html": ["alt", "type", "placeholder", "value", "checked", "disabled", "colspan", "rowspan"],
+    "boolean": ["checked", "disabled"],
+    "svg": [
+      "viewBox", "preserveAspectRatio", "width", "height", "d", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy",
+      "r", "rx", "ry", "points", "transform", "stroke-width", "stroke-linecap", "stroke-linejoin",
+      "stroke-dasharray", "stroke-dashoffset", "fill-rule", "opacity", "fill-opacity", "stroke-opacity"
+    ],
+    "svgColor": ["fill", "stroke"],
+    "byTag": { "slot": ["name"], "img": ["src"] },
+    "refusedOnHost": [
+      "state", "class", "id", "style", "slot", "part", "exportparts", "is", "nonce", "popover", "contenteditable",
+      "tabindex", "inert", "autofocus", "accesskey", "draggable"
+    ],
+    "refusedOnHostPattern": "^on[a-z]+$",
+    "refusedOnHostPrefixes": ["data-", "aria-"],
+    "typeValues": [
+      "button", "text", "checkbox", "radio", "number", "password", "email", "search", "tel", "url", "date",
+      "time", "range"
+    ]
+  },
+  "css": {
+    "selectors": {
+      "pseudoClasses": [
+        "host", "first-child", "last-child", "only-child", "first-of-type", "last-of-type", "only-of-type",
+        "empty", "checked", "disabled", "hover", "focus-visible", "active"
+      ],
+      "nthPseudoClasses": ["nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type"],
+      "selectorPseudoClasses": ["host", "not"],
+      "pseudoElements": ["before", "after", "placeholder"],
+      "slotted": "::slotted(*)",
+      "attributeOperators": ["=", "~=", "^=", "$=", "*="],
+      "combinators": [" ", ">", "+", "~"]
+    },
+    "properties": {
+      "any": [
+        "display", "order", "flex", "flex-direction", "flex-wrap", "flex-flow", "flex-grow", "flex-shrink",
+        "flex-basis", "grid-template-columns", "grid-template-rows", "grid-auto-flow", "grid-auto-columns",
+        "grid-auto-rows", "grid-column", "grid-column-start", "grid-column-end", "grid-row", "grid-row-start",
+        "grid-row-end", "gap", "row-gap", "column-gap", "align-items", "align-content", "align-self",
+        "justify-items", "justify-content", "justify-self", "place-items", "place-content", "place-self",
+        "width", "height", "min-width", "min-height", "max-width", "max-height", "inline-size", "block-size",
+        "min-inline-size", "min-block-size", "max-inline-size", "max-block-size", "aspect-ratio", "box-sizing",
+        "margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "margin-inline",
+        "margin-inline-start", "margin-inline-end", "margin-block", "margin-block-start", "margin-block-end",
+        "padding", "padding-top", "padding-right", "padding-bottom", "padding-left", "padding-inline",
+        "padding-inline-start", "padding-inline-end", "padding-block", "padding-block-start",
+        "padding-block-end", "inset", "inset-inline", "inset-block", "top", "right", "bottom", "left", "z-index",
+        "border-width", "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
+        "border-style", "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
+        "border-radius", "border-top-left-radius", "border-top-right-radius", "border-bottom-left-radius",
+        "border-bottom-right-radius", "outline-width", "outline-style", "outline-offset", "opacity",
+        "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "stroke-dashoffset",
+        "font-style", "font-variant-numeric",
+        "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-thickness",
+        "text-underline-offset", "text-transform", "text-overflow", "text-indent", "text-wrap", "white-space",
+        "word-break", "overflow-wrap", "line-break", "vertical-align", "list-style", "list-style-type",
+        "list-style-position", "border-collapse", "border-spacing", "table-layout", "caption-side", "overflow",
+        "overflow-x", "overflow-y", "object-fit", "object-position", "visibility", "resize", "cursor", "transform",
+        "transform-origin", "appearance"
+      ],
+      "keyword": { "position": ["static", "relative", "absolute", "sticky"] },
+      "font": [
+        "font", "font-family", "font-size", "font-weight", "line-height", "letter-spacing"
+      ],
+      "color": [
+        "color", "background", "background-color", "border-color", "border-top-color", "border-right-color",
+        "border-bottom-color", "border-left-color", "outline-color", "text-decoration-color", "fill", "stroke",
+        "accent-color", "caret-color"
+      ],
+      "line": [
+        "border", "border-top", "border-right", "border-bottom", "border-left", "outline", "text-decoration"
+      ],
+      "shadow": ["box-shadow"],
+      "string": ["content"]
+    },
+    "refusedOnBareHost": { "display": ["none"], "visibility": ["hidden"], "opacity": ["0"] },
+    "colorKeywords": ["transparent", "currentcolor", "inherit"],
+    "lineKeywords": [
+      "none", "solid", "dashed", "dotted", "double", "thin", "medium", "thick", "underline", "overline",
+      "line-through", "wavy"
+    ],
+    "functions": [
+      "var", "calc", "min", "max", "clamp", "minmax", "repeat", "fit-content", "translate", "translatex",
+      "translatey", "scale", "scalex", "scaley", "rotate"
+    ],
+    "units": ["px", "%", "em", "rem", "ch", "lh", "fr", "deg", "turn"]
+  },
+  "tokenValues": {
+    "functions": [
+      "light-dark", "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color-mix", "calc"
+    ]
+  }
+}
