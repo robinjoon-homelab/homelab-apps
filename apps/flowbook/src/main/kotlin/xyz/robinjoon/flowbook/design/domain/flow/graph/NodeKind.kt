@@ -20,8 +20,10 @@ enum class ScreenContent {
 sealed interface NodeKind {
     data object Start : NodeKind
 
+    /** [frame]이 null이면 흐름의 기본 크기를 쓴다. */
     data class Screen(
         val content: ScreenContent,
+        val frame: Frame? = null,
     ) : NodeKind
 
     data class State(

@@ -1,0 +1,653 @@
+{
+  "about": "서버와 웹이 함께 읽는 판정 사례. pass는 그대로 받고 refuse는 거절한다. html과 css의 사례는 모두 아래 part와 tokens를 쓴다. rule은 서버가 답하는 규칙 이름이다.",
+  "tokens": [
+    "ink",
+    "surface",
+    "accent",
+    "line",
+    "title",
+    "body",
+    "shadow"
+  ],
+  "part": {
+    "inputs": [
+      {
+        "name": "label",
+        "type": "TEXT"
+      },
+      {
+        "name": "variant",
+        "type": "CHOICE",
+        "options": [
+          "plain",
+          "primary"
+        ]
+      },
+      {
+        "name": "wide",
+        "type": "FLAG"
+      },
+      {
+        "name": "photo",
+        "type": "IMAGE"
+      }
+    ],
+    "slots": [
+      "icon"
+    ]
+  },
+  "html": {
+    "pass": [
+      "<button class=\"root\" type=\"button\"><slot name=\"icon\"></slot>{{label}}</button>",
+      "<div><p>인사: {{label}} &amp; 끝</p><slot name=\"icon\"></slot></div>",
+      "\n  <section aria-label=\"{{label}}\" role=\"group\">\n    <slot name=\"icon\"></slot>\n  </section>\n",
+      "<div><img src=\"{{photo}}\" alt=\"{{label}}\"><slot name=\"icon\"></slot></div>",
+      "<div><span data-when=\"label\">{{label}}</span><span data-when=\"variant=primary\">*</span><span data-when=\"wide=true\">+</span><slot name=\"icon\"></slot></div>",
+      "<div><svg viewBox=\"0 0 24 24\" width=\"24\"><path d=\"M4 12l5 5L20 6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg><slot name=\"icon\"></slot></div>",
+      "<div><svg><rect width=\"10\" height=\"10\" rx=\"2\" fill=\"var(--accent)\" transform=\"translate(1, 2)\"/></svg><slot name=\"icon\"></slot></div>",
+      "<label>{{label}}<input type=\"checkbox\" checked disabled><slot name=\"icon\"></slot></label>",
+      "<table><thead><tr><th colspan=\"2\">{{label}}</th></tr></thead><tbody><tr><td><slot name=\"icon\"></slot></td><td>1</td></tr></tbody></table>",
+      "<div><span data-when=\"wide=false\">-</span><strong data-when=\"photo=false\">그림 없음</strong><slot name=\"icon\"></slot></div>",
+      "<div><em data-when=\"variant=false\">고르지 않음</em><small data-when=\"label=false\">글자 없음</small><slot name=\"icon\"></slot></div>",
+      "<label><input type=\"checkbox\" checked=\"{{wide}}\" disabled=\"{{wide}}\"><slot name=\"icon\"></slot></label>"
+    ],
+    "refuse": [
+      {
+        "value": "<div><slot name=\"icon\"></slot><script>alert(1)</script></div>",
+        "rule": "TAG_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><slot name=\"icon\"></slot><style>a{}</style></div>",
+        "rule": "TAG_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><slot name=\"icon\"></slot><iframe></iframe></div>",
+        "rule": "TAG_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><slot name=\"icon\"></slot><!-- 설명 --></div>",
+        "rule": "TAG_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><slot name=\"icon\"></slot><path d=\"M0 0\"></path></div>",
+        "rule": "TAG_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><slot name=\"icon\"></slot><svg><foreignObject></foreignObject></svg></div>",
+        "rule": "TAG_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><slot name=\"icon\"></slot><svg><use></use></svg></div>",
+        "rule": "TAG_NOT_ALLOWED"
+      },
+      {
+        "value": "<div onclick=\"alert(1)\"><slot name=\"icon\"></slot></div>",
+        "rule": "ATTRIBUTE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div style=\"color:red\"><slot name=\"icon\"></slot></div>",
+        "rule": "ATTRIBUTE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div id=\"a\"><slot name=\"icon\"></slot></div>",
+        "rule": "ATTRIBUTE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><a href=\"https://example.com\">{{label}}</a><slot name=\"icon\"></slot></div>",
+        "rule": "ATTRIBUTE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><svg xmlns=\"http://www.w3.org/2000/svg\"></svg><slot name=\"icon\"></slot></div>",
+        "rule": "ATTRIBUTE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><svg><path d=\"M0 0\" alt=\"x\"/></svg><slot name=\"icon\"></slot></div>",
+        "rule": "ATTRIBUTE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div fill=\"none\"><slot name=\"icon\"></slot></div>",
+        "rule": "ATTRIBUTE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div data-x=\"1\"><slot name=\"icon\"></slot></div>",
+        "rule": "ATTRIBUTE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><img src=\"https://example.com/a.png\"><slot name=\"icon\"></slot></div>",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><img src=\"{{photo}}?x\"><slot name=\"icon\"></slot></div>",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><img src=\"{{label}}\"><slot name=\"icon\"></slot></div>",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div>{{photo}}<slot name=\"icon\"></slot></div>",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div>{{label<slot name=\"icon\"></slot></div>",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div>{{ label }}<slot name=\"icon\"></slot></div>",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><input type=\"file\"><slot name=\"icon\"></slot></div>",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><svg><path fill=\"red\"/></svg><slot name=\"icon\"></slot></div>",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><svg><path fill=\"url(#a)\"/></svg><slot name=\"icon\"></slot></div>",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><svg><path d=\"{{label}}\"/></svg><slot name=\"icon\"></slot></div>",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><svg><path fill=\"var(--ghost)\"/></svg><slot name=\"icon\"></slot></div>",
+        "rule": "LOOK_TOKEN_UNKNOWN"
+      },
+      {
+        "value": "<div>{{ghost}}<slot name=\"icon\"></slot></div>",
+        "rule": "LOOK_INPUT_UNKNOWN"
+      },
+      {
+        "value": "<div data-when=\"ghost\"><slot name=\"icon\"></slot></div>",
+        "rule": "LOOK_INPUT_UNKNOWN"
+      },
+      {
+        "value": "<div><b data-when=\"state=busy\"></b><slot name=\"icon\"></slot></div>",
+        "rule": "TAG_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><span data-when=\"variant=loud\"></span><slot name=\"icon\"></slot></div>",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><slot name=\"icon\"></slot><slot name=\"ghost\"></slot></div>",
+        "rule": "LOOK_SLOT_UNKNOWN"
+      },
+      {
+        "value": "<div><slot name=\"icon\"></slot><slot></slot></div>",
+        "rule": "LOOK_SLOT_UNKNOWN"
+      },
+      {
+        "value": "<div>{{label}}</div>",
+        "rule": "LOOK_SLOT_MISSING"
+      },
+      {
+        "value": "<div><slot name=\"icon\"></slot></div><div></div>",
+        "rule": "ROOT_NOT_SINGLE"
+      },
+      {
+        "value": "글자<div><slot name=\"icon\"></slot></div>",
+        "rule": "ROOT_NOT_SINGLE"
+      },
+      {
+        "value": "",
+        "rule": "ROOT_NOT_SINGLE"
+      },
+      {
+        "value": "<div><slot name=\"icon\"></slot>",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": "<div><slot name=\"icon\"></slot></div></body><script>alert(1)</script>",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": "<div><slot name=\"icon\"></slot></div><body onload=\"alert(1)\">",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": "<tr><td><slot name=\"icon\"></slot></td></tr>",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": "<div><slot name=\"icon\"></slot></span></div>",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": "<div><strong data-when=\"photo=true\"></strong><slot name=\"icon\"></slot></div>",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><strong data-when=\"ghost=false\"></strong><slot name=\"icon\"></slot></div>",
+        "rule": "LOOK_INPUT_UNKNOWN"
+      }
+    ]
+  },
+  "css": {
+    "pass": [
+      "",
+      ":host { display: inline-flex; gap: 8px }",
+      ":host([variant=\"primary\"]) .root { background: var(--accent); color: var(--surface) }",
+      ":host([wide]) { width: 100% }",
+      ":host([state=\"busy\"]) button:not(.icon):hover::before { content: \"…\"; opacity: .5 }",
+      ".a, .b > span + p ~ em { margin: 0 auto; padding: 4px 8px }",
+      "li:nth-child(2n+1):first-child, td:last-of-type { text-align: center }",
+      "input::placeholder { color: currentColor }",
+      "::slotted(*) { flex: 1 1 0 }",
+      ".a { font: var(--title); line-height: inherit }",
+      ".a { border: 1px solid var(--line); outline: 2px dashed currentcolor; border-bottom: none }",
+      ".a { border-color: var(--line) transparent; box-shadow: var(--shadow) }",
+      ".a { box-shadow: none; position: sticky; top: 0; z-index: 1 }",
+      ".a { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); width: calc(100% - 2 * 8px); height: min(50%, 20rem) }",
+      ".a { transform: translateX(-50%) rotate(45deg); aspect-ratio: 16 / 9 }",
+      "/* 설명 */ .a { color: inherit }",
+      "[aria-hidden=\"true\"] { visibility: hidden }",
+      "svg path { fill: var(--ink); stroke: currentColor; stroke-width: 2 }",
+      ":host([state=\"busy\"]) { display: none }",
+      ":host([wide]) { visibility: hidden; opacity: 0 }",
+      ":host { opacity: 0.5; visibility: visible }",
+      ".a { display: none; opacity: 0 }",
+      ".a::before { content: \"/*\" }",
+      ".a::before { content: \"*/\" } /* \"따옴표 */ .b { color: inherit }",
+      "/**/ .a { color: inherit } /* 끝 */"
+    ],
+    "refuse": [
+      {
+        "value": "@import \"https://example.com/a.css\";",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": "@charset \"utf-8\";",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": "@namespace url(http://www.w3.org/1999/xhtml);",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": "@layer a;",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": "@media (min-width: 1px) { .a { color: inherit } }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": "@font-face { font-family: x }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": "#a { color: inherit }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": "* { color: inherit }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": "body { color: inherit }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": ":host-context(.a) { color: inherit }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": ":host(.a) { color: inherit }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": ":has(a) { color: inherit }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": ":is(a) { color: inherit }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": "::slotted(a) { color: inherit }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": "::part(a) { color: inherit }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": "a:visited { color: inherit }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": ".a::selection { color: inherit }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": "[lang|=\"ko\"] { color: inherit }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { animation: spin 1s }",
+        "rule": "PROPERTY_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { transition: none }",
+        "rule": "PROPERTY_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { filter: none }",
+        "rule": "PROPERTY_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { background-image: none }",
+        "rule": "PROPERTY_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { --mine: 1px }",
+        "rule": "PROPERTY_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { behavior: x }",
+        "rule": "PROPERTY_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { color: red }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { color: #fff }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { color: rgb(0 0 0) }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { background: url(https://example.com/a.png) }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { background: url(\"https://example.com/a.png\") }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { width: attr(data-w) }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { width: expression(1) }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { width: 10vw }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { width: 10px !important }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { position: fixed }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { position: relative static }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { font: 16px serif }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { font-size: 16px }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { font-weight: bold }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { border: 1px solid red }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { border: 0 }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { box-shadow: 0 1px 2px currentColor }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { content: attr(title) }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { content: none }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { color: var(--ink, red) }",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { color: var(--ghost) }",
+        "rule": "LOOK_TOKEN_UNKNOWN"
+      },
+      {
+        "value": ".a { width: calc(1px + var(--ghost)) }",
+        "rule": "LOOK_TOKEN_UNKNOWN"
+      },
+      {
+        "value": ".a { content: \"\\201C\" }",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": ".a { content: \"</style>\" }",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": ".a { color: inherit",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": ".a { color inherit }",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": ".a } .b { color: inherit }",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": ".a { .b { color: inherit } }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": ":host { display: none }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host { display: NONE }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host { visibility: hidden }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host { opacity: 0 }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host { opacity: 0.0 }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host { opacity: 0% }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host { opacity: -0 }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ".a, :host { display: none }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host([wide]), :host { opacity: .0 }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host(*) { display: none }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { color: inherit } /* 닫지 않음",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": "/* 닫지 않음 .a { color: inherit }",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": ".a { color: inherit /* }",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": ".a { color: inherit } /*/",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": "/*",
+        "rule": "LOOK_BROKEN"
+      }
+    ]
+  },
+  "tokenValues": {
+    "COLOR": {
+      "pass": [
+        "#fff",
+        "#1f2328",
+        "#1f2328cc",
+        "rebeccapurple",
+        "transparent",
+        "rgb(0 0 0 / 50%)",
+        "oklch(62% 0.2 250)",
+        "light-dark(#fff, #111)",
+        "light-dark(rgb(0 0 0), hsl(210 40% 20%))",
+        "color-mix(in srgb, #fff 20%, #000)"
+      ],
+      "refuse": [
+        "",
+        "ghost",
+        "#12",
+        "#12345",
+        "16px",
+        "#fff; background: url(x)",
+        "#fff}",
+        "url(x)",
+        "var(--a)",
+        "light-dark(#fff)",
+        "light-dark(light-dark(#fff, #000), #000)",
+        "#fff /* x */",
+        "#fff !important",
+        "red\\9"
+      ]
+    },
+    "TEXT": {
+      "pass": [
+        "16px/24px system-ui",
+        "600 16px/24px system-ui, sans-serif",
+        "italic 700 1.25rem/1.4 \"Noto Sans KR\", sans-serif",
+        "12px monospace"
+      ],
+      "refuse": [
+        "",
+        "16px",
+        "system-ui",
+        "600 16px/24px",
+        "16px/24px url(x)",
+        "16px/24px \"a\\\"\"",
+        "16px/24px a; color: red",
+        "16px/24px a}",
+        "inherit",
+        "var(--a)"
+      ]
+    },
+    "SPACE": {
+      "pass": [
+        "0",
+        "16px",
+        "0.5rem",
+        "4px 8px",
+        "calc(1rem + 2px)"
+      ],
+      "refuse": [
+        "",
+        "wide",
+        "16",
+        "16vw",
+        "16px;",
+        "url(x)",
+        "\"16px\"",
+        "#fff"
+      ]
+    },
+    "RADIUS": {
+      "pass": [
+        "8px",
+        "50%",
+        "0"
+      ],
+      "refuse": [
+        "",
+        "round",
+        "8px}",
+        "8"
+      ]
+    },
+    "SHADOW": {
+      "pass": [
+        "none",
+        "0 1px 2px rgb(0 0 0 / 20%)",
+        "inset 0 0 0 1px #0003, 0 2px 4px #0002"
+      ],
+      "refuse": [
+        "",
+        "url(x)",
+        "0 1px 2px red;",
+        "drop-shadow(0 0 1px red)"
+      ]
+    }
+  },
+  "hostInputs": {
+    "pass": [
+      "variant",
+      "size",
+      "wide",
+      "tone",
+      "on",
+      "one-line",
+      "on-top"
+    ],
+    "refuse": [
+      "onclick",
+      "onload",
+      "style",
+      "class",
+      "id",
+      "slot",
+      "part",
+      "tabindex",
+      "data-x",
+      "aria-label",
+      "contenteditable",
+      "onfocus",
+      "onx",
+      "1st",
+      "-a"
+    ]
+  }
+}

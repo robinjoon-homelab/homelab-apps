@@ -11,7 +11,11 @@ data class PartSpec(
     val role: Role,
     val inputs: List<Input> = emptyList(),
     val slots: List<Slot> = emptyList(),
+    val states: Set<PartState> = emptySet(),
 ) {
+    /** 기본 상태는 갖췄다고 적지 않아도 모든 부품에 있다. */
+    fun supports(state: PartState): Boolean = state == PartState.DEFAULT || state in states
+
     fun input(name: String): Input? = inputs.firstOrNull { it.name == name }
 
     fun slot(name: String): Slot? = slots.firstOrNull { it.name == name }
@@ -21,6 +25,7 @@ data class PartSpec(
         copy(
             inputs = inputs.map { it.copy(type = it.type.detached()) }.snapshot(),
             slots = slots.map { it.copy(accepts = it.accepts.snapshot()) }.snapshot(),
+            states = states.snapshot(),
         )
 
     private fun InputType.detached(): InputType = if (this is InputType.Choice) copy(options = options.snapshot()) else this

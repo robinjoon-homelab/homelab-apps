@@ -1,18 +1,22 @@
 package xyz.robinjoon.flowbook.design.domain.flow.screen
 
+import xyz.robinjoon.flowbook.design.domain.Finding
+import xyz.robinjoon.flowbook.design.domain.LimitRule
 import xyz.robinjoon.flowbook.design.domain.snapshot
 
 sealed interface Body {
     /** 이 본문이 직접 놓은 요소를 자식까지 모두 펼친 목록. 상태가 화면에서 물려받은 요소는 들어가지 않는다. */
     fun placed(): List<Element>
 
-    /** 자식을 품은 깊이가 [MAX_DEPTH]를 넘는다. 넘으면 다른 일을 하기 전에 거절해야 한다. 나머지 일은 재귀로 한다. */
-    fun tooDeep(): Boolean
+    /** 넘은 한도. 있으면 다른 일을 하기 전에 거절해야 한다. 나머지 일은 재귀로 하고 요소 수만큼 걸린다. */
+    fun excess(): Finding?
 
     fun detached(): Body
 
     companion object {
         const val MAX_DEPTH = 64
+        const val MAX_ELEMENTS = 1_000
+        const val MAX_EDITS = 200
     }
 }
 
@@ -21,7 +25,12 @@ data class ScreenBody(
 ) : Body {
     override fun placed(): List<Element> = elements.flattened()
 
-    override fun tooDeep(): Boolean = elements.tooDeep()
+    override fun excess(): Finding? =
+        when {
+            elements.tooDeep() -> Finding(ScreenRule.BODY_TOO_DEEP, values = listOf("${Body.MAX_DEPTH}"))
+            elements.flattened().size > Body.MAX_ELEMENTS -> Finding(LimitRule.TOO_MANY_ELEMENTS, values = listOf("${Body.MAX_ELEMENTS}"))
+            else -> null
+        }
 
     override fun detached(): ScreenBody = copy(elements = elements.map(Element::detached).snapshot())
 }
@@ -32,7 +41,12 @@ data class StateBody(
 ) : Body {
     override fun placed(): List<Element> = edits.flatMap { it.elements.flattened() }
 
-    override fun tooDeep(): Boolean = edits.any { it.elements.tooDeep() }
+    override fun excess(): Finding? =
+        if (edits.size > Body.MAX_EDITS) {
+            Finding(LimitRule.TOO_MANY_CHANGES, values = listOf("${Body.MAX_EDITS}"))
+        } else {
+            edits.firstNotNullOfOrNull { ScreenBody(it.elements).excess() }
+        }
 
     override fun detached(): StateBody = copy(edits = edits.map(Edit::detached).snapshot())
 }

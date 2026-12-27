@@ -34,7 +34,7 @@ src/fake/            계약대로 답하는 가짜 서버와 예제
 
 ## 시안 그리기
 
-- **에이전트가 쓴 HTML과 CSS는 문서에 넣지 않는다.** `DOMParser`로 읽고, [허용 목록](../look/README.md)으로 거른 값에서 새 노드를 만든다. CSS도 허용한 규칙만 새로 써서 `CSSStyleSheet`로 만든다. 그래서 [서버의 정책](../src/main/kotlin/xyz/robinjoon/flowbook/config/WebPageConfig.kt)이 인라인 스타일과 스크립트를 허용하지 않아도 된다. 걸러낸 것이 있으면 부품 자리에 표시하고, 무엇을 걸러냈는지는 디자인 시스템 화면에 적는다.
+- **에이전트가 쓴 HTML과 CSS는 문서에 넣지 않는다.** `DOMParser`로 읽고, [허용 목록](../look/README.md)으로 거른 값에서 새 노드를 만든다. CSS도 허용한 규칙만 새로 써서 `CSSStyleSheet`로 만든다. 그래서 [서버의 정책](../src/main/kotlin/xyz/robinjoon/flowbook/config/SecurityConfig.kt)이 인라인 스타일과 스크립트를 허용하지 않아도 된다. 걸러낸 것이 있으면 부품 자리에 표시하고, 무엇을 걸러냈는지는 디자인 시스템 화면에 적는다.
 - **부품 하나가 Shadow DOM 호스트 하나다.** 부품의 모양과 스타일시트는 한 번만 만들어 함께 쓴다. 요소가 천 개일 수 있어 React 노드로 만들지 않는다.
 - **시안은 앱의 글꼴과 색을 물려받지 않는다.** 바깥 그릇에서 상속을 끊는다. 앱의 CSS 변수는 끊을 수 없지만, 부품은 디자인 시스템에 있는 토큰만 부를 수 있어 읽지 못한다.
 - **앱이 붙이는 표시는 시안의 Shadow DOM 밖에 그린다.** 고른 요소, 예외, 댓글, 걸러냄이 여기에 든다. 안에 두면 부품의 스타일이 표시를 숨기고, `ui-focus` 같은 이름의 토큰이 앱의 색을 덮는다. 표시마다 테두리의 거리를 달리해 겹쳐도 모두 보인다. 앞의 그림이 늦게 뜨면 요소의 크기는 그대로인데 자리만 밀리므로, 표시가 있는 동안 프레임마다 자리를 읽어 따라간다.
@@ -46,7 +46,7 @@ src/fake/            계약대로 답하는 가짜 서버와 예제
 
 노드, 요소, 버전은 주소의 검색 값에 둔다. 링크로 같은 곳을 열 수 있다. 지나온 길은 방문 기록에 두어 브라우저의 뒤로 가기와 함께 움직인다. 앱의 `뒤로`도 기록을 새로 쌓지 않고 되돌린다. 팝업으로만 열리는 화면을 링크로 바로 열면 그 팝업을 여는 화면을 아래에 깐다.
 
-화면 주소를 더하면 [WebPageConfig](../src/main/kotlin/xyz/robinjoon/flowbook/config/WebPageConfig.kt)의 목록에도 더한다. 서버가 모르는 주소는 새로 고칠 때 404가 된다.
+화면 주소를 더하면 [WebPageConfig](../src/main/kotlin/xyz/robinjoon/flowbook/config/WebPageConfig.kt)의 목록과 [SecurityConfig](../src/main/kotlin/xyz/robinjoon/flowbook/config/SecurityConfig.kt)의 `screens`에도 더한다. 빠뜨리면 새로 고칠 때 401이나 404가 된다.
 
 ## 사람이 볼 곳
 

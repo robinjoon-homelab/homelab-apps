@@ -1,11 +1,37 @@
+import com.github.gradle.node.pnpm.task.PnpmTask
+import homelab.VerifyApplicationJar
+
 plugins {
     id("homelab.spring-app")
 }
 
 group = "xyz.robinjoon"
 
-// 웹은 frontend/ 밖의 두 곳도 읽는다. 바뀌면 다시 빌드하도록 입력으로 알린다.
-tasks.named("frontendCheck") {
-    inputs.files(layout.projectDirectory.file("look/allowed.json"))
-    inputs.files(isolated.rootProject.projectDirectory.file("platform/thymeleaf-kit/src/main/resources/static/ui/tokens.css"))
+dependencies {
+    implementation(libs.jsoup)
+    implementation(libs.ph.css)
+    implementation(libs.mcp.core)
+    implementation(libs.mcp.jackson)
+    implementation(libs.spring.ai.mcp.webmvc)
+    implementation("org.springframework.boot:spring-boot-starter-security-oauth2-client")
+
+    testImplementation(libs.embedded.postgres)
+    testImplementation(libs.mockwebserver)
+}
+
+// 부품 모양의 허용 목록은 웹 빌드와 함께 쓰므로 앱 디렉터리에 원본 하나만 둔다. JAR에 그대로 들어갔는지도 함께 확인한다.
+val allowedLook = fileTree(layout.projectDirectory) { include("look/allowed.json") }
+
+tasks.processResources { from(allowedLook) }
+
+tasks.withType<VerifyApplicationJar>().configureEach { resources.from(allowedLook) }
+
+// 웹은 frontend/ 밖의 파일도 읽는다. 바뀌면 다시 검사하도록 입력으로 알린다. 서버 테스트가 남긴 실제 응답으로 웹의 읽기 코드도 시험한다.
+tasks.named<PnpmTask>("frontendCheck") {
+    val answers = layout.buildDirectory.dir("generated-snippets")
+    dependsOn(tasks.test)
+    inputs.dir("look")
+    inputs.dir(answers)
+    inputs.file(isolated.rootProject.projectDirectory.file("platform/thymeleaf-kit/src/main/resources/static/ui/tokens.css"))
+    environment.put("SERVER_ANSWERS", answers.map { it.asFile.absolutePath })
 }

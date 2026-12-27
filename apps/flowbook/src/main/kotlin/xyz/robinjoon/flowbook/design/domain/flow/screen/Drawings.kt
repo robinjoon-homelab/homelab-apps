@@ -1,5 +1,6 @@
 package xyz.robinjoon.flowbook.design.domain.flow.screen
 
+import xyz.robinjoon.flowbook.design.adapter.outbound.look.flattened
 import xyz.robinjoon.flowbook.design.domain.Finding
 import xyz.robinjoon.flowbook.design.domain.IdRule
 import xyz.robinjoon.flowbook.design.domain.PartCatalog
@@ -10,6 +11,12 @@ import xyz.robinjoon.flowbook.design.domain.flow.graph.NodeKind
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Transition
 import xyz.robinjoon.flowbook.design.domain.flow.graph.TransitionId
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Trigger
+
+/** 예외 비율이 센 보이는 부품과 직접 그린 조각의 수. */
+data class Amounts(
+    val parts: Int,
+    val pieces: Int,
+)
 
 /** 화면이나 상태 하나를 실제로 그릴 모습. [screen]은 상태면 주인 화면, 화면이면 자신이다. */
 internal class Drawing(
@@ -26,11 +33,25 @@ internal class Drawing(
     /** 상태를 보는 동안에도 주인 화면의 이동을 쓸 수 있다. */
     val usable: Map<TransitionId, Transition> = (screen.transitions + node.transitions).associateBy { it.id }
 
-    fun connects(transition: Transition): Boolean = seen.any { transition.id in it.element.transitions }
+    /** 보이는 요소를 눌러 일으킬 수 있는 이동. */
+    val pressable: List<Transition> =
+        seen
+            .filter { it.element.pressable }
+            .flatMap { it.element.transitions }
+            .distinct()
+            .mapNotNull(usable::get)
+            .filter { it.trigger == Trigger.USER }
 
-    fun offersUserAction(): Boolean = seen.any { found -> found.element.transitions.any { usable[it]?.trigger == Trigger.USER } }
+    // 배치용 부품은 겹겹이 넣어도 화면에 보이는 것이 늘지 않아 부품 수에서 뺀다.
+    val amounts =
+        Amounts(
+            parts = seen.count { it.element is PartUse && !it.layout },
+            pieces = seen.sumOf { (it.element as? Exemption)?.pieces?.size ?: 0 },
+        )
 
     fun looksLike(other: List<SeenElement>): Boolean = look.look() == other.look()
+
+    fun looksLike(other: Drawing): Boolean = looksLike(other.look)
 }
 
 /** 저장한 본문을 노드 순서대로 그릴 모습으로 푼다. */
@@ -72,10 +93,7 @@ internal class Drawings(
         }
         val edited = base.edited(changes.edits)
         problems += edited.findings.map { it.at(node.id) }
-        if (edited.body.tooDeep()) {
-            problems += Finding(ScreenRule.BODY_TOO_DEEP, listOf(node.id.value), listOf("${Body.MAX_DEPTH}"))
-            return null
-        }
+        if (edited.body == null) return null
         val drawing = Drawing(node, screen, edited.body.detached(), appearance.of(edited.body))
         if (edited.findings.isEmpty() && drawing.looksLike(appearance.of(base))) {
             problems += Finding(ScreenRule.SAME_AS_SCREEN, listOf(node.id.value), listOf(owner.value))

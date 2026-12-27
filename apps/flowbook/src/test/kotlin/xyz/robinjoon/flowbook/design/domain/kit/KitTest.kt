@@ -12,9 +12,12 @@ import xyz.robinjoon.flowbook.design.domain.InputType
 import xyz.robinjoon.flowbook.design.domain.InputValue
 import xyz.robinjoon.flowbook.design.domain.PartId
 import xyz.robinjoon.flowbook.design.domain.PartSpec
+import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.Role
 import xyz.robinjoon.flowbook.design.domain.Slot
 import xyz.robinjoon.flowbook.design.domain.accepted
+import xyz.robinjoon.flowbook.design.domain.flow.catalog
+import xyz.robinjoon.flowbook.design.domain.flow.screen.look
 import xyz.robinjoon.flowbook.design.domain.flow.space
 import xyz.robinjoon.flowbook.design.domain.rejected
 
@@ -29,7 +32,7 @@ class KitTest {
         val changes = listOf(part("stack", Role.LAYOUT, name = "세로 배치"), part("title", Role.HEADING)).map(KitChange::PutPart)
         val second =
             first.kit
-                .change(changes)
+                .edit(changes)
                 .accepted()
                 .publish()
                 .accepted()
@@ -52,7 +55,7 @@ class KitTest {
 
         assertThat(ready.revision).isEqualTo(1)
         assertThat(published.revision).isEqualTo(1)
-        assertThat(published.change(listOf(KitChange.RemovePart(PartId("stack")))).accepted().revision).isEqualTo(2)
+        assertThat(published.edit(listOf(KitChange.RemovePart(PartId("stack")))).accepted().revision).isEqualTo(2)
     }
 
     @Test
@@ -150,7 +153,7 @@ class KitTest {
                 KitChange.RemovePart(PartId("ghost")),
             )
 
-        assertThat(ready.change(changes).rejected())
+        assertThat(ready.edit(changes).rejected())
             .containsExactly(
                 Finding(IdRule.DUPLICATE_ID, listOf("text")),
                 Finding(IdRule.UNKNOWN_ID, listOf("shadow")),
@@ -162,7 +165,7 @@ class KitTest {
 
     @Test
     fun `화면을 적는 문법이 쓰는 이름은 부품과 입력값에 쓸 수 없다`() {
-        val reserved = listOf("el", "go", "stay", "repeat", "hidden")
+        val reserved = listOf("el", "go", "stay", "state", "repeat", "hidden")
         val card =
             part("card", Role.GROUP).copy(
                 spec =
@@ -175,9 +178,9 @@ class KitTest {
                     ),
             )
 
-        assertThat(ready.change(listOf(KitChange.PutPart(card))).rejected())
+        assertThat(ready.edit(listOf(KitChange.PutPart(card))).rejected())
             .containsExactlyElementsOf(reserved.map { Finding(KitRule.RESERVED_NAME, listOf("card", it)) })
-        assertThat(ready.change(listOf("exception", "slot").map { KitChange.PutPart(part(it, Role.BODY)) }).rejected())
+        assertThat(ready.edit(listOf("exception", "slot").map { KitChange.PutPart(part(it, Role.BODY)) }).rejected())
             .containsExactly(Finding(KitRule.RESERVED_NAME, listOf("exception")), Finding(KitRule.RESERVED_NAME, listOf("slot")))
     }
 
@@ -187,7 +190,7 @@ class KitTest {
         val slot = Slot("content", setOf(Role.BODY))
         val broken = PartSpec(PartId("Card"), Role.GROUP, listOf(text, text), listOf(slot, slot, Slot(" ", emptySet())))
 
-        assertThat(ready.change(listOf(KitChange.PutPart(part("card", Role.GROUP).copy(spec = broken)))).rejected())
+        assertThat(ready.edit(listOf(KitChange.PutPart(part("card", Role.GROUP).copy(spec = broken)))).rejected())
             .containsExactly(
                 Finding(IdRule.INVALID_ID, listOf("Card")),
                 Finding(IdRule.INVALID_ID, listOf("Card", " ")),
@@ -204,13 +207,48 @@ class KitTest {
 
         assertThat(
             ready
-                .change(listOf(KitChange.PutPart(badge)))
+                .edit(listOf(KitChange.PutPart(badge)))
                 .accepted()
                 .draft.parts,
         ).hasSize(2)
         val wrong = badge.copy(spec = spec.copy(inputs = listOf(tone.copy(default = InputValue.Text("loud")))))
-        assertThat(ready.change(listOf(KitChange.PutPart(wrong))).rejected())
+        assertThat(ready.edit(listOf(KitChange.PutPart(wrong))).rejected())
             .containsExactly(Finding(KitRule.DEFAULT_MISMATCH, listOf("badge", "tone"), listOf("plain", "danger")))
+    }
+
+    @Test
+    fun `모양이 없는 부품은 초안에만 둘 수 있고 다시 적지 않으면 있던 모양이 남는다`() {
+        val bare = stack.copy(look = null)
+        val changed = ready.edit(listOf(KitChange.PutPart(bare.copy(name = "세로 배치")))).accepted()
+
+        assertThat(
+            changed.draft.parts
+                .single()
+                .look,
+        ).isEqualTo(stack.look)
+        val added = ready.edit(listOf(KitChange.PutPart(part("title", Role.HEADING).copy(look = null)))).accepted()
+        assertThat(added.publish().rejected()).containsExactly(Finding(LookRule.LOOK_MISSING, listOf("title")))
+    }
+
+    @Test
+    fun `모양 검사가 거절하면 초안을 바꾸지 않는다`() {
+        val refused = Finding(LookRule.TAG_NOT_ALLOWED, listOf("stack", "html"), listOf("1", "1", "script"))
+        val inspected = mutableListOf<KitDesign>()
+
+        val verdict =
+            ready.change(listOf(KitChange.PutPart(stack.copy(name = "x")))) {
+                inspected += it
+                listOf(refused)
+            }
+
+        assertThat(verdict.rejected()).containsExactly(refused)
+        assertThat(
+            inspected
+                .single()
+                .parts
+                .single()
+                .name,
+        ).isEqualTo("x")
     }
 
     @Test
@@ -219,11 +257,11 @@ class KitTest {
         val inputs = mutableListOf(Input("tone", InputType.Choice(options)))
         val accepts = mutableSetOf(Role.ACTION)
         val states = mutableSetOf(PartState.DEFAULT)
-        val spec = PartSpec(PartId("card"), Role.GROUP, inputs, listOf(Slot("actions", accepts)))
-        val card = part("card", Role.GROUP).copy(spec = spec, states = states)
+        val spec = PartSpec(PartId("card"), Role.GROUP, inputs, listOf(Slot("actions", accepts)), states)
+        val card = part("card", Role.GROUP).copy(spec = spec)
         val (kit, release) =
             ready
-                .change(listOf(KitChange.PutPart(card)))
+                .edit(listOf(KitChange.PutPart(card)))
                 .accepted()
                 .publish()
                 .accepted()
@@ -239,18 +277,32 @@ class KitTest {
                 Role.GROUP,
                 listOf(Input("tone", InputType.Choice(listOf("plain")))),
                 listOf(Slot("actions", setOf(Role.ACTION))),
+                setOf(PartState.DEFAULT),
             )
-        assertThat(kit.draft.parts.last()).isEqualTo(card.copy(spec = kept, states = setOf(PartState.DEFAULT)))
+        assertThat(kit.draft.parts.last()).isEqualTo(card.copy(spec = kept))
         assertThat(release.catalog(space).part(PartId("card"))).isEqualTo(kept)
         assertThat(kit.draft.parts).isUnmodifiable()
         assertThat(release.catalog(space).parts).isUnmodifiable()
     }
 
     @Test
+    fun `바뀐 것이 없으면 새 버전을 발행하지 않고 마지막 버전을 준다`() {
+        val published = ready.publish().accepted()
+
+        val again = published.kit.publish().accepted()
+        val rewritten = published.kit.change(ready.draft.parts.map(KitChange::PutPart)) { emptyList() }.accepted()
+
+        assertThat(again).isEqualTo(Publication(published.kit, published.release))
+        assertThat(rewritten.revision).isEqualTo(published.kit.revision)
+        assertThat(rewritten.draftChanged).isFalse()
+        assertThat(ready.draftChanged).isTrue()
+    }
+
+    @Test
     fun `저장한 디자인 시스템을 복원해 이어서 발행한다`() {
         val published = ready.publish().accepted().kit
 
-        val restored = Kit.restore(space, published.draft, published.revision, published.released)
+        val restored = Kit.restore(KitSnapshot(space, published.draft, published.revision, published.released, 0))
 
         assertThat(restored.publish().accepted().release).isEqualTo(Release(2, ready.draft))
     }
@@ -259,22 +311,25 @@ class KitTest {
     fun `지금 규칙을 어긴 초안도 복원해 고칠 수 있고 부품을 구별할 수 없는 초안만 거절한다`() {
         val old = part("Old Card", Role.GROUP)
 
-        val restored = Kit.restore(space, KitDesign(tokens, listOf(stack, old)), 3, 0)
+        val restored = Kit.restore(KitSnapshot(space, KitDesign(tokens, listOf(stack, old)), 3, 0, 0))
 
         assertThat(
             restored
-                .change(listOf(KitChange.RemovePart(old.id)))
+                .edit(listOf(KitChange.RemovePart(old.id)))
                 .accepted()
                 .draft.parts,
         ).containsExactly(stack)
-        assertThatThrownBy { Kit.restore(space, KitDesign(parts = listOf(stack, stack)), 1, 0) }
+        assertThatThrownBy { Kit.restore(KitSnapshot(space, KitDesign(parts = listOf(stack, stack)), 1, 0, 0)) }
             .isInstanceOf(IllegalArgumentException::class.java)
     }
+
+    // 모양의 검사는 어댑터가 맡으므로 도메인 규칙만 볼 때는 모두 통과시킨다.
+    private fun Kit.edit(changes: List<KitChange>) = change(changes) { emptyList() }
 
     private fun kit(
         tokens: List<Token>,
         parts: List<Part>,
-    ): Kit = Kit.start(space).change(tokens.map(KitChange::PutToken) + parts.map(KitChange::PutPart)).accepted()
+    ): Kit = Kit.start(space).edit(tokens.map(KitChange::PutToken) + parts.map(KitChange::PutPart)).accepted()
 
     private fun token(kind: TokenKind) = Token(kind.name.lowercase(), kind, "1", "테스트")
 
@@ -283,5 +338,5 @@ class KitTest {
         role: Role,
         name: String = id,
         states: Set<PartState> = emptySet(),
-    ) = Part(PartSpec(PartId(id), role), name, Usage("테스트할 때", "운영할 때"), states)
+    ) = Part(PartSpec(PartId(id), role, states = states), name, Usage("테스트할 때", "운영할 때"), PartLook("<p></p>", ""))
 }

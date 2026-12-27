@@ -1,7 +1,6 @@
 package xyz.robinjoon.flowbook.config
 
 import org.hamcrest.Matchers.containsString
-import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -18,7 +17,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.forward
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
-/** 누가 열 수 있는지는 보안 설정이 정한다. 여기서는 어떤 파일과 헤더를 주는지만 본다. */
+/** 누가 열 수 있는지와 화면의 정책은 `ScreenAccessTest`가 본다. 여기서는 어떤 파일과 보관 기간을 주는지만 본다. */
 @SpringBootTest(classes = [WebPageConfig::class])
 @ImportAutoConfiguration(DispatcherServletAutoConfiguration::class, WebMvcAutoConfiguration::class)
 @AutoConfigureMockMvc(addFilters = false)
@@ -40,14 +39,12 @@ class WebPageConfigTest
         }
 
         @Test
-        fun `화면 파일은 인라인 코드와 외부 주소를 막고 매번 다시 확인하게 한다`() {
+        fun `화면 파일은 매번 다시 확인하게 한다`() {
             mvc
                 .perform(get("/index.html"))
                 .andExpect(status().isOk)
                 .andExpect(content().string(containsString("test page")))
                 .andExpect(header().string("Cache-Control", "no-cache"))
-                .andExpect(header().string("Content-Security-Policy", containsString("default-src 'none'")))
-                .andExpect(header().string("Content-Security-Policy", not(containsString("unsafe"))))
         }
 
         @Test

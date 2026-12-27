@@ -17,10 +17,12 @@ value class GitRemote private constructor(
         fun of(address: String): GitRemote {
             val trimmed = address.trim()
             val (host, path) = (url.matchEntire(trimmed) ?: scp.matchEntire(trimmed))?.destructured ?: throw invalid()
-            return stored("$host/${path.trimEnd('/').removeSuffix(".git")}".lowercase())
+            val value = "$host/${path.trimEnd('/').removeSuffix(".git")}".lowercase()
+            return if (canonical.matches(value)) GitRemote(value) else throw invalid()
         }
 
-        fun stored(value: String): GitRemote = if (canonical.matches(value)) GitRemote(value) else throw invalid()
+        /** 저장한 주소는 지금 규칙에 맞지 않아도 읽는다. */
+        fun stored(value: String): GitRemote = GitRemote(value)
 
         private fun invalid() = InvalidValueException("remote")
     }

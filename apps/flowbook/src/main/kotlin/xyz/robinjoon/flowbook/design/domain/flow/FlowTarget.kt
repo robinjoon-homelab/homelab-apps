@@ -15,6 +15,8 @@ sealed interface FlowTarget {
     ) : FlowTarget
 
     data object OfKit : FlowTarget
+
+    data object OfFrame : FlowTarget
 }
 
 /** [base]와 견주어 더하거나 바꾸거나 지운 대상. */
@@ -23,6 +25,7 @@ fun FlowContent.changedSince(base: FlowContent): Set<FlowTarget> {
     val after = nodes.associateBy { it.id }
     return buildSet {
         if (kit?.version != base.kit?.version) add(FlowTarget.OfKit)
+        if (frame != base.frame) add(FlowTarget.OfFrame)
         (after.keys + before.keys).filter { after[it] != before[it] }.forEach { add(FlowTarget.OfNode(it)) }
         (bodies.keys + base.bodies.keys).filter { bodies[it] != base.bodies[it] }.forEach { add(FlowTarget.OfBody(it)) }
     }
@@ -46,34 +49,14 @@ private fun targetsOf(
     nodes: Map<NodeId, Node>,
 ): List<FlowTarget> =
     when (change) {
-        is FlowChange.UseKit -> {
-            listOf(FlowTarget.OfKit)
-        }
-
-        is FlowChange.PutNode -> {
-            (
-                listOfNotNull(change.node.id, change.node.owner()) +
-                    change.node.transitions.map {
-                        it.to
-                    }
-            ).map(FlowTarget::OfNode)
-        }
-
-        is FlowChange.RemoveNode -> {
-            listOf(FlowTarget.OfNode(change.id), FlowTarget.OfBody(change.id))
-        }
-
-        is FlowChange.DrawBody -> {
-            drawn(change.node, nodes)
-        }
-
-        is FlowChange.SetElement -> {
-            drawn(change.node, nodes)
-        }
-
-        is FlowChange.EraseBody -> {
-            listOf(FlowTarget.OfBody(change.node))
-        }
+        is FlowChange.UseFrame -> listOf(FlowTarget.OfFrame)
+        is FlowChange.UseKit -> listOf(FlowTarget.OfKit)
+        is FlowChange.PutNode -> (change.node.pointed() + change.node.id).map(FlowTarget::OfNode)
+        is FlowChange.RemoveNode -> listOf(FlowTarget.OfNode(change.id), FlowTarget.OfBody(change.id))
+        is FlowChange.DrawBody -> drawn(change.node, nodes)
+        is FlowChange.EditScreen -> drawn(change.node, nodes)
+        is FlowChange.SetElement -> drawn(change.node, nodes)
+        is FlowChange.EraseBody -> listOf(FlowTarget.OfBody(change.node))
     }
 
 private fun drawn(
@@ -83,3 +66,17 @@ private fun drawn(
     listOf(FlowTarget.OfKit) + listOfNotNull(node, nodes[node]?.owner()).flatMap { listOf(FlowTarget.OfNode(it), FlowTarget.OfBody(it)) }
 
 private fun Node.owner(): NodeId? = (kind as? NodeKind.State)?.screen
+
+/** [base]를 읽은 뒤에 새로 [removed]를 가리키게 된 노드. 모르고 지우면 그 이동이 갈 곳을 잃는다. */
+internal fun FlowContent.pointingAnewAt(
+    removed: Set<NodeId>,
+    base: FlowContent,
+): Set<FlowTarget> {
+    val before = base.nodes.associateBy { it.id }
+    return nodes
+        .filter { node -> node.pointed().any { it in removed && it !in before[node.id]?.pointed().orEmpty() } }
+        .map { FlowTarget.OfNode(it.id) }
+        .toSet()
+}
+
+private fun Node.pointed(): Set<NodeId> = (transitions.map { it.to } + listOfNotNull(owner())).toSet()

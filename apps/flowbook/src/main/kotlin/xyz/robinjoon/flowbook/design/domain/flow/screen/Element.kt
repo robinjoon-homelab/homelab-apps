@@ -2,6 +2,7 @@ package xyz.robinjoon.flowbook.design.domain.flow.screen
 
 import xyz.robinjoon.flowbook.design.domain.InputValue
 import xyz.robinjoon.flowbook.design.domain.PartId
+import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.flow.graph.TransitionId
 import xyz.robinjoon.flowbook.design.domain.snapshot
 
@@ -9,6 +10,7 @@ sealed interface Element {
     val id: ElementId
     val transitions: List<TransitionId>
     val visible: Boolean
+    val pressable: Boolean
 
     fun withVisible(visible: Boolean): Element
 
@@ -21,7 +23,9 @@ data class Connection(
     val reasonForNone: String? = null,
 )
 
+/** 부품을 어떻게 보일지. [state]는 부품이 갖춘 상태 가운데 하나다. */
 data class Display(
+    val state: PartState = PartState.DEFAULT,
     val repeated: Boolean = false,
     val visible: Boolean = true,
 )
@@ -37,6 +41,7 @@ data class PartUse(
 ) : Element {
     override val transitions: List<TransitionId> get() = connection.transitions
     override val visible: Boolean get() = display.visible
+    override val pressable: Boolean get() = display.state.pressable
 
     override fun withVisible(visible: Boolean): PartUse = copy(display = display.copy(visible = visible))
 
@@ -88,6 +93,8 @@ data class Exemption(
     override val transitions: List<TransitionId> = emptyList(),
     override val visible: Boolean = true,
 ) : Element {
+    override val pressable: Boolean get() = true
+
     /**
      * 되풀이해 그렸는지 견줄 모양들. 하나만 겹쳐도 되풀이한 것이다.
      *

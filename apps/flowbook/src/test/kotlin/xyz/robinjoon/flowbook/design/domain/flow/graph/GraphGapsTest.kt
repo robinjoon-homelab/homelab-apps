@@ -41,9 +41,44 @@ class GraphGapsTest {
         assertThat(gaps(start("a"), entry, node("dead-end", screen), *loop, end))
             .containsExactly(
                 gap(GapRule.NO_WAY_TO_END, "dead-end"),
-                gap(GapRule.NO_WAY_TO_END, "loop-1"),
-                gap(GapRule.NO_WAY_TO_END, "loop-2"),
+                Finding(GapRule.NO_WAY_TO_END, listOf("loop-1"), listOf("1")),
             )
+    }
+
+    @Test
+    fun `이동 하나가 빠지면 끊긴 자리만 알리고 나머지는 수로 센다`() {
+        fun chain(missing: Int?) =
+            (1..40).map {
+                node(
+                    "s$it",
+                    screen,
+                    *(
+                        if (it ==
+                            missing
+                        ) {
+                            arrayOf()
+                        } else {
+                            arrayOf(go("t$it", if (it == 40) "end" else "s${it + 1}"))
+                        }
+                    ),
+                )
+            }
+
+        assertThat(gaps(start("s1"), *chain(null).toTypedArray(), end)).isEmpty()
+        assertThat(gaps(start("s1"), *chain(17).toTypedArray(), end))
+            .containsExactly(
+                Finding(GapRule.UNREACHABLE, listOf("s18"), listOf("23")),
+                Finding(GapRule.NO_WAY_TO_END, listOf("s17"), listOf("17")),
+            )
+    }
+
+    @Test
+    fun `끊긴 자리는 노드를 적은 순서와 상관없이 다른 끊긴 노드가 이어 주지 않는 곳이다`() {
+        val tail = node("tail", screen, go("t", "end"))
+        val middle = node("middle", screen, go("m", "tail"))
+        val head = node("head", screen, go("h", "middle"))
+
+        assertThat(gaps(start("end"), tail, middle, head, end)).containsExactly(Finding(GapRule.UNREACHABLE, listOf("head"), listOf("2")))
     }
 
     @Test
@@ -60,8 +95,7 @@ class GraphGapsTest {
         assertThat(gaps(start("a"), lost, end))
             .containsExactly(
                 gap(GapRule.UNREACHABLE, "end"),
-                gap(GapRule.NO_WAY_TO_END, "start"),
-                gap(GapRule.NO_WAY_TO_END, "a"),
+                Finding(GapRule.NO_WAY_TO_END, listOf("a"), listOf("1")),
                 Finding(GapRule.TARGET_MISSING, listOf("a", "lost"), listOf("nowhere")),
             )
     }
@@ -233,17 +267,17 @@ class GraphGapsTest {
     fun `만 개가 한 줄로 이어진 흐름도 스택을 넘치지 않고 검사한다`() {
         val chain = (1..LARGE).map { node("n$it", screen, go("t$it", if (it == LARGE) "end" else "n${it + 1}")) }
 
-        assertThat(onSmallStack { gaps(start("n1"), *chain.toTypedArray(), end) }).isEmpty()
+        assertThat(onSmallStack { bigGaps(listOf(start("n1")) + chain + end) }).isEmpty()
     }
 
     @Test
-    fun `만 개가 도는 반복도 스택을 넘치지 않고 빠져나올 수 없음을 모두 찾는다`() {
+    fun `만 개가 도는 반복도 스택을 넘치지 않고 빠져나올 수 없는 자리 하나로 알린다`() {
         val ring = (1..LARGE).map { node("n$it", screen, go("t$it", "n${it % LARGE + 1}")) }
 
-        val found = onSmallStack { gaps(start("n1"), *ring.toTypedArray(), end) }
+        val found = onSmallStack { bigGaps(listOf(start("n1")) + ring + end) }
 
-        assertThat(found.count { it.rule == GapRule.NO_WAY_TO_END }).isEqualTo(LARGE + 1)
-        assertThat(found.filter { it.rule != GapRule.NO_WAY_TO_END }).containsExactly(gap(GapRule.UNREACHABLE, "end"))
+        assertThat(found)
+            .containsExactly(gap(GapRule.UNREACHABLE, "end"), Finding(GapRule.NO_WAY_TO_END, listOf("n1"), listOf("$LARGE")))
     }
 
     private fun gapsWithStates(
@@ -264,6 +298,9 @@ class GraphGapsTest {
             .accepted()
             .graph
             .gaps()
+
+    // 저장할 수 있는 노드 수보다 많아서 흐름에 넣지 않고 바로 본다.
+    private fun bigGaps(nodes: List<Node>): List<Finding> = Graph(nodes.associateBy { it.id }).gaps()
 
     private fun gap(
         rule: GapRule,

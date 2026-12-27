@@ -6,6 +6,7 @@ import xyz.robinjoon.flowbook.design.domain.Finding
 import xyz.robinjoon.flowbook.design.domain.IdRule
 import xyz.robinjoon.flowbook.design.domain.InputValue
 import xyz.robinjoon.flowbook.design.domain.PartId
+import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.Verdict
 import xyz.robinjoon.flowbook.design.domain.accepted
 import xyz.robinjoon.flowbook.design.domain.flow.Flow
@@ -126,6 +127,14 @@ class PartUseTest {
 
         assertThat(flow.draw("s1" to ScreenBody(listOf(deep)), "s1-state" to StateBody(listOf(insert))).rejected())
             .containsExactly(Finding(ScreenRule.BODY_TOO_DEEP, listOf("s1-state"), listOf("64")))
+    }
+
+    @Test
+    fun `부품이 갖춘 상태만 쓸 수 있고 기본 상태는 늘 쓸 수 있다`() {
+        assertThat(draw(next.copy(display = Display(PartState.BUSY))).accepted().warnings).isEmpty()
+        assertThat(draw(label("title").copy(display = Display(PartState.DEFAULT))).accepted().warnings).isEmpty()
+        assertThat(draw(next.copy(display = Display(PartState.SELECTED))).rejected())
+            .containsExactly(Finding(ScreenRule.STATE_NOT_SUPPORTED, listOf("s1", "go"), listOf("DISABLED", "BUSY")))
     }
 
     @Test

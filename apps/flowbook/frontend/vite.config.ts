@@ -11,7 +11,7 @@ const commonStyles = at('../../../platform/thymeleaf-kit/src/main/resources/stat
 const backend = 'http://localhost:8080';
 const proxiedPaths = ['/api', '/oauth2', '/oauth', '/login', '/logout', '/mcp', '/.well-known'];
 
-/** 서버가 화면에 붙이는 정책과 같다. 서버의 값은 config/WebPageConfig.kt에 있다. */
+/** 서버가 화면에 붙이는 정책과 같다. 서버의 값은 config/SecurityConfig.kt에 있다. */
 const pagePolicy = [
   "default-src 'none'",
   "script-src 'self'",
@@ -27,7 +27,7 @@ const pagePolicy = [
 /** 빌드한 화면을 `vite preview`로 볼 때 운영과 같은 정책을 건다. 개발 서버는 HMR이 인라인 코드를 넣어 걸 수 없다. */
 function previewPolicy(): Plugin {
   return {
-    name: 'flowbook-preview-policy',
+    name: 'preview-policy',
     configurePreviewServer(server) {
       server.middlewares.use((_request, response, next) => {
         response.setHeader('Content-Security-Policy', pagePolicy);

@@ -1,7 +1,9 @@
 package xyz.robinjoon.flowbook.design.domain.space
 
 import xyz.robinjoon.flowbook.design.domain.InvalidValueException
+import xyz.robinjoon.flowbook.design.domain.MAX_NAME
 import xyz.robinjoon.flowbook.design.domain.SpaceId
+import xyz.robinjoon.flowbook.design.domain.hasVisibleText
 import xyz.robinjoon.flowbook.design.domain.isWellFormedId
 import xyz.robinjoon.flowbook.design.domain.snapshot
 import xyz.robinjoon.flowbook.domain.AggregateRoot
@@ -14,30 +16,31 @@ class Space private constructor(
     val slug: String,
     val remotes: List<GitRemote>,
 ) {
-    init {
-        if (name.isBlank() || name.length > MAX_NAME) throw InvalidValueException("name")
-        if (!isWellFormedId(slug) || slug.length > MAX_SLUG) throw InvalidValueException("slug")
-    }
-
-    fun rename(name: String): Space = Space(id, name.trim(), slug, remotes)
+    fun rename(name: String): Space = Space(id, checkedName(name), slug, remotes)
 
     fun link(remote: GitRemote): Space = Space(id, name, slug, (remotes + remote).distinct().snapshot())
 
     companion object {
-        private const val MAX_NAME = 100
         private const val MAX_SLUG = 50
 
         fun create(
             id: SpaceId,
             name: String,
             slug: String,
-        ): Space = Space(id, name.trim(), slug, emptyList())
+        ): Space = Space(id, checkedName(name), checkedSlug(slug), emptyList())
 
+        /** 저장한 이름은 지금 규칙에 맞지 않아도 읽는다. */
         fun restore(
             id: SpaceId,
             name: String,
             slug: String,
             remotes: List<GitRemote>,
         ): Space = Space(id, name, slug, remotes.snapshot())
+
+        private fun checkedName(name: String): String =
+            name.trim().takeIf { it.hasVisibleText() && it.length <= MAX_NAME } ?: throw InvalidValueException("name")
+
+        private fun checkedSlug(slug: String): String =
+            slug.takeIf { isWellFormedId(it) && it.length <= MAX_SLUG } ?: throw InvalidValueException("slug")
     }
 }

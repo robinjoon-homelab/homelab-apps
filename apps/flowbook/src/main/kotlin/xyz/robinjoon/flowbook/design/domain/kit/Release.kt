@@ -13,7 +13,7 @@ data class Release(
     fun catalog(space: SpaceId): PartCatalog = PartCatalog(space, version, design.parts.map(Part::spec).snapshot())
 }
 
-/** 발행하면 [kit]과 [release]를 함께 저장해야 한다. */
+/** 발행하면 [kit]과 [release]를 함께 저장해야 한다. 바뀐 것이 없으면 둘 다 이미 저장한 값이다. */
 data class Publication(
     val kit: Kit,
     val release: Release,
