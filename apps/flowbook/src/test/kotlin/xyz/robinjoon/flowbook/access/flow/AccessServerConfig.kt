@@ -3,6 +3,7 @@ package xyz.robinjoon.flowbook.access.flow
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
+import org.springframework.stereotype.Controller
 import org.springframework.test.context.DynamicPropertyRegistrar
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
@@ -53,6 +54,16 @@ class AccessServerConfig {
     class CallerController {
         @GetMapping("/mcp/caller")
         fun caller(principal: Principal): Caller = (principal as CallerPrincipal).caller
+    }
+
+    /** 웹 갈래처럼 화면 주소를 화면 파일로 넘긴다. 나머지 둘은 닫힌 주소가 넘기는 경우와 닫힌 주소로 넘기는 실수를 본다. */
+    @Controller
+    class ScreenController {
+        @GetMapping("/spaces/**", "/flows/**", "/connections", "/api/forwarded")
+        fun screen(): String = "forward:/index.html"
+
+        @GetMapping("/spaces/mistake")
+        fun mistake(): String = "forward:/api/connections"
     }
 
     companion object {

@@ -32,7 +32,7 @@ class AccessFlowTest
             val browser = Browser(port)
 
             assertThat(browser.get("/api/me").statusCode()).isEqualTo(401)
-            assertThat(browser.signIn("RobinJoon").location()).isEqualTo("/login")
+            assertThat(browser.signIn("RobinJoon").location()).isEqualTo("/")
             assertThat(browser.get("/api/me").text("login")).isEqualTo("RobinJoon")
 
             val copied = requireNotNull(browser.cookie("web_session"))
