@@ -1,0 +1,11 @@
+package xyz.robinjoon.flowbook.architecture
+
+import homelab.architecture.ProductionArchitectureTest
+import xyz.robinjoon.flowbook.Application
+
+class HexagonalArchitectureTest :
+    ProductionArchitectureTest(
+        applicationClass = Application::class.java,
+        contextAggregates = mapOf("design" to setOf("kit.Kit", "flow.Flow")),
+        additionalProductionTypes = emptySet(),
+    )

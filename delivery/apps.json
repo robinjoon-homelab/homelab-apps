@@ -18,5 +18,10 @@
     "capabilities": ["postgres-test-support"],
     "imageRepository": "apps/agent-mailbox",
     "javaImageVersion": "25.0.5.1_2"
+  },
+  "flowbook": {
+    "capabilities": ["postgres-test-support"],
+    "imageRepository": "apps/flowbook",
+    "javaImageVersion": "25.0.5.1_2"
   }
 }

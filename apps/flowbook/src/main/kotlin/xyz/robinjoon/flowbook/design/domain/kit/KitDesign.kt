@@ -1,0 +1,72 @@
+package xyz.robinjoon.flowbook.design.domain.kit
+
+import xyz.robinjoon.flowbook.design.domain.Finding
+import xyz.robinjoon.flowbook.design.domain.IdRule
+import xyz.robinjoon.flowbook.design.domain.Role
+import xyz.robinjoon.flowbook.design.domain.duplicateIds
+import xyz.robinjoon.flowbook.design.domain.invalidIds
+import xyz.robinjoon.flowbook.design.domain.snapshot
+
+/** 초안과 발행한 버전이 함께 쓰는 토큰과 부품 묶음. */
+data class KitDesign(
+    val tokens: List<Token> = emptyList(),
+    val parts: List<Part> = emptyList(),
+) {
+    fun detached(): KitDesign = copy(tokens = tokens.snapshot(), parts = parts.map(Part::detached).snapshot())
+
+    /** 초안에도 저장하지 않는 오류. */
+    internal fun errors(): List<Finding> =
+        tokens.filter { it.name.isBlank() }.map { Finding(IdRule.INVALID_ID, listOf(it.name)) } +
+            duplicateIds(tokens.map { listOf(it.name) }) +
+            invalidIds(parts.map { listOf(it.id.value) }) +
+            duplicateIds(parts.map { listOf(it.id.value) }) +
+            parts.flatMap(::errors)
+
+    private fun errors(part: Part): List<Finding> {
+        val id = part.id.value
+        val inputs = part.spec.inputs.map { listOf(id, it.name) }
+        val slots = part.spec.slots.map { listOf(id, it.name) }
+        return (inputs + slots).filter { it.last().isBlank() }.map { Finding(IdRule.INVALID_ID, it) } +
+            duplicateIds(inputs) + duplicateIds(slots) +
+            part.spec.inputs
+                .filter { input -> input.default?.let(input.type::accepts) == false }
+                .map { Finding(KitRule.DEFAULT_MISMATCH, listOf(id, it.name), it.type.expected()) }
+    }
+
+    /** 발행하려면 채워야 하는 조건 가운데 빠진 것. */
+    internal fun unpublishable(): List<Finding> =
+        (requiredTokens - tokens.map { it.kind }.toSet()).map { Finding(KitRule.TOKEN_MISSING, values = listOf(it.name)) } +
+            listOfNotNull(
+                Finding(KitRule.PART_MISSING).takeIf { parts.isEmpty() },
+                Finding(KitRule.LAYOUT_PART_MISSING).takeIf { parts.none { it.spec.role == Role.LAYOUT } },
+            ) +
+            tokens.filter { it.usage.isBlank() }.map { Finding(KitRule.TOKEN_USAGE_MISSING, listOf(it.name)) } +
+            parts.flatMap { usage(it) + states(it) }
+
+    private fun usage(part: Part): List<Finding> =
+        listOfNotNull(
+            Finding(KitRule.WHEN_TO_USE_MISSING, listOf(part.id.value)).takeIf { part.usage.whenToUse.isBlank() },
+            Finding(KitRule.WHEN_NOT_TO_USE_MISSING, listOf(part.id.value)).takeIf { part.usage.whenNotToUse.isBlank() },
+        )
+
+    private fun states(part: Part): List<Finding> {
+        val missing = requiredStates[part.spec.role].orEmpty() - part.states
+        return if (missing.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(
+                Finding(KitRule.PART_STATE_MISSING, listOf(part.id.value), missing.map { it.name }),
+            )
+        }
+    }
+
+    private companion object {
+        val requiredTokens = listOf(TokenKind.COLOR, TokenKind.TEXT, TokenKind.SPACE, TokenKind.RADIUS)
+        val requiredStates =
+            mapOf(
+                Role.ACTION to listOf(PartState.DISABLED, PartState.BUSY),
+                Role.INPUT to listOf(PartState.DISABLED, PartState.ERROR),
+                Role.CHOICE to listOf(PartState.DISABLED),
+            )
+    }
+}

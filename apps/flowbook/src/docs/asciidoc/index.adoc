@@ -1,0 +1,8 @@
+= 화면 흐름 API
+:lang: ko
+
+지금은 상태 확인만 제공한다.
+
+include::{snippets}/health/http-request.adoc[]
+
+include::{snippets}/health/http-response.adoc[]
