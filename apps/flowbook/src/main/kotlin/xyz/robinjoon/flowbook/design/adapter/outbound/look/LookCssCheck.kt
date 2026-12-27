@@ -12,11 +12,12 @@ import com.helger.css.reader.CSSReaderSettings
 import com.helger.css.reader.errorhandler.CollectingCSSParseErrorHandler
 import com.helger.css.reader.errorhandler.DoNothingCSSInterpretErrorHandler
 import xyz.robinjoon.flowbook.design.domain.kit.LookRule
+import xyz.robinjoon.flowbook.design.domain.kit.TokenKind
 
 /** 부품의 CSS를 ph-css로 해석해 규칙, 선택자, 선언을 허용 목록과 견준다. 해석하지 못한 것은 모두 거절한다. */
 internal class LookCssCheck(
     private val allowed: AllowedLook,
-    tokens: Set<String>,
+    tokens: Map<String, TokenKind>,
 ) {
     private val values = CssValueCheck(allowed, tokens)
     private val selectors = CssSelectorCheck(allowed)

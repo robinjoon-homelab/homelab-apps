@@ -19,6 +19,7 @@ import xyz.robinjoon.flowbook.design.domain.flow.screen.ScreenBody
 import xyz.robinjoon.flowbook.design.domain.flow.screen.ScreenRule
 import xyz.robinjoon.flowbook.design.domain.flow.screen.StateBody
 import xyz.robinjoon.flowbook.design.domain.rejected
+import java.text.Normalizer
 
 /** 상태의 다른 점을 이어서 고쳤을 때 저장한 목록이 아니라 화면에 보이는 결과로 확인한다. */
 class StateChangesTest {
@@ -113,6 +114,11 @@ class StateChangesTest {
                 .containsExactly(Finding(ScreenRule.SAME_AS_SCREEN, listOf("s1-state"), listOf("s1")))
         }
         assertThat(drawn.draw("s1-state" to StateBody(listOf(text("title", "ti tle")))).accepted().version).isEqualTo(3)
+        val spaced = drawn.draw("s1" to ScreenBody(listOf(label("title", text = "저장 한 글"), button("go", "s1-next")))).accepted()
+        for (same in listOf("저장  한 글", "저장\n한\t글", "저장\u00A0한 글", Normalizer.normalize("저장 한 글", Normalizer.Form.NFD))) {
+            assertThat(spaced.draw("s1-state" to StateBody(listOf(text("title", same)))).rejected())
+                .containsExactly(Finding(ScreenRule.SAME_AS_SCREEN, listOf("s1-state"), listOf("s1")))
+        }
     }
 
     @Test

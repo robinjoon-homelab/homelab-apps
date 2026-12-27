@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import tools.jackson.databind.ObjectMapper
 import xyz.robinjoon.flowbook.access.adapter.outbound.http.HttpClientMetadataSource
+import xyz.robinjoon.flowbook.access.adapter.outbound.persistence.ExposedLiveConnections
 import xyz.robinjoon.flowbook.access.application.model.AccessSettings
 import xyz.robinjoon.flowbook.access.application.port.input.AgentCallerUseCase
 import xyz.robinjoon.flowbook.access.application.port.input.AuthorizationUseCase
@@ -20,6 +21,7 @@ import xyz.robinjoon.flowbook.access.application.service.ClientRegistrationServi
 import xyz.robinjoon.flowbook.access.application.service.ConnectionService
 import xyz.robinjoon.flowbook.access.application.service.TokenService
 import xyz.robinjoon.flowbook.access.application.service.WebSessionService
+import xyz.robinjoon.flowbook.application.port.output.LiveConnections
 import xyz.robinjoon.flowbook.application.port.output.SpaceCatalog
 import java.time.Clock
 
@@ -74,6 +76,12 @@ class AccessConfig {
         ports: AccessPorts,
         settings: AccessSettings,
     ): AgentCallerUseCase = AgentCallerService(ports.connections, settings, ports.clock)
+
+    @Bean
+    fun liveConnections(
+        ports: AccessPorts,
+        settings: AccessSettings,
+    ): LiveConnections = ExposedLiveConnections(ports.connections, settings, ports.clock)
 
     @Bean
     fun connectionUseCase(ports: AccessPorts): ConnectionUseCase = ConnectionService(ports.connections, ports.clock)

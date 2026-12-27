@@ -11,7 +11,10 @@ kind: start | screen | state | decision | process | external | end
 go: id, to, label, and when they differ from the default
 - by: user | system | time | external. Default user on screens and states, but system on loading and submitting and elsewhere.
 - result: next (default) | success | failure | none | denied | cancelled | otherwise. when: the condition in words.
-- open: page (default) | in_place | sheet | popup | close | new_window.
+- open: page (default) | in_place | sheet | popup | close | new_window. From a sheet or popup, in_place to another screen that is
+  not one of its own states closes it and switches to that screen.
+A button that works only after typing, like Save: give its transition to the state where it is enabled, not to the screen where it
+is disabled. A disabled button connects nothing.
 
 Always rejected: INVALID_ID. DUPLICATE_ID: used twice, or written and overwritten in one request. UNKNOWN_ID. NAME_MISSING.
 STATE_WITHOUT_SCREEN: of is not a screen. TRANSITION_FROM_END.

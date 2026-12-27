@@ -55,7 +55,7 @@ class NotesExampleTest {
             .start(space)
             .change(NotesKit.changes, AllowListLookVerifier()::verify)
             .accepted()
-            .publish()
+            .publish(AllowListLookVerifier()::unseen)
             .accepted()
             .release
             .catalog(space)

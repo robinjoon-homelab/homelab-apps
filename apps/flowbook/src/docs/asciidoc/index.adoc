@@ -105,11 +105,13 @@ include::{snippets}/mcp-conflict/http-response.adoc[]
 
 == comment
 
-사람이 남긴 댓글을 읽고 답한다. `list`는 열린 스레드를 20개까지 주고, 긴 댓글은 500자에서 자르고 `cut`을 붙인다. `thread`를 적으면 그 스레드를 모두 준다. 사람이 쓴 말은 `person`, 에이전트가 쓴 말은 `agent`로 구별한다.
+사람이 남긴 댓글을 읽고 답한다. `list`는 열린 스레드를 최근 댓글과 함께 주고, 긴 댓글은 500자에서 자르고 `cut`을 붙인다. `thread`를 적으면 그 스레드를 처음부터 모두 준다. 답은 8,000바이트에서 자르고, 남은 것이 있으면 `next`를 `cursor`로 보내 이어서 읽는다. 사람이 쓴 말은 `person`, 에이전트가 쓴 말은 `agent`로 구별한다.
 
 include::{snippets}/mcp-comment-list/http-request.adoc[]
 
 include::{snippets}/mcp-comment-list/http-response.adoc[]
+
+답변함으로 바꿀 때는 목록이 준 `last`를 함께 보낸다. 그 뒤에 사람이 말을 더했으면 답은 저장하고 `status`는 `open`으로 두며, 그 말을 `new`로 돌려준다.
 
 include::{snippets}/mcp-comment-reply/http-request.adoc[]
 
@@ -241,7 +243,7 @@ include::{snippets}/web-comment-delete/http-response.adoc[]
 [#upload]
 === 올리기
 
-로그인 대신 `upload` 도구가 준 비밀만 본다. 파일 이름과 `Content-Type`은 보지 않고 내용으로 형식을 정한다. PNG, JPEG, WebP, GIF를 5MB까지 받는다. 비밀을 이미 썼거나 만료됐으면 403, 받는 이미지가 아니면 422, 5MB를 넘으면 413, 양식으로 보내면 415로 답한다. 422로 거절된 비밀은 남은 시간 동안 다시 쓸 수 있다.
+로그인 대신 `upload` 도구가 준 비밀만 본다. 파일 이름과 `Content-Type`은 보지 않고 내용으로 형식을 정한다. PNG, JPEG, WebP, GIF를 5MB, 2,500만 화소까지 받는다. 비밀을 이미 썼거나 만료됐거나 비밀을 받은 연결이 끝났으면 403, 받는 이미지가 아니거나 깨졌으면 422, 5MB를 넘으면 413, 양식으로 보내면 415로 답한다. 422로 거절된 비밀은 남은 시간 동안 다시 쓸 수 있다.
 
 include::{snippets}/web-upload/http-request.adoc[]
 include::{snippets}/web-upload/request-headers.adoc[]

@@ -38,7 +38,10 @@ class McpApiDocumentationTest
     constructor(
         private val mvc: MockMvc,
     ) {
-        private val caller = McpClient.register(Caller(CallerKind.AGENT, "owner", CallerPermission.EDIT, client = "claude-code"))
+        private val caller =
+            McpClient.register(
+                Caller(CallerKind.AGENT, "owner", CallerPermission.EDIT, connection = UUID.randomUUID(), client = "claude-code"),
+            )
         private val uploadSecret = Pattern.compile("(?<=X-Upload-Token: )[\\w-]+")
         private val slug = "docs-${UUID.randomUUID().toString().take(8)}"
 
@@ -98,8 +101,9 @@ class McpApiDocumentationTest
 
             val opened = arrayOf("action" to "open", "flow" to flow, "at" to "a/title", "text" to "제목을 그대로 둘까요?", "opId" to "c-1")
             val thread = call("comment-open", "comment", *opened).path("thread").asString()
-            call("comment-list", "comment", "action" to "list", "flow" to flow)
-            val reply = arrayOf("thread" to thread, "text" to "그대로 두었습니다", "answered" to true, "opId" to "c-2")
+            val listed = call("comment-list", "comment", "action" to "list", "flow" to flow).path("threads")
+            val last = listed.path(0).path("last").asString()
+            val reply = arrayOf("thread" to thread, "text" to "그대로 두었습니다", "answered" to true, "last" to last, "opId" to "c-2")
             call("comment-reply", "comment", "action" to "reply", *reply)
             call("upload", "upload", "space" to slug, "description" to "첫 화면 사진")
         }

@@ -9,6 +9,7 @@ group = "xyz.robinjoon"
 dependencies {
     implementation(libs.jsoup)
     implementation(libs.ph.css)
+    implementation(libs.imageio.webp)
     implementation(libs.mcp.core)
     implementation(libs.mcp.jackson)
     implementation(libs.spring.ai.mcp.webmvc)

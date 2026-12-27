@@ -8,11 +8,13 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import xyz.robinjoon.flowbook.support.Pictures
 import xyz.robinjoon.flowbook.support.PostgresConfig
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import javax.sql.DataSource
 
 /** 에이전트가 등록부터 회수까지 진짜 토큰으로 도구를 쓴다. GitHub만 가짜다. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -21,6 +23,7 @@ class ConnectedAgentTest
     @Autowired
     constructor(
         @param:LocalServerPort private val port: Int,
+        private val dataSource: DataSource,
     ) {
         private val json = JsonMapper.shared()
         private val http = HttpClient.newHttpClient()
@@ -65,6 +68,47 @@ class ConnectedAgentTest
             }
             assertThat(tool(limited, "manage", "action" to "create_space", "name" to "x", "slug" to "x").path("error").asString())
                 .isEqualTo("forbidden")
+        }
+
+        @Test
+        fun `회수하거나 기간이 끝난 연결이 받아 둔 업로드 허가도 함께 끝난다`() {
+            val everywhere = connect("permission" to "edit", "range" to "all")
+            tool(everywhere, "manage", "action" to "create_space", "name" to "그림", "slug" to "pictures")
+            val connections = json.readTree(owner.get("/api/connections").body()).values().map { it.path("id").asString() }
+            val (kept, revoked, expired) = List(3) { connect("permission" to "edit", "range" to "all") }
+            val secrets = listOf(kept, revoked, expired).map(::uploadSecret)
+            val (expiredId, revokedId) =
+                json
+                    .readTree(
+                        owner.get("/api/connections").body(),
+                    ).values()
+                    .map { it.path("id").asString() }
+                    .filterNot { it in connections }
+
+            check(owner.delete("/api/connections/$revokedId", "X-CSRF-TOKEN" to owner.get("/api/me").text("csrfToken")).statusCode() == 204)
+            dataSource.connection.use {
+                it.createStatement().execute("UPDATE connections SET expires_at = now() - interval '1 second' WHERE id = '$expiredId'")
+            }
+
+            assertThat(secrets.map(::upload)).containsExactly(200, 403, 403)
+        }
+
+        private fun uploadSecret(token: String): String =
+            tool(token, "upload", "space" to "pictures", "description" to "그림")
+                .path("run")
+                .asString()
+                .substringAfter("X-Upload-Token: ")
+                .substringBefore("'")
+
+        private fun upload(secret: String): Int {
+            val request =
+                HttpRequest
+                    .newBuilder(URI("http://localhost:$port/api/uploads"))
+                    .header("X-Upload-Token", secret)
+                    .header("Content-Type", "application/octet-stream")
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(Pictures.noise(4)))
+                    .build()
+            return http.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()
         }
 
         // 등록, 인가, 승인, 토큰 교환을 모두 거친다.

@@ -64,6 +64,18 @@ abstract class McpTest {
     protected fun together(actions: List<() -> JsonNode>): List<JsonNode> =
         Executors.newFixedThreadPool(actions.size).use { pool -> pool.invokeAll(actions.map { Callable(it) }).map { it.get() } }
 
+    /** 에이전트가 목록에서 읽은 마지막 댓글. */
+    protected fun last(
+        flow: String,
+        thread: String,
+    ): String =
+        agent
+            .ok("comment", "action" to "list", "flow" to flow, "thread" to thread)
+            .path("threads")
+            .path(0)
+            .path("last")
+            .asString()
+
     protected fun json(text: String): JsonNode = McpClient.json.readTree(text)
 
     protected fun version(flow: String): Int =
@@ -99,7 +111,12 @@ abstract class McpTest {
                 "card" to """<div><slot name="body"></slot><slot name="actions"></slot></div>""",
             )
 
-        private fun look(id: String) = mapOf("html" to shapes.getValue(id), "css" to ":host { color: var(--color) }")
+        private const val BUTTON_CSS =
+            """:host([tone="danger"]) button { color: var(--color) } :host([wide]) { width: 100% } """ +
+                """:host([state="disabled"]) button, :host([state="busy"]) button { opacity: .5 }"""
+
+        private fun look(id: String) =
+            mapOf("html" to shapes.getValue(id), "css" to if (id == "button") BUTTON_CSS else ":host { color: var(--color) }")
 
         val smallKit: List<Map<String, Any?>> =
             listOf("color", "text", "space", "radius")

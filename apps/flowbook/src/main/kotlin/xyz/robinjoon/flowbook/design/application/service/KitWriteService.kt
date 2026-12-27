@@ -48,11 +48,11 @@ class KitWriteService(
         val causes = KitCauses(request.ops)
         val changed = if (changes.isEmpty()) kit else kit.change(changes, looks::verify).orReject(causes)
         val missing = images.missing(changed, kit)
-        if (missing.isNotEmpty()) throw RejectedException(causes.locate(missing))
-        val published = if (KitOp.Publish in request.ops) changed.publish().orReject(causes) else null
+        if (missing.isNotEmpty()) throw RejectedException(causes.locate(missing, publishing = false))
+        val published = if (KitOp.Publish in request.ops) changed.publish(looks::unseen).orReject(causes, publishing = true) else null
         val next = published?.kit ?: changed
         if (request.mark != null) save(requester, request, next, published?.release?.takeIf { it.version > kit.released })
-        return Receipt(space, version = next.revision, released = next.released, progress = next.progress())
+        return Receipt(space, version = next.revision, released = next.released, progress = next.progress(looks))
     }
 
     // 초안은 지난 내용을 남기지 않아 무엇이 바뀌었는지 견줄 수 없다. 읽은 뒤에 바뀌었으면 고치려던 것의 지금 값을 돌려준다.
@@ -88,10 +88,13 @@ class KitWriteService(
         id: PartId,
     ) = CurrentValue.OfPart(id, kit.draft.parts.firstOrNull { it.id == id })
 
-    private fun <T> Verdict<T>.orReject(causes: KitCauses): T =
+    private fun <T> Verdict<T>.orReject(
+        causes: KitCauses,
+        publishing: Boolean = false,
+    ): T =
         when (this) {
             is Verdict.Accepted -> value
-            is Verdict.Rejected -> throw RejectedException(causes.locate(findings))
+            is Verdict.Rejected -> throw RejectedException(causes.locate(findings, publishing))
         }
 
     private fun save(

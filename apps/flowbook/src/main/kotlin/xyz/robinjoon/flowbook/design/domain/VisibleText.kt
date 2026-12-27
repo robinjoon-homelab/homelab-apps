@@ -1,5 +1,7 @@
 package xyz.robinjoon.flowbook.design.domain
 
+import java.text.Normalizer
+
 private val invisibleKinds =
     setOf(
         CharCategory.CONTROL,
@@ -28,8 +30,18 @@ private fun isVisibleBeyondBasicPlane(codePoint: Int): Boolean =
 private val silentMarks = setOf(0x034F) + (0x180B..0x180F) + (0xFE00..0xFE0F) + (0xE0100..0xE01EF)
 private val silentKinds = setOf(Character.CONTROL, Character.FORMAT, Character.UNASSIGNED)
 
-/** 두 글이 똑같아 보이는지 견줄 때 쓴다. 보이지 않는 문자와 앞뒤 공백을 뺀다. */
-internal fun String.asSeen(): String = buildString { this@asSeen.codePoints().filter { !isSilent(it) }.forEach(::appendCodePoint) }.trim()
+/**
+ * 두 글이 똑같아 보이는지 견줄 때 쓴다. 보이지 않는 문자와 앞뒤 공백을 빼고, 풀어쓴 글자를 모으고, 이어진 공백과 줄바꿈을
+ * 하나로 본다. 브라우저도 그렇게 그린다.
+ */
+internal fun String.asSeen(): String {
+    val visible = buildString { composed(this@asSeen).codePoints().filter { !isSilent(it) }.forEach(::appendCodePoint) }
+    return visible.replace(blanks, " ").trim()
+}
+
+private val blanks = Regex("[\\s\\p{Z}]+")
+
+private fun composed(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
 
 private fun isSilent(codePoint: Int): Boolean =
     codePoint in silentMarks ||

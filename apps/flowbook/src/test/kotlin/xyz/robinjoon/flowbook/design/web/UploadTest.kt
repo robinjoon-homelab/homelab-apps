@@ -112,6 +112,19 @@ class UploadTest : WebTest() {
     }
 
     @Test
+    fun `허가를 받은 뒤에 연결을 회수하면 올릴 수 없다`() {
+        val space = space()
+        val revoked = McpClient(port)
+        val ticket = revoked.ok("upload", "space" to space, "description" to "그림").path("run").asString()
+        val secret = ticket.substringAfter("X-Upload-Token: ").substringBefore("'")
+
+        revoked.revoke()
+
+        assertThat(send(secret, Pictures.noise(5)).statusCode()).isEqualTo(403)
+        assertThat(rows("SELECT id::text FROM assets a WHERE a.space_id = (SELECT id FROM spaces WHERE slug = '$space')")).isEmpty()
+    }
+
+    @Test
     fun `시간이 지난 허가는 쓸 수 없고 다음 허가를 낼 때 치운다`() {
         val space = space()
         val secret = secret(space)
@@ -211,7 +224,7 @@ class UploadTest : WebTest() {
     @Test
     fun `스페이스를 고른 요청자는 다른 스페이스의 그림을 볼 수 없다`() {
         val id = UUID.fromString(asset(space(), Pictures.noise(35)))
-        val stranger = Requester("agent:x", "owner", "codex", commenter = true, editor = true, spaces = setOf(SpaceId(UUID.randomUUID())))
+        val stranger = Requester("owner", "codex", commenter = true, editor = true, spaces = setOf(SpaceId(UUID.randomUUID())))
 
         assertThat(assets.load(stranger.copy(spaces = null), id).asset.id).isEqualTo(id)
         assertThatThrownBy { assets.find(stranger, id) }.isInstanceOf(NotFoundException::class.java)

@@ -83,7 +83,7 @@ class ExposedStoresTest {
             .start(space)
             .change(NotesKit.changes, AllowListLookVerifier()::verify)
             .accepted()
-            .publish()
+            .publish(AllowListLookVerifier()::unseen)
             .accepted()
     private val label = FlowLabel("메모", "notes")
 
@@ -201,7 +201,7 @@ class ExposedStoresTest {
                         ),
                     ) { emptyList() }
                     .accepted()
-                    .publish()
+                    .publish { emptyList() }
                     .accepted()
                     .release
             }
@@ -256,18 +256,18 @@ class ExposedStoresTest {
         val operations = ExposedOperationStore()
         val now = Instant.parse("2026-12-27T00:00:00Z")
         val journal = WriteJournal(operations, Clock.fixed(now, ZoneOffset.UTC))
-        val requester = Requester("agent:1", "owner", "codex", commenter = true, editor = true, spaces = null)
+        val requester = Requester("owner", "codex", commenter = true, editor = true, spaces = null, connection = UUID.randomUUID())
         val week = Duration.ofDays(7)
         database.inTransaction {
             for (index in 1..130) {
                 operations.claim(
-                    "agent:1",
+                    requester.key,
                     RequestMark("old-$index", "f"),
                     now - week - Duration.ofSeconds(index.toLong()),
                 )
             }
-            operations.claim("agent:1", RequestMark("recent", "f"), now - week)
-            operations.complete("agent:1", RequestMark("recent", "f"), Receipt(space))
+            operations.claim(requester.key, RequestMark("recent", "f"), now - week)
+            operations.complete(requester.key, RequestMark("recent", "f"), Receipt(space))
         }
 
         fun left() = database.inTransaction { OperationsTable.selectAll().map { it[OperationsTable.opId] } }

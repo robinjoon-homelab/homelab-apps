@@ -60,7 +60,16 @@ internal class TokenValueCheck(
     private fun isLength(piece: CssPiece): Boolean =
         when (piece) {
             is CssPiece.Number -> piece.text.trimStart('+', '-').all { it == '0' || it == '.' } || piece.unit in allowed.units
-            is CssPiece.Function -> piece.name == CALC && piece.arguments.flattened().none { it is CssPiece.Quoted || it is CssPiece.Color }
+            is CssPiece.Function -> isCalc(piece)
+            else -> false
+        }
+
+    // 계산에는 길이와 수만 넣는다. 다른 함수를 받으면 외부 주소나 다른 토큰이 섞여 들어온다.
+    private fun isCalc(piece: CssPiece): Boolean =
+        when (piece) {
+            is CssPiece.Number -> piece.unit.isEmpty() || piece.unit in allowed.units
+            is CssPiece.Sign -> true
+            is CssPiece.Function -> piece.name == CALC && piece.arguments.isNotEmpty() && piece.arguments.all(::isCalc)
             else -> false
         }
 
@@ -73,7 +82,9 @@ internal class TokenValueCheck(
         const val WEIGHT = "(?:normal|italic|oblique|small-caps|bold|bolder|lighter|[1-9]\\d{0,2}|1000)"
         const val SIZE = "\\d*\\.?\\d+(?:px|em|rem|%)"
         const val LINE_HEIGHT = "\\d*\\.?\\d+(?:px|em|rem|%)?"
-        const val WORDS = "[A-Za-z][A-Za-z0-9-]*(?: [A-Za-z][A-Za-z0-9-]*)*"
+
+        // `-apple-system`처럼 하이픈으로 시작하는 이름도 있다.
+        const val WORDS = "-?[A-Za-z][A-Za-z0-9-]*(?: -?[A-Za-z][A-Za-z0-9-]*)*"
         const val QUOTED = "[A-Za-z0-9 \\p{IsHangul}-]+"
         const val FAMILY = "(?:$WORDS|\"$QUOTED\"|'$QUOTED')"
         val font = Regex("(?:$WEIGHT +){0,4}$SIZE(?: */ *$LINE_HEIGHT)? +$FAMILY(?: *, *$FAMILY)*")

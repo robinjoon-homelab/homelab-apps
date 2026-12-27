@@ -114,6 +114,7 @@ internal object AssetsTable : Table("assets") {
 internal object UploadGrantsTable : Table("upload_grants") {
     val secretHash = text("secret_hash")
     val space = javaUUID("space_id")
+    val connection = javaUUID("connection_id")
     val description = text("description")
     val author = text("author")
     val client = text("client").nullable()

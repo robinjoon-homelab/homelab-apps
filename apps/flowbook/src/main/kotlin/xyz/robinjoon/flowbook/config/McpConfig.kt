@@ -103,6 +103,8 @@ class McpConfig {
     // 서버를 만들 때 자신을 전송의 처리기로 등록하므로 경로는 그 뒤에 연다.
     @Bean
     @DependsOn("mcpServer")
-    fun mcpRoutes(transport: WebMvcStatelessServerTransport): RouterFunction<ServerResponse> =
-        transport.routerFunction.filter(McpEnvelope())
+    fun mcpRoutes(
+        transport: WebMvcStatelessServerTransport,
+        mapper: McpJsonMapper,
+    ): RouterFunction<ServerResponse> = transport.routerFunction.filter(McpEnvelope(mapper))
 }

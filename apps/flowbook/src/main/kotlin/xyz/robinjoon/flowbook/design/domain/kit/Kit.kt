@@ -30,8 +30,8 @@ class Kit private constructor(
     /** 마지막 발행 뒤에 초안이 바뀌었는지. */
     val draftChanged: Boolean get() = revision != releasedRevision
 
-    /** 발행하려면 채워야 하는 조건. */
-    val unpublishable get() = draft.unpublishable()
+    /** 발행하려면 채워야 하는 조건. [unseen]은 선언했지만 모양에 드러나지 않는 것을 찾는다. */
+    fun unpublishable(unseen: (KitDesign) -> List<Finding>): List<Finding> = draft.unpublishable() + unseen(draft)
 
     /** [inspectLooks]는 바뀐 초안의 모양과 토큰 값을 허용 목록으로 검사한다. HTML과 CSS를 해석하는 일은 도메인 밖에서 한다. */
     fun change(
@@ -58,9 +58,9 @@ class Kit private constructor(
     }
 
     /** 초안은 다음 수정의 출발점으로 남는다. 마지막 발행 뒤에 바뀐 것이 없으면 같은 내용의 버전을 또 만들지 않는다. */
-    fun publish(): Verdict<Publication> {
+    fun publish(unseen: (KitDesign) -> List<Finding>): Verdict<Publication> {
         if (released > 0 && !draftChanged) return Verdict.Accepted(Publication(this, Release(released, draft)))
-        val missing = unpublishable
+        val missing = unpublishable(unseen)
         if (missing.isNotEmpty()) return Verdict.Rejected(missing)
         val version = released + 1
         return Verdict.Accepted(Publication(Kit(space, draft, revision, version, revision), Release(version, draft)))

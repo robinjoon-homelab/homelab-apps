@@ -37,12 +37,26 @@ class McpEnvelopeTest : McpTest() {
     }
 
     @Test
-    fun `인자를 객체로 적지 않아도 짧게 답한다`() {
-        for (arguments in listOf("[]", "\"x\"", "3")) {
-            val response = post("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"find","arguments":$arguments}}""")
+    fun `params나 arguments의 형식이 틀리면 요청 오류로 답한다`() {
+        val calls =
+            listOf(
+                """"method":"tools/call","params":{"name":"find","arguments":[]}""",
+                """"method":"tools/call","params":{"name":"find","arguments":"x"}""",
+                """"method":"tools/call","params":{"name":{},"arguments":{}}""",
+                """"method":"tools/call","params":[]""",
+                """"method":"tools/call","params":"x"""",
+                """"method":"tools/list","params":[1]""",
+                """"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":[],"clientInfo":"x"}""",
+            )
 
-            assertThat(response.body().length).isLessThanOrEqualTo(500)
-            assertThat(response.body()).doesNotContain("stackTrace", ".java")
+        for (call in calls) {
+            val response = post("""{"jsonrpc":"2.0","id":1,$call}""")
+
+            assertThat(response.statusCode()).describedAs(call).isEqualTo(400)
+            assertThat(json(response.body()).path("error").path("code").intValue()).describedAs(call).isEqualTo(-32602)
+        }
+        for (fine in listOf(""""method":"tools/list"""", """"method":"tools/call","params":{"name":"find"}""", """"method":"ping"""")) {
+            assertThat(post("""{"jsonrpc":"2.0","id":1,$fine}""").statusCode()).describedAs(fine).isEqualTo(200)
         }
     }
 

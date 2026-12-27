@@ -8,6 +8,7 @@ import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import xyz.robinjoon.flowbook.design.application.model.UploadGrant
+import xyz.robinjoon.flowbook.design.application.model.Uploader
 import xyz.robinjoon.flowbook.design.application.port.output.UploadGrantStore
 import xyz.robinjoon.flowbook.design.domain.SpaceId
 import java.time.Instant
@@ -23,8 +24,9 @@ class ExposedUploadGrantStore : UploadGrantStore {
             it[secretHash] = grant.secretHash
             it[space] = grant.space.value
             it[description] = grant.description
-            it[author] = grant.login
-            it[client] = grant.client
+            it[connection] = grant.by.connection
+            it[author] = grant.by.login
+            it[client] = grant.by.client
             it[expiresAt] = grant.expiresAt.atOffset(ZoneOffset.UTC)
         }
     }
@@ -44,8 +46,7 @@ class ExposedUploadGrantStore : UploadGrantStore {
             secretHash = row[UploadGrantsTable.secretHash],
             space = SpaceId(row[UploadGrantsTable.space]),
             description = row[UploadGrantsTable.description],
-            login = row[UploadGrantsTable.author],
-            client = row[UploadGrantsTable.client],
+            by = Uploader(row[UploadGrantsTable.connection], row[UploadGrantsTable.author], row[UploadGrantsTable.client]),
             expiresAt = row[UploadGrantsTable.expiresAt].toInstant(),
         )
 }

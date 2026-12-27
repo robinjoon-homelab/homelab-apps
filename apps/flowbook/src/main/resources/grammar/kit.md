@@ -20,7 +20,7 @@ RESERVED_NAME: parts exception, slot; inputs el, go, stay, state, repeat, hidden
 ASSET_MISSING: a default image must be uploaded to this space first.
 TOKEN_VALUE_INVALID: the value does not fit its kind. TOO_LONG: names 100, use, avoid, usage and values 500, defaults 5000.
 To publish: TOKEN_MISSING: at least one color, text, space and radius. PART_MISSING. LAYOUT_PART_MISSING.
-  LOOK_MISSING: every part needs a look.
+  LOOK_MISSING: every part needs a look. LOOK_INPUT_UNSEEN, LOOK_STATE_UNSEEN: the look must show every input and state, see look.
 TOKEN_VALUE_MISSING, TOKEN_USAGE_MISSING, PART_NAME_MISSING, OPTIONS_MISSING: a choice without options.
 WHEN_TO_USE_MISSING, WHEN_NOT_TO_USE_MISSING: fill use and avoid.
 PART_STATE_MISSING: action needs disabled and busy, input disabled and error, choice disabled.
