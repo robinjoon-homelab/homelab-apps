@@ -90,11 +90,21 @@ internal class ElementCheck(
                 exemption.pieces.none() ||
                     exemption.pieces.any { !it.content.hasVisibleText() }
             },
-        )
+        ) + unreadable(exemption)
     }
+
+    private fun unreadable(exemption: Exemption): List<Finding> =
+        exemption.pieces
+            .filter { it.content.hasVisibleText() && !PieceFormat.accepts(it) }
+            .map { exemption.finding(ScreenRule.PIECE_INVALID, listOf(it.kind.name, it.content.take(MAX_CONTENT))) }
 
     private fun Element.finding(
         rule: ScreenRule,
         values: List<String> = emptyList(),
     ) = Finding(rule, listOf(id.value), values)
+
+    private companion object {
+        // 틀린 값을 알아볼 만큼만 돌려준다.
+        const val MAX_CONTENT = 40
+    }
 }

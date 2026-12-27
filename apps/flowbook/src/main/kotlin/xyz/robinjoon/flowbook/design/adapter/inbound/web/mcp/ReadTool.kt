@@ -31,8 +31,8 @@ internal class ReadTool(
                             "{q:status} stage and what is left; {q:graph,node?} nodes, or one with its neighbors; " +
                                 "{q:screen,node,el?} body as you would write it; {q:rows,node} what is visible as [el,part,text,go]; " +
                                 "{q:search,text?,part?,role?,go?} elements as node/el; {q:changes} what changed after since; " +
-                                "{q:kit,version?:n|\"draft\",ids?:[]} parts and tokens, in full for ids; " +
-                                "{q:grammar,topic?:node|screen|state|kit} how to write and what rules mean, needs no flow",
+                                "{q:kit,version?:n|\"draft\",ids?:[],look?} parts and tokens, in full for ids; " +
+                                "{q:grammar,topic?:node|screen|state|kit|look} how to write and what rules mean, needs no flow",
                         ),
                 ),
             required = listOf("ask"),
@@ -60,7 +60,7 @@ internal class ReadTool(
                     ) {
                         grammar(json)
                     } else {
-                        AnswerJson.write(answers.next(), json.texts("ids"))
+                        AnswerJson.write(answers.next(), json)
                     }
                 },
         )
@@ -86,7 +86,7 @@ internal class ReadTool(
 
             "search" -> Question.Search(filter(json.allow("q", "text", "part", "role", "go")))
 
-            "kit" -> Question.Kit(choice(json.allow("q", "version", "ids")))
+            "kit" -> Question.Kit(choice(json.allow("q", "version", "ids", "look")))
 
             "changes" -> Question.Changes.also { json.allow("q") }
 

@@ -12,6 +12,7 @@ import xyz.robinjoon.flowbook.design.domain.Slot
 import xyz.robinjoon.flowbook.design.domain.kit.KitChange
 import xyz.robinjoon.flowbook.design.domain.kit.KitDesign
 import xyz.robinjoon.flowbook.design.domain.kit.Part
+import xyz.robinjoon.flowbook.design.domain.kit.PartLook
 import xyz.robinjoon.flowbook.design.domain.kit.Token
 import xyz.robinjoon.flowbook.design.domain.kit.Usage
 
@@ -53,10 +54,11 @@ internal object KitJson {
             else -> KitChange.RemovePart(PartId(json.text("part")))
         }
 
-    /** [ids]를 적으면 그 부품과 토큰만 자세히 준다. */
+    /** [ids]를 적으면 그 부품과 토큰만 자세히 준다. 모양은 길어서 [look]일 때만 준다. */
     fun write(
         design: KitDesign,
         ids: List<String>,
+        look: Boolean,
     ): Map<String, Any> =
         if (ids.isEmpty()) {
             compact(
@@ -65,7 +67,7 @@ internal object KitJson {
             )
         } else {
             compact(
-                "parts" to design.parts.filter { it.id.value in ids }.map(::part),
+                "parts" to design.parts.filter { it.id.value in ids }.map { part(it, look) },
                 "tokens" to design.tokens.filter { it.name in ids }.map(::token),
             )
         }
@@ -77,7 +79,10 @@ internal object KitJson {
         return Token(json.text("name"), json.choice("kind"), json.text("value"), json.textOrNull("usage").orEmpty())
     }
 
-    fun part(part: Part): Map<String, Any> =
+    fun part(
+        part: Part,
+        look: Boolean = true,
+    ): Map<String, Any> =
         compact(
             "id" to part.id.value,
             "role" to part.spec.role.code,
@@ -87,12 +92,13 @@ internal object KitJson {
             "states" to part.spec.states.map { it.code },
             "inputs" to part.spec.inputs.map(::input),
             "slots" to part.spec.slots.map { compact("name" to it.name, "accepts" to accepts(it)) },
+            "look" to part.look?.takeIf { look }?.let { mapOf("html" to it.html, "css" to it.css) },
         )
 
     private fun accepts(slot: Slot): Any = if (slot.accepts.size == Role.entries.size) ANY else slot.accepts.map { it.code }
 
     private fun part(json: JsonInput): Part {
-        json.allow("id", "role", "name", "use", "avoid", "states", "inputs", "slots")
+        json.allow("id", "role", "name", "use", "avoid", "states", "inputs", "slots", "look")
         return Part(
             spec =
                 PartSpec(
@@ -104,8 +110,11 @@ internal object KitJson {
                 ),
             name = json.textOrNull("name").orEmpty(),
             usage = Usage(json.textOrNull("use").orEmpty(), json.textOrNull("avoid").orEmpty()),
+            look = if (json.has("look")) look(json.child("look").allow("html", "css")) else null,
         )
     }
+
+    private fun look(json: JsonInput) = PartLook(json.text("html"), json.textOrNull("css").orEmpty())
 
     private fun slot(json: JsonInput): Slot {
         json.allow("name", "accepts")

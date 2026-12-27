@@ -30,7 +30,7 @@ class KitTest {
         val changes = listOf(part("stack", Role.LAYOUT, name = "세로 배치"), part("title", Role.HEADING)).map(KitChange::PutPart)
         val second =
             first.kit
-                .change(changes)
+                .edit(changes)
                 .accepted()
                 .publish()
                 .accepted()
@@ -53,7 +53,7 @@ class KitTest {
 
         assertThat(ready.revision).isEqualTo(1)
         assertThat(published.revision).isEqualTo(1)
-        assertThat(published.change(listOf(KitChange.RemovePart(PartId("stack")))).accepted().revision).isEqualTo(2)
+        assertThat(published.edit(listOf(KitChange.RemovePart(PartId("stack")))).accepted().revision).isEqualTo(2)
     }
 
     @Test
@@ -151,7 +151,7 @@ class KitTest {
                 KitChange.RemovePart(PartId("ghost")),
             )
 
-        assertThat(ready.change(changes).rejected())
+        assertThat(ready.edit(changes).rejected())
             .containsExactly(
                 Finding(IdRule.DUPLICATE_ID, listOf("text")),
                 Finding(IdRule.UNKNOWN_ID, listOf("shadow")),
@@ -176,9 +176,9 @@ class KitTest {
                     ),
             )
 
-        assertThat(ready.change(listOf(KitChange.PutPart(card))).rejected())
+        assertThat(ready.edit(listOf(KitChange.PutPart(card))).rejected())
             .containsExactlyElementsOf(reserved.map { Finding(KitRule.RESERVED_NAME, listOf("card", it)) })
-        assertThat(ready.change(listOf("exception", "slot").map { KitChange.PutPart(part(it, Role.BODY)) }).rejected())
+        assertThat(ready.edit(listOf("exception", "slot").map { KitChange.PutPart(part(it, Role.BODY)) }).rejected())
             .containsExactly(Finding(KitRule.RESERVED_NAME, listOf("exception")), Finding(KitRule.RESERVED_NAME, listOf("slot")))
     }
 
@@ -188,7 +188,7 @@ class KitTest {
         val slot = Slot("content", setOf(Role.BODY))
         val broken = PartSpec(PartId("Card"), Role.GROUP, listOf(text, text), listOf(slot, slot, Slot(" ", emptySet())))
 
-        assertThat(ready.change(listOf(KitChange.PutPart(part("card", Role.GROUP).copy(spec = broken)))).rejected())
+        assertThat(ready.edit(listOf(KitChange.PutPart(part("card", Role.GROUP).copy(spec = broken)))).rejected())
             .containsExactly(
                 Finding(IdRule.INVALID_ID, listOf("Card")),
                 Finding(IdRule.INVALID_ID, listOf("Card", " ")),
@@ -205,13 +205,48 @@ class KitTest {
 
         assertThat(
             ready
-                .change(listOf(KitChange.PutPart(badge)))
+                .edit(listOf(KitChange.PutPart(badge)))
                 .accepted()
                 .draft.parts,
         ).hasSize(2)
         val wrong = badge.copy(spec = spec.copy(inputs = listOf(tone.copy(default = InputValue.Text("loud")))))
-        assertThat(ready.change(listOf(KitChange.PutPart(wrong))).rejected())
+        assertThat(ready.edit(listOf(KitChange.PutPart(wrong))).rejected())
             .containsExactly(Finding(KitRule.DEFAULT_MISMATCH, listOf("badge", "tone"), listOf("plain", "danger")))
+    }
+
+    @Test
+    fun `모양이 없는 부품은 초안에만 둘 수 있고 다시 적지 않으면 있던 모양이 남는다`() {
+        val bare = stack.copy(look = null)
+        val changed = ready.edit(listOf(KitChange.PutPart(bare.copy(name = "세로 배치")))).accepted()
+
+        assertThat(
+            changed.draft.parts
+                .single()
+                .look,
+        ).isEqualTo(stack.look)
+        val added = ready.edit(listOf(KitChange.PutPart(part("title", Role.HEADING).copy(look = null)))).accepted()
+        assertThat(added.publish().rejected()).containsExactly(Finding(LookRule.LOOK_MISSING, listOf("title")))
+    }
+
+    @Test
+    fun `모양 검사가 거절하면 초안을 바꾸지 않는다`() {
+        val refused = Finding(LookRule.TAG_NOT_ALLOWED, listOf("stack", "html"), listOf("1", "1", "script"))
+        val inspected = mutableListOf<KitDesign>()
+
+        val verdict =
+            ready.change(listOf(KitChange.PutPart(stack.copy(name = "x")))) {
+                inspected += it
+                listOf(refused)
+            }
+
+        assertThat(verdict.rejected()).containsExactly(refused)
+        assertThat(
+            inspected
+                .single()
+                .parts
+                .single()
+                .name,
+        ).isEqualTo("x")
     }
 
     @Test
@@ -224,7 +259,7 @@ class KitTest {
         val card = part("card", Role.GROUP).copy(spec = spec)
         val (kit, release) =
             ready
-                .change(listOf(KitChange.PutPart(card)))
+                .edit(listOf(KitChange.PutPart(card)))
                 .accepted()
                 .publish()
                 .accepted()
@@ -265,7 +300,7 @@ class KitTest {
 
         assertThat(
             restored
-                .change(listOf(KitChange.RemovePart(old.id)))
+                .edit(listOf(KitChange.RemovePart(old.id)))
                 .accepted()
                 .draft.parts,
         ).containsExactly(stack)
@@ -273,10 +308,13 @@ class KitTest {
             .isInstanceOf(IllegalArgumentException::class.java)
     }
 
+    // 모양의 검사는 어댑터가 맡으므로 도메인 규칙만 볼 때는 모두 통과시킨다.
+    private fun Kit.edit(changes: List<KitChange>) = change(changes) { emptyList() }
+
     private fun kit(
         tokens: List<Token>,
         parts: List<Part>,
-    ): Kit = Kit.start(space).change(tokens.map(KitChange::PutToken) + parts.map(KitChange::PutPart)).accepted()
+    ): Kit = Kit.start(space).edit(tokens.map(KitChange::PutToken) + parts.map(KitChange::PutPart)).accepted()
 
     private fun token(kind: TokenKind) = Token(kind.name.lowercase(), kind, "1", "테스트")
 
@@ -285,5 +323,5 @@ class KitTest {
         role: Role,
         name: String = id,
         states: Set<PartState> = emptySet(),
-    ) = Part(PartSpec(PartId(id), role, states = states), name, Usage("테스트할 때", "운영할 때"))
+    ) = Part(PartSpec(PartId(id), role, states = states), name, Usage("테스트할 때", "운영할 때"), PartLook("<p></p>", ""))
 }

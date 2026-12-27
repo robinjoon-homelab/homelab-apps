@@ -60,11 +60,26 @@ abstract class McpTest {
             id: String,
             role: String,
             vararg more: Pair<String, Any>,
-        ) = mapOf("part" to mapOf("id" to id, "role" to role, "name" to id, "use" to "쓸 때", "avoid" to "쓰지 않을 때") + more)
+        ) = mapOf(
+            "part" to mapOf("id" to id, "role" to role, "name" to id, "use" to "쓸 때", "avoid" to "쓰지 않을 때", "look" to look(id)) + more,
+        )
+
+        private val values = mapOf("color" to "#1f2328", "text" to "16px/24px system-ui", "space" to "8px", "radius" to "4px")
+
+        private val shapes =
+            mapOf(
+                "stack" to """<div><slot name="content"></slot></div>""",
+                "label" to "<p>{{text}}</p>",
+                "chart" to "<figure>{{title}}</figure>",
+                "button" to """<button type="button">{{label}}</button>""",
+                "card" to """<div><slot name="body"></slot><slot name="actions"></slot></div>""",
+            )
+
+        private fun look(id: String) = mapOf("html" to shapes.getValue(id), "css" to ":host { color: var(--color) }")
 
         val smallKit: List<Map<String, Any?>> =
             listOf("color", "text", "space", "radius")
-                .map { mapOf("token" to mapOf("name" to it, "kind" to it, "value" to "1", "usage" to "시험")) } +
+                .map { mapOf("token" to mapOf("name" to it, "kind" to it, "value" to values.getValue(it), "usage" to "시험")) } +
                 listOf(
                     part("stack", "layout", "slots" to listOf(mapOf("name" to "content", "accepts" to "any"))),
                     part("label", "body", "inputs" to listOf(input("text"))),

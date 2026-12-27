@@ -12,6 +12,7 @@ sealed interface KitChange {
         val name: String,
     ) : KitChange
 
+    /** 모양을 적지 않으면 있던 모양을 그대로 둔다. 쓰임새만 고칠 때 긴 HTML과 CSS를 다시 보내지 않아도 된다. */
     data class PutPart(
         val part: Part,
     ) : KitChange

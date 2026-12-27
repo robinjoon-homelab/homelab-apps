@@ -1,7 +1,6 @@
 package xyz.robinjoon.flowbook.design.domain.kit
 
 import xyz.robinjoon.flowbook.design.domain.Finding
-import xyz.robinjoon.flowbook.design.domain.IdRule
 import xyz.robinjoon.flowbook.design.domain.InputType
 import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.Role
@@ -19,13 +18,13 @@ data class KitDesign(
 
     /** 초안에도 저장하지 않는 오류. */
     internal fun errors(): List<Finding> =
-        tokens.filterNot { it.name.hasVisibleText() }.map { Finding(IdRule.INVALID_ID, listOf(it.name)) } +
+        invalidIds(tokens.map { listOf(it.name) }) +
             duplicateIds(tokens.map { listOf(it.name) }) +
             invalidIds(parts.map { listOf(it.id.value) }) +
             duplicateIds(parts.map { listOf(it.id.value) }) +
             parts.flatMap(::errors)
 
-    // 부품 ID와 입력값 이름은 화면을 적는 문법에서 태그와 속성 이름이 된다.
+    // 부품 ID와 입력값 이름은 화면을 적는 문법에서 태그와 속성 이름이 되고, 토큰 이름은 CSS 변수 이름이 된다.
     private fun errors(part: Part): List<Finding> {
         val id = part.id.value
         val inputs = part.spec.inputs.map { listOf(id, it.name) }
@@ -56,6 +55,7 @@ data class KitDesign(
 
     private fun blanks(part: Part): List<Finding> =
         listOfNotNull(
+            LookRule.LOOK_MISSING.takeIf { part.look == null },
             KitRule.PART_NAME_MISSING.takeUnless { part.name.hasVisibleText() },
             KitRule.WHEN_TO_USE_MISSING.takeUnless { part.usage.whenToUse.hasVisibleText() },
             KitRule.WHEN_NOT_TO_USE_MISSING.takeUnless { part.usage.whenNotToUse.hasVisibleText() },

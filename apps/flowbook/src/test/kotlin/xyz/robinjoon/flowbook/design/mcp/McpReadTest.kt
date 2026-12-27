@@ -117,7 +117,12 @@ class McpReadTest : McpTest() {
                 .path(0)
                 .path("value")
                 .asString(),
-        ).isEqualTo("1")
+        ).isEqualTo("#1f2328")
+        assertThat(full.path("parts").path(0).has("look")).isFalse()
+        val look = agent.ask(flow, "q" to "kit", "ids" to listOf("button"), "look" to true).at("/parts/0/look")
+        assertThat(look).isEqualTo(
+            json("""{"html":"<button type=\"button\">{{label}}</button>","css":":host { color: var(--color) }"}"""),
+        )
         val draft = agent.ok("read", "space" to space, "ask" to listOf(mapOf("q" to "kit", "version" to "draft"), mapOf("q" to "status")))
         assertThat(
             draft
@@ -140,7 +145,7 @@ class McpReadTest : McpTest() {
                 .path(0)
                 .path("grammar")
                 .asString(),
-        ).contains("# node", "# screen", "# state", "# kit")
+        ).contains("# node", "# screen", "# state", "# kit", "# look")
         assertThat(agent.call("read", "ask" to listOf(mapOf("q" to "status"))).path("at").asString()).isEqualTo("flow")
         assertThat(agent.call("read", "ask" to List(9) { mapOf("q" to "grammar") }).path("at").asString()).isEqualTo("ask")
         assertThat(agent.call("read", "ask" to emptyList<Any>()).path("at").asString()).isEqualTo("ask")

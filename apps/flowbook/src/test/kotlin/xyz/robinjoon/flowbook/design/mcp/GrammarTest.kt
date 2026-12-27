@@ -25,6 +25,7 @@ import xyz.robinjoon.flowbook.design.domain.flow.graph.StructureRule
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Trigger
 import xyz.robinjoon.flowbook.design.domain.flow.screen.ScreenRule
 import xyz.robinjoon.flowbook.design.domain.kit.KitRule
+import xyz.robinjoon.flowbook.design.domain.kit.LookRule
 import xyz.robinjoon.flowbook.design.domain.kit.TokenKind
 import xyz.robinjoon.flowbook.support.McpClient
 
@@ -34,7 +35,7 @@ class GrammarTest {
     fun `응답에 나올 수 있는 모든 규칙의 뜻이 있다`() {
         val rules: List<Rule> =
             IdRule.entries + StructureRule.entries + GapRule.entries + StageRule.entries + ScreenRule.entries + KitRule.entries +
-                MarkupRule.entries
+                MarkupRule.entries + LookRule.entries
 
         assertThat(rules.map { it.name }.filterNot { Regex("\\b$it\\b").containsMatchIn(Grammar.all) }).isEmpty()
     }
@@ -75,7 +76,7 @@ class GrammarTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["node", "screen", "state", "kit"])
+    @ValueSource(strings = ["node", "screen", "state", "kit", "look"])
     fun `주제 하나는 4000바이트를 넘지 않는다`(topic: String) {
         assertThat(
             Grammar

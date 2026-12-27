@@ -3,6 +3,7 @@ package xyz.robinjoon.flowbook.config
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import xyz.robinjoon.flowbook.application.port.output.SpaceCatalog
+import xyz.robinjoon.flowbook.design.adapter.outbound.look.AllowListLookVerifier
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedFlowListStore
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedFlowRepository
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedKitRepository
@@ -93,7 +94,7 @@ class DesignConfig {
         releases: ReleaseStore,
         spaces: SpaceRepository,
         journal: WriteJournal,
-    ): WriteKitUseCase = KitWriteService(kits, releases, spaces, journal)
+    ): WriteKitUseCase = KitWriteService(kits, releases, spaces, AllowListLookVerifier(), journal)
 
     @Bean
     fun manage(

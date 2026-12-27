@@ -10,6 +10,7 @@ import xyz.robinjoon.flowbook.design.domain.Role
 import xyz.robinjoon.flowbook.design.domain.Slot
 import xyz.robinjoon.flowbook.design.domain.kit.KitDesign
 import xyz.robinjoon.flowbook.design.domain.kit.Part
+import xyz.robinjoon.flowbook.design.domain.kit.PartLook
 import xyz.robinjoon.flowbook.design.domain.kit.Token
 import xyz.robinjoon.flowbook.design.domain.kit.Usage
 
@@ -37,6 +38,7 @@ internal object KitDesignJson {
             "name" to part.name,
             "use" to part.usage.whenToUse,
             "avoid" to part.usage.whenNotToUse,
+            "look" to part.look?.let { mapOf("html" to it.html, "css" to it.css) },
             "states" to part.spec.states.map { it.name },
             "inputs" to part.spec.inputs.map(::input),
             "slots" to part.spec.slots.map { slot -> fields("name" to slot.name, "accepts" to slot.accepts.map { it.name }) },
@@ -54,6 +56,7 @@ internal object KitDesignJson {
                 ),
             name = json.text("name"),
             usage = Usage(json.text("use"), json.text("avoid")),
+            look = json.get("look")?.let { PartLook(it.text("html"), it.text("css")) },
         )
 
     private fun slot(json: JsonNode) = Slot(json.text("name"), json.texts("accepts").map { enumValueOf<Role>(it) }.toSet())

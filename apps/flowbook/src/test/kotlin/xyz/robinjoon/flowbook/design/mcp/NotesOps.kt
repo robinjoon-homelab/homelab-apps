@@ -3,6 +3,7 @@ package xyz.robinjoon.flowbook.design.mcp
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.FlowOpJson
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.KitJson
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.NodeJson
+import xyz.robinjoon.flowbook.design.adapter.outbound.look.AllowListLookVerifier
 import xyz.robinjoon.flowbook.design.application.model.BodyText
 import xyz.robinjoon.flowbook.design.application.service.MarkupWriter
 import xyz.robinjoon.flowbook.design.domain.accepted
@@ -18,7 +19,7 @@ object NotesOps {
     private val catalog =
         Kit
             .start(space)
-            .change(NotesKit.changes)
+            .change(NotesKit.changes, AllowListLookVerifier()::verify)
             .accepted()
             .publish()
             .accepted()

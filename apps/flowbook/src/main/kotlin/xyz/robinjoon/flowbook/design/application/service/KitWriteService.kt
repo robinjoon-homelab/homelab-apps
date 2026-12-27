@@ -13,6 +13,7 @@ import xyz.robinjoon.flowbook.design.application.port.input.NotFoundException
 import xyz.robinjoon.flowbook.design.application.port.input.RejectedException
 import xyz.robinjoon.flowbook.design.application.port.input.WriteKitUseCase
 import xyz.robinjoon.flowbook.design.application.port.output.KitRepository
+import xyz.robinjoon.flowbook.design.application.port.output.LookVerifier
 import xyz.robinjoon.flowbook.design.application.port.output.ReleaseStore
 import xyz.robinjoon.flowbook.design.application.port.output.SpaceRepository
 import xyz.robinjoon.flowbook.design.domain.PartId
@@ -26,6 +27,7 @@ class KitWriteService(
     private val kits: KitRepository,
     private val releases: ReleaseStore,
     private val spaces: SpaceRepository,
+    private val looks: LookVerifier,
     private val journal: WriteJournal,
 ) : WriteKitUseCase {
     override fun write(
@@ -43,7 +45,7 @@ class KitWriteService(
         val changes = request.ops.filterIsInstance<KitOp.Change>().map { it.change }
         requireBase(kit, request.base, changes)
         val causes = KitCauses(request.ops)
-        val changed = if (changes.isEmpty()) kit else kit.change(changes).orReject(causes)
+        val changed = if (changes.isEmpty()) kit else kit.change(changes, looks::verify).orReject(causes)
         val published = if (KitOp.Publish in request.ops) changed.publish().orReject(causes) else null
         val next = published?.kit ?: changed
         if (request.mark != null) save(requester, request, next, published?.release)

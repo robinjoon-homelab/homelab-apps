@@ -181,6 +181,57 @@ class ExemptionTest {
         assertThat(flow.draw(*bodies.toTypedArray()).warned()).isEmpty()
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "VECTOR | M0 0L9 9",
+            "VECTOR | m.5-1h3v4z M 0,0 C1 1 2 2 3 3 4 4 5 5 6 6",
+            "VECTOR | M0 0a1 1 0 0110 10",
+            "ICON   | M4 12l5 5L20 6",
+            "SHAPE  | circle",
+            "SHAPE  | circle 40",
+            "SHAPE  | ellipse 60 40",
+            "SHAPE  | rect 60 40 8",
+            "SHAPE  | line 60.5",
+            "BOX    | 240",
+            "BOX    | 240 80 8",
+            "TEXT   | <아무 글자>",
+        ],
+    )
+    fun `웹이 그릴 수 있는 조각의 값을 받는다`(
+        kind: PieceKind,
+        content: String,
+    ) {
+        assertThat(draw(labels(9) + exemption("sign", Piece(kind, content))).warned()).isEmpty()
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "VECTOR | L9 9",
+            "VECTOR | M0",
+            "VECTOR | M0 0L9",
+            "VECTOR | M0 0a1 1 0 2 1 10 10",
+            "VECTOR | M0 0;x",
+            "VECTOR | M",
+            "ICON   | trash",
+            "SHAPE  | star 40",
+            "SHAPE  | circle 40 40",
+            "SHAPE  | rect 60 -40",
+            "BOX    | wide",
+            "BOX    | 1 2 3 4",
+        ],
+    )
+    fun `그릴 수 없는 조각의 값은 거절한다`(
+        kind: PieceKind,
+        content: String,
+    ) {
+        assertThat(draw(labels(9) + exemption("sign", Piece(kind, content))).rejected())
+            .containsExactly(Finding(ScreenRule.PIECE_INVALID, listOf("s1", "sign"), listOf(kind.name, content)))
+    }
+
     @Test
     fun `내용이 빈 조각은 조각이 없는 것과 같다`() {
         assertThat(draw(labels(9) + exemption("sign", Piece(PieceKind.BOX, " "))).rejected())
@@ -189,7 +240,7 @@ class ExemptionTest {
 
     @Test
     fun `모양이 다른 예외는 화면이 늘어도 따로 센다`() {
-        val bodies = (1..3).map { "s$it" to ScreenBody(labels(9) + exemption("sign", Piece(PieceKind.VECTOR, "M$it"))) }
+        val bodies = (1..3).map { "s$it" to ScreenBody(labels(9) + exemption("sign", Piece(PieceKind.VECTOR, "M$it 0L9 9"))) }
 
         assertThat(flow.draw(*bodies.toTypedArray()).warned()).isEmpty()
     }

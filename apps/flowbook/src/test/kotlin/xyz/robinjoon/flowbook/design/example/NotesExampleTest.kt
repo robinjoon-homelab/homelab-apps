@@ -2,6 +2,7 @@ package xyz.robinjoon.flowbook.design.example
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import xyz.robinjoon.flowbook.design.adapter.outbound.look.AllowListLookVerifier
 import xyz.robinjoon.flowbook.design.domain.Finding
 import xyz.robinjoon.flowbook.design.domain.PartCatalog
 import xyz.robinjoon.flowbook.design.domain.SpaceId
@@ -52,7 +53,7 @@ class NotesExampleTest {
     private fun publishedCatalog(): PartCatalog =
         Kit
             .start(space)
-            .change(NotesKit.changes)
+            .change(NotesKit.changes, AllowListLookVerifier()::verify)
             .accepted()
             .publish()
             .accepted()

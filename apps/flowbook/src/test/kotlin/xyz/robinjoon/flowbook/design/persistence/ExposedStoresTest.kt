@@ -5,6 +5,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import xyz.robinjoon.flowbook.design.adapter.outbound.look.AllowListLookVerifier
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedFlowRepository
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedKitRepository
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedOperationStore
@@ -64,7 +65,7 @@ class ExposedStoresTest {
     private val published =
         Kit
             .start(space)
-            .change(NotesKit.changes)
+            .change(NotesKit.changes, AllowListLookVerifier()::verify)
             .accepted()
             .publish()
             .accepted()
@@ -181,7 +182,8 @@ class ExposedStoresTest {
                                 .copy(value = "#fff"),
                         ),
                     ),
-                ).accepted()
+                ) { emptyList() }
+                .accepted()
         val cancelled =
             published.kit
                 .publish()

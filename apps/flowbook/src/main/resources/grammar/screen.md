@@ -24,5 +24,6 @@ Parts: UNKNOWN_PART. UNKNOWN_INPUT: values are the inputs it has. INPUT_MISMATCH
 INPUT_MISSING: required and empty. STATE_NOT_SUPPORTED: values are its states. UNKNOWN_SLOT. ROLE_NOT_ACCEPTED: values are the
   roles the slot takes. CONNECTION_MISSING: needs a user transition or stay. FOREIGN_TRANSITION: values belong to another node.
 Exceptions: EXEMPTION_REASON_MISSING. EXEMPTION_REVIEW_MISSING: tried is empty. EXEMPTION_EMPTY: a piece has no content.
+PIECE_INVALID: the piece cannot be drawn from this value.
 EXEMPTION_RATIO_EXCEEDED: values are pieces and the total. EXEMPTION_REPEATED: the same piece on a third screen (a warning on
   the second); make it a part. try lists parts to use instead.

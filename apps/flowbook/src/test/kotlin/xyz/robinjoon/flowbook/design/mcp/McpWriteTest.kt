@@ -136,6 +136,31 @@ class McpWriteTest : McpTest() {
     }
 
     @Test
+    fun `모양의 거절은 부품과 줄과 칸을 알려 주고 모양을 빼고 고치면 있던 모양이 남는다`() {
+        val space = space()
+        val label = mapOf("id" to "label", "role" to "body", "name" to "글", "use" to "쓸 때", "avoid" to "쓰지 않을 때")
+        val text = label + ("inputs" to listOf(mapOf("name" to "text", "type" to "text")))
+
+        fun put(
+            base: Int,
+            part: Map<String, Any>,
+        ) = agent.call("write", "kit" to space, "base" to base, "opId" to opId(), "ops" to listOf(mapOf("part" to part)))
+
+        val refused = put(1, text + ("look" to mapOf("html" to "<p onclick=\"x\">{{text}}</p>", "css" to "p { color: red }")))
+
+        assertThat(refused.path("findings"))
+            .isEqualTo(
+                json(
+                    """[{"op":0,"rule":"ATTRIBUTE_NOT_ALLOWED","at":"label/html","values":["1","4","onclick"]},
+                    {"op":0,"rule":"VALUE_NOT_ALLOWED","at":"label/css","values":["1","5","red"]}]""",
+                ),
+            )
+        assertThat(put(1, text).path("left").intValue()).isZero()
+        assertThat(put(2, label).path("findings"))
+            .isEqualTo(json("""[{"op":0,"rule":"LOOK_INPUT_UNKNOWN","at":"label/html","values":["1","4","text"]}]"""))
+    }
+
+    @Test
     fun `발행하지 않은 버전은 쓸 수 없다`() {
         val flow = flow(space())
 
