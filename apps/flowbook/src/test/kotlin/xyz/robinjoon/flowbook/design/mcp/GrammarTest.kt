@@ -97,7 +97,7 @@ class GrammarTest {
         }
 
     @ParameterizedTest
-    @ValueSource(strings = ["node", "screen", "exception", "state", "kit", "look"])
+    @ValueSource(strings = ["node", "screen", "exception", "state", "kit", "look", "comment"])
     fun `주제 하나는 4000바이트를 넘지 않는다`(topic: String) {
         assertThat(
             Grammar

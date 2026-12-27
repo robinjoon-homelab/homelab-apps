@@ -4,6 +4,7 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.innerJoin
 import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.Query
@@ -31,18 +32,22 @@ class ExposedFlowRepository(
 
     override fun lock(id: FlowId): Flow? = row(id).forUpdate().singleOrNull()?.let(::flow)
 
-    override fun contentAt(
+    override fun contentsAt(
         id: FlowId,
-        version: Int,
-    ): FlowContent? =
+        versions: Set<Int>,
+    ): Map<Int, FlowContent> =
         FlowVersionsTable
             .innerJoin(FlowsTable, { flow }, { FlowsTable.id })
-            .select(FlowsTable.space, FlowVersionsTable.body, FlowVersionsTable.format, FlowVersionsTable.kitVersion)
-            .where { (FlowVersionsTable.flow eq id.value) and (FlowVersionsTable.version eq version) }
-            .singleOrNull()
-            ?.let {
+            .select(
+                FlowsTable.space,
+                FlowVersionsTable.version,
+                FlowVersionsTable.body,
+                FlowVersionsTable.format,
+                FlowVersionsTable.kitVersion,
+            ).where { (FlowVersionsTable.flow eq id.value) and (FlowVersionsTable.version inList versions) }
+            .associate {
                 val kit = catalog(SpaceId(it[FlowsTable.space]), it[FlowVersionsTable.kitVersion])
-                FlowContentJson.read(it[FlowVersionsTable.body], it[FlowVersionsTable.format], kit)
+                it[FlowVersionsTable.version] to FlowContentJson.read(it[FlowVersionsTable.body], it[FlowVersionsTable.format], kit)
             }
 
     override fun versions(

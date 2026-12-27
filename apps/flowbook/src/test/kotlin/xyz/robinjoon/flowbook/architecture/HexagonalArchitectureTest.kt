@@ -8,7 +8,7 @@ class HexagonalArchitectureTest :
         applicationClass = Application::class.java,
         contextAggregates =
             mapOf(
-                "design" to setOf("space.Space", "kit.Kit", "flow.Flow"),
+                "design" to setOf("space.Space", "kit.Kit", "flow.Flow", "thread.Thread"),
                 "access" to
                     setOf("client.OAuthClient", "authorization.AuthorizationRequest", "connection.Connection", "session.WebSession"),
             ),

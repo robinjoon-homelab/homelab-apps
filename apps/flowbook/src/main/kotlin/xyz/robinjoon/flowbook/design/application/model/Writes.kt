@@ -8,6 +8,7 @@ import xyz.robinjoon.flowbook.design.domain.flow.FlowLabel
 import xyz.robinjoon.flowbook.design.domain.flow.Stage
 import xyz.robinjoon.flowbook.design.domain.flow.graph.NodeId
 import xyz.robinjoon.flowbook.design.domain.kit.KitChange
+import xyz.robinjoon.flowbook.design.domain.thread.ThreadId
 import java.util.UUID
 
 /** 응답을 잃고 다시 보낸 요청을 알아보는 표시. [fingerprint]가 다르면 같은 [opId]라도 다른 요청이다. */
@@ -29,12 +30,13 @@ sealed interface FlowAim {
     ) : FlowAim
 }
 
-/** [mark]가 null이면 저장하지 않고 판정만 한다. */
+/** [mark]가 null이면 저장하지 않고 판정만 한다. [answering]은 이 저장이 답하는 스레드다. */
 data class FlowWrite(
     val aim: FlowAim,
     val ops: List<FlowOp>,
     val mark: RequestMark?,
     val summary: String?,
+    val answering: ThreadId? = null,
 )
 
 sealed interface KitOp {

@@ -54,7 +54,7 @@ class McpApiDocumentationTest
                 )
 
             assertThat(initialized.path("instructions").asString()).contains("find", "kit", "graph", "screens", "state")
-            assertThat(rpc("tools-list", "tools/list", emptyMap<String, Any>()).path("tools").size()).isEqualTo(4)
+            assertThat(rpc("tools-list", "tools/list", emptyMap<String, Any>()).path("tools").size()).isEqualTo(5)
         }
 
         @Test

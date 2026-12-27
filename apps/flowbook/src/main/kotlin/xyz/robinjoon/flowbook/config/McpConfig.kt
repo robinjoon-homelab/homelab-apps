@@ -14,6 +14,7 @@ import org.springframework.context.annotation.DependsOn
 import org.springframework.web.servlet.function.RouterFunction
 import org.springframework.web.servlet.function.ServerResponse
 import tools.jackson.databind.json.JsonMapper
+import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.CommentTool
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.FindTool
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.ManageTool
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.McpCalls
@@ -22,6 +23,7 @@ import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.McpInstructions
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.McpTool
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.ReadTool
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.WriteTool
+import xyz.robinjoon.flowbook.design.application.port.input.DiscussUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.FindUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.ManageUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.ReadUseCase
@@ -81,6 +83,9 @@ class McpConfig {
         flows: WriteFlowUseCase,
         kits: WriteKitUseCase,
     ): McpTool = WriteTool(flows, kits)
+
+    @Bean
+    internal fun commentTool(discuss: DiscussUseCase): McpTool = CommentTool(discuss)
 
     @Bean
     internal fun manageTool(manage: ManageUseCase): McpTool = ManageTool(manage)

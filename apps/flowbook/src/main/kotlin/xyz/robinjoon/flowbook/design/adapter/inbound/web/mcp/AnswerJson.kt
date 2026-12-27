@@ -34,7 +34,8 @@ internal object AnswerJson {
     ) = mapOf("kit" to (answer.released ?: "draft")) + KitJson.write(answer.design, question.texts("ids"), question.flag("look"))
 
     private fun status(status: FlowStatus) =
-        compact("stage" to status.stage.code, "kit" to status.kit, "frame" to status.frame.code) + FindingJson.left(status.left)
+        compact("stage" to status.stage.code, "kit" to status.kit, "frame" to status.frame.code) + FindingJson.left(status.left) +
+            compact("open_threads" to status.openThreads.takeIf { it > 0 })
 
     private fun row(row: ElementRow) =
         listOf(row.id.value, row.part, row.text, row.transitions.joinToString(" ")).dropLastWhile { it.isEmpty() }

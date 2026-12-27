@@ -11,20 +11,20 @@ import xyz.robinjoon.flowbook.design.application.model.Requester
 import xyz.robinjoon.flowbook.design.application.port.input.NotFoundException
 import xyz.robinjoon.flowbook.design.application.port.input.ReadUseCase
 import xyz.robinjoon.flowbook.design.application.port.output.FlowRepository
-import xyz.robinjoon.flowbook.design.application.port.output.KitRepository
-import xyz.robinjoon.flowbook.design.application.port.output.ReleaseStore
 import xyz.robinjoon.flowbook.design.application.port.output.SpaceRepository
+import xyz.robinjoon.flowbook.design.application.port.output.ThreadListStore
 import xyz.robinjoon.flowbook.design.domain.SpaceId
 import xyz.robinjoon.flowbook.design.domain.flow.Flow
 import xyz.robinjoon.flowbook.design.domain.flow.changedSince
 import xyz.robinjoon.flowbook.design.domain.kit.Kit
+import xyz.robinjoon.flowbook.design.domain.thread.ThreadStatus
 
 @Transactional(readOnly = true)
 class ReadService(
     private val flows: FlowRepository,
     private val spaces: SpaceRepository,
-    private val kits: KitRepository,
-    private val releases: ReleaseStore,
+    private val versions: KitVersions,
+    private val threads: ThreadListStore,
 ) : ReadUseCase {
     override fun read(
         requester: Requester,
@@ -38,7 +38,7 @@ class ReadService(
             }
 
             is ReadAim.OfSpace -> {
-                val kit = kits.find(spaces.seenBy(requester, aim.space).id) ?: throw NotFoundException("space")
+                val kit = versions.kit(spaces.seenBy(requester, aim.space).id) ?: throw NotFoundException("space")
                 request.answered(kit.revision) { answer(kit, it) }
             }
         }
@@ -55,7 +55,7 @@ class ReadService(
         since: Int?,
     ): Answer =
         when (question) {
-            Question.Status -> answers.status()
+            Question.Status -> answers.status(threads.count(flow.id)[ThreadStatus.OPEN] ?: 0)
             is Question.GraphAround -> answers.graph(question.node)
             is Question.ScreenText -> answers.screen(question)
             is Question.Rows -> answers.rows(question.node)
@@ -87,16 +87,8 @@ class ReadService(
         space: SpaceId,
         choice: KitChoice,
         usual: Int?,
-    ): Answer {
-        val version =
-            when (choice) {
-                KitChoice.Usual -> usual ?: kits.find(space)?.released?.takeIf { it > 0 }
-                KitChoice.Draft -> null
-                is KitChoice.Released -> choice.version
-            }
-        val design = if (version == null) kits.find(space)?.draft else releases.find(space, version)?.design
-        return design?.let { Answer.OfKit(version, it) } ?: Answer.Missing("version")
-    }
+    ): Answer =
+        versions.chosen(space, choice, usual)?.let { (version, design) -> Answer.OfKit(version, design) } ?: Answer.Missing("version")
 
     private companion object {
         const val MAX_VERSIONS = 20

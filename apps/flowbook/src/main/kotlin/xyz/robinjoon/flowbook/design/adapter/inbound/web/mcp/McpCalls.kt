@@ -53,6 +53,7 @@ internal class McpCalls(
             key = caller.connection?.let { "agent:$it" } ?: "human:${caller.login}",
             login = caller.login,
             client = caller.client,
+            commenter = caller.permission != CallerPermission.READ,
             editor = caller.permission == CallerPermission.EDIT,
             spaces = caller.spaces?.map(::SpaceId)?.toSet(),
         )

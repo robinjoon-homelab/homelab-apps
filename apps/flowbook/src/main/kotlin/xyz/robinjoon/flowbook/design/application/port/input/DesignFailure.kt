@@ -39,5 +39,8 @@ class BaseUnknownException(
 /** 같은 opId를 다른 내용에 다시 썼다. */
 class OperationReusedException : DesignFailure("opId was used for another request")
 
+/** 해결한 스레드에는 사람만 말을 더할 수 있다. */
+class ResolvedException : DesignFailure("thread is resolved")
+
 /** 휴지통에 있어 고칠 수 없다. */
 class TrashedException : DesignFailure("flow is in the trash")

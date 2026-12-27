@@ -1,5 +1,6 @@
 package xyz.robinjoon.flowbook.design.application.port.output
 
+import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.flow
 import xyz.robinjoon.flowbook.design.application.model.FlowVersion
 import xyz.robinjoon.flowbook.design.application.model.Revision
 import xyz.robinjoon.flowbook.design.domain.flow.Flow
@@ -15,7 +16,13 @@ interface FlowRepository {
     fun contentAt(
         id: FlowId,
         version: Int,
-    ): FlowContent?
+    ): FlowContent? = contentsAt(id, setOf(version))[version]
+
+    /** 없는 버전은 들어 있지 않다. */
+    fun contentsAt(
+        id: FlowId,
+        versions: Set<Int>,
+    ): Map<Int, FlowContent>
 
     /** 새 버전부터 최대 [limit]개를 본문 없이 준다. */
     fun versions(

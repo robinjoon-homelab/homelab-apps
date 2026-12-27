@@ -42,6 +42,7 @@ internal object FlowsTable : Table("flows") {
     val kitVersion = integer("kit_version").nullable()
     val stage = text("stage")
     val trashedAt = timestampWithTimeZone("trashed_at").nullable()
+    val discussion = integer("discussion").default(0)
 }
 
 internal object FlowVersionsTable : Table("flow_versions") {
@@ -62,4 +63,31 @@ internal object OperationsTable : Table("operations") {
     val fingerprint = text("fingerprint")
     val result = text("result").nullable()
     val createdAt = timestampWithTimeZone("created_at")
+}
+
+internal object ThreadsTable : Table("threads") {
+    val id = javaUUID("id")
+    val flow = javaUUID("flow_id")
+    val version = integer("version")
+    val node = text("node_id").nullable()
+    val element = text("element_id").nullable()
+    val byAgent = bool("by_agent")
+    val status = text("status")
+    val answers = array<Int>("answers")
+    val createdAt = timestampWithTimeZone("created_at")
+    val changedAt = timestampWithTimeZone("changed_at")
+}
+
+internal object CommentsTable : Table("comments") {
+    val id = javaUUID("id")
+    val thread = javaUUID("thread_id")
+    val position = integer("position")
+    val authorKey = text("author_key")
+    val author = text("author")
+    val client = text("client").nullable()
+    val body = text("body")
+    val createdAt = timestampWithTimeZone("created_at")
+    val editedAt = timestampWithTimeZone("edited_at").nullable()
+
+    override val primaryKey = PrimaryKey(id)
 }

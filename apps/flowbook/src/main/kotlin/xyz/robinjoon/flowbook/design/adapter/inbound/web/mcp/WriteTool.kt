@@ -1,5 +1,8 @@
 package xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp
 
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.flag
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.text
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.textOrNull
 import xyz.robinjoon.flowbook.design.application.model.FlowAim
 import xyz.robinjoon.flowbook.design.application.model.FlowWrite
 import xyz.robinjoon.flowbook.design.application.model.KitWrite
@@ -38,6 +41,7 @@ internal class WriteTool(
                                 "Kit: {token:{}}; {part:{}}; {drop:{part|token:id}}; {publish:true}",
                         ),
                     "summary" to string("why, for the history"),
+                    "answering" to string("comment thread this change answers"),
                     "dryRun" to boolean("judge only, save nothing"),
                 ),
             required = listOf("ops"),
@@ -58,12 +62,13 @@ internal class WriteTool(
         }
         val dryRun = input.flag("dryRun")
         val mark = if (dryRun) null else RequestMarks.of(definition.name, input)
+        val answering = if (input.has("answering")) input.thread("answering") else null
         val receipt: Receipt =
             if (input.has("kit")) {
                 only(input, "kit", "base")
                 kits.write(requester, KitWrite(input.text("kit"), input.intOrNull("base"), ops.map(KitJson::op), mark, summary))
             } else {
-                flows.write(requester, FlowWrite(aim(input), FlowOpJson.ops(ops), mark, summary))
+                flows.write(requester, FlowWrite(aim(input), FlowOpJson.ops(ops), mark, summary, answering))
             }
         return ReceiptJson.write(receipt, dryRun)
     }
@@ -71,7 +76,7 @@ internal class WriteTool(
     private fun aim(input: JsonInput): FlowAim =
         when {
             input.has("flow") -> {
-                only(input, "flow", "base")
+                only(input, "flow", "base", "answering")
                 FlowAim.Existing(input.flow(), input.intOrNull("base"))
             }
 

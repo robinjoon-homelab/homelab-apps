@@ -83,6 +83,7 @@ data class FlowStatus(
     val kit: Int?,
     val frame: Frame,
     val left: List<Finding>,
+    val openThreads: Int,
 )
 
 data class ElementRow(

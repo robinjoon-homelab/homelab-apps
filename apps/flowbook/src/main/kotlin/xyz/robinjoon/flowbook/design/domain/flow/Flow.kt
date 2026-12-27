@@ -116,6 +116,12 @@ class Flow private constructor(
     /** 이전 내용으로 되돌린다. 지금 규칙을 어기는 내용이면 새로 쓸 때처럼 거절한다. */
     fun revert(earlier: FlowContent): Verdict<Flow> = judged(earlier.detached(), emptyList())
 
+    /** 이전 [version]의 모습을 지금 이름으로 본다. 견주거나 보여 줄 때만 쓰고 저장하지 않는다. */
+    fun asOf(
+        version: Int,
+        content: FlowContent,
+    ): Flow = restore(FlowSnapshot(id, space, label, content, version, trashedAt))
+
     fun relabel(label: FlowLabel): Flow = Flow(id, space, label, content, version, trashedAt)
 
     /** 이미 휴지통에 있으면 처음 버린 시각을 지킨다. */

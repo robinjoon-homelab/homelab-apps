@@ -2,15 +2,8 @@ package xyz.robinjoon.flowbook.config
 
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import xyz.robinjoon.flowbook.application.port.output.SpaceCatalog
 import xyz.robinjoon.flowbook.design.adapter.outbound.look.AllowListLookVerifier
-import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedFlowListStore
-import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedFlowRepository
-import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedKitRepository
-import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedOperationStore
-import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedReleaseStore
-import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedSpaceCatalog
-import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedSpaceRepository
+import xyz.robinjoon.flowbook.design.application.port.input.DiscussUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.FindUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.ManageUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.ReadUseCase
@@ -22,6 +15,9 @@ import xyz.robinjoon.flowbook.design.application.port.output.KitRepository
 import xyz.robinjoon.flowbook.design.application.port.output.OperationStore
 import xyz.robinjoon.flowbook.design.application.port.output.ReleaseStore
 import xyz.robinjoon.flowbook.design.application.port.output.SpaceRepository
+import xyz.robinjoon.flowbook.design.application.port.output.ThreadListStore
+import xyz.robinjoon.flowbook.design.application.port.output.ThreadRepository
+import xyz.robinjoon.flowbook.design.application.service.DiscussService
 import xyz.robinjoon.flowbook.design.application.service.FindService
 import xyz.robinjoon.flowbook.design.application.service.FlowWriteService
 import xyz.robinjoon.flowbook.design.application.service.KitVersions
@@ -31,29 +27,14 @@ import xyz.robinjoon.flowbook.design.application.service.ReadService
 import xyz.robinjoon.flowbook.design.application.service.WriteJournal
 import java.time.Clock
 
+/** 디자인 시스템과 흐름의 유스케이스. */
 @Configuration(proxyBeanMethods = false)
-class DesignConfig {
-    @Bean
-    fun spaceRepository(): SpaceRepository = ExposedSpaceRepository()
-
-    @Bean
-    fun spaceCatalog(): SpaceCatalog = ExposedSpaceCatalog()
-
-    @Bean
-    fun kitRepository(): KitRepository = ExposedKitRepository()
-
-    @Bean
-    fun releaseStore(): ReleaseStore = ExposedReleaseStore(CACHED_RELEASES)
-
-    @Bean
-    fun flowRepository(releases: ReleaseStore): FlowRepository = ExposedFlowRepository(releases)
-
-    @Bean
-    fun flowListStore(): FlowListStore = ExposedFlowListStore()
-
-    @Bean
-    fun operationStore(): OperationStore = ExposedOperationStore()
-
+class DesignConfig(
+    private val flows: FlowRepository,
+    private val spaces: SpaceRepository,
+    private val kits: KitRepository,
+    private val releases: ReleaseStore,
+) {
     @Bean
     fun writeJournal(
         operations: OperationStore,
@@ -61,50 +42,34 @@ class DesignConfig {
     ) = WriteJournal(operations, clock)
 
     @Bean
-    fun kitVersions(
-        kits: KitRepository,
-        releases: ReleaseStore,
-    ) = KitVersions(kits, releases)
+    fun kitVersions() = KitVersions(kits, releases)
 
     @Bean
-    fun find(
-        spaces: SpaceRepository,
-        flows: FlowListStore,
-    ): FindUseCase = FindService(spaces, flows)
+    fun find(list: FlowListStore): FindUseCase = FindService(spaces, list)
 
     @Bean
     fun read(
-        flows: FlowRepository,
-        spaces: SpaceRepository,
-        kits: KitRepository,
-        releases: ReleaseStore,
-    ): ReadUseCase = ReadService(flows, spaces, kits, releases)
+        versions: KitVersions,
+        threads: ThreadListStore,
+    ): ReadUseCase = ReadService(flows, spaces, versions, threads)
 
     @Bean
     fun writeFlow(
-        flows: FlowRepository,
-        spaces: SpaceRepository,
+        threads: ThreadRepository,
         versions: KitVersions,
         journal: WriteJournal,
-    ): WriteFlowUseCase = FlowWriteService(flows, spaces, versions, journal)
+    ): WriteFlowUseCase = FlowWriteService(flows, spaces, threads, versions, journal)
 
     @Bean
-    fun writeKit(
-        kits: KitRepository,
-        releases: ReleaseStore,
-        spaces: SpaceRepository,
-        journal: WriteJournal,
-    ): WriteKitUseCase = KitWriteService(kits, releases, spaces, AllowListLookVerifier(), journal)
+    fun writeKit(journal: WriteJournal): WriteKitUseCase = KitWriteService(kits, releases, spaces, AllowListLookVerifier(), journal)
 
     @Bean
-    fun manage(
-        spaces: SpaceRepository,
-        kits: KitRepository,
-        flows: FlowRepository,
-        journal: WriteJournal,
-    ): ManageUseCase = ManageService(spaces, kits, flows, journal)
+    fun manage(journal: WriteJournal): ManageUseCase = ManageService(spaces, kits, flows, journal)
 
-    private companion object {
-        const val CACHED_RELEASES = 32
-    }
+    @Bean
+    fun discuss(
+        threads: ThreadRepository,
+        summaries: ThreadListStore,
+        journal: WriteJournal,
+    ): DiscussUseCase = DiscussService(threads, summaries, flows, journal)
 }

@@ -3,49 +3,33 @@ package xyz.robinjoon.flowbook.design.application.service
 import org.springframework.transaction.annotation.Transactional
 import xyz.robinjoon.flowbook.design.application.model.CurrentValue
 import xyz.robinjoon.flowbook.design.application.model.FlowAim
-import xyz.robinjoon.flowbook.design.application.model.FlowOp
 import xyz.robinjoon.flowbook.design.application.model.FlowWrite
-import xyz.robinjoon.flowbook.design.application.model.Progress
 import xyz.robinjoon.flowbook.design.application.model.Receipt
 import xyz.robinjoon.flowbook.design.application.model.Requester
 import xyz.robinjoon.flowbook.design.application.port.input.BaseRequiredException
 import xyz.robinjoon.flowbook.design.application.port.input.BaseUnknownException
 import xyz.robinjoon.flowbook.design.application.port.input.ConflictException
+import xyz.robinjoon.flowbook.design.application.port.input.NotFoundException
 import xyz.robinjoon.flowbook.design.application.port.input.RejectedException
 import xyz.robinjoon.flowbook.design.application.port.input.TrashedException
 import xyz.robinjoon.flowbook.design.application.port.input.WriteFlowUseCase
 import xyz.robinjoon.flowbook.design.application.port.output.FlowRepository
-import xyz.robinjoon.flowbook.design.application.port.output.KitRepository
-import xyz.robinjoon.flowbook.design.application.port.output.ReleaseStore
 import xyz.robinjoon.flowbook.design.application.port.output.SpaceRepository
-import xyz.robinjoon.flowbook.design.domain.PartCatalog
+import xyz.robinjoon.flowbook.design.application.port.output.ThreadRepository
 import xyz.robinjoon.flowbook.design.domain.Verdict
 import xyz.robinjoon.flowbook.design.domain.flow.Flow
 import xyz.robinjoon.flowbook.design.domain.flow.FlowChange
 import xyz.robinjoon.flowbook.design.domain.flow.FlowId
 import xyz.robinjoon.flowbook.design.domain.flow.FlowTarget
+import xyz.robinjoon.flowbook.design.domain.thread.Thread
+import xyz.robinjoon.flowbook.design.domain.thread.ThreadId
 import java.util.UUID
-
-/** 디자인 시스템은 버전 번호만 받고, 실제로 발행된 버전에서만 부품 목록을 만든다. */
-class KitVersions(
-    private val kits: KitRepository,
-    private val releases: ReleaseStore,
-) {
-    /** 이번 연산이 끝났을 때 흐름이 쓰게 될 부품 목록. 발행되지 않은 버전이면 null이다. */
-    fun after(
-        ops: List<FlowOp>,
-        flow: Flow,
-    ): PartCatalog? {
-        val chosen = ops.filterIsInstance<FlowOp.UseKit>().lastOrNull() ?: return flow.content.kit
-        val version = chosen.version ?: kits.find(flow.space)?.released ?: return null
-        return releases.find(flow.space, version)?.catalog(flow.space)
-    }
-}
 
 @Transactional
 class FlowWriteService(
     private val flows: FlowRepository,
     private val spaces: SpaceRepository,
+    private val threads: ThreadRepository,
     private val versions: KitVersions,
     private val journal: WriteJournal,
 ) : WriteFlowUseCase {
@@ -61,6 +45,7 @@ class FlowWriteService(
         val flow = aimed(requester, request)
         requester.requireEditor()
         if (flow.trashedAt != null) throw TrashedException()
+        val answered = request.answering?.let { thread(flow, it) }
         val catalog = versions.after(request.ops, flow)
         val plan = FlowOpReader(flow, catalog, request.ops).read()
         if (request.aim is FlowAim.Existing) requireNoOverlap(flow, request.aim.base, plan.changes)
@@ -71,7 +56,11 @@ class FlowWriteService(
                 is Verdict.Accepted -> verdict.value
                 is Verdict.Rejected -> throw RejectedException(causes.locate(verdict.findings, flow.left))
             }
-        if (request.mark != null) save(requester, request, next)
+        if (request.mark != null) {
+            save(requester, request, next)
+            // 상태는 바꾸지 않는다. 답변함은 에이전트가 무엇을 고쳤는지 댓글로 알릴 때 바꾼다.
+            answered?.let { threads.save(it.answeredWith(next.version)) }
+        }
         return receipt(flow, next, created = request.aim is FlowAim.New && request.mark != null)
     }
 
@@ -84,6 +73,11 @@ class FlowWriteService(
             is FlowAim.New -> Flow.start(FlowId(UUID.randomUUID()), spaces.seenBy(requester, aim.space).id, aim.label)
             is FlowAim.Existing -> (if (request.mark == null) flows.find(aim.flow) else flows.lock(aim.flow)).seenBy(requester)
         }
+
+    private fun thread(
+        flow: Flow,
+        id: ThreadId,
+    ): Thread = threads.find(id)?.takeIf { it.flow == flow.id } ?: throw NotFoundException("answering")
 
     private fun requireNoOverlap(
         flow: Flow,

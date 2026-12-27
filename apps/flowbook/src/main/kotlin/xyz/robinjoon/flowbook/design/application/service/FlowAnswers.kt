@@ -23,7 +23,8 @@ internal class FlowAnswers(
 ) {
     private val catalog = flow.content.kit
 
-    fun status(): Answer = Answer.OfStatus(FlowStatus(flow.stage, catalog?.version, flow.content.frame, flow.left))
+    fun status(openThreads: Int): Answer =
+        Answer.OfStatus(FlowStatus(flow.stage, catalog?.version, flow.content.frame, flow.left, openThreads))
 
     fun graph(around: NodeId?): Answer {
         if (around == null) return Answer.OfGraph(flow.graph.nodes)

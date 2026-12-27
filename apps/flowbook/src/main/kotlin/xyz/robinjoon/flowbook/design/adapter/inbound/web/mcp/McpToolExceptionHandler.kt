@@ -8,6 +8,7 @@ import xyz.robinjoon.flowbook.design.application.port.input.ForbiddenException
 import xyz.robinjoon.flowbook.design.application.port.input.NotFoundException
 import xyz.robinjoon.flowbook.design.application.port.input.OperationReusedException
 import xyz.robinjoon.flowbook.design.application.port.input.RejectedException
+import xyz.robinjoon.flowbook.design.application.port.input.ResolvedException
 import xyz.robinjoon.flowbook.design.application.port.input.TrashedException
 import xyz.robinjoon.flowbook.design.domain.InvalidValueException
 import xyz.robinjoon.flowbook.design.domain.TakenException
@@ -64,6 +65,10 @@ internal object McpToolExceptionHandler {
 
             is OperationReusedException -> {
                 error("op_reused")
+            }
+
+            is ResolvedException -> {
+                error("resolved")
             }
 
             is TrashedException -> {
