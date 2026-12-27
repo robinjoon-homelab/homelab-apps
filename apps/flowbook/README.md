@@ -1,17 +1,37 @@
 # 화면 흐름 앱
 
-에이전트가 화면 흐름을 설계하고 화면을 그리는 앱이다. 흐름 그래프와 디자인 시스템을 먼저 완성해야 화면을 저장할 수 있다. 지금은 앱 뼈대와 [도메인 규칙](docs/domain.md)만 있다. 저장, HTTP, MCP, 로그인, 웹 화면은 아직 없고 운영에 배포하지 않는다.
+에이전트가 화면 흐름을 설계하고 화면을 그리는 앱이다. 흐름 그래프와 디자인 시스템을 먼저 완성해야 화면을 저장할 수 있다. 지금은 [도메인 규칙](docs/domain.md)과 소유자 로그인, 에이전트 연결 인증이 있다. 저장, MCP 도구, 웹 화면은 아직 없고 운영에 배포하지 않는다.
 
 ## 실행
 
-JDK 25로 저장소 루트에서 실행한다. 데이터베이스가 없어도 시작된다. 기본 포트는 8080이고 `PORT`로 바꾼다.
+JDK 25로 저장소 루트에서 실행한다. PostgreSQL이 필요하다. 기본 포트는 8080이고 `PORT`로 바꾼다. 테스트는 임시 PostgreSQL을 직접 띄우므로 준비할 것이 없다.
 
 ```sh
 ./gradlew :apps:flowbook:build
 java -jar apps/flowbook/build/libs/application.jar
 ```
 
-`/actuator/health`만 열려 있고 다른 요청에는 모두 401로 답한다. [설정](src/main/resources/application.properties)에서 데이터베이스와 사용자 자동 설정을 꺼 두었다. 저장과 로그인을 만들 때 해당 줄을 지운다.
+| 환경변수 | 값 |
+| --- | --- |
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | PostgreSQL JDBC 주소와 계정. 스키마는 시작할 때 Flyway가 만든다. |
+| `OWNER_LOGIN` | 들어올 수 있는 GitHub 계정 하나의 로그인 이름 |
+| `PUBLIC_URL` | 브라우저와 MCP 클라이언트가 쓰는 주소. 기본값은 `http://localhost:8080`이다. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub OAuth 앱의 값 |
+
+`DB_URL`, `OWNER_LOGIN`, `GITHUB_CLIENT_ID`가 없으면 앱이 시작하지 않는다. `GITHUB_CLIENT_SECRET`이 없으면 시작은 하지만 로그인이 실패한다. 운영에서는 `PUBLIC_URL`을 반드시 https 주소로 지정한다. 기본값 그대로 두면 MCP 클라이언트가 잘못된 주소로 가고 로그인 쿠키에 `Secure`가 붙지 않는다.
+
+GitHub에서 계정 이름을 바꾸면 `OWNER_LOGIN`도 바로 바꾼다. 앱은 이름으로 소유자를 확인하므로, 놓은 이름을 다른 사람이 가져가면 그 사람이 들어올 수 있다.
+
+## GitHub OAuth 앱
+
+- 콜백 주소: `<PUBLIC_URL>/login/oauth2/code/github`. 로컬은 `http://localhost:8080/login/oauth2/code/github`다.
+- Agent Docs와 주소가 다르므로 OAuth 앱을 따로 만든다.
+
+## 에이전트 연결
+
+MCP 클라이언트에 `<PUBLIC_URL>/mcp`를 등록하면 클라이언트가 브라우저에서 승인 화면을 연다. 소유자가 권한(읽기, 댓글, 편집)과 스페이스 범위를 골라 승인한다. 연결은 90일 뒤 끝난다. 그 전에 끝내려면 `/api/connections`에서 회수한다.
+
+`/login`에서 로그인하고 로그아웃한다. API는 빌드한 뒤 `apps/flowbook/build/docs/asciidoc/index.html`에서 확인한다.
 
 ## 이름 바꾸기
 

@@ -5,6 +5,7 @@
 ## 작업별 읽기 경로
 
 - **업무 규칙 변경:** [도메인 결정](docs/domain.md)에서 이유를 먼저 확인한다. 규칙을 바꾸면 통과와 거절 테스트를 함께 고친다. 저장된 흐름을 다시 읽을 때도 같은 규칙으로 검사하므로 [규칙을 엄격하게 바꿀 때](docs/domain.md#판정)의 조건을 따른다.
+- **로그인과 에이전트 연결 변경:** [접근 규칙](docs/domain.md#접근)을 먼저 확인한다. Claude Code와 Codex가 이 방식으로 연결하므로 메타데이터, 오류 코드, 돌아갈 주소 비교를 바꾸면 두 클라이언트로 직접 연결해 본다. 토큰과 코드 원문을 저장하거나 로그에 남기지 않는다.
 - **애플리케이션 코드 변경:** [패키지·의존 규칙과 빈 조립](../../docs/architecture.md#패키지-배치)과 [코드 품질](../../docs/code-quality.md)을 확인한다.
 - **테스트 작성·변경:** [테스트 범위](../../docs/testing.md)를 따른다. 규칙을 모두 지킨 예시가 필요하면 [메모 앱 흐름](src/test/kotlin/xyz/robinjoon/flowbook/design/example/NotesFlow.kt)과 [디자인 시스템](src/test/kotlin/xyz/robinjoon/flowbook/design/example/NotesKit.kt)을 쓴다.
 - **앱 이름 변경:** [고칠 곳](README.md#이름-바꾸기)을 확인한다.

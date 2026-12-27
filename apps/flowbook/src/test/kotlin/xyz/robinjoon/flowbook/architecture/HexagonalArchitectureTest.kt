@@ -6,6 +6,11 @@ import xyz.robinjoon.flowbook.Application
 class HexagonalArchitectureTest :
     ProductionArchitectureTest(
         applicationClass = Application::class.java,
-        contextAggregates = mapOf("design" to setOf("kit.Kit", "flow.Flow")),
+        contextAggregates =
+            mapOf(
+                "design" to setOf("kit.Kit", "flow.Flow"),
+                "access" to
+                    setOf("client.OAuthClient", "authorization.AuthorizationRequest", "connection.Connection", "session.WebSession"),
+            ),
         additionalProductionTypes = emptySet(),
     )
