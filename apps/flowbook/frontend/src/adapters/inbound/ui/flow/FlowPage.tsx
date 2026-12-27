@@ -12,6 +12,7 @@ import { Icon } from '../common/Icon';
 import { Ready, StageBadge, useMediaQuery, usePageTitle } from '../common/parts';
 import type { Resource } from '../common/useResource';
 import { useResource } from '../common/useResource';
+import type { DrawReport } from '../look/drawBody';
 import type { Mark } from '../look/marks';
 import { preparedKit } from '../look/preparedKit';
 import { AboutPanel } from './AboutPanel';
@@ -100,6 +101,7 @@ function FlowWork({
   const { tab, panel } = arrangement;
   const [picking, setPicking] = useState(false);
   const [showExceptions, setShowExceptions] = useState(false);
+  const [drawn, setDrawn] = useState<{ readonly node: string; readonly report: DrawReport }>();
   const { slug } = flow.space;
   const kit = useResource(`kit ${slug} ${flow.release ?? 'none'}`, async () => ({
     value: flow.release === undefined ? noKit : await backend.kit(slug, flow.release),
@@ -129,10 +131,16 @@ function FlowWork({
   const view = arrangement.view ?? (roomy ? 'both' : 'screen');
   const shows = (part: 'graph' | 'screen') => (narrow ? tab === part : view === 'both' || view === part);
   const shownPanel = narrow ? (tab === 'about' || tab === 'threads' ? tab : undefined) : panel;
-  /** 그 자리의 화면을 보여 준다. 그래프만 보고 있으면 좁은 폭에서만 화면으로 옮긴다. */
-  const openScreen = (next: string, el?: string) => {
+  const report = drawn?.node === node?.id ? drawn?.report : undefined;
+  /** 그래프에서 노드를 골랐다. 좁은 폭에서만 화면으로 옮긴다. */
+  const openNode = (next: string, el?: string) => {
     at.open(next, el);
     onArrange({ tab: 'screen' });
+  };
+  /** 목록이나 댓글에서 그 자리를 눌렀다. 그래프만 보고 있었으면 화면도 연다. */
+  const openPlace = (next: string, el?: string) => {
+    openNode(next, el);
+    if (view === 'graph') onArrange({ view: roomy ? 'both' : 'screen' });
   };
   const threadsName = `댓글 ${unresolved.length}`;
 
@@ -144,7 +152,7 @@ function FlowWork({
         findings={findings}
         points={points}
         onOpen={(next, el) => {
-          openScreen(next, el);
+          openPlace(next, el);
           onArrange({ panel: 'about' });
           if (el !== undefined) setShowExceptions(true);
         }}
@@ -189,7 +197,7 @@ function FlowWork({
             selected={at.place.at}
             via={at.place.via}
             comments={comments}
-            onOpen={openScreen}
+            onOpen={openNode}
           />
         )}
         {shows('screen') && (
@@ -202,6 +210,8 @@ function FlowWork({
                 picking={picking}
                 onPicking={setPicking}
                 marks={marks}
+                report={report}
+                onDrawn={(at, next) => setDrawn({ node: at, report: next })}
                 onPick={(el) => {
                   at.pick(el);
                   composer.aim({ node: at.place.at, el });
@@ -233,6 +243,7 @@ function FlowWork({
                 node={node}
                 el={at.el}
                 findings={findings}
+                unseen={report?.unseen}
                 showExceptions={showExceptions}
                 onShowExceptions={setShowExceptions}
                 onOpen={(next) => at.open(next)}
@@ -248,7 +259,7 @@ function FlowWork({
               composer={composer}
               threads={threads}
               latest={latestAddress(flow, node, at.el)}
-              onOpen={openScreen}
+              onOpen={openPlace}
             />
           </div>
         </aside>

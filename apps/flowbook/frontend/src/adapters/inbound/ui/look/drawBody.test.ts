@@ -168,11 +168,12 @@ describe('부품 그리기', () => {
       ['drawn', 0],
     ]);
     expect(drawn.hosts.get('icon')?.getAttribute('aria-label')).toBe('icon');
-    expect(finishDrawing(drawn)).toEqual([]);
+    const surface = document.createElement('div');
+    expect(finishDrawing(drawn, surface).unreachable).toEqual([]);
     // 부품의 스타일이 상자를 없애면 초점을 받지 못한다.
     const hidden = drawn.controls.get('icon') as HTMLElement & { checkVisibility: () => boolean };
     hidden.checkVisibility = () => false;
-    expect(finishDrawing(drawn)).toEqual(['icon']);
+    expect(finishDrawing(drawn, surface).unreachable).toEqual(['icon']);
   });
 
   it('조건에 맞는 요소와 이미지 입력값만 넣는다', () => {

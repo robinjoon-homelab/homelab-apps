@@ -43,14 +43,13 @@ export function panned(view: Viewport, dx: number, dy: number): Viewport {
 
 /** 상자가 다 보이지 않으면 가운데로 옮긴다. 이미 보이면 그대로 둔다. */
 export function showing(view: Viewport, pane: Size, box: Point & Size): Viewport {
-  const gap = 16;
   const left = view.x + box.x * view.scale;
   const top = view.y + box.y * view.scale;
   const visible =
-    left >= gap &&
-    top >= gap &&
-    left + box.width * view.scale <= pane.width - gap &&
-    top + box.height * view.scale <= pane.height - gap;
+    left >= 0 &&
+    top >= 0 &&
+    left + box.width * view.scale <= pane.width &&
+    top + box.height * view.scale <= pane.height;
   if (visible) return view;
   return {
     ...view,

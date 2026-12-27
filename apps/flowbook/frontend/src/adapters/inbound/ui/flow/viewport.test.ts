@@ -23,6 +23,13 @@ describe('그래프 보기 범위', () => {
     expect(zoomed(view, 0.001, { x: 0, y: 0 }).scale).toBe(0.2);
   });
 
+  it('전체를 맞춘 뒤에는 가장자리의 노드도 옮기지 않는다', () => {
+    const graph = { width: 8000, height: 1000 };
+    const view = fitted(pane, graph);
+    expect(showing(view, pane, { x: 40, y: 400, width: 232, height: 100 })).toBe(view);
+    expect(showing(view, pane, { x: graph.width - 272, y: 400, width: 232, height: 100 })).toBe(view);
+  });
+
   it('보이지 않는 노드만 가운데로 옮긴다', () => {
     const view = { x: 0, y: 0, scale: 1 };
     expect(showing(view, pane, { x: 100, y: 100, width: 200, height: 100 })).toBe(view);

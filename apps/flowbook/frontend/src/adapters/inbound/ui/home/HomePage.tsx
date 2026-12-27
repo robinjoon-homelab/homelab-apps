@@ -48,24 +48,29 @@ function Spaces({ spaces }: { readonly spaces: readonly SpaceSummary[] }) {
       </ul>
       <section aria-labelledby="answered">
         <h2 id="answered">에이전트가 답한 댓글 {answered}개</h2>
-        {answered === 0 ? <p className="quiet">해결할 답이 없습니다.</p> : <Answered />}
+        {answered === 0 ? <p className="quiet">해결할 답이 없습니다.</p> : <Answered total={answered} />}
       </section>
     </>
   );
 }
 
 /** 답을 읽고 바로 그 자리로 간다. 스페이스 목록과 따로 읽어 한쪽이 실패해도 다른 쪽은 보인다. */
-function Answered() {
+function Answered({ total }: { readonly total: number }) {
   const backend = useBackend();
   const threads = useResource('answered', plain(backend.answeredThreads));
   return (
     <Ready resource={threads} what="답한 댓글">
       {(list) => (
-        <ul className="answers">
-          {list.map((placed) => (
-            <Answer key={placed.thread.id} placed={placed} />
-          ))}
-        </ul>
+        <>
+          {list.length < total && (
+            <p className="quiet">최신 {list.length}개만 보입니다. 나머지는 흐름의 댓글에서 볼 수 있습니다.</p>
+          )}
+          <ul className="answers">
+            {list.map((placed) => (
+              <Answer key={placed.thread.id} placed={placed} />
+            ))}
+          </ul>
+        </>
       )}
     </Ready>
   );

@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import type { Body, Flow, FlowElement, FlowNode, Transition } from '../../../../domain/flow/flow';
 import { incoming, nodeOf, shownElements } from '../../../../domain/flow/flow';
 import type { NotedFinding } from '../../../../domain/flow/review';
-import { exceptionsIn, imageCount } from '../../../../domain/flow/review';
+import { exceptionsIn, imagesIn } from '../../../../domain/flow/review';
 import { elementName, elementOf, transitionsOf } from '../../../../domain/flow/describe';
 import {
   describePlace,
@@ -32,6 +32,8 @@ export interface AboutPanelProps {
   readonly node: FlowNode;
   readonly el: string | undefined;
   readonly findings: readonly NotedFinding[];
+  /** 그렸지만 보이지 않는 부품들. 화면을 그리지 않았으면 모른다. */
+  readonly unseen: readonly string[] | undefined;
   readonly showExceptions: boolean;
   readonly onShowExceptions: (show: boolean) => void;
   readonly onOpen: (node: string) => void;
@@ -112,6 +114,7 @@ function Exceptions({
   kit,
   body,
   el,
+  unseen,
   showExceptions,
   onShowExceptions,
   onPick,
@@ -123,10 +126,11 @@ function Exceptions({
       <h3>디자인 시스템을 쓴 정도</h3>
       <p>
         <strong>
-          부품 {body.parts}, 직접 그린 것 {body.pieces}, 이미지 {imageCount(body, kit)}
+          부품 {body.parts}, 직접 그린 것 {body.pieces}, 이미지 {imagesIn(body, kit).length}
         </strong>
         {total > 0 && body.pieces > 0 && ` (${Math.round((body.pieces / total) * 1000) / 10}%, 한도 10%)`}
       </p>
+      <Unseen body={body} kit={kit} unseen={unseen} />
       {exceptions.length > 0 && (
         <>
           <label className="check">
@@ -161,6 +165,25 @@ function Exceptions({
       )}
       {flow.release === undefined && <p className="quiet">디자인 시스템 버전을 아직 정하지 않았습니다.</p>}
     </section>
+  );
+}
+
+/** 부품 수에는 들어가지만 사람 눈에는 보이지 않는 부품. 많으면 예외 비율이 낮아 보인다. */
+function Unseen({ body, kit, unseen }: Pick<AboutPanelProps, 'kit' | 'unseen'> & { readonly body: Body }) {
+  if (unseen === undefined) {
+    return <p className="quiet">보이지 않는 부품은 화면을 열어야 셀 수 있습니다.</p>;
+  }
+  if (unseen.length === 0) return null;
+  const names = shownElements(body)
+    .filter((element) => unseen.includes(element.el))
+    .map((element) => elementName(element, kit));
+  return (
+    <p className="strip">
+      <span>
+        <strong>그려도 보이지 않는 부품 {unseen.length}개:</strong> {names.slice(0, 10).join(', ')}
+        {names.length > 10 && ` 외 ${names.length - 10}개`}
+      </span>
+    </p>
   );
 }
 

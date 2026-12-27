@@ -71,9 +71,22 @@ export function ThreadCard({
     <article className="thread" data-status={thread.status} aria-busy={busy}>
       <header>
         <AnchorLink anchor={thread.anchor} flow={flow} kit={kit} onOpen={onOpen} />
-        <span className="badge" data-tone={status.tone}>
-          <Icon name={status.icon} size={13} />
-          {status.name}
+        <span className="thread-status">
+          <span className="badge" data-tone={status.tone}>
+            <Icon name={status.icon} size={13} />
+            {status.name}
+          </span>
+          {/* 해결 버튼이 있던 자리에 두면 두 번 누를 때 해결이 되돌려진다. */}
+          {thread.status === 'RESOLVED' && (
+            <button
+              type="button"
+              className="link"
+              disabled={busy}
+              onClick={() => void run(() => backend.reopen(thread.id))}
+            >
+              다시 열기
+            </button>
+          )}
         </span>
       </header>
       <Drift thread={thread} flow={flow} />
@@ -114,9 +127,10 @@ export function ThreadCard({
             답글
           </button>
           {thread.status === 'RESOLVED' ? (
-            <button type="button" disabled={busy} onClick={() => void run(() => backend.reopen(thread.id))}>
-              다시 열기
-            </button>
+            <span className="settled">
+              <Icon name="check" />
+              해결했습니다
+            </span>
           ) : (
             <button
               type="button"

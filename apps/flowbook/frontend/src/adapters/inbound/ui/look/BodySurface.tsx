@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Body, FlowElement } from '../../../../domain/flow/flow';
 import type { Theme } from '../common/theme';
-import type { Drawn } from './drawBody';
+import type { Drawn, DrawReport } from './drawBody';
 import { drawBody, finishDrawing } from './drawBody';
 import type { Mark, Marked } from './marks';
-import { paintMarks, watchPlaces } from './marks';
+import { followMarks } from './marks';
 import type { PreparedKit } from './preparedKit';
 import { surfaceSheet } from './sheets';
 
@@ -20,8 +20,8 @@ export interface BodySurfaceProps {
   readonly mode: 'follow' | 'pick';
   readonly onPress: (element: FlowElement) => void;
   readonly onPick: (element: FlowElement) => void;
-  /** 이동이 있는데 키보드로는 누를 수 없는 요소들. 다른 길로 따라갈 수 있게 보여 줘야 한다. */
-  readonly onUnreachable?: (elements: readonly string[]) => void;
+  /** 그린 뒤에야 알 수 있는 것을 알린다. */
+  readonly onDrawn?: (report: DrawReport) => void;
 }
 
 const nothingDrawn: Drawn = {
@@ -30,6 +30,7 @@ const nothingDrawn: Drawn = {
   hosts: new Map(),
   filtered: new Set(),
   controls: new Map(),
+  counted: new Map(),
 };
 
 /** 본문 하나를 Shadow DOM 안에 그린다. 요소가 천 개일 수 있어 React 노드로 만들지 않는다. */
@@ -52,7 +53,7 @@ export function BodySurface(props: BodySurfaceProps) {
     const next = drawBody(body.elements, { kit, assetUrl, leads });
     surface.replaceChildren(...next.roots);
     drawn.current = next;
-    latest.current.onUnreachable?.(finishDrawing(next));
+    latest.current.onDrawn?.(finishDrawing(next, host));
   }, [body, kit, assetUrl, leads]);
 
   useLayoutEffect(() => {
@@ -112,7 +113,7 @@ export function BodySurface(props: BodySurfaceProps) {
   );
 }
 
-/** 표시를 그리고 자리가 바뀌면 다시 그린다. 고르는 동안에는 가리킨 요소도 표시한다. */
+/** 요소를 따라다니는 표시를 켠다. 고르는 동안에는 가리킨 요소도 표시한다. */
 function showMarks(
   surface: HTMLElement,
   layer: HTMLElement,
@@ -125,16 +126,20 @@ function showMarks(
     if (drawn.filtered.has(el)) marked.push({ host, el, mark: 'filtered' });
     for (const mark of marks.get(el) ?? []) marked.push({ host, el, mark });
   }
-  let aim: readonly Marked[] = [];
-  const repaint = () => paintMarks(layer, surface, [...marked, ...aim]);
+  if (marked.length === 0 && !picking) {
+    layer.replaceChildren();
+    return () => undefined;
+  }
+  let shown: readonly Marked[] = marked;
   const pointed = (event: Event) => {
     const host = event.composedPath().find((target) => drawn.elements.has(target as HTMLElement));
     const element = drawn.elements.get(host as HTMLElement);
-    aim = element === undefined ? [] : [{ host: host as HTMLElement, el: element.el, mark: 'aim' }];
-    repaint();
+    shown =
+      element === undefined
+        ? marked
+        : [...marked, { host: host as HTMLElement, el: element.el, mark: 'aim' }];
   };
-  repaint();
-  const stop = watchPlaces(surface, marked, repaint);
+  const stop = followMarks(layer, surface, () => shown);
   if (!picking) return stop;
   surface.addEventListener('pointerover', pointed);
   surface.addEventListener('pointerleave', pointed);

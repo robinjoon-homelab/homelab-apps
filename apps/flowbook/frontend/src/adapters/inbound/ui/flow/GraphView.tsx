@@ -76,8 +76,21 @@ export function GraphView({ flow, findings, selected, via, comments, onOpen }: G
     setView((current) => zoomed(current, factor, { x: width / 2, y: height / 2 }));
   };
 
+  // 이름을 읽을 수 없는 배율을 지나면 노드의 버튼이 새로 만들어진다. 키보드로 줄이던 사람의 초점을 그 노드에 돌려준다.
+  const keyedNode = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    const id = keyedNode.current;
+    keyedNode.current = undefined;
+    if (id === undefined || document.activeElement !== document.body) return;
+    const node = [...(pane.current?.querySelectorAll<HTMLElement>('.graph-node') ?? [])].find(
+      (candidate) => candidate.dataset.node === id,
+    );
+    (node?.querySelector('button') ?? pane.current)?.focus({ preventScroll: true });
+  });
+
   const keyed = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    keyedNode.current = (event.target as Element).closest<HTMLElement>('.graph-node')?.dataset.node;
     const moves: Record<string, () => void> = {
       ArrowLeft: () => setView((current) => panned(current, STEP, 0)),
       ArrowRight: () => setView((current) => panned(current, -STEP, 0)),

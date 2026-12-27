@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { body, flow, node, part } from '../../test-support/flows';
 import type { Kit, Part } from '../kit/kit';
 import type { FlowElement } from './flow';
-import { imageCount, mostlyImages, notedFindings, pointsToReview } from './review';
+import { imagesIn, notedFindings, pointsToReview } from './review';
 
 const kitPart = (id: string, role: string, ...inputs: Part['inputs']): Part => ({
   id,
@@ -22,7 +22,7 @@ const kit: Kit = {
   tokens: [],
   parts: [
     kitPart('picture', 'GROUP', photo, title),
-    kitPart('gallery', 'MEDIA', photo, title),
+    kitPart('cover', 'GROUP', { ...photo, default: { asset: 'a0' } }),
     kitPart('text', 'BODY', title),
   ],
 };
@@ -37,22 +37,19 @@ const drawing = (el: string, reason = '없어서'): FlowElement => ({
   hidden: false,
 });
 
-describe('이미지로 대신한 화면', () => {
-  it('글자 없이 이미지만 보이는 부품과 이미지 역할, 직접 넣은 이미지를 센다', () => {
-    const count = (...elements: FlowElement[]) => imageCount(body(elements), kit);
+describe('이미지 세기', () => {
+  const count = (...elements: FlowElement[]) => imagesIn(body(elements), kit).length;
+
+  it('그림이 들어간 요소를 글자나 역할과 상관없이 세고 직접 넣은 이미지도 센다', () => {
     expect(count(part('a', 'picture', { inputs: image }))).toBe(1);
-    expect(count(part('a', 'picture', { inputs: { ...image, title: '장보기' } }))).toBe(0);
-    expect(count(part('a', 'gallery', { inputs: { ...image, title: '산책길' } }))).toBe(1);
-    expect(count(part('a', 'picture'), part('b', 'text', { inputs: { title: '글' } }))).toBe(0);
+    expect(count(part('a', 'picture', { inputs: { ...image, title: '대체 글자' } }))).toBe(1);
+    expect(count(part('a', 'text', { inputs: { title: '글' } }))).toBe(0);
     expect(count(drawing('x'), part('h', 'picture', { inputs: image, hidden: true }))).toBe(1);
   });
 
-  it('보이는 것의 절반 이상이 이미지일 때만 고른다', () => {
-    const one = [part('a', 'picture', { inputs: image })];
-    expect(mostlyImages(body(one, 1), kit)).toBe(true);
-    expect(mostlyImages(body(one, 2), kit)).toBe(true);
-    expect(mostlyImages(body(one, 3), kit)).toBe(false);
-    expect(mostlyImages(body([part('t', 'text')], 1), kit)).toBe(false);
+  it('요소에 적지 않아 기본값으로 그려지는 그림도 센다', () => {
+    expect(count(part('a', 'cover'))).toBe(1);
+    expect(count(part('a', 'picture'))).toBe(0);
   });
 });
 
@@ -78,6 +75,8 @@ describe('사람이 볼 곳', () => {
     const { images, exceptions, skips } = pointsToReview(reviewed, kit);
     expect(images.map(({ node: { id }, images: count, total }) => [id, count, total])).toEqual([
       ['photo', 1, 1],
+      ['list-empty', 2, 12],
+      ['list', 1, 11],
     ]);
     expect(exceptions.map(({ node: { id }, exception: { el, reason } }) => [id, el, reason])).toEqual([
       ['list', 'chart', '없어서'],

@@ -64,6 +64,7 @@ export function GraphNode(props: GraphNodeProps) {
   return (
     <div
       className="graph-node"
+      data-node={node.id}
       data-kind={node.kind}
       data-selected={selected ? '' : undefined}
       style={{ left: x, top: y, width, height }}

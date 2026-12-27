@@ -34,9 +34,11 @@ export function ThreadPanel(props: ThreadPanelProps) {
   const { flow, kit, node, composer, threads, latest, onOpen } = props;
   const [here, setHere] = useState(false);
   const [resolved, setResolved] = useState(false);
-  const [settled, setSettled] = useState<Settled>({ at: undefined, was: new Map() });
+  const [settled, setSettled] = useState<Settled>({ at: node?.id, was: new Map() });
   const [writing, setWriting] = useState<ReadonlySet<string>>(() => new Set(draftNames(flow.id)));
-  const was = settled.at === node?.id ? settled.was : new Map<string, ThreadStatus>();
+  const { was } = settled;
+  // 다른 노드로 가면 치운다. 돌아와도 다시 보이지 않는다.
+  if (settled.at !== node?.id) setSettled({ at: node?.id, was: new Map() });
 
   const change = (thread: Thread) => threads.update((list) => withThread(list, thread));
   // 방금 해결한 카드를 바로 치우면 다음 카드가 그 자리로 올라와 두 번째 클릭을 받는다.

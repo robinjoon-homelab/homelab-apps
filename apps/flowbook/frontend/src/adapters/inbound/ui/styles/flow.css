@@ -611,8 +611,10 @@ button.graph-go {
   border-radius: 4px;
 }
 
+/* 다른 표시의 테두리가 이름표를 가르지 않게 위에 둔다. */
 .body-marks > div > span {
   position: absolute;
+  z-index: 1;
   padding: 0 4px;
   border-radius: 3px;
   color: var(--ui-surface);
@@ -852,8 +854,20 @@ button.graph-go {
   overflow-wrap: anywhere;
 }
 
-.thread > header .badge {
+.thread-status {
+  display: grid;
   flex: none;
+  gap: 4px;
+  justify-items: end;
+}
+
+/* 해결 버튼과 같은 높이로 그 자리를 채운다. */
+.settled {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--hl-compact-min);
+  color: var(--ui-text-muted);
 }
 
 .thread > ul {

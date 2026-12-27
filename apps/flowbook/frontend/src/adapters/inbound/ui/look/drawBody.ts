@@ -6,6 +6,7 @@ import { canMarkHost } from '../../../../domain/look/allowed';
 import type { MarkupElement } from '../../../../domain/look/markup';
 import { attaches, fill, holds } from '../../../../domain/look/markup';
 import { drawPieces, measurePaths } from './drawPieces';
+import { unseenParts } from './unseen';
 import type { PreparedKit, PreparedPart } from './preparedKit';
 import { hostSheet, pieceSheet } from './sheets';
 
@@ -27,6 +28,8 @@ export interface Drawn {
   readonly filtered: ReadonlySet<string>;
   /** 이동이 있는 요소마다 키보드 초점을 받을 곳. */
   readonly controls: ReadonlyMap<string, HTMLElement>;
+  /** 예외 비율에서 세는 부품. */
+  readonly counted: ReadonlyMap<string, HTMLElement>;
 }
 
 /** 본문을 호스트 요소의 나무로 만든다. 아직 문서에 붙이지 않는다. */
@@ -34,6 +37,7 @@ export function drawBody(top: readonly FlowElement[], context: DrawContext): Dra
   const elements = new Map<HTMLElement, FlowElement>();
   const hosts = new Map<string, HTMLElement>();
   const controls = new Map<string, HTMLElement>();
+  const counted = new Map<string, HTMLElement>();
   const filtered = new Set<string>();
   const draw = (element: FlowElement): HTMLElement | null => {
     if (element.hidden) return null;
@@ -42,23 +46,43 @@ export function drawBody(top: readonly FlowElement[], context: DrawContext): Dra
       host.dataset.leads = '';
       controls.set(element.el, controlOf(host, elementName(element, context.kit)));
     }
-    if (element.type === 'part' && (context.kit.part(element.part)?.removed.length ?? 0) > 0) {
-      filtered.add(element.el);
+    if (element.type === 'part') {
+      const prepared = context.kit.part(element.part);
+      if (prepared !== undefined && prepared.removed.length > 0) filtered.add(element.el);
+      if (prepared?.part.role !== 'LAYOUT') counted.set(element.el, host);
     }
     elements.set(host, element);
     hosts.set(element.el, host);
     return host;
   };
-  return { roots: top.map(draw).filter((host) => host !== null), elements, hosts, filtered, controls };
+  return {
+    roots: top.map(draw).filter((host) => host !== null),
+    elements,
+    hosts,
+    filtered,
+    controls,
+    counted,
+  };
 }
 
-/** 문서에 붙은 뒤에 할 일. 경로의 크기를 맞추고, 키보드로 누를 수 없는 요소를 찾아 돌려준다. */
-export function finishDrawing(drawn: Drawn): readonly string[] {
+/** 문서에 붙인 뒤에야 알 수 있는 것. */
+export interface DrawReport {
+  /** 이동이 있는데 키보드로는 누를 수 없는 요소들. 다른 길로 따라갈 수 있게 보여 줘야 한다. */
+  readonly unreachable: readonly string[];
+  /** 그렸지만 사람 눈에 보이지 않는 부품들. 배치 부품은 규칙이 세지 않으므로 뺀다. */
+  readonly unseen: readonly string[];
+}
+
+/** 문서에 붙은 뒤에 할 일. 경로의 크기를 맞추고 실제로 어떻게 그려졌는지 살핀다. */
+export function finishDrawing(drawn: Drawn, surface: HTMLElement): DrawReport {
   measurePaths(
     [...drawn.elements].filter(([, element]) => element.type === 'exception').map(([host]) => host),
   );
-  // 부품의 스타일이 버튼을 숨겼거나 호스트가 상자를 만들지 않으면 초점을 받지 못한다.
-  return [...drawn.controls].filter(([, control]) => !canFocus(control)).map(([el]) => el);
+  return {
+    // 부품의 스타일이 버튼을 숨겼거나 호스트가 상자를 만들지 않으면 초점을 받지 못한다.
+    unreachable: [...drawn.controls].filter(([, control]) => !canFocus(control)).map(([el]) => el),
+    unseen: unseenParts(drawn.counted, surface.getBoundingClientRect()),
+  };
 }
 
 function canFocus(control: HTMLElement): boolean {

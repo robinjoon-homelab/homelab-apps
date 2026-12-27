@@ -229,6 +229,34 @@ describe('해결과 답글', () => {
     expect(server.sent.map(({ path }) => path)).toEqual(['/api/threads/a/resolve']);
   });
 
+  it('해결 버튼이 있던 자리에 다시 열기를 두지 않는다', async () => {
+    server.threads = [thread('a', '물음')];
+    await open();
+    await region();
+    showThreads();
+    const card = within(panel()).getByRole('article');
+    const actions = card.querySelector<HTMLElement>('.actions');
+    fireEvent.click(within(card).getByRole('button', { name: '해결' }));
+    const reopen = await within(card).findByRole('button', { name: '다시 열기' });
+    expect(actions?.contains(reopen)).toBe(false);
+    expect(actions?.querySelectorAll('button')).toHaveLength(1);
+    expect(actions?.textContent).toBe('답글해결했습니다');
+  });
+
+  it('해결한 카드는 다른 노드로 가면 치우고, 돌아와도 다시 보이지 않는다', async () => {
+    server.threads = [thread('a', '물음')];
+    await open();
+    await region();
+    showThreads();
+    fireEvent.click(within(panel()).getByRole('button', { name: '해결' }));
+    await within(panel()).findByText('해결함');
+    fireEvent.click(mockButton('다음으로'));
+    await waitFor(() => expect(within(panel()).queryByRole('article')).toBeNull());
+    fireEvent.click(mockButton('돌아가기'));
+    await waitFor(() => expect(mockText()).toContain('다음으로'));
+    expect(within(panel()).queryByRole('article')).toBeNull();
+  });
+
   it('답글을 쓰는 동안 다른 곳에서 해결하거나 거르기를 바꿔도 칸이 남는다', async () => {
     server.threads = [thread('a', '물음', { anchor: { version: 1 } })];
     await open();
@@ -255,7 +283,7 @@ describe('사람이 볼 곳과 지적', () => {
     remaining: [{ rule: 'TRANSITION_NOT_CONNECTED', at: ['next', 'back'] }],
   };
 
-  it('이미지로 채운 화면, 예외, 건너뛴 검사를 노드를 열지 않고 보고 바로 간다', async () => {
+  it('이미지가 있는 화면, 예외, 건너뛴 검사를 노드를 열지 않고 보고 바로 간다', async () => {
     server.flow = {
       ...server.flow,
       nodes: [
@@ -289,13 +317,40 @@ describe('사람이 볼 곳과 지적', () => {
     await open();
     await region();
     const menu = screen.getByText('사람이 볼 곳 3').closest('details') as HTMLElement;
-    expect(within(menu).getByText(/1개 가운데 1개가 이미지입니다/)).toBeTruthy();
+    expect(within(menu).getByText('1개 가운데 이미지 1개')).toBeTruthy();
     expect(within(menu).getByText('이유: 늘 있다')).toBeTruthy();
     expect(within(menu).getByText('살펴본 부품: 버튼')).toBeTruthy();
     fireEvent.click(within(menu).getByText('통계 › trend'));
     await waitFor(() => expect(window.location.search).toBe('?node=chart&el=trend'));
     await waitFor(() => expect(drawnMarks()).toEqual(['trend exception', 'trend picked']));
     expect(within(panel()).getByText('부품 10, 직접 그린 것 1, 이미지 0')).toBeTruthy();
+  });
+
+  it('그래프만 보고 있어도 목록에서 누르면 그 자리의 화면을 연다', async () => {
+    await open('/flows/stats');
+    await region();
+    fireEvent.click(
+      within(screen.getByRole('group', { name: '보기' })).getByRole('button', { name: '그래프' }),
+    );
+    expect(screen.queryByRole('region', { name: '화면' })).toBeNull();
+    fireEvent.click(screen.getByText('쓰기 통계 › trend'));
+    await region();
+    await waitFor(() => expect(drawnMarks()).toContain('trend exception'));
+  });
+
+  it('목록은 밖을 누르거나 Esc를 누르면 닫힌다', async () => {
+    server.flow = { ...server.flow, ...kinds };
+    await open();
+    await region();
+    const menu = screen.getByText('지적 4').closest('details') as HTMLDetailsElement;
+    menu.open = true;
+    fireEvent.pointerDown(within(menu).getByText('흐름 전체'));
+    expect(menu.open).toBe(true);
+    fireEvent.pointerDown(document.querySelector('.stage') as HTMLElement);
+    expect(menu.open).toBe(false);
+    menu.open = true;
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(menu.open).toBe(false);
   });
 
   it('지적을 종류별로 구별한다', async () => {
@@ -378,6 +433,22 @@ describe('따라가기', () => {
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('화면, 다음'));
   });
 
+  it('키보드로 그래프를 줄여 모양이 바뀌어도 초점이 그 노드에 남는다', async () => {
+    await open();
+    await region();
+    const focused = () => document.activeElement?.closest<HTMLElement>('.graph-node')?.dataset.node;
+    const shrink = () => fireEvent.keyDown(document.activeElement as HTMLElement, { key: '-' });
+    screen.getByRole('button', { name: '화면, 다음' }).focus();
+    for (let times = 0; times < 6; times += 1) shrink();
+    expect(document.querySelector('[data-simple]')).toBeTruthy();
+    expect(focused()).toBe('next');
+    for (let times = 0; times < 6; times += 1) {
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: '+' });
+    }
+    expect(document.querySelector('[data-simple]')).toBeNull();
+    expect(focused()).toBe('next');
+  });
+
   it('그래프를 건너뛰고 시안으로 갈 수 있다', async () => {
     await open();
     await region();
@@ -439,6 +510,26 @@ describe('표시', () => {
   });
 });
 
+describe('표시의 자리', () => {
+  it('요소의 크기는 그대로인데 자리만 밀려도 따라간다', async () => {
+    await open('/flows/case?node=home&el=다음으로');
+    await region();
+    const host = mockButton('다음으로').getRootNode() as ShadowRoot;
+    const place = (top: number) => {
+      host.host.getBoundingClientRect = () => new DOMRect(40, top, 100, 40);
+    };
+    const mark = () => document.querySelector<HTMLElement>('[data-mark="picked"]')?.style.top;
+    Object.defineProperties(document.querySelector('.body-surface'), {
+      scrollWidth: { value: 390 },
+      scrollHeight: { value: 844 },
+    });
+    place(100);
+    await waitFor(() => expect(mark()).toBe('96px'));
+    place(284);
+    await waitFor(() => expect(mark()).toBe('280px'));
+  });
+});
+
 describe('예전 버전과 지워진 흐름', () => {
   it('예전 버전을 열어도 읽던 댓글이 그대로 보이고, 돌아올 때 보던 자리를 지킨다', async () => {
     await open('/flows/notes?node=notes');
@@ -466,6 +557,15 @@ describe('예전 버전과 지워진 흐름', () => {
 });
 
 describe('홈의 답한 댓글', () => {
+  it('일부만 보이면 몇 개인지 알린다', async () => {
+    server.respond = (path) =>
+      path === '/api/spaces'
+        ? json([{ id: 's', slug: 'memo', name: '메모 앱', flows: 3, answeredThreads: 25 }])
+        : undefined;
+    await open('/');
+    expect(await screen.findByText(/^최신 2개만 보입니다/)).toBeTruthy();
+  });
+
   it('최신순으로 보이고 누르면 그 자리를 댓글과 함께 연다', async () => {
     await open('/');
     const list = await screen.findByRole('region', { name: /에이전트가 답한 댓글 \d+개/ });

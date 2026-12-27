@@ -1,4 +1,5 @@
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
 import { elementOf } from '../../../../domain/flow/describe';
 import type { Flow } from '../../../../domain/flow/flow';
 import { nodeOf } from '../../../../domain/flow/flow';
@@ -72,15 +73,15 @@ export function ReviewMenu({
       icon="eye"
       label={`사람이 볼 곳 ${count}`}
       tone="plain"
-      detail={`이미지로 채운 화면 ${images.length}, 직접 그린 것 ${exceptions.length}, 건너뛴 검사 ${skips.length}`}
+      detail={`이미지가 있는 화면 ${images.length}, 직접 그린 것 ${exceptions.length}, 건너뛴 검사 ${skips.length}`}
     >
       {images.length > 0 && (
         <section>
-          <h3>이미지로 채운 화면 {images.length}</h3>
+          <h3>이미지가 있는 화면 {images.length}</h3>
           <ul>
             {images.map(({ node, images: shown, total }) => (
               <Item key={node.id} name={node.name} onOpen={() => onOpen(node.id)}>
-                보이는 것 {total}개 가운데 {shown}개가 이미지입니다. 부품으로 그려야 할 화면인지 봐 주세요.
+                {total}개 가운데 이미지 {shown}개
               </Item>
             ))}
           </ul>
@@ -139,13 +140,28 @@ function Menu({
   readonly detail: string;
   readonly children: ReactNode;
 }) {
-  const keyed = (event: KeyboardEvent<HTMLDetailsElement>) => {
-    if (event.key !== 'Escape' || !event.currentTarget.open) return;
-    event.currentTarget.open = false;
-    event.currentTarget.querySelector('summary')?.focus();
-  };
+  const menu = useRef<HTMLDetailsElement>(null);
+  // 초점이 어디에 있든 닫히도록 문서 전체에서 듣는다.
+  useEffect(() => {
+    const pressed = (event: PointerEvent) => {
+      const { current } = menu;
+      if (current?.open === true && !event.composedPath().includes(current)) current.open = false;
+    };
+    const keyed = (event: KeyboardEvent) => {
+      const { current } = menu;
+      if (event.key !== 'Escape' || current?.open !== true) return;
+      current.open = false;
+      current.querySelector('summary')?.focus();
+    };
+    document.addEventListener('pointerdown', pressed);
+    document.addEventListener('keydown', keyed);
+    return () => {
+      document.removeEventListener('pointerdown', pressed);
+      document.removeEventListener('keydown', keyed);
+    };
+  }, []);
   return (
-    <details className="menu" name="flow-menu" onKeyDown={keyed}>
+    <details ref={menu} className="menu" name="flow-menu">
       <summary data-tone={tone} title={detail}>
         <Icon name={icon} />
         {label}

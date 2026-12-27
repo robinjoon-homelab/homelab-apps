@@ -9,6 +9,7 @@ import { useBackend } from '../common/BackendContext';
 import { Icon } from '../common/Icon';
 import type { Theme } from '../common/theme';
 import { useTheme } from '../common/theme';
+import type { DrawReport } from '../look/drawBody';
 import type { Mark } from '../look/marks';
 import { BodySurface } from '../look/BodySurface';
 import type { PreparedKit } from '../look/preparedKit';
@@ -24,16 +25,19 @@ export interface ScreenViewProps {
   readonly onPicking: (picking: boolean) => void;
   readonly marks: ReadonlyMap<string, readonly Mark[]>;
   readonly onPick: (el: string) => void;
+  /** 지금 노드를 그린 결과. 아직 그리지 않았으면 없다. */
+  readonly report: DrawReport | undefined;
+  readonly onDrawn: (node: string, report: DrawReport) => void;
 }
 
-export function ScreenView({ flow, kit, at, picking, onPicking, marks, onPick }: ScreenViewProps) {
+export function ScreenView(props: ScreenViewProps) {
+  const { flow, kit, at, picking, onPicking, marks, onPick, report, onDrawn } = props;
   const { place, trail } = at;
   const node = nodeOf(flow, place.at);
   const theme = useTheme();
   const stage = useStageFocus(`${trail.length} ${place.at}`);
   const [actualSize, setActualSize] = useState(false);
   const [asked, setAsked] = useState<{ readonly from: Place; readonly options: readonly Transition[] }>();
-  const [unreachable, setUnreachable] = useState<readonly string[]>([]);
   // 다른 자리로 갔거나 같은 자리로 다시 왔으면 지난 물음은 끝난 것이다.
   if (asked !== undefined && asked.from !== place) setAsked(undefined);
   if (node === undefined)
@@ -99,9 +103,7 @@ export function ScreenView({ flow, kit, at, picking, onPicking, marks, onPick }:
         marks={marks}
         onPress={press}
         onPick={(element) => onPick(element.el)}
-        onUnreachable={(elements) =>
-          setUnreachable((known) => (known.join(' ') === elements.join(' ') ? known : elements))
-        }
+        onDrawn={onDrawn}
       />
       {!open && <Branches key={place.at} flow={flow} node={node} onGo={at.go} />}
       {asked !== undefined && (
@@ -110,7 +112,7 @@ export function ScreenView({ flow, kit, at, picking, onPicking, marks, onPick }:
           <BranchList flow={flow} transitions={asked.options} onGo={at.go} />
         </div>
       )}
-      {open && <Unpressed flow={flow} node={node} unreachable={unreachable} onGo={at.go} />}
+      {open && <Unpressed flow={flow} node={node} unreachable={report?.unreachable ?? []} onGo={at.go} />}
     </section>
   );
 }
@@ -176,7 +178,7 @@ interface StageProps {
   readonly marks: ReadonlyMap<string, readonly Mark[]>;
   readonly onPress: (element: FlowElement) => void;
   readonly onPick: (element: FlowElement) => void;
-  readonly onUnreachable: (elements: readonly string[]) => void;
+  readonly onDrawn: (node: string, report: DrawReport) => void;
 }
 
 const noMarks: ReadonlyMap<string, readonly Mark[]> = new Map();
@@ -257,7 +259,7 @@ function StageLayer({
   marks,
   onPress,
   onPick,
-  onUnreachable,
+  onDrawn,
 }: StageProps & { readonly layer: Layer; readonly active: boolean }) {
   const backend = useBackend();
   const node = nodeOf(flow, layer.node);
@@ -288,7 +290,7 @@ function StageLayer({
             mode={picking && active ? 'pick' : 'follow'}
             onPress={onPress}
             onPick={onPick}
-            onUnreachable={active ? onUnreachable : undefined}
+            onDrawn={active ? (report) => onDrawn(layer.node, report) : undefined}
           />
         )}
       </div>
