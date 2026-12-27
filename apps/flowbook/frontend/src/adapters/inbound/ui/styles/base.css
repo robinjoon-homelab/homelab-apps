@@ -133,6 +133,14 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* 도착할 노드가 없는 이동. 사람이 봐야 할 빈틈이라 다른 비활성 버튼처럼 흐리게 하지 않는다. */
+button[data-lost],
+button[data-lost]:disabled,
+.lost {
+  color: var(--ui-warning-text);
+  opacity: 1;
+}
+
 button.primary,
 .button.primary {
   border-color: transparent;
@@ -260,6 +268,30 @@ textarea {
   border-color: transparent;
   background: var(--hl-agent-bg);
   color: var(--hl-agent);
+}
+
+/* 지적의 종류. 아이콘과 글자가 늘 함께 있다. */
+.finding-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--ui-bg);
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+[data-finding='GAP'] {
+  background: var(--ui-warning-bg);
+  color: var(--ui-warning-text);
+}
+
+[data-finding='VIOLATION'] {
+  background: var(--ui-danger-bg);
+  color: var(--ui-danger-text);
 }
 
 .counts {
@@ -406,6 +438,10 @@ textarea {
 }
 
 .login {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--hl-compact-min);
   color: var(--ui-text-muted);
 }
 
@@ -415,7 +451,7 @@ textarea {
     padding: 0 12px;
   }
 
-  .login {
+  .login span {
     display: none;
   }
 }

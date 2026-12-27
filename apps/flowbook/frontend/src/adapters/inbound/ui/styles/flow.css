@@ -18,6 +18,7 @@
 }
 
 .flow-head {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -102,35 +103,42 @@
   font-variant-numeric: tabular-nums;
 }
 
-.menu {
-  position: relative;
-}
-
 .menu summary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: var(--hl-compact-min);
   padding: 0 10px;
+  border: 1px solid var(--ui-edge);
   border-radius: var(--ui-radius);
-  background: var(--ui-warning-bg);
-  color: var(--ui-warning-text);
   font-weight: 600;
   list-style: none;
   cursor: pointer;
+}
+
+.menu summary[data-tone='warn'] {
+  border-color: var(--ui-warning-text);
+  background: var(--ui-warning-bg);
+  color: var(--ui-warning-text);
+}
+
+.menu[open] summary {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .menu summary::-webkit-details-marker {
   display: none;
 }
 
-.menu ul {
+/* 머리글을 기준으로 놓아 좁은 폭에서도 창 밖으로 나가지 않는다. */
+.menu-body {
   position: absolute;
   z-index: 3;
-  top: calc(100% + 6px);
-  left: 0;
-  width: min(420px, 86vw);
-  max-height: 50vh;
+  top: calc(100% - 2px);
+  left: 12px;
+  width: min(520px, calc(100vw - 24px));
+  max-height: 60vh;
   overflow: auto;
   border: 1px solid var(--ui-edge);
   border-radius: var(--ui-radius);
@@ -138,15 +146,25 @@
   box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
 }
 
-.menu li {
+.menu-body h3 {
+  padding: 10px 12px 2px;
+}
+
+.menu-body li {
   display: grid;
   gap: 2px;
   justify-items: start;
   padding: 8px 12px;
+  overflow-wrap: anywhere;
 }
 
-.menu li + li {
+.menu-body li + li,
+.menu-body section + section {
   border-top: 1px solid var(--ui-line);
+}
+
+.menu-words .quiet {
+  display: block;
 }
 
 .graph-pane {
@@ -162,6 +180,21 @@
 
 .graph-pane[data-moving] {
   cursor: grabbing;
+}
+
+.skip-graph {
+  position: absolute;
+  z-index: 2;
+  margin: 6px;
+  clip-path: inset(50%);
+}
+
+.skip-graph:focus {
+  clip-path: none;
+}
+
+.flow-work > .skip-graph + * {
+  border-inline-start: 0;
 }
 
 .graph-content {
@@ -266,6 +299,47 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-accent) 40%, transparent);
 }
 
+/* 이름을 읽을 수 없는 배율에서 그리는 모양. 선도 배율만큼 가늘어지므로 굵게 그린다. */
+button.graph-simple {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: inherit;
+}
+
+[data-simple] .graph-node {
+  border-width: 8px;
+}
+
+[data-simple] .graph-node[data-selected] {
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 24px var(--ui-accent);
+}
+
+[data-simple] .edge {
+  stroke-width: 6;
+}
+
+[data-simple] .edge.via {
+  stroke-width: 14;
+}
+
+.graph-hint {
+  position: absolute;
+  z-index: 2;
+  max-width: 260px;
+  padding: 4px 8px;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 18%);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
 .graph-head {
   display: flex;
   align-items: center;
@@ -316,9 +390,7 @@ button.graph-gap {
   gap: 2px;
   min-height: 24px;
   padding: 0 6px;
-  border: 1px solid var(--ui-warning-text);
-  background: var(--ui-warning-bg);
-  color: var(--ui-warning-text);
+  border: 1px solid currentColor;
   font-size: 12px;
   font-weight: 700;
 }
@@ -505,12 +577,91 @@ button.graph-go {
   background: rgb(0 0 0 / 45%);
 }
 
-.body-surface {
+/* 시안과 그 위의 표시를 함께 담는다. 팝업에서는 가림막 부품이 화면 전체를 덮을 수 있게 위치 기준을 만들지 않는다. */
+.body-room {
   height: 100%;
 }
 
-.device-layer:not([data-opening='PAGE']) .body-surface {
+.device-layer[data-opening='PAGE'] .body-room {
+  position: relative;
+}
+
+.body-surface {
+  height: 100%;
+  isolation: isolate;
+}
+
+.device-layer:not([data-opening='PAGE']) :is(.body-room, .body-surface) {
   height: auto;
+}
+
+/* 표시는 시안의 Shadow DOM 밖에 있어 부품의 스타일과 토큰이 닿지 않는다. 자리와 크기는 marks.ts가 정한다. */
+.body-marks {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.body-marks > div {
+  position: absolute;
+  border-radius: 4px;
+}
+
+.body-marks > div > span {
+  position: absolute;
+  padding: 0 4px;
+  border-radius: 3px;
+  color: var(--ui-surface);
+  font-size: calc(11px * var(--inverse, 1));
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.body-marks [data-mark='picked'] {
+  border: 3px solid var(--ui-focus);
+}
+
+.body-marks [data-mark='aim'] {
+  border: 2px solid var(--ui-focus);
+  background: color-mix(in srgb, var(--ui-focus) 12%, transparent);
+}
+
+.body-marks [data-mark='exception'] {
+  border: 3px dashed var(--ui-warning-text);
+}
+
+.body-marks [data-mark='exception'] > span {
+  top: 0;
+  transform: translateY(-50%);
+  left: 0;
+  background: var(--ui-warning-text);
+}
+
+.body-marks [data-mark='commented'] {
+  border: 3px dotted var(--ui-focus);
+}
+
+.body-marks [data-mark='commented'] > span {
+  top: 0;
+  transform: translateY(-50%);
+  right: 0;
+  background: var(--ui-focus);
+}
+
+.body-marks [data-mark='filtered'] {
+  border: 1px dashed var(--ui-danger-text);
+}
+
+.body-marks [data-mark='filtered'] > span {
+  right: 4px;
+  bottom: 0;
+  transform: translateY(50%);
+  background: var(--ui-danger-text);
 }
 
 .node-card {
@@ -738,6 +889,7 @@ button.graph-go {
 
 @media (max-width: 899px) {
   .flow-links {
+    width: 100%;
     margin-inline-start: 0;
   }
 

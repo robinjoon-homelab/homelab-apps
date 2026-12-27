@@ -29,6 +29,7 @@ export function fillBrowserGaps(width = 1440): void {
     cleanup();
     window.history.replaceState(null, '', '/');
     window.localStorage.clear();
+    window.sessionStorage.clear();
   });
 }
 
@@ -52,6 +53,13 @@ export function mockButton(label: string): HTMLButtonElement {
     .find((button) => button?.textContent.includes(label) === true);
   if (found === undefined || found === null) throw new Error(`시안에 ${label} 버튼이 없다`);
   return found;
+}
+
+/** 시안 위에 그린 표시. `요소 표시` 모양으로 돌려준다. */
+export function drawnMarks(): readonly string[] {
+  return [...document.querySelectorAll<HTMLElement>('.device-layer:not([inert]) .body-marks > div')].map(
+    (box) => `${box.dataset.el} ${box.dataset.mark}`,
+  );
 }
 
 export function mockText(): string {

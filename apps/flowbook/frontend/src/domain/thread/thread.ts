@@ -23,6 +23,13 @@ export interface Thread {
   readonly comments: readonly Comment[];
 }
 
+/** 여러 흐름의 대화를 한 목록에 보일 때 쓴다. */
+export interface PlacedThread {
+  readonly thread: Thread;
+  readonly flow: { readonly id: string; readonly title: string };
+  readonly space: { readonly slug: string; readonly name: string };
+}
+
 export interface NewThread {
   readonly version: number;
   readonly node?: string;
@@ -45,11 +52,14 @@ export function withThread(threads: readonly Thread[], changed: Thread): readonl
 
 const urgency: Readonly<Record<ThreadStatus, number>> = { ANSWERED: 0, OPEN: 1, RESOLVED: 2 };
 
-/** 사람이 확인할 차례인 답변함을 먼저, 해결한 것을 마지막에 둔다. */
-export function byUrgency(threads: readonly Thread[]): readonly Thread[] {
+/** 사람이 확인할 차례인 답변함을 먼저, 해결한 것을 마지막에 둔다. [statusOf]로 자리를 정할 상태를 바꿀 수 있다. */
+export function byUrgency(
+  threads: readonly Thread[],
+  statusOf: (thread: Thread) => ThreadStatus = (thread) => thread.status,
+): readonly Thread[] {
   return threads.toSorted(
     (a, b) =>
-      urgency[a.status] - urgency[b.status] ||
+      urgency[statusOf(a)] - urgency[statusOf(b)] ||
       (b.comments.at(-1)?.at ?? '').localeCompare(a.comments.at(-1)?.at ?? ''),
   );
 }

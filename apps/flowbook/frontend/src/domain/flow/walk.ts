@@ -97,27 +97,25 @@ function openingOf(flow: Flow, place: Place, transition: Transition, target: Flo
 
 function stacked(flow: Flow, layers: readonly Layer[], target: FlowNode, opening: Opening): readonly Layer[] {
   if (isOverlay(opening) && layers.length > 0) return [...layers, { node: target.id, opening }];
-  if (opening === 'PAGE' || opening === 'NEW_WINDOW' || layers.length === 0)
-    return sameScreen(flow, layers, target);
-  if (opening === 'CLOSE') return closed(flow, layers.slice(0, -1), target);
-  return replaced(layers, layers.length - 1, target);
+  if (opening === 'CLOSE') return backTo(flow, layers.slice(0, -1), target);
+  if (opening === 'IN_PLACE') return backTo(flow, layers, target);
+  // 새 화면으로 가면 모두 닫힌다. 다만 팝업 안에서 그 팝업의 다른 상태로 옮기면 팝업이 열린 채로 남는다.
+  return showing(flow, layers.at(-1), target) ? backTo(flow, layers, target) : [base(target.id)];
 }
 
-/** 팝업 안에서 그 팝업의 다른 상태로 옮기면 팝업이 열린 채로 남는다. 다른 화면으로 가면 모두 닫힌다. */
-function sameScreen(flow: Flow, layers: readonly Layer[], target: FlowNode): readonly Layer[] {
-  const top = nodeOf(flow, layers.at(-1)?.node);
-  return top !== undefined && screenOf(flow, top) === screenOf(flow, target)
-    ? replaced(layers, layers.length - 1, target)
-    : [base(target.id)];
+/**
+ * 도착 화면이 겹친 화면 가운데 있으면 그 위를 모두 닫고 그 자리에서 바꾼다. 없으면 모두 닫고 새로 연다.
+ * 닫기와 그 자리에서 바뀜이 같은 규칙을 쓴다. 닫기는 맨 위의 화면을 먼저 뺀다.
+ */
+function backTo(flow: Flow, layers: readonly Layer[], target: FlowNode): readonly Layer[] {
+  const index = layers.findLastIndex((layer) => showing(flow, layer, target));
+  return index === -1 ? [base(target.id)] : replaced(layers.slice(0, index + 1), index, target);
 }
 
-/** 닫으면 아래에 있던 화면으로 돌아간다. 도착 화면이 아래에 없으면 새로 연다. */
-function closed(flow: Flow, below: readonly Layer[], target: FlowNode): readonly Layer[] {
-  const index = below.findLastIndex((layer) => {
-    const node = nodeOf(flow, layer.node);
-    return node !== undefined && screenOf(flow, node) === screenOf(flow, target);
-  });
-  return index === -1 ? [base(target.id)] : replaced(below.slice(0, index + 1), index, target);
+function showing(flow: Flow, layer: Layer | undefined, target: FlowNode): boolean {
+  const node = nodeOf(flow, layer?.node);
+  const screen = node && screenOf(flow, node);
+  return screen !== undefined && screen === screenOf(flow, target);
 }
 
 function replaced(layers: readonly Layer[], index: number, target: FlowNode): readonly Layer[] {

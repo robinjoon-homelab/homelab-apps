@@ -6,31 +6,45 @@ const nthFormula = /^\s*(?:odd|even|[+-]?\d*n(?:\s*[+-]\s*\d+)?|[+-]?\d+)\s*$/i;
 
 /** 쉼표로 나눈 선택자 하나가 허용한 모양으로만 되어 있는지 본다. */
 export function isAllowedSelector(selector: string): boolean {
-  const text = selector.trim();
-  if (text === '') return false;
-  // `>`나 `+`를 뺀 결합자는 공백이다. 결합자 앞뒤의 공백을 먼저 없애면 나머지 공백이 모두 자손 결합자가 된다.
-  const compounds = splitCompounds(
-    text.replace(/\s*([>+~])\s*(?![^[]*\])/g, '$1').replace(/\s+(?![^[(]*[\])])/g, ' '),
-  );
+  const compounds = splitCompounds(selector.trim());
   return compounds !== null && compounds.every((compound) => isCompound(compound, true));
 }
 
+/** 조건 없이 호스트 자신을 고르는 선택자. */
+export function isBareHost(selector: string): boolean {
+  return /^:host(?:\(\s*\*\s*\))?$/i.test(selector.trim());
+}
+
+/**
+ * 결합자를 기준으로 나눈다. 공백은 다른 결합자가 곁에 없을 때만 결합자다. 따옴표와 괄호 안은 나누지 않는다.
+ * 정규식으로 공백을 정리하면 긴 공백에서 시간이 제곱으로 늘어나므로 글자를 한 번만 훑는다.
+ */
 function splitCompounds(text: string): readonly string[] | null {
   const compounds: string[] = [];
   let depth = 0;
+  let quote = '';
   let current = '';
+  let gap: '' | ' ' | 'explicit' = '';
   for (const character of text) {
-    if (character === '(' || character === '[') depth += 1;
-    if (character === ')' || character === ']') depth -= 1;
-    if (depth === 0 && allowedSelectors.combinators.has(character)) {
+    const combinator = character.trim() === '' ? ' ' : character;
+    if (quote === '' && depth === 0 && allowedSelectors.combinators.has(combinator)) {
+      if (combinator === ' ') gap ||= ' ';
+      else if (current === '' || gap === 'explicit') return null;
+      else gap = 'explicit';
+      continue;
+    }
+    if (gap !== '') {
       compounds.push(current);
       current = '';
-    } else {
-      current += character;
+      gap = '';
     }
+    if (quote !== '') quote = character === quote ? '' : quote;
+    else if (character === '"' || character === "'") quote = character;
+    else if (character === '(' || character === '[') depth += 1;
+    else if (character === ')' || character === ']') depth -= 1;
+    current += character;
   }
-  compounds.push(current);
-  return depth === 0 && compounds.every((compound) => compound !== '') ? compounds : null;
+  return depth === 0 && quote === '' && gap !== 'explicit' && current !== '' ? [...compounds, current] : null;
 }
 
 function isCompound(compound: string, withElement: boolean): boolean {

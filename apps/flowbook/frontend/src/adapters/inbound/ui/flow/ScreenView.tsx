@@ -1,3 +1,4 @@
+import type { CSSProperties, RefObject } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Flow, FlowElement, FlowNode, Transition } from '../../../../domain/flow/flow';
 import { drawable, frameOf, frameSizes, nodeOf } from '../../../../domain/flow/flow';
@@ -8,7 +9,7 @@ import { useBackend } from '../common/BackendContext';
 import { Icon } from '../common/Icon';
 import type { Theme } from '../common/theme';
 import { useTheme } from '../common/theme';
-import type { Mark } from '../look/BodySurface';
+import type { Mark } from '../look/marks';
 import { BodySurface } from '../look/BodySurface';
 import type { PreparedKit } from '../look/preparedKit';
 import { Branches, BranchList } from './Branches';
@@ -29,8 +30,12 @@ export function ScreenView({ flow, kit, at, picking, onPicking, marks, onPick }:
   const { place, trail } = at;
   const node = nodeOf(flow, place.at);
   const theme = useTheme();
+  const stage = useStageFocus(`${trail.length} ${place.at}`);
   const [actualSize, setActualSize] = useState(false);
-  const [choice, setChoice] = useState<{ readonly at: string; readonly options: readonly Transition[] }>();
+  const [asked, setAsked] = useState<{ readonly from: Place; readonly options: readonly Transition[] }>();
+  const [unreachable, setUnreachable] = useState<readonly string[]>([]);
+  // 다른 자리로 갔거나 같은 자리로 다시 왔으면 지난 물음은 끝난 것이다.
+  if (asked !== undefined && asked.from !== place) setAsked(undefined);
   if (node === undefined)
     return <p className="message quiet">그래프에 노드가 생기면 여기에 화면이 보입니다.</p>;
 
@@ -38,14 +43,9 @@ export function ScreenView({ flow, kit, at, picking, onPicking, marks, onPick }:
     const options = transitionsOf(flow, node, element);
     const [only] = options;
     if (options.length === 1 && only !== undefined) at.go(only);
-    else setChoice({ at: node.id, options });
-  };
-  const go = (transition: Transition) => {
-    setChoice(undefined);
-    at.go(transition);
+    else setAsked({ from: place, options });
   };
   const open = drawable(node);
-  const asked = choice?.at === node.id ? choice.options : undefined;
 
   return (
     <section className="screen" aria-label="화면">
@@ -88,6 +88,7 @@ export function ScreenView({ flow, kit, at, picking, onPicking, marks, onPick }:
         </p>
       )}
       <Stage
+        pane={stage}
         flow={flow}
         kit={kit}
         place={place}
@@ -98,17 +99,39 @@ export function ScreenView({ flow, kit, at, picking, onPicking, marks, onPick }:
         marks={marks}
         onPress={press}
         onPick={(element) => onPick(element.el)}
+        onUnreachable={(elements) =>
+          setUnreachable((known) => (known.join(' ') === elements.join(' ') ? known : elements))
+        }
       />
-      {!open && <Branches key={place.at} flow={flow} node={node} onGo={go} />}
+      {!open && <Branches key={place.at} flow={flow} node={node} onGo={at.go} />}
       {asked !== undefined && (
         <div className="branches" role="group" aria-label="이 요소가 일으키는 이동">
           <h3>어느 이동을 따라갈까요?</h3>
-          <BranchList flow={flow} transitions={asked} onGo={go} />
+          <BranchList flow={flow} transitions={asked.options} onGo={at.go} />
         </div>
       )}
-      {open && <Unpressed flow={flow} node={node} onGo={go} />}
+      {open && <Unpressed flow={flow} node={node} unreachable={unreachable} onGo={at.go} />}
     </section>
   );
+}
+
+export const STAGE_ID = 'stage';
+
+/**
+ * 시안의 버튼을 누르면 그 버튼이 화면에서 사라져 초점이 갈 곳을 잃는다. 그때만 새 화면으로 초점을 옮긴다.
+ * 낭독기는 새 화면의 이름을 읽고, 다음 Tab은 새 화면의 첫 버튼으로 간다.
+ */
+function useStageFocus(visit: string): RefObject<HTMLDivElement | null> {
+  const stage = useRef<HTMLDivElement>(null);
+  const seen = useRef(visit);
+  useEffect(() => {
+    if (seen.current === visit) return;
+    seen.current = visit;
+    if (document.activeElement === null || document.activeElement === document.body) {
+      stage.current?.focus({ preventScroll: true });
+    }
+  }, [visit]);
+  return stage;
 }
 
 function Trail({
@@ -142,6 +165,7 @@ function Trail({
 }
 
 interface StageProps {
+  readonly pane: RefObject<HTMLDivElement | null>;
   readonly flow: Flow;
   readonly kit: PreparedKit;
   readonly place: Place;
@@ -152,14 +176,15 @@ interface StageProps {
   readonly marks: ReadonlyMap<string, readonly Mark[]>;
   readonly onPress: (element: FlowElement) => void;
   readonly onPick: (element: FlowElement) => void;
+  readonly onUnreachable: (elements: readonly string[]) => void;
 }
 
 const noMarks: ReadonlyMap<string, readonly Mark[]> = new Map();
 
 /** 화면 크기의 틀에 겹친 화면을 아래부터 그린다. 틀보다 자리가 좁으면 줄여서 다 보이게 한다. */
 function Stage(props: StageProps) {
-  const { flow, place, node, actualSize } = props;
-  const pane = useRef<HTMLDivElement>(null);
+  const { pane, flow, place, node, actualSize } = props;
+  const name = `${kindName(node)}, ${node.name}`;
   const [room, setRoom] = useState({ width: 0, height: 0 });
   const [below] = place.layers;
   const bottom = nodeOf(flow, below?.node);
@@ -172,11 +197,11 @@ function Stage(props: StageProps) {
     );
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [pane]);
 
   if (bottom === undefined) {
     return (
-      <div className="stage" ref={pane}>
+      <div className="stage" id={STAGE_ID} ref={pane} role="group" aria-label={name} tabIndex={-1}>
         <NodeCard node={node} />
       </div>
     );
@@ -187,7 +212,7 @@ function Stage(props: StageProps) {
   const scale = actualSize ? 1 : Math.max(0.1, room.width === 0 ? 0.5 : fitting);
   const waiting = !drawable(node);
   return (
-    <div className="stage" ref={pane}>
+    <div className="stage" id={STAGE_ID} ref={pane} role="group" aria-label={name} tabIndex={-1}>
       <p className="stage-size quiet">
         {frames[frame]} {width}×{height}
         {scale < 1 && ` · ${Math.round(scale * 100)}%`}
@@ -195,7 +220,16 @@ function Stage(props: StageProps) {
       <div className="device-room" style={{ width: width * scale, height: height * scale }}>
         <div
           className="device"
-          style={{ width, height, transform: `scale(${scale})`, colorScheme: props.theme }}
+          style={
+            {
+              width,
+              height,
+              transform: `scale(${scale})`,
+              colorScheme: props.theme,
+              // 시안을 줄여도 표시의 이름표는 읽을 크기로 남긴다.
+              '--inverse': 1 / scale,
+            } as CSSProperties
+          }
         >
           {place.layers.map((layer, index) => (
             <StageLayer
@@ -223,6 +257,7 @@ function StageLayer({
   marks,
   onPress,
   onPick,
+  onUnreachable,
 }: StageProps & { readonly layer: Layer; readonly active: boolean }) {
   const backend = useBackend();
   const node = nodeOf(flow, layer.node);
@@ -253,6 +288,7 @@ function StageLayer({
             mode={picking && active ? 'pick' : 'follow'}
             onPress={onPress}
             onPick={onPick}
+            onUnreachable={active ? onUnreachable : undefined}
           />
         )}
       </div>
@@ -277,13 +313,15 @@ function NodeCard({ node }: { readonly node: FlowNode }) {
 function Unpressed({
   flow,
   node,
+  unreachable,
   onGo,
 }: {
   readonly flow: Flow;
   readonly node: FlowNode;
+  readonly unreachable: readonly string[];
   readonly onGo: (transition: Transition) => void;
 }) {
-  const transitions = unpressedTransitions(flow, node, flow.bodies.get(node.id));
+  const transitions = unpressedTransitions(flow, node, flow.bodies.get(node.id), unreachable);
   if (transitions.length === 0) return null;
   const automatic = transitions.every((transition) => transition.by !== 'USER');
   return (

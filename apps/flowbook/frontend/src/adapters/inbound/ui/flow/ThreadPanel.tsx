@@ -1,44 +1,73 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { elementName, elementOf } from '../../../../domain/flow/describe';
 import type { Flow, FlowNode } from '../../../../domain/flow/flow';
 import type { Kit } from '../../../../domain/kit/kit';
-import type { NewThread, Thread } from '../../../../domain/thread/thread';
+import { sameTarget, targetName } from '../../../../domain/thread/target';
+import type { Thread, ThreadStatus } from '../../../../domain/thread/thread';
 import { byUrgency, withThread } from '../../../../domain/thread/thread';
 import { useBackend } from '../common/BackendContext';
 import { Ready } from '../common/parts';
 import type { Resource } from '../common/useResource';
 import { CommentForm } from './CommentForm';
+import { draftNames, editDraft, replyDraft } from './drafts';
 import { ThreadCard } from './ThreadCard';
+import type { Composer } from './useComposer';
 
 export interface ThreadPanelProps {
   readonly flow: Flow;
   readonly kit: Kit | undefined;
   readonly node: FlowNode | undefined;
-  readonly el: string | undefined;
+  readonly composer: Composer;
   readonly threads: Resource<readonly Thread[]>;
+  /** 지금 버전에서 보던 자리의 주소. */
+  readonly latest: string;
   readonly onOpen: (node: string, el?: string) => void;
 }
 
-export function ThreadPanel({ flow, kit, node, el, threads, onOpen }: ThreadPanelProps) {
+/** 이 노드를 보는 동안 해결한 대화와 그 전의 상태. */
+interface Settled {
+  readonly at: string | undefined;
+  readonly was: ReadonlyMap<string, ThreadStatus>;
+}
+
+export function ThreadPanel(props: ThreadPanelProps) {
+  const { flow, kit, node, composer, threads, latest, onOpen } = props;
   const [here, setHere] = useState(false);
   const [resolved, setResolved] = useState(false);
+  const [settled, setSettled] = useState<Settled>({ at: undefined, was: new Map() });
+  const [writing, setWriting] = useState<ReadonlySet<string>>(() => new Set(draftNames(flow.id)));
+  const was = settled.at === node?.id ? settled.was : new Map<string, ThreadStatus>();
+
   const change = (thread: Thread) => threads.update((list) => withThread(list, thread));
+  // 방금 해결한 카드를 바로 치우면 다음 카드가 그 자리로 올라와 두 번째 클릭을 받는다.
+  const settle = (thread: Thread) =>
+    setSettled({ at: node?.id, was: new Map([...was, [thread.id, was.get(thread.id) ?? thread.status]]) });
+  const markWriting = (draft: string, open: boolean) =>
+    setWriting((names) => new Set(open ? [...names, draft] : [...names].filter((other) => other !== draft)));
+  const isWriting = (thread: Thread) =>
+    writing.has(replyDraft(thread)) || thread.comments.some((comment) => writing.has(editDraft(comment)));
+
   return (
     <div className="threads">
       {flow.version === flow.latest ? (
-        <Composer flow={flow} kit={kit} node={node} el={el} onOpened={change} />
+        <NewThreadForm flow={flow} kit={kit} composer={composer} onOpened={change} />
       ) : (
         <p className="quiet">
-          예전 버전에는 새 댓글을 달 수 없습니다.{' '}
-          <Link to={`/flows/${encodeURIComponent(flow.id)}`}>지금 버전으로 가기</Link>
+          예전 버전에는 새 댓글을 달 수 없습니다. <Link to={latest}>지금 버전으로 가기</Link>
         </p>
       )}
       <Ready resource={threads} what="댓글">
         {(all) => {
-          const near = all.filter((thread) => !here || thread.anchor.node === node?.id);
-          const shown = byUrgency(near.filter((thread) => resolved || thread.status !== 'RESOLVED'));
-          const hidden = near.length - shown.length;
+          const wanted = (thread: Thread) =>
+            (!here || thread.anchor.node === node?.id) && (resolved || thread.status !== 'RESOLVED');
+          // 해결했거나 답글을 쓰고 있는 대화는 거르기나 새 내용 때문에 사라지지 않는다.
+          const shown = byUrgency(
+            all.filter((thread) => was.has(thread.id) || isWriting(thread) || wanted(thread)),
+            (thread) => was.get(thread.id) ?? thread.status,
+          );
+          const hidden = all.filter(
+            (thread) => thread.status === 'RESOLVED' && !shown.includes(thread),
+          ).length;
           return (
             <>
               <div className="thread-filters">
@@ -64,7 +93,15 @@ export function ThreadPanel({ flow, kit, node, el, threads, onOpen }: ThreadPane
                 <ul>
                   {shown.map((thread) => (
                     <li key={thread.id}>
-                      <ThreadCard thread={thread} flow={flow} kit={kit} onChange={change} onOpen={onOpen} />
+                      <ThreadCard
+                        thread={thread}
+                        flow={flow}
+                        kit={kit}
+                        onChange={change}
+                        onSettle={() => settle(thread)}
+                        onWriting={markWriting}
+                        onOpen={onOpen}
+                      />
                     </li>
                   ))}
                 </ul>
@@ -77,38 +114,51 @@ export function ThreadPanel({ flow, kit, node, el, threads, onOpen }: ThreadPane
   );
 }
 
-type Target = 'el' | 'node' | 'flow';
-
-function Composer({
+function NewThreadForm({
   flow,
   kit,
-  node,
-  el,
+  composer,
   onOpened,
-}: Pick<ThreadPanelProps, 'flow' | 'kit' | 'node' | 'el'> & { readonly onOpened: (thread: Thread) => void }) {
+}: Pick<ThreadPanelProps, 'flow' | 'kit' | 'composer'> & { readonly onOpened: (thread: Thread) => void }) {
   const backend = useBackend();
-  const element = elementOf(flow.bodies.get(node?.id ?? ''), el);
-  const [chosen, setChosen] = useState<Target>();
-  const usual: Target = element !== undefined ? 'el' : node !== undefined ? 'node' : 'flow';
-  // 고른 요소나 노드가 없어졌으면 처음 정한 대상으로 돌아간다.
-  const target = chosen === 'el' && element === undefined ? usual : (chosen ?? usual);
-  const open = async (body: string) => {
-    const place: Partial<NewThread> = {
-      ...(target !== 'flow' && node !== undefined && { node: node.id }),
-      ...(target === 'el' && element !== undefined && { el: element.el }),
-    };
-    onOpened(await backend.openThread(flow.id, { version: flow.version, body, ...place }));
+  const { body, target, lost, options } = composer;
+  const open = async (text: string) => {
+    onOpened(await backend.openThread(flow.id, { version: flow.version, body: text, ...target }));
+    composer.write('');
   };
   return (
-    <CommentForm draftKey={`new ${flow.id}`} label="새 댓글" submit="댓글 달기" onSubmit={open}>
+    <CommentForm
+      label="새 댓글"
+      submit="댓글 달기"
+      body={body}
+      blocked={lost}
+      onWrite={composer.write}
+      onSubmit={open}
+    >
       <label className="picker">
         대상
-        <select value={target} onChange={(event) => setChosen(event.target.value as Target)}>
-          {element !== undefined && <option value="el">요소: {elementName(element, kit)}</option>}
-          {node !== undefined && <option value="node">노드: {node.name}</option>}
-          <option value="flow">흐름 전체</option>
+        <select
+          value={lost ? '' : String(options.findIndex((option) => sameTarget(option, target)))}
+          onChange={(event) => composer.choose(options[Number(event.target.value)] ?? {})}
+        >
+          {lost && (
+            <option value="" disabled>
+              대상을 다시 고르세요
+            </option>
+          )}
+          {options.map((option, index) => (
+            <option key={index} value={index}>
+              {targetName(flow, kit, option)}
+            </option>
+          ))}
         </select>
       </label>
+      {lost && (
+        <p className="error" role="alert">
+          댓글을 달던 자리({targetName(flow, kit, target)})가 없어졌습니다. 적은 글은 그대로 있습니다. 대상을
+          다시 고른 뒤 보내세요.
+        </p>
+      )}
     </CommentForm>
   );
 }

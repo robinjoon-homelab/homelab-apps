@@ -13,6 +13,7 @@ import type {
   Trigger,
 } from './flow';
 import { nodeOf } from './flow';
+import type { FindingKind } from './review';
 
 /* 저장과 도구 응답에 나가는 이름을 사람이 읽을 말로 바꾼다. 모르는 이름은 숨기지 않고 원문을 보여 준다. */
 
@@ -194,6 +195,14 @@ export function transitionLabel(transition: Transition): string {
   return transition.label.trim() === '' ? transition.id : transition.label;
 }
 
-export function findingsAt(all: readonly Finding[], node: string, inner?: string): readonly Finding[] {
+export function findingsAt<T extends Finding>(all: readonly T[], node: string, inner?: string): readonly T[] {
   return all.filter(({ at }) => at[0] === node && (inner === undefined || at[1] === inner));
 }
+
+/** 지적을 네 가지로 나눈다. 앞의 둘은 고쳐야 하고, 뒤의 둘은 남은 일과 참고다. */
+export const findingKinds: Readonly<Record<FindingKind, string>> = {
+  GAP: '빈틈',
+  VIOLATION: '규칙 위반',
+  REMAINING: '남은 일',
+  WARNING: '참고',
+};

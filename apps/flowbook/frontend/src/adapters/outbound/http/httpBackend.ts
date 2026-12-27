@@ -3,7 +3,15 @@ import { ApiError, errorKind } from '../../../application/apiError';
 import type { Backend, Fetched, Unchanged } from '../../../application/backend';
 import { UNCHANGED } from '../../../application/backend';
 import { readFlow, readVersions } from './readFlow';
-import { readConnections, readKit, readSpace, readSpaces, readThread, readThreads } from './readOthers';
+import {
+  readConnections,
+  readKit,
+  readPlacedThreads,
+  readSpace,
+  readSpaces,
+  readThread,
+  readThreads,
+} from './readOthers';
 import { Reader } from './json';
 
 export type Fetch = (path: string, init: RequestInit) => Promise<Response>;
@@ -21,6 +29,7 @@ export function createHttpBackend(fetch: Fetch): Backend {
       http.getTagged(`/api/flows/${id(flow)}${query({ version })}`, etag, readFlow),
     versions: async (flow) => readVersions(await http.get(`/api/flows/${id(flow)}/versions`)),
     threads: (flow, etag) => http.getTagged(`/api/flows/${id(flow)}/threads`, etag, readThreads),
+    answeredThreads: async () => readPlacedThreads(await http.get('/api/threads?status=ANSWERED')),
     openThread: (flow, opened) => thread('POST', `/api/flows/${id(flow)}/threads`, opened),
     reply: (target, body) => thread('POST', `/api/threads/${id(target)}/comments`, { body }),
     resolve: (target) => thread('POST', `/api/threads/${id(target)}/resolve`),

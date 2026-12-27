@@ -9,6 +9,13 @@ describe('그래프 보기 범위', () => {
     expect(fitted(pane, { width: 200, height: 200 })).toEqual({ scale: 1, x: 300, y: 100 });
   });
 
+  it('아무리 큰 그래프도 전체가 들어오고, 거기서 다시 키울 수 있다', () => {
+    const view = fitted(pane, { width: 40_000, height: 1000 });
+    expect(view).toEqual({ scale: 0.02, x: 0, y: 190 });
+    expect(zoomed(view, 0.8, { x: 0, y: 0 }).scale).toBe(0.02);
+    expect(zoomed(view, 2, { x: 0, y: 0 }).scale).toBe(0.04);
+  });
+
   it('포인터 아래의 자리를 두고 확대하고, 한도를 넘지 않는다', () => {
     const view = zoomed({ x: 0, y: 0, scale: 1 }, 2, { x: 100, y: 50 });
     expect(view).toEqual({ scale: 2, x: -100, y: -50 });

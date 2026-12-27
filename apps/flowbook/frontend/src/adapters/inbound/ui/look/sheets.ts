@@ -11,13 +11,13 @@ function once(css: string): () => CSSStyleSheet {
   };
 }
 
-/** 부품 호스트의 기본값. 부품의 `:host` 규칙이 뒤에 와서 이긴다. */
+/**
+ * 부품 호스트의 기본값. 부품의 `:host` 규칙이 뒤에 와서 이긴다. 비활성 버튼은 브라우저가 클릭을 알리지 않으므로,
+ * 요소를 고르는 동안에는 클릭이 호스트로 지나가게 한다.
+ */
 export const hostSheet = once(`
   :host { display: block; }
-  .flow-notice {
-    display: inline-block; margin: 2px; padding: 1px 6px; border: 1px dashed currentColor; border-radius: 4px;
-    font: 12px/1.5 system-ui, sans-serif; color: light-dark(#8a4e00, #ffbf71); background: light-dark(#fdf1d8, #3a2d0f);
-  }
+  :disabled { pointer-events: var(--flow-disabled-hit, auto); }
 `);
 
 export const pieceSheet = once(`
@@ -30,14 +30,13 @@ export const pieceSheet = once(`
 
 /**
  * 시안을 담는 바깥 그릇. 앱의 글꼴과 색이 상속으로 들어오지 않게 모두 처음 값으로 되돌린다.
- * 표시선의 색은 앱의 토큰을 쓴다. 부품 CSS는 디자인 시스템에 있는 토큰만 부를 수 있어 앱의 토큰을 읽지 못한다.
+ * 고른 요소나 예외의 표시는 여기서 그리지 않는다. 디자인 시스템의 토큰이 앱의 변수를 덮을 수 있기 때문이다(marks.ts).
+ * 초점 테두리도 같은 이유로 시스템 색을 쓴다.
  */
 export const surfaceSheet = once(`
   :host { all: initial; display: block; font: 16px/1.5 system-ui, sans-serif; color: CanvasText; background: Canvas; }
   flow-part[data-leads] { cursor: pointer; }
-  flow-part[data-mark~="exception"] { outline: 2px dashed var(--ui-warning-text); outline-offset: 2px; }
-  flow-part[data-mark~="commented"] { outline: 2px dotted var(--ui-focus); outline-offset: 2px; }
-  flow-part[data-mark~="picked"] { outline: 3px solid var(--ui-focus); outline-offset: 2px; }
+  flow-part:focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+  :host([data-picking]) { --flow-disabled-hit: none; }
   :host([data-picking]) flow-part { cursor: crosshair; }
-  :host([data-picking]) flow-part:hover:not(:has(flow-part:hover)) { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
 `);

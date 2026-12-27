@@ -4,7 +4,8 @@ import type { FlowElement } from '../../../../domain/flow/flow';
 import type { Part, PartInput } from '../../../../domain/kit/kit';
 import { fillBrowserGaps } from '../../../../test-support/browser';
 import { part } from '../../../../test-support/flows';
-import { drawBody } from './drawBody';
+import { describeRemoval } from '../../../../domain/look/removal';
+import { drawBody, finishDrawing } from './drawBody';
 import { PreparedKit } from './preparedKit';
 
 fillBrowserGaps();
@@ -36,14 +37,20 @@ function draw(parts: readonly Part[], ...elements: readonly FlowElement[]) {
     tokens: [{ name: 'ink', kind: 'COLOR', value: 'light-dark(#111, #eee)', usage: '' }],
     parts,
   });
-  return drawBody(elements, { kit, assetUrl: (id) => `/api/assets/${id}/content`, leads: () => false });
+  const drawn = drawBody(elements, {
+    kit,
+    assetUrl: (id) => `/api/assets/${id}/content`,
+    leads: (element) => element.go.length > 0,
+  });
+  const reasons = (id: string) => kit.part(id)?.removed.map(describeRemoval) ?? [];
+  return { ...drawn, reasons };
 }
 
 const inside = (host: HTMLElement | undefined) => host?.shadowRoot?.innerHTML ?? '';
 
 describe('부품 그리기', () => {
   it('스크립트, 이벤트 속성, 외부 주소를 만들지 않고 걸러냈다고 알린다', () => {
-    const { roots } = draw(
+    const { roots, filtered, reasons } = draw(
       [
         kitPart(
           'evil',
@@ -57,12 +64,11 @@ describe('부품 그리기', () => {
     );
     const html = inside(roots[0]);
     expect(html).toContain('남은 글자');
-    expect(html).toContain('일부를 걸러냄');
     const shadow = roots[0]?.shadowRoot;
     expect(shadow?.querySelector('script, iframe, [onclick], [onerror], [style], [href], [src]')).toBeNull();
-    const notice = shadow?.querySelector<HTMLElement>('[role=note]');
-    expect(notice?.title).toContain('쓸 수 없는 태그: script');
-    expect(notice?.title).toContain('쓸 수 없는 스타일 값');
+    expect(filtered).toEqual(new Set(['a']));
+    expect(reasons('evil').join()).toContain('쓸 수 없는 태그: script');
+    expect(reasons('evil').join()).toContain('쓸 수 없는 스타일 값');
   });
 
   it('입력값에 든 HTML은 글자로만 보인다', () => {
@@ -90,7 +96,7 @@ describe('부품 그리기', () => {
       input('onclick', 'CHOICE', { options: ['steal()'] }),
       input('style', 'CHOICE', { options: ['position:fixed'] }),
     ];
-    const { roots } = draw(
+    const { roots, reasons } = draw(
       [kitPart('b', '<button>b</button>', '', inputs)],
       part('a', 'b', {
         state: 'BUSY',
@@ -101,7 +107,72 @@ describe('부품 그리기', () => {
       [...(roots[0]?.attributes ?? [])].map(({ name, value }) => [name, value]),
     );
     expect(attributes).toEqual({ state: 'busy', variant: 'plain', wide: '' });
-    expect(inside(roots[0])).toContain('일부를 걸러냄');
+    expect(reasons('b')).toHaveLength(2);
+  });
+
+  it('참·거짓 속성은 입력값이 참일 때만 붙인다', () => {
+    const { roots } = draw(
+      [
+        kitPart('check', '<input type="checkbox" checked="{{on}}" disabled="{{off}}">', '', [
+          input('on', 'FLAG'),
+          input('off', 'FLAG'),
+        ]),
+      ],
+      part('a', 'check', { inputs: { on: false, off: false } }),
+      part('b', 'check', { inputs: { on: true, off: true } }),
+    );
+    const boxes = roots.map((host) => host.shadowRoot?.querySelector('input'));
+    expect(boxes.map((box) => [box?.checked, box?.disabled])).toEqual([
+      [false, false],
+      [true, true],
+    ]);
+  });
+
+  it('이동이 있는 요소는 안쪽 버튼이나 호스트가 키보드 초점을 받는다', () => {
+    const go = ['next'];
+    const parts = [
+      kitPart('button', '<div><button>눌러요</button></div>'),
+      kitPart('search', '<label><input type="search"></label>'),
+      kitPart('icon', '<svg viewBox="0 0 9 9"><path d="M0 0h9"></path></svg>'),
+      kitPart('native', '<button disabled>못 눌러요</button>'),
+      kitPart('text', '<p>글</p>'),
+    ];
+    const drawn = draw(
+      parts,
+      part('button', 'button', { go }),
+      part('search', 'search', { go }),
+      part('icon', 'icon', { go }),
+      part('native', 'native', { go }),
+      part('missing', 'no-such-part', { go }),
+      {
+        type: 'exception',
+        el: 'drawn',
+        reason: '',
+        tried: [],
+        go,
+        hidden: false,
+        pieces: [{ kind: 'ICON', content: 'M4 4h16' }],
+      },
+      part('text', 'text'),
+    );
+    const targets = [...drawn.controls].map(([el, control]) => [
+      el,
+      control.localName === 'flow-part' ? control.tabIndex : control.localName,
+    ]);
+    expect(targets).toEqual([
+      ['button', 'button'],
+      ['search', 'input'],
+      ['icon', 0],
+      ['native', 0],
+      ['missing', 0],
+      ['drawn', 0],
+    ]);
+    expect(drawn.hosts.get('icon')?.getAttribute('aria-label')).toBe('icon');
+    expect(finishDrawing(drawn)).toEqual([]);
+    // 부품의 스타일이 상자를 없애면 초점을 받지 못한다.
+    const hidden = drawn.controls.get('icon') as HTMLElement & { checkVisibility: () => boolean };
+    hidden.checkVisibility = () => false;
+    expect(finishDrawing(drawn)).toEqual(['icon']);
   });
 
   it('조건에 맞는 요소와 이미지 입력값만 넣는다', () => {

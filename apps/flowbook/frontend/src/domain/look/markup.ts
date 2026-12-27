@@ -1,5 +1,5 @@
 import type { InputValue, Part } from '../kit/kit';
-import { allowedAttributes, allowedTags } from './allowed';
+import { allowedAttributes, allowedTags, canMarkHost } from './allowed';
 import type { Removal } from './removal';
 import { checkPaint } from './value';
 
@@ -46,7 +46,14 @@ export function filterMarkup(
   if (root === undefined || typeof root === 'string' || others.length > 0) {
     return { root: null, removed: [{ what: 'root', text: '' }] };
   }
-  return { root: filter.element(root), removed: filter.removed };
+  return { root: filter.element(root), removed: [...filter.removed, ...unmarkable(part)] };
+}
+
+/** 이름 때문에 호스트 속성으로 붙이지 못하는 선택지와 참·거짓 입력값. */
+function unmarkable(part: Pick<Part, 'inputs'>): readonly Removal[] {
+  return part.inputs
+    .filter((input) => (input.type === 'CHOICE' || input.type === 'FLAG') && !canMarkHost(input.name))
+    .map((input) => ({ what: 'hostAttribute', text: input.name }));
 }
 
 class MarkupFilter {
@@ -151,8 +158,16 @@ export function fill(text: string, inputs: ReadonlyMap<string, InputValue>): str
   return text.replace(placeholder, (_, name: string) => plain(inputs.get(name.trim())));
 }
 
+/** `disabled="{{off}}"`처럼 입력값을 넣은 참·거짓 속성은 값이 있을 때만 붙인다. 빈 속성으로 붙이면 늘 켜진다. */
+export function attaches(name: string, value: string, inputs: ReadonlyMap<string, InputValue>): boolean {
+  if (!allowedAttributes.boolean.has(name) || !value.includes('{{')) return true;
+  return fill(value, inputs).trim() !== '';
+}
+
+/** 꺼진 참·거짓 입력값은 값이 없는 것과 같다. `이름=false`는 둘 다일 때 남긴다. */
 export function holds(when: When | undefined, inputs: ReadonlyMap<string, InputValue>): boolean {
   if (when === undefined) return true;
   const value = inputs.get(when.input);
-  return when.equals === undefined ? value !== undefined : plain(value) === when.equals;
+  if (when.equals === undefined) return value !== undefined;
+  return plain(value) === when.equals || (when.equals === 'false' && value === undefined);
 }

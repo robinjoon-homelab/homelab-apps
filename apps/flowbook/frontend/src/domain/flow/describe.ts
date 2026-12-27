@@ -4,7 +4,7 @@ import type { Body, Flow, FlowElement, FlowNode, Transition } from './flow';
 import { shownElements, usableTransitions } from './flow';
 
 /** 요소를 사람이 알아볼 이름. 부품 이름과 처음으로 보이는 글자다. */
-export function elementName(element: FlowElement, kit: Kit | undefined): string {
+export function elementName(element: FlowElement, kit: Pick<Kit, 'parts'> | undefined): string {
   if (element.type === 'exception') return '직접 그린 요소';
   const part = partOf(kit, element.part);
   const text = part?.inputs
@@ -29,16 +29,20 @@ export function transitionsOf(flow: Flow, node: FlowNode, element: FlowElement):
     .filter((transition) => transition !== undefined && transition.by === 'USER') as readonly Transition[];
 }
 
-/** 화면의 요소를 눌러서는 갈 수 없는 이동. 저절로 일어나거나, 아직 어느 요소에도 잇지 않았다. */
+/**
+ * 화면의 요소를 눌러서는 갈 수 없는 이동. 저절로 일어나거나, 아직 어느 요소에도 잇지 않았거나,
+ * 이은 요소가 모두 [unreachable]이라 키보드로 누를 수 없다.
+ */
 export function unpressedTransitions(
   flow: Flow,
   node: FlowNode,
   body: Body | undefined,
+  unreachable: readonly string[] = [],
 ): readonly Transition[] {
-  const pressed = new Set(
-    body === undefined
-      ? []
-      : shownElements(body).flatMap((element) => transitionsOf(flow, node, element).map(({ id }) => id)),
-  );
-  return node.go.filter((transition) => !pressed.has(transition.id));
+  const linked = body === undefined ? [] : shownElements(body);
+  const movesOf = (elements: readonly FlowElement[]) =>
+    elements.flatMap((element) => transitionsOf(flow, node, element));
+  const pressed = new Set(movesOf(linked.filter(({ el }) => !unreachable.includes(el))));
+  const missed = movesOf(linked.filter(({ el }) => unreachable.includes(el)));
+  return [...new Set([...node.go, ...missed])].filter((transition) => !pressed.has(transition));
 }

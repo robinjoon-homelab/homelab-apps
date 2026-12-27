@@ -7,34 +7,30 @@ import { useSession } from '../common/session';
 
 /** 보내지 못하면 적은 글을 그대로 두고 이유를 보여 준다. */
 export function CommentForm({
-  draftKey,
   label,
   submit,
-  initial = '',
+  body,
+  blocked = false,
+  onWrite,
   onSubmit,
   onCancel,
   children,
 }: {
-  /** 다 쓰지 않은 글을 다시 찾을 이름. */
-  readonly draftKey: string;
   readonly label: string;
   readonly submit: string;
-  readonly initial?: string;
+  readonly body: string;
+  /** 글이 있어도 보내면 안 되는 사정이 있다. 이유는 부르는 쪽이 보여 준다. */
+  readonly blocked?: boolean;
+  readonly onWrite: (body: string) => void;
   readonly onSubmit: (body: string) => Promise<void>;
   readonly onCancel?: () => void;
   readonly children?: ReactNode;
 }) {
-  const { report, recovered, draft, keepDraft } = useSession();
+  const { report, recovered } = useSession();
   const id = useId();
-  const [body, setBody] = useState(() => draft(draftKey) ?? initial);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<ApiErrorKind>();
-  const ready = body.trim() !== '' && !sending;
-
-  const write = (next: string) => {
-    setBody(next);
-    keepDraft(draftKey, next);
-  };
+  const ready = body.trim() !== '' && !sending && !blocked;
 
   const send = async () => {
     if (!ready) return;
@@ -42,7 +38,6 @@ export function CommentForm({
     setFailure(undefined);
     try {
       await onSubmit(body.trim());
-      write('');
       recovered();
     } catch (error) {
       report(error);
@@ -74,7 +69,8 @@ export function CommentForm({
         rows={3}
         placeholder={label}
         value={body}
-        onChange={(event) => write(event.target.value)}
+        readOnly={sending}
+        onChange={(event) => onWrite(event.target.value)}
         onKeyDown={keyed}
       />
       {failure !== undefined && (
@@ -84,13 +80,7 @@ export function CommentForm({
       )}
       <div className="actions">
         {onCancel !== undefined && (
-          <button
-            type="button"
-            onClick={() => {
-              keepDraft(draftKey, '');
-              onCancel();
-            }}
-          >
+          <button type="button" disabled={sending} onClick={onCancel}>
             취소
           </button>
         )}

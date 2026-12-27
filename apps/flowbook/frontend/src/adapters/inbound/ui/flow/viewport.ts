@@ -16,14 +16,12 @@ interface Point {
 
 const MIN_SCALE = 0.2;
 const MAX_SCALE = 2;
-/** 이보다 작으면 노드 이름을 읽을 수 없다. */
-export const readableScale = 0.55;
+/** 이보다 작으면 노드 이름을 읽을 수 없어 간단한 모양으로 그린다. */
+export const readableScale = 0.5;
 
-const clamp = (scale: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
-
-/** 그래프 전체가 보이게 맞춘다. 작은 그래프를 원래 크기보다 키우지는 않는다. */
+/** 언제나 그래프 전체가 보이게 맞춘다. 작은 그래프를 원래 크기보다 키우지는 않는다. */
 export function fitted(pane: Size, graph: Size): Viewport {
-  const scale = clamp(Math.min(1, pane.width / graph.width, pane.height / graph.height));
+  const scale = Math.min(1, pane.width / graph.width, pane.height / graph.height);
   return {
     scale,
     x: (pane.width - graph.width * scale) / 2,
@@ -31,9 +29,10 @@ export function fitted(pane: Size, graph: Size): Viewport {
   };
 }
 
-/** [at]이 가리키는 자리를 그대로 두고 크기만 바꾼다. */
+/** [at]이 가리키는 자리를 그대로 두고 크기만 바꾼다. 전체 맞춤으로 더 작아져 있으면 거기서부터 키울 수 있다. */
 export function zoomed(view: Viewport, factor: number, at: Point): Viewport {
-  const scale = clamp(view.scale * factor);
+  const smallest = Math.min(MIN_SCALE, view.scale);
+  const scale = Math.min(MAX_SCALE, Math.max(smallest, view.scale * factor));
   const ratio = scale / view.scale;
   return { scale, x: at.x - (at.x - view.x) * ratio, y: at.y - (at.y - view.y) * ratio };
 }

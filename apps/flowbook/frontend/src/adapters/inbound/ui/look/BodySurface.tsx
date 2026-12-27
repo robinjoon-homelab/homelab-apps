@@ -2,11 +2,11 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Body, FlowElement } from '../../../../domain/flow/flow';
 import type { Theme } from '../common/theme';
 import type { Drawn } from './drawBody';
-import { drawBody, finishDrawing, paintMarks } from './drawBody';
+import { drawBody, finishDrawing } from './drawBody';
+import type { Mark, Marked } from './marks';
+import { paintMarks, watchPlaces } from './marks';
 import type { PreparedKit } from './preparedKit';
 import { surfaceSheet } from './sheets';
-
-export type Mark = 'picked' | 'exception' | 'commented';
 
 export interface BodySurfaceProps {
   readonly body: Body;
@@ -20,14 +20,23 @@ export interface BodySurfaceProps {
   readonly mode: 'follow' | 'pick';
   readonly onPress: (element: FlowElement) => void;
   readonly onPick: (element: FlowElement) => void;
+  /** 이동이 있는데 키보드로는 누를 수 없는 요소들. 다른 길로 따라갈 수 있게 보여 줘야 한다. */
+  readonly onUnreachable?: (elements: readonly string[]) => void;
 }
 
-const nothingDrawn: Drawn = { roots: [], elements: new Map(), hosts: new Map() };
+const nothingDrawn: Drawn = {
+  roots: [],
+  elements: new Map(),
+  hosts: new Map(),
+  filtered: new Set(),
+  controls: new Map(),
+};
 
 /** 본문 하나를 Shadow DOM 안에 그린다. 요소가 천 개일 수 있어 React 노드로 만들지 않는다. */
 export function BodySurface(props: BodySurfaceProps) {
   const { body, kit, theme, label, marks, assetUrl, leads, mode } = props;
   const frame = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const drawn = useRef<Drawn>(nothingDrawn);
   const latest = useRef(props);
 
@@ -42,33 +51,43 @@ export function BodySurface(props: BodySurfaceProps) {
     surface.adoptedStyleSheets = [surfaceSheet(), kit.tokenSheet];
     const next = drawBody(body.elements, { kit, assetUrl, leads });
     surface.replaceChildren(...next.roots);
-    finishDrawing(next);
     drawn.current = next;
+    latest.current.onUnreachable?.(finishDrawing(next));
   }, [body, kit, assetUrl, leads]);
 
   useLayoutEffect(() => {
-    paintMarks(drawn.current, marks);
-  }, [marks, body, kit, assetUrl, leads]);
+    if (frame.current === null || layer.current === null) return;
+    return showMarks(frame.current, layer.current, drawn.current, marks, mode === 'pick');
+  }, [marks, mode, body, kit, assetUrl, leads]);
 
   useEffect(() => {
     const host = frame.current;
     if (host === null) return;
-    const pressed = (event: Event) => {
-      const { mode: current, onPick, onPress, leads: goes } = latest.current;
-      const path = event.composedPath().map((target) => drawn.current.elements.get(target as HTMLElement));
-      const target = path.find((element) => element !== undefined && (current === 'pick' || goes(element)));
-      if (target === undefined) return;
+    const elementsIn = (event: Event) =>
+      event
+        .composedPath()
+        .map((target) => drawn.current.elements.get(target as HTMLElement))
+        .filter((element) => element !== undefined);
+    const press = (event: Event, element: FlowElement) => {
       // 이름표를 누르면 브라우저가 입력칸에도 클릭을 한 번 더 보낸다. 기본 동작을 막아 두 번 이동하지 않게 한다.
       event.preventDefault();
-      if (current === 'pick') onPick(target);
-      else onPress(target);
+      if (latest.current.mode === 'pick') latest.current.onPick(element);
+      else latest.current.onPress(element);
+    };
+    const pressed = (event: Event) => {
+      const { mode: current, leads: goes } = latest.current;
+      const element = elementsIn(event).find((candidate) => current === 'pick' || goes(candidate));
+      if (element !== undefined) press(event, element);
     };
     const keyed = (event: KeyboardEvent) => {
+      if ((event.key !== 'Enter' && event.key !== ' ') || event.isComposing) return;
       const target = event.composedPath()[0];
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      if (!(target instanceof HTMLElement) || target.matches('button, input, select, textarea')) return;
-      event.preventDefault();
-      target.click();
+      const [nearest] = elementsIn(event);
+      if (!(target instanceof HTMLElement) || nearest === undefined) return;
+      // 버튼은 브라우저가 클릭으로 바꿔 준다. 입력칸의 스페이스는 글자이거나 값을 켜고 끄는 일이다.
+      if (target.matches('button, textarea') || (target.matches('input, select') && event.key === ' '))
+        return;
+      if (latest.current.mode === 'pick' || latest.current.leads(nearest)) press(event, nearest);
     };
     host.addEventListener('click', pressed);
     host.addEventListener('keydown', keyed);
@@ -79,13 +98,49 @@ export function BodySurface(props: BodySurfaceProps) {
   }, []);
 
   return (
-    <div
-      ref={frame}
-      className="body-surface"
-      role="group"
-      aria-label={label}
-      data-picking={mode === 'pick' ? '' : undefined}
-      style={{ colorScheme: theme }}
-    />
+    <div className="body-room">
+      <div
+        ref={frame}
+        className="body-surface"
+        role="group"
+        aria-label={label}
+        data-picking={mode === 'pick' ? '' : undefined}
+        style={{ colorScheme: theme }}
+      />
+      <div ref={layer} className="body-marks" aria-hidden="true" />
+    </div>
   );
+}
+
+/** 표시를 그리고 자리가 바뀌면 다시 그린다. 고르는 동안에는 가리킨 요소도 표시한다. */
+function showMarks(
+  surface: HTMLElement,
+  layer: HTMLElement,
+  drawn: Drawn,
+  marks: ReadonlyMap<string, readonly Mark[]>,
+  picking: boolean,
+): () => void {
+  const marked: Marked[] = [];
+  for (const [el, host] of drawn.hosts) {
+    if (drawn.filtered.has(el)) marked.push({ host, el, mark: 'filtered' });
+    for (const mark of marks.get(el) ?? []) marked.push({ host, el, mark });
+  }
+  let aim: readonly Marked[] = [];
+  const repaint = () => paintMarks(layer, surface, [...marked, ...aim]);
+  const pointed = (event: Event) => {
+    const host = event.composedPath().find((target) => drawn.elements.has(target as HTMLElement));
+    const element = drawn.elements.get(host as HTMLElement);
+    aim = element === undefined ? [] : [{ host: host as HTMLElement, el: element.el, mark: 'aim' }];
+    repaint();
+  };
+  repaint();
+  const stop = watchPlaces(surface, marked, repaint);
+  if (!picking) return stop;
+  surface.addEventListener('pointerover', pointed);
+  surface.addEventListener('pointerleave', pointed);
+  return () => {
+    stop();
+    surface.removeEventListener('pointerover', pointed);
+    surface.removeEventListener('pointerleave', pointed);
+  };
 }

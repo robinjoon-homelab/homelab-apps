@@ -135,7 +135,7 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
     ],
     look: {
       html: `<label><span class="name">{{label}}</span>
-<input data-when="multiline=" type="text" placeholder="{{hint}}" value="{{value}}">
+<input data-when="multiline=false" type="text" placeholder="{{hint}}" value="{{value}}">
 <textarea data-when="multiline" placeholder="{{hint}}">{{value}}</textarea>
 <span class="error" data-when="error" role="alert">{{error}}</span></label>`,
       css: `label { display: grid; gap: 6px; font: var(--body); color: var(--ink); }

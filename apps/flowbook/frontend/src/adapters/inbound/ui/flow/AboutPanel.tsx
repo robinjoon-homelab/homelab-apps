@@ -1,13 +1,8 @@
-import type {
-  Body,
-  Exemption,
-  Finding,
-  Flow,
-  FlowElement,
-  FlowNode,
-  Transition,
-} from '../../../../domain/flow/flow';
+import { Link } from 'react-router';
+import type { Body, Flow, FlowElement, FlowNode, Transition } from '../../../../domain/flow/flow';
 import { incoming, nodeOf, shownElements } from '../../../../domain/flow/flow';
+import type { NotedFinding } from '../../../../domain/flow/review';
+import { exceptionsIn, imageCount } from '../../../../domain/flow/review';
 import { elementName, elementOf, transitionsOf } from '../../../../domain/flow/describe';
 import {
   describePlace,
@@ -27,6 +22,8 @@ import type { Kit } from '../../../../domain/kit/kit';
 import { partOf } from '../../../../domain/kit/kit';
 import { stateNames } from '../../../../domain/kit/sample';
 import { Icon } from '../common/Icon';
+import { preparedKit } from '../look/preparedKit';
+import { FindingBadge } from './FindingBadge';
 import { kindIcons, triggerIcons } from './GraphNode';
 
 export interface AboutPanelProps {
@@ -34,7 +31,7 @@ export interface AboutPanelProps {
   readonly kit: Kit | undefined;
   readonly node: FlowNode;
   readonly el: string | undefined;
-  readonly findings: readonly Finding[];
+  readonly findings: readonly NotedFinding[];
   readonly showExceptions: boolean;
   readonly onShowExceptions: (show: boolean) => void;
   readonly onOpen: (node: string) => void;
@@ -70,10 +67,11 @@ export function AboutPanel(props: AboutPanelProps) {
 
       {own.length > 0 && (
         <section className="strip findings">
-          <h3>확인할 곳 {own.length}개</h3>
+          <h3>지적 {own.length}개</h3>
           <ul>
             {own.map((finding, index) => (
               <li key={index}>
+                <FindingBadge kind={finding.kind} />{' '}
                 {finding.at.length > 1 && <strong>{describePlace(finding, flow).split(' › ')[1]}: </strong>}
                 {explain(finding, flow)}
               </li>
@@ -86,6 +84,7 @@ export function AboutPanel(props: AboutPanelProps) {
         <PickedElement flow={flow} node={node} kit={kit} element={picked} onClear={() => onPick(undefined)} />
       )}
       {body !== undefined && <Exceptions {...props} body={body} />}
+      {body !== undefined && kit !== undefined && <Filtered flow={flow} kit={kit} body={body} />}
 
       {node.skips.length > 0 && (
         <section>
@@ -117,16 +116,14 @@ function Exceptions({
   onShowExceptions,
   onPick,
 }: AboutPanelProps & { readonly body: Body }) {
-  const exceptions = shownElements(body).filter(
-    (element): element is Exemption => element.type === 'exception',
-  );
+  const exceptions = exceptionsIn(body);
   const total = body.parts + body.pieces;
   return (
     <section>
       <h3>디자인 시스템을 쓴 정도</h3>
       <p>
         <strong>
-          부품 {body.parts}, 직접 그린 것 {body.pieces}
+          부품 {body.parts}, 직접 그린 것 {body.pieces}, 이미지 {imageCount(body, kit)}
         </strong>
         {total > 0 && body.pieces > 0 && ` (${Math.round((body.pieces / total) * 1000) / 10}%, 한도 10%)`}
       </p>
@@ -163,6 +160,33 @@ function Exceptions({
         </>
       )}
       {flow.release === undefined && <p className="quiet">디자인 시스템 버전을 아직 정하지 않았습니다.</p>}
+    </section>
+  );
+}
+
+/** 시안에는 짧은 이름표만 붙는다. 무엇을 걸러냈는지는 디자인 시스템 화면에 있다. */
+function Filtered({ flow, kit, body }: { readonly flow: Flow; readonly kit: Kit; readonly body: Body }) {
+  const prepared = preparedKit(kit);
+  const used = new Set(
+    shownElements(body).flatMap((element) => (element.type === 'part' ? [element.part] : [])),
+  );
+  const filtered = [...used].flatMap((id) => {
+    const part = prepared.part(id);
+    return part === undefined || part.removed.length === 0 ? [] : [part];
+  });
+  if (filtered.length === 0) return null;
+  const address = `/spaces/${encodeURIComponent(flow.space.slug)}/kit?version=${kit.version}`;
+  return (
+    <section>
+      <h3>안전하지 않아 일부를 걸러낸 부품 {filtered.length}개</h3>
+      <ul>
+        {filtered.map(({ part, removed }) => (
+          <li key={part.id}>
+            <Link to={`${address}#part-${part.id}`}>{part.name}</Link>{' '}
+            <span className="quiet">{removed.length}곳</span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -286,14 +310,13 @@ function Move({
       <Icon name={triggerIcons[transition.by]} />
       <span>
         {direction === 'out' && <>{transitionLabel(transition)} → </>}
-        <button
-          type="button"
-          className="link"
-          disabled={nodeOf(flow, other) === undefined}
-          onClick={() => onOpen(other)}
-        >
-          {nodeName(flow, other)}
-        </button>
+        {nodeOf(flow, other) === undefined ? (
+          <strong className="lost">{other} (그래프에 없음)</strong>
+        ) : (
+          <button type="button" className="link" onClick={() => onOpen(other)}>
+            {nodeName(flow, other)}
+          </button>
+        )}
         {direction === 'in' && <> → {transitionLabel(transition)}</>}
         <small className="quiet">{details.join(' · ')}</small>
       </span>

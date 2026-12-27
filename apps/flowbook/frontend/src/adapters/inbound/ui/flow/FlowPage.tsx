@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
-import type { Finding, Flow } from '../../../../domain/flow/flow';
-import { nodeOf, shownElements } from '../../../../domain/flow/flow';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { elementOf } from '../../../../domain/flow/describe';
+import type { Flow, FlowNode } from '../../../../domain/flow/flow';
+import { nodeOf, shownElements } from '../../../../domain/flow/flow';
+import type { NotedFinding, PointsToReview } from '../../../../domain/flow/review';
+import { notedFindings, pointsToReview } from '../../../../domain/flow/review';
 import type { Kit } from '../../../../domain/kit/kit';
 import type { Thread } from '../../../../domain/thread/thread';
 import { useBackend } from '../common/BackendContext';
@@ -10,20 +12,44 @@ import { Icon } from '../common/Icon';
 import { Ready, StageBadge, useMediaQuery, usePageTitle } from '../common/parts';
 import type { Resource } from '../common/useResource';
 import { useResource } from '../common/useResource';
-import type { Mark } from '../look/BodySurface';
+import type { Mark } from '../look/marks';
 import { preparedKit } from '../look/preparedKit';
 import { AboutPanel } from './AboutPanel';
+import { FindingsMenu, ReviewMenu } from './FlowMenus';
 import { GraphView } from './GraphView';
-import { ScreenView } from './ScreenView';
+import { ScreenView, STAGE_ID } from './ScreenView';
 import { ThreadPanel } from './ThreadPanel';
+import { useComposer } from './useComposer';
 import { useFlowPlace } from './useFlowPlace';
 
 const noKit: Kit = { version: 'draft', releases: [], tokens: [], parts: [] };
 
+type Tab = 'screen' | 'threads' | 'about' | 'graph';
+type View = 'both' | 'graph' | 'screen';
+type Panel = 'about' | 'threads';
+
+/** 화면을 어떻게 나눠 보고 있는지. 예전 버전으로 옮겨도 그대로 둔다. */
+interface Arrangement {
+  /** 좁은 폭에서 보는 것 하나. */
+  readonly tab: Tab;
+  /** 넓은 폭에서 고른 보기. 고르지 않았으면 폭에 맞춰 정한다. */
+  readonly view?: View;
+  readonly panel: Panel;
+}
+
+/** 댓글을 보러 왔을 때 링크에 싣는 값. */
+export const openThreads = { panel: 'threads' } as const;
+
 export function FlowPage() {
   const { id = '' } = useParams();
   const [params] = useSearchParams();
+  const location = useLocation();
   const backend = useBackend();
+  const [arrangement, setArrangement] = useState<Arrangement>(() =>
+    (location.state as Partial<typeof openThreads> | null)?.panel === 'threads'
+      ? { tab: 'threads', panel: 'threads' }
+      : { tab: 'screen', panel: 'about' },
+  );
   const asked = params.get('version');
   const version = asked !== null && /^\d+$/.test(asked) ? Number(asked) : undefined;
   // 예전 버전은 바뀌지 않으므로 다시 묻지 않는다.
@@ -36,46 +62,53 @@ export function FlowPage() {
   return (
     <div className="flow-page">
       <Ready resource={flow} what="흐름">
-        {(value) => <FlowWork key={`${value.id} ${version ?? 'latest'}`} flow={value} threads={threads} />}
+        {(value) => (
+          <FlowWork
+            key={`${value.id} ${version ?? 'latest'}`}
+            flow={value}
+            threads={threads}
+            arrangement={arrangement}
+            onArrange={(change) => setArrangement((current) => ({ ...current, ...change }))}
+          />
+        )}
       </Ready>
     </div>
   );
 }
 
-type Tab = 'screen' | 'threads' | 'about' | 'graph';
-type View = 'both' | 'graph' | 'screen';
-
-const tabs: readonly (readonly [Tab, string])[] = [
-  ['screen', '화면'],
-  ['threads', '댓글'],
-  ['about', '설명'],
-  ['graph', '그래프'],
-];
 const views: readonly (readonly [View, string])[] = [
   ['both', '함께'],
   ['graph', '그래프'],
   ['screen', '화면'],
 ];
 
-function FlowWork({ flow, threads }: { readonly flow: Flow; readonly threads: Resource<readonly Thread[]> }) {
+function FlowWork({
+  flow,
+  threads,
+  arrangement,
+  onArrange,
+}: {
+  readonly flow: Flow;
+  readonly threads: Resource<readonly Thread[]>;
+  readonly arrangement: Arrangement;
+  readonly onArrange: (change: Partial<Arrangement>) => void;
+}) {
   const backend = useBackend();
   const at = useFlowPlace(flow);
   const narrow = useMediaQuery('(max-width: 899px)');
   const roomy = useMediaQuery('(min-width: 1280px)');
-  const [tab, setTab] = useState<Tab>('screen');
-  const [chosenView, setView] = useState<View>();
-  const [panel, setPanel] = useState<'about' | 'threads'>('about');
+  const { tab, panel } = arrangement;
   const [picking, setPicking] = useState(false);
   const [showExceptions, setShowExceptions] = useState(false);
   const { slug } = flow.space;
   const kit = useResource(`kit ${slug} ${flow.release ?? 'none'}`, async () => ({
     value: flow.release === undefined ? noKit : await backend.kit(slug, flow.release),
   }));
+  const loadedKit = kit.loaded.state === 'ready' ? kit.loaded.value : undefined;
   const node = nodeOf(flow, at.place.at);
-  const findings = useMemo<readonly Finding[]>(
-    () => [...flow.gaps, ...flow.violations, ...flow.remaining, ...flow.warnings],
-    [flow],
-  );
+  const composer = useComposer(flow, node, at.el);
+  const findings = useMemo(() => notedFindings(flow), [flow]);
+  const points = useMemo(() => pointsToReview(flow, loadedKit), [flow, loadedKit]);
   const unresolved = useMemo(
     () =>
       threads.loaded.state === 'ready'
@@ -93,32 +126,60 @@ function FlowWork({ flow, threads }: { readonly flow: Flow; readonly threads: Re
   }, [unresolved]);
   usePageTitle(node === undefined ? flow.title : `${node.name} · ${flow.title}`);
 
-  const lostElement =
-    at.missing === undefined &&
-    at.el !== undefined &&
-    elementOf(flow.bodies.get(node?.id ?? ''), at.el) === undefined
-      ? at.el
-      : undefined;
-
-  const showPanel = (next: 'about' | 'threads') => {
-    setPanel(next);
-    setTab(next);
-  };
-  const view = chosenView ?? (roomy ? 'both' : 'screen');
+  const view = arrangement.view ?? (roomy ? 'both' : 'screen');
   const shows = (part: 'graph' | 'screen') => (narrow ? tab === part : view === 'both' || view === part);
   const shownPanel = narrow ? (tab === 'about' || tab === 'threads' ? tab : undefined) : panel;
-  const loadedKit = kit.loaded.state === 'ready' ? kit.loaded.value : undefined;
+  /** 그 자리의 화면을 보여 준다. 그래프만 보고 있으면 좁은 폭에서만 화면으로 옮긴다. */
+  const openScreen = (next: string, el?: string) => {
+    at.open(next, el);
+    onArrange({ tab: 'screen' });
+  };
+  const threadsName = `댓글 ${unresolved.length}`;
 
   return (
     <>
-      <FlowHeader flow={flow} />
-      <Notices flow={flow} missing={at.missing} lostElement={lostElement} />
+      <FlowHeader
+        flow={flow}
+        kit={loadedKit}
+        findings={findings}
+        points={points}
+        onOpen={(next, el) => {
+          openScreen(next, el);
+          onArrange({ panel: 'about' });
+          if (el !== undefined) setShowExceptions(true);
+        }}
+      />
+      <Notices
+        flow={flow}
+        missing={at.missing}
+        lostElement={lost(flow, node, at.el, at.missing)}
+        latest={latestAddress(flow, node, at.el)}
+      />
       {narrow ? (
-        <Choices label="볼 것" options={tabs} value={tab} onChoose={setTab} />
+        <Choices
+          label="볼 것"
+          options={[
+            ['screen', '화면'],
+            ['threads', threadsName],
+            ['about', '설명'],
+            ['graph', '그래프'],
+          ]}
+          value={tab}
+          onChoose={(next) => onArrange({ tab: next })}
+        />
       ) : (
-        <Choices label="보기" options={views} value={view} onChoose={setView} />
+        <Choices label="보기" options={views} value={view} onChoose={(next) => onArrange({ view: next })} />
       )}
       <div className="flow-work" data-view={narrow ? 'one' : view}>
+        {shows('graph') && shows('screen') && (
+          <button
+            type="button"
+            className="skip-graph"
+            onClick={() => document.getElementById(STAGE_ID)?.focus()}
+          >
+            그래프 건너뛰고 화면으로 가기
+          </button>
+        )}
         {shows('graph') && (
           <GraphView
             // 칸의 폭이 크게 바뀌므로 처음 열 때처럼 다시 맞춘다.
@@ -128,7 +189,7 @@ function FlowWork({ flow, threads }: { readonly flow: Flow; readonly threads: Re
             selected={at.place.at}
             via={at.place.via}
             comments={comments}
-            onOpen={(next) => at.open(next)}
+            onOpen={openScreen}
           />
         )}
         {shows('screen') && (
@@ -143,24 +204,25 @@ function FlowWork({ flow, threads }: { readonly flow: Flow; readonly threads: Re
                 marks={marks}
                 onPick={(el) => {
                   at.pick(el);
+                  composer.aim({ node: at.place.at, el });
                   setPicking(false);
-                  showPanel('threads');
+                  onArrange({ panel: 'threads', tab: 'threads' });
                 }}
               />
             )}
           </Ready>
         )}
-        {/* 쓰던 댓글이 사라지지 않게 보이지 않는 동안에도 남겨 둔다. */}
+        {/* 답글을 쓰던 칸이 닫히지 않게 보이지 않는 동안에도 남겨 둔다. */}
         <aside className="panel" aria-label="설명과 댓글" hidden={shownPanel === undefined}>
           {!narrow && (
             <Choices
               label="오른쪽 칸"
               options={[
                 ['about', '설명'],
-                ['threads', `댓글 ${unresolved.length}`],
+                ['threads', threadsName],
               ]}
               value={panel}
-              onChoose={setPanel}
+              onChoose={(next) => onArrange({ panel: next })}
             />
           )}
           <div className="panel-body" hidden={shownPanel !== 'about'}>
@@ -183,18 +245,35 @@ function FlowWork({ flow, threads }: { readonly flow: Flow; readonly threads: Re
               flow={flow}
               kit={loadedKit}
               node={node}
-              el={at.el}
+              composer={composer}
               threads={threads}
-              onOpen={(next, el) => {
-                at.open(next, el);
-                setTab('screen');
-              }}
+              latest={latestAddress(flow, node, at.el)}
+              onOpen={openScreen}
             />
           </div>
         </aside>
       </div>
     </>
   );
+}
+
+/** 지금 버전에서 같은 자리를 여는 주소. */
+function latestAddress(flow: Flow, node: FlowNode | undefined, el: string | undefined): string {
+  const search = new URLSearchParams();
+  if (node !== undefined) search.set('node', node.id);
+  if (el !== undefined) search.set('el', el);
+  return `/flows/${encodeURIComponent(flow.id)}?${search.toString()}`;
+}
+
+/** 주소가 가리키는데 이 버전의 화면에 없는 요소. */
+function lost(
+  flow: Flow,
+  node: FlowNode | undefined,
+  el: string | undefined,
+  missingNode: string | undefined,
+): string | undefined {
+  if (missingNode !== undefined || el === undefined) return undefined;
+  return elementOf(flow.bodies.get(node?.id ?? ''), el) === undefined ? el : undefined;
 }
 
 function useMarks(
@@ -242,7 +321,19 @@ function Choices<T extends string>({
   );
 }
 
-function FlowHeader({ flow }: { readonly flow: Flow }) {
+function FlowHeader({
+  flow,
+  kit,
+  findings,
+  points,
+  onOpen,
+}: {
+  readonly flow: Flow;
+  readonly kit: Kit | undefined;
+  readonly findings: readonly NotedFinding[];
+  readonly points: PointsToReview;
+  readonly onOpen: (node: string, el?: string) => void;
+}) {
   const space = `/spaces/${encodeURIComponent(flow.space.slug)}`;
   return (
     <header className="flow-head">
@@ -252,6 +343,8 @@ function FlowHeader({ flow }: { readonly flow: Flow }) {
       </nav>
       <h1>{flow.title}</h1>
       <StageBadge stage={flow.stage} />
+      <FindingsMenu flow={flow} findings={findings} onOpen={onOpen} />
+      <ReviewMenu flow={flow} kit={kit} points={points} onOpen={onOpen} />
       <span className="flow-links">
         <Link to={`/flows/${encodeURIComponent(flow.id)}/versions`}>
           <Icon name="history" />
@@ -269,10 +362,12 @@ function Notices({
   flow,
   missing,
   lostElement,
+  latest,
 }: {
   readonly flow: Flow;
   readonly missing: string | undefined;
   readonly lostElement: string | undefined;
+  readonly latest: string;
 }) {
   const [seen, setSeen] = useState(flow.version);
   return (
@@ -281,7 +376,7 @@ function Notices({
         <p className="strip old" role="status">
           <Icon name="history" />
           <strong>예전 버전 {flow.version}입니다. 읽기 전용입니다.</strong>
-          <Link to={`/flows/${encodeURIComponent(flow.id)}`}>지금 버전 {flow.latest}(으)로 가기</Link>
+          <Link to={latest}>지금 버전 {flow.latest}(으)로 가기</Link>
         </p>
       )}
       {flow.version !== seen && (

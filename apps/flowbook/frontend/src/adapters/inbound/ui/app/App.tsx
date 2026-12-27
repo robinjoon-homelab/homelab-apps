@@ -1,6 +1,7 @@
-import { BrowserRouter, Link, NavLink, Route, Routes } from 'react-router';
+import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router';
 import type { Backend } from '../../../../application/backend';
 import { BackendProvider } from '../common/BackendContext';
+import { ErrorBoundary } from '../common/ErrorBoundary';
 import { Icon } from '../common/Icon';
 import { Empty, usePageTitle } from '../common/parts';
 import { SessionProvider, useSession } from '../common/session';
@@ -26,20 +27,23 @@ export function App({ backend }: { readonly backend: Backend }) {
 
 /** 주소를 더하면 서버의 config/WebPageConfig.kt에도 더한다. 서버가 모르는 주소는 새로 고칠 때 404가 된다. */
 export function AppRoutes() {
+  const { pathname } = useLocation();
   return (
     <>
       <Header />
       <SignedOutStrip />
       <main id="content" tabIndex={-1}>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/spaces/:slug" element={<SpacePage />} />
-          <Route path="/spaces/:slug/kit" element={<KitPage />} />
-          <Route path="/flows/:id" element={<FlowPage />} />
-          <Route path="/flows/:id/versions" element={<VersionsPage />} />
-          <Route path="/connections" element={<ConnectionsPage />} />
-          <Route path="*" element={<UnknownPage />} />
-        </Routes>
+        <ErrorBoundary place={pathname}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/spaces/:slug" element={<SpacePage />} />
+            <Route path="/spaces/:slug/kit" element={<KitPage />} />
+            <Route path="/flows/:id" element={<FlowPage />} />
+            <Route path="/flows/:id/versions" element={<VersionsPage />} />
+            <Route path="/connections" element={<ConnectionsPage />} />
+            <Route path="*" element={<UnknownPage />} />
+          </Routes>
+        </ErrorBoundary>
       </main>
     </>
   );
@@ -51,7 +55,15 @@ function Header() {
   const other = theme === 'dark' ? 'light' : 'dark';
   return (
     <header className="top">
-      <a className="skip" href="#content">
+      <a
+        className="skip"
+        href="#content"
+        onClick={(event) => {
+          // 주소에 #이 붙으면 방문 기록에 남긴 지나온 길을 잃는다.
+          event.preventDefault();
+          document.getElementById('content')?.focus();
+        }}
+      >
         본문으로 바로 가기
       </a>
       <Link className="brand" to="/">
@@ -65,8 +77,9 @@ function Header() {
       </nav>
       <div className="top-end">
         {login !== undefined && (
-          <a className="login" href="/login" title="로그인 정보와 로그아웃">
-            {login}
+          <a className="login" href="/login" title="로그인 정보와 로그아웃" aria-label={`${login}, 로그아웃`}>
+            <Icon name="user" size={18} />
+            <span>{login}</span>
           </a>
         )}
         <button

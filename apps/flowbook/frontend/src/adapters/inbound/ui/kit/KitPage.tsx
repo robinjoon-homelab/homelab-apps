@@ -1,4 +1,5 @@
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useEffect } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { Kit, KitVersion } from '../../../../domain/kit/kit';
 import { useBackend } from '../common/BackendContext';
 import { Empty, Ready, usePageTitle } from '../common/parts';
@@ -54,6 +55,11 @@ export function KitPage() {
 
 function KitContent({ kit, address }: { readonly kit: Kit; readonly address: string }) {
   const prepared = preparedKit(kit);
+  const { hash } = useLocation();
+  // 값을 받은 뒤에 그려지므로 브라우저가 주소의 부품으로 스스로 가지 못한다.
+  useEffect(() => {
+    if (hash !== '') document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView();
+  }, [hash]);
   return (
     <>
       <VersionPicker kit={kit} address={address} />

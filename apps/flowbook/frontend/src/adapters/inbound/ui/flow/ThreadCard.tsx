@@ -15,11 +15,12 @@ import { Icon } from '../common/Icon';
 import { failureText, When, Who } from '../common/parts';
 import { useSession } from '../common/session';
 import { CommentForm } from './CommentForm';
+import { editDraft, forgetDraft, replyDraft, savedDraft, useDraft } from './drafts';
 
 const statuses: Readonly<Record<ThreadStatus, { name: string; tone: string; icon: IconName }>> = {
   OPEN: { name: '열림', tone: 'plain', icon: 'comment' },
   ANSWERED: { name: '답변함', tone: 'agent', icon: 'system' },
-  RESOLVED: { name: '해결', tone: 'ok', icon: 'check' },
+  RESOLVED: { name: '해결함', tone: 'ok', icon: 'check' },
 };
 
 export function ThreadCard({
@@ -27,32 +28,47 @@ export function ThreadCard({
   flow,
   kit,
   onChange,
+  onSettle,
+  onWriting,
   onOpen,
 }: {
   readonly thread: Thread;
   readonly flow: Flow;
   readonly kit: Kit | undefined;
   readonly onChange: (thread: Thread) => void;
+  /** 이 대화를 해결했다. 카드를 그 자리에 남겨 두게 한다. */
+  readonly onSettle: () => void;
+  readonly onWriting: (draft: string, writing: boolean) => void;
   readonly onOpen: (node: string, el?: string) => void;
 }) {
   const backend = useBackend();
   const { report } = useSession();
-  const [replying, setReplying] = useState(false);
+  const draftName = replyDraft(thread);
+  const [replying, setReplying] = useState(() => savedDraft(flow.id, draftName) !== undefined);
+  const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiErrorKind>();
   const status = statuses[thread.status];
 
-  const run = async (request: Promise<Thread>) => {
+  const run = async (request: () => Promise<Thread>) => {
+    if (busy) return;
+    setBusy(true);
     setFailure(undefined);
     try {
-      onChange(await request);
+      onChange(await request());
     } catch (error) {
       report(error);
       setFailure(errorKind(error));
     }
+    setBusy(false);
+  };
+  const reply = (open: boolean) => {
+    if (!open) forgetDraft(flow.id, draftName);
+    setReplying(open);
+    onWriting(draftName, open);
   };
 
   return (
-    <article className="thread" data-status={thread.status}>
+    <article className="thread" data-status={thread.status} aria-busy={busy}>
       <header>
         <AnchorLink anchor={thread.anchor} flow={flow} kit={kit} onOpen={onOpen} />
         <span className="badge" data-tone={status.tone}>
@@ -64,7 +80,14 @@ export function ThreadCard({
       <ul>
         {thread.comments.map((comment) => (
           <li key={comment.id}>
-            <CommentView comment={comment} onRun={run} onChange={onChange} />
+            <CommentView
+              comment={comment}
+              flow={flow.id}
+              busy={busy}
+              onRun={run}
+              onChange={onChange}
+              onWriting={onWriting}
+            />
           </li>
         ))}
       </ul>
@@ -74,27 +97,35 @@ export function ThreadCard({
         </p>
       )}
       {replying ? (
-        <CommentForm
-          draftKey={`reply ${thread.id}`}
+        <DraftForm
+          flow={flow.id}
+          name={draftName}
           label="답글"
           submit="답글 달기"
-          onCancel={() => setReplying(false)}
+          onCancel={() => reply(false)}
           onSubmit={async (body) => {
             onChange(await backend.reply(thread.id, body));
-            setReplying(false);
+            reply(false);
           }}
         />
       ) : (
         <div className="actions">
-          <button type="button" onClick={() => setReplying(true)}>
+          <button type="button" disabled={busy} onClick={() => reply(true)}>
             답글
           </button>
           {thread.status === 'RESOLVED' ? (
-            <button type="button" onClick={() => void run(backend.reopen(thread.id))}>
+            <button type="button" disabled={busy} onClick={() => void run(() => backend.reopen(thread.id))}>
               다시 열기
             </button>
           ) : (
-            <button type="button" onClick={() => void run(backend.resolve(thread.id))}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                onSettle();
+                void run(() => backend.resolve(thread.id));
+              }}
+            >
               <Icon name="check" />
               해결
             </button>
@@ -103,6 +134,25 @@ export function ThreadCard({
       )}
     </article>
   );
+}
+
+/** 쓰던 글을 이 탭에 남기는 답글과 고치기 칸. */
+function DraftForm({
+  flow,
+  name,
+  initial,
+  ...form
+}: {
+  readonly flow: string;
+  readonly name: string;
+  readonly initial?: string;
+  readonly label: string;
+  readonly submit: string;
+  readonly onCancel: () => void;
+  readonly onSubmit: (body: string) => Promise<void>;
+}) {
+  const [draft, setDraft] = useDraft(flow, name, initial);
+  return <CommentForm {...form} body={draft.body} onWrite={(body) => setDraft({ body })} />;
 }
 
 function AnchorLink({
@@ -153,17 +203,29 @@ function Drift({ thread: { anchor, target }, flow }: { readonly thread: Thread; 
 
 function CommentView({
   comment,
+  flow,
+  busy,
   onRun,
   onChange,
+  onWriting,
 }: {
   readonly comment: Comment;
-  readonly onRun: (request: Promise<Thread>) => Promise<void>;
+  readonly flow: string;
+  readonly busy: boolean;
+  readonly onRun: (request: () => Promise<Thread>) => Promise<void>;
   readonly onChange: (thread: Thread) => void;
+  readonly onWriting: (draft: string, writing: boolean) => void;
 }) {
   const backend = useBackend();
   const { login } = useSession();
-  const [editing, setEditing] = useState(false);
+  const draftName = editDraft(comment);
+  const [editing, setEditing] = useState(() => savedDraft(flow, draftName) !== undefined);
   const [deleting, setDeleting] = useState(false);
+  const edit = (open: boolean) => {
+    if (!open) forgetDraft(flow, draftName);
+    setEditing(open);
+    onWriting(draftName, open);
+  };
   return (
     <div className="comment">
       <p className="comment-head">
@@ -174,25 +236,26 @@ function CommentView({
         </span>
         {writtenBy(comment, login) && !editing && (
           <span className="comment-tools">
-            <button type="button" className="link" onClick={() => setEditing(true)}>
+            <button type="button" className="link" disabled={busy} onClick={() => edit(true)}>
               고치기
             </button>
-            <button type="button" className="link" onClick={() => setDeleting(true)}>
+            <button type="button" className="link" disabled={busy} onClick={() => setDeleting(true)}>
               지우기
             </button>
           </span>
         )}
       </p>
       {editing ? (
-        <CommentForm
-          draftKey={`edit ${comment.id}`}
+        <DraftForm
+          flow={flow}
+          name={draftName}
           label="댓글 고치기"
           submit="고치기"
           initial={comment.body}
-          onCancel={() => setEditing(false)}
+          onCancel={() => edit(false)}
           onSubmit={async (body) => {
             onChange(await backend.editComment(comment.id, body));
-            setEditing(false);
+            edit(false);
           }}
         />
       ) : (
@@ -202,7 +265,7 @@ function CommentView({
         <ConfirmDialog
           title="댓글을 지울까요?"
           confirm="지우기"
-          onConfirm={() => void onRun(backend.deleteComment(comment.id))}
+          onConfirm={() => void onRun(() => backend.deleteComment(comment.id))}
           onClose={() => setDeleting(false)}
         >
           지운 댓글은 되돌릴 수 없습니다. 마지막 댓글을 지우면 대화도 없어집니다.

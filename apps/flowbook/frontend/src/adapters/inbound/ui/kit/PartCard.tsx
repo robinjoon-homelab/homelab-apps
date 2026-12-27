@@ -4,7 +4,7 @@ import type { Sample } from '../../../../domain/kit/sample';
 import { samplesOf } from '../../../../domain/kit/sample';
 import { describeRemoval } from '../../../../domain/look/removal';
 import { useTheme } from '../common/theme';
-import type { Mark } from '../look/BodySurface';
+import type { Mark } from '../look/marks';
 import { BodySurface } from '../look/BodySurface';
 import type { PreparedKit } from '../look/preparedKit';
 import sampleImage from './sample-image.svg';

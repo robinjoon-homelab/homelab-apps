@@ -89,7 +89,7 @@ export interface Kit {
   readonly parts: readonly Part[];
 }
 
-export function partOf(kit: Kit | undefined, id: string): Part | undefined {
+export function partOf(kit: Pick<Kit, 'parts'> | undefined, id: string): Part | undefined {
   return kit?.parts.find((part) => part.id === id);
 }
 

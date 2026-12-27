@@ -32,27 +32,35 @@ export function useFlowPlace(flow: Flow): FlowPlace {
   const asked = params.get('node') ?? undefined;
   const el = params.get('el') ?? undefined;
 
-  const { trail, missing } = useMemo(() => {
-    const known = survivingTrail(flow, trailFrom(location.state));
+  const { steps, missing } = useMemo(() => {
+    const known = stepsFrom(location.state).flatMap(({ place, visit }) =>
+      survivingTrail(flow, [place]).map((surviving) => ({ place: surviving, visit })),
+    );
     const node = nodeOf(flow, asked) ?? firstNode(flow);
     const lost = asked !== undefined && nodeOf(flow, asked) === undefined ? asked : undefined;
-    if (node === undefined) return { trail: [{ at: '', layers: [] }], missing: lost };
-    return { trail: known.at(-1)?.at === node.id ? known : [placeAt(flow, node.id)], missing: lost };
+    const alone = node === undefined ? { at: '', layers: [] } : placeAt(flow, node.id);
+    return {
+      steps: node !== undefined && known.at(-1)?.place.at === node.id ? known : [{ place: alone, visit: 0 }],
+      missing: lost,
+    };
   }, [flow, location.state, asked]);
+  const trail = useMemo(() => steps.map((step) => step.place), [steps]);
+  const { place, visit } = steps.at(-1) ?? { place: { at: '', layers: [] }, visit: 0 };
 
-  const move = useCallback(
-    (next: readonly Place[], element?: string, replace = false) => {
+  const show = useCallback(
+    (next: readonly Step[], element: string | undefined, replace: boolean) => {
       const search = new URLSearchParams(params);
-      search.set('node', next.at(-1)?.at ?? '');
+      search.set('node', next.at(-1)?.place.at ?? '');
       if (element === undefined) search.delete('el');
       else search.set('el', element);
-      const state = { trail: next.slice(-TRAIL_LIMIT) };
+      const state = { steps: next.slice(-TRAIL_LIMIT) };
       void navigate({ search: `?${search.toString()}` }, { state, replace, preventScrollReset: true });
     },
     [params, navigate],
   );
+  const advance = (next: Place, element?: string) =>
+    show([...steps, { place: next, visit: visit + 1 }], element, false);
 
-  const place = trail.at(-1) ?? { at: '', layers: [] };
   return {
     place,
     trail,
@@ -60,21 +68,29 @@ export function useFlowPlace(flow: Flow): FlowPlace {
     missing,
     go: (transition) => {
       const next = follow(flow, place, transition);
-      if (next !== null) move([...trail, next]);
+      if (next !== null) advance(next);
     },
-    open: (node, element) => move([...trail, placeAt(flow, node)], element),
-    pick: (element) => move(trail, element, true),
-    backTo: (index) => move(trail.slice(0, index + 1)),
+    open: (node, element) => advance(placeAt(flow, node), element),
+    pick: (element) => show(steps, element, true),
+    // 기록을 새로 쌓으면 브라우저의 뒤로 가기가 방금 떠난 자리로 되돌아간다. 쌓은 만큼 되돌린다.
+    backTo: (index) => {
+      const to = steps[index]?.visit ?? visit;
+      if (to < visit) void navigate(to - visit);
+    },
   };
 }
 
+/** 지나온 자리와, 그 자리가 방문 기록의 몇 번째인지. 흐름이 바뀌어 자리가 빠져도 되돌릴 칸 수를 안다. */
+interface Step {
+  readonly place: Place;
+  readonly visit: number;
+}
+
 /** 방문 기록은 다른 버전의 화면이 남긴 값일 수 있다. 모양이 다르면 버린다. */
-function trailFrom(state: unknown): readonly Place[] {
-  const trail = (state as { trail?: unknown } | null)?.trail;
-  if (!Array.isArray(trail)) return [];
-  return trail.every(
-    (place: Partial<Place> | null) => typeof place?.at === 'string' && Array.isArray(place.layers),
-  )
-    ? (trail as readonly Place[])
-    : [];
+function stepsFrom(state: unknown): readonly Step[] {
+  const steps = (state as { steps?: unknown } | null)?.steps;
+  if (!Array.isArray(steps)) return [];
+  const valid = (step: { place?: Partial<Place>; visit?: unknown } | null) =>
+    typeof step?.visit === 'number' && typeof step.place?.at === 'string' && Array.isArray(step.place.layers);
+  return steps.every(valid) ? (steps as readonly Step[]) : [];
 }

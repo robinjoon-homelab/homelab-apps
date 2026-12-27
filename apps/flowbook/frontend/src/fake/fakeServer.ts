@@ -412,6 +412,24 @@ const routes: readonly (readonly [method: string, path: RegExp, handle: Handler]
         : null,
   ],
   [
+    'GET',
+    /^\/api\/threads$/,
+    (_, url) =>
+      threads
+        .filter((thread) => thread.status === url.searchParams.get('status'))
+        .toSorted((a, b) => (b.comments.at(-1)?.at ?? '').localeCompare(a.comments.at(-1)?.at ?? ''))
+        .slice(0, 20)
+        .map((thread) => {
+          const flow = flows.find((candidate) => candidate.id === thread.flow);
+          const space = spaces.find((candidate) => candidate.slug === flow?.space);
+          return {
+            thread: publicThread(thread),
+            flow: { id: flow?.id, title: flow?.history.at(-1)?.title },
+            space: { slug: space?.slug, name: space?.name },
+          };
+        }),
+  ],
+  [
     'POST',
     /^\/api\/flows\/([^/]+)\/threads$/,
     ([flow = ''], _, { body, ...anchor }) => {

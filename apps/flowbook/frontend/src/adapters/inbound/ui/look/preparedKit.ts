@@ -1,4 +1,5 @@
 import type { Kit, Part, Token } from '../../../../domain/kit/kit';
+import { partOf } from '../../../../domain/kit/kit';
 import { maxBytes } from '../../../../domain/look/allowed';
 import type { MarkupElement } from '../../../../domain/look/markup';
 import { filterMarkup } from '../../../../domain/look/markup';
@@ -21,7 +22,7 @@ export class PreparedKit {
   readonly tokenSheet: CSSStyleSheet;
   readonly refusedTokens: readonly Token[];
   private readonly tokenNames: ReadonlySet<string>;
-  private readonly parts: ReadonlyMap<string, Part>;
+  readonly parts: readonly Part[];
   private readonly prepared = new Map<string, PreparedPart>();
 
   constructor(kit: Pick<Kit, 'tokens' | 'parts'>) {
@@ -29,13 +30,13 @@ export class PreparedKit {
     this.refusedTokens = kit.tokens.filter((token) => !usable.includes(token));
     this.tokenNames = new Set(usable.map((token) => token.name));
     this.tokenSheet = sheetOfTokens(usable);
-    this.parts = new Map(kit.parts.map((part) => [part.id, part]));
+    this.parts = kit.parts;
   }
 
   part(id: string): PreparedPart | undefined {
     const known = this.prepared.get(id);
     if (known !== undefined) return known;
-    const part = this.parts.get(id);
+    const part = partOf(this, id);
     if (part === undefined) return undefined;
     const prepared = this.prepare(part);
     this.prepared.set(id, prepared);

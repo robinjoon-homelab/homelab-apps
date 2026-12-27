@@ -2,7 +2,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeAnswer } from '../../../../fake/fakeServer';
-import { drawnParts, fillBrowserGaps, mockButton, mockText } from '../../../../test-support/browser';
+import {
+  drawnMarks,
+  drawnParts,
+  fillBrowserGaps,
+  mockButton,
+  mockText,
+} from '../../../../test-support/browser';
 import type { Fetch } from '../../../outbound/http/httpBackend';
 import { createHttpBackend } from '../../../outbound/http/httpBackend';
 import { App } from '../app/App';
@@ -70,8 +76,7 @@ describe('링크로 열기', () => {
   it('노드와 요소가 든 주소를 열면 같은 자리를 보여 준다', async () => {
     await open('/flows/notes?node=delete-confirm&el=confirm');
     expect(layers()).toEqual(['PAGE 뒤', 'POPUP']);
-    const picked = drawnParts().filter((host) => host.dataset.mark?.includes('picked'));
-    expect(picked.map((host) => host.shadowRoot?.textContent)).toEqual([expect.stringContaining('삭제')]);
+    expect(drawnMarks()).toEqual(['confirm picked']);
     expect(screen.getByText('고른 요소')).toBeTruthy();
   });
 
@@ -100,23 +105,29 @@ describe('설명', () => {
     const about = screen.getByRole('complementary', { name: '설명과 댓글' });
     expect(within(about).getByText('비어 있음 상태가 없습니다.')).toBeTruthy();
     expect(within(about).getByText(/연락처는 기기에 이미 있어서/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '주소로 초대에서 확인할 곳 1개의 이유' }));
+    fireEvent.click(screen.getByRole('button', { name: /^주소로 초대의 지적 1개 이유 보기/ }));
     expect(screen.getAllByText(/도착할 노드가 그래프에 없습니다: invite-form/).length).toBeGreaterThan(2);
   });
 
   it('직접 그린 것의 비율과 이유를 보이고 화면에 표시한다', async () => {
     await open('/flows/stats');
-    expect(screen.getByText('부품 11, 직접 그린 것 1')).toBeTruthy();
-    expect(screen.getByText(/차트 부품이 디자인 시스템에 없다/)).toBeTruthy();
+    expect(screen.getByText('부품 11, 직접 그린 것 1, 이미지 0')).toBeTruthy();
+    expect(
+      within(screen.getByRole('complementary')).getByText(/차트 부품이 디자인 시스템에 없다/),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: '직접 그린 요소를 화면에 표시' }));
-    const marked = drawnParts().filter((host) => host.dataset.mark?.includes('exception'));
-    expect(marked).toHaveLength(1);
+    // 같은 요소에 댓글 표시가 있어도 가려지지 않는다.
+    expect(drawnMarks()).toEqual(['trend exception', 'trend commented']);
   });
 });
 
 describe('댓글', () => {
   const panel = () => screen.getByRole('complementary', { name: '설명과 댓글' });
   const written = () => within(panel()).findByText('조금 더 크게 해 주세요', { selector: 'p' });
+  const target = () => {
+    const select = within(panel()).getByRole<HTMLSelectElement>('combobox', { name: '대상' });
+    return select.selectedOptions[0]?.textContent;
+  };
   const showThreads = () => fireEvent.click(within(panel()).getByRole('button', { name: /^댓글 \d/ }));
 
   it('화면에서 고른 요소에 댓글을 달고 해결한 뒤 다시 연다', async () => {
@@ -125,7 +136,7 @@ describe('댓글', () => {
     fireEvent.click(mockButton('첫 메모 쓰기'));
     expect(address()).toBe('?node=notes-empty&el=first');
     const body = await within(panel()).findByPlaceholderText('새 댓글');
-    expect(within(panel()).getByRole<HTMLSelectElement>('combobox', { name: '대상' }).value).toBe('el');
+    expect(target()).toBe('요소: 메모 없음 › 버튼 ‘첫 메모 쓰기’');
     fireEvent.change(body, { target: { value: '조금 더 크게 해 주세요' } });
     fireEvent.click(within(panel()).getByRole('button', { name: '댓글 달기' }));
     const card = (await written()).closest('article') as HTMLElement;
@@ -133,11 +144,17 @@ describe('댓글', () => {
     expect(within(card).getByText('열림')).toBeTruthy();
 
     fireEvent.click(within(card).getByRole('button', { name: '해결' }));
+    // 해결한 카드는 이 노드를 보는 동안 그 자리에 남는다.
+    expect(await within(card).findByText('해결함')).toBeTruthy();
+    fireEvent.click(await within(card).findByRole('button', { name: '다시 열기' }));
+    expect(await within(card).findByText('열림')).toBeTruthy();
+
+    fireEvent.click(await within(card).findByRole('button', { name: '해결' }));
+    await within(card).findByText('해결함');
+    fireEvent.click(mockButton('첫 메모 쓰기'));
     await waitFor(() => expect(within(panel()).queryByText('조금 더 크게 해 주세요')).toBeNull());
     fireEvent.click(within(panel()).getByRole('checkbox', { name: '해결한 댓글도' }));
-    const again = (await written()).closest('article') as HTMLElement;
-    fireEvent.click(within(again).getByRole('button', { name: '다시 열기' }));
-    expect(await within(again).findByText('열림')).toBeTruthy();
+    expect(await written()).toBeTruthy();
   });
 
   it('바뀌거나 지워진 자리를 알리고 그때 화면으로 가는 길을 준다', async () => {

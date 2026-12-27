@@ -1,8 +1,8 @@
-import { maxBytes, propertyRules } from './allowed';
+import { maxBytes, propertyRules, refusedOnBareHost } from './allowed';
 import type { Removal } from './removal';
 import { byteLength } from './removal';
-import { isAllowedSelector } from './selector';
-import { checkValue } from './value';
+import { isAllowedSelector, isBareHost } from './selector';
+import { checkValue, sameValue } from './value';
 
 export interface FilteredCss {
   /** 허용한 선택자와 선언만으로 다시 쓴 스타일. */
@@ -15,7 +15,7 @@ export function filterCss(css: string, tokenNames: ReadonlySet<string>): Filtere
   if (byteLength(css) > maxBytes.css) return { css: '', removed: [{ what: 'size', text: 'CSS' }] };
   const removed: Removal[] = [];
   const rules: string[] = [];
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  const text = withoutComments(css, removed);
   let position = 0;
   while (position < text.length) {
     const start = position;
@@ -65,7 +65,7 @@ function readRule(
   }
   const declarations = split(block, ';')
     .filter((declaration) => declaration.trim() !== '')
-    .map((declaration) => readDeclaration(declaration, tokenNames, removed))
+    .map((declaration) => readDeclaration(declaration, tokenNames, removed, selectors.some(isBareHost)))
     .filter((declaration) => declaration !== null);
   return declarations.length === 0 ? null : `${selectors.join(', ')} { ${declarations.join('; ')} }`;
 }
@@ -74,6 +74,7 @@ function readDeclaration(
   declaration: string,
   tokenNames: ReadonlySet<string>,
   removed: Removal[],
+  bareHost: boolean,
 ): string | null {
   const colon = declaration.indexOf(':');
   const property = declaration.slice(0, Math.max(colon, 0)).trim().toLowerCase();
@@ -82,6 +83,10 @@ function readDeclaration(
     return null;
   }
   const value = declaration.slice(colon + 1).trim();
+  if (bareHost && refusedOnBareHost.get(property)?.some((refused) => sameValue(value, refused)) === true) {
+    removed.push({ what: 'hiddenHost', text: `${property}: ${value}` });
+    return null;
+  }
   const verdict = checkValue(property, value, tokenNames);
   if (verdict === 'ok') return `${property}: ${value}`;
   removed.push(
@@ -90,6 +95,29 @@ function readDeclaration(
       : { what: 'token', text: verdict.unknownToken },
   );
   return null;
+}
+
+/** 닫지 않은 주석은 브라우저가 끝까지 주석으로 읽는다. 그 뒤를 모두 버리고 알린다. */
+function withoutComments(css: string, removed: Removal[]): string {
+  let text = '';
+  let quote = '';
+  for (let index = 0; index < css.length; index += 1) {
+    const character = css.charAt(index);
+    if (quote === '' && character === '/' && css[index + 1] === '*') {
+      const end = css.indexOf('*/', index + 2);
+      if (end === -1) {
+        removed.push({ what: 'brokenCss', text: css.slice(index) });
+        return text;
+      }
+      text += ' ';
+      index = end + 1;
+      continue;
+    }
+    if (quote !== '') quote = character === quote ? '' : quote;
+    else if (character === '"' || character === "'") quote = character;
+    text += character;
+  }
+  return text;
 }
 
 /** 따옴표 밖에서 처음 나오는 문자의 자리. */

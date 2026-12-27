@@ -56,6 +56,34 @@ describe('이동 따라가기', () => {
     expect(layers(walk('list', 'ask-limit', 'refused'))).toEqual(['PAGE list-empty']);
   });
 
+  it('그 자리에서 바뀌는 이동은 도착 화면이 겹친 곳까지만 닫는다', () => {
+    const inPlace = (id: string, to: string) => transition(id, to, { open: 'IN_PLACE' });
+    const nested = flow([
+      node('home', 'SCREEN', [transition('sheet', 'sheet', { open: 'SHEET' })]),
+      node('home-empty', 'STATE', [], { screen: 'home', state: 'EMPTY' }),
+      node('sheet', 'SCREEN', [transition('popup', 'popup', { open: 'POPUP' })]),
+      node('popup', 'SCREEN', [
+        inPlace('busy', 'popup-busy'),
+        inPlace('refresh', 'sheet'),
+        inPlace('clear', 'home-empty'),
+        inPlace('away', 'help'),
+      ]),
+      node('popup-busy', 'STATE', [], { screen: 'popup', state: 'SUBMITTING' }),
+      node('help', 'SCREEN'),
+    ]);
+    const start = placeAt(nested, 'popup');
+    expect(layers(start)).toEqual(['PAGE home', 'SHEET sheet', 'POPUP popup']);
+    const after = (id: string) => {
+      const next = nodeOf(nested, 'popup')?.go.find((candidate) => candidate.id === id);
+      const moved = next && follow(nested, start, next);
+      return moved ? layers(moved) : [];
+    };
+    expect(after('busy')).toEqual(['PAGE home', 'SHEET sheet', 'POPUP popup-busy']);
+    expect(after('refresh')).toEqual(['PAGE home', 'SHEET sheet']);
+    expect(after('clear')).toEqual(['PAGE home-empty']);
+    expect(after('away')).toEqual(['PAGE help']);
+  });
+
   it('끝에 닿으면 화면을 모두 닫는다', () => {
     expect(walk('list', 'leave')).toMatchObject({ at: 'end', layers: [] });
   });

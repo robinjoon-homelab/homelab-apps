@@ -14,6 +14,7 @@ export interface Removal {
     | 'property'
     | 'value'
     | 'token'
+    | 'hiddenHost'
     | 'brokenCss';
   /** 에이전트가 쓴 원문. 글자로만 보여 준다. */
   readonly text: string;
@@ -33,6 +34,7 @@ const labels: Readonly<Record<Removal['what'], string>> = {
   property: '쓸 수 없는 스타일 속성',
   value: '쓸 수 없는 스타일 값',
   token: '디자인 시스템에 없는 토큰',
+  hiddenHost: '부품을 늘 숨기는 스타일',
   brokenCss: '읽을 수 없는 스타일',
 };
 

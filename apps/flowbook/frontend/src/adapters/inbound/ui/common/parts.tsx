@@ -83,9 +83,12 @@ export function Ready<T>({
   if (loaded.state === 'failed') return <Failure kind={loaded.kind} onRetry={reload} />;
   return (
     <>
-      {loaded.stale && (
+      {loaded.stale !== undefined && loaded.stale !== 'signedOut' && (
         <p className="strip" role="status">
-          새 내용이 있는지 확인하지 못했습니다. 보이는 것은 마지막으로 받은 {what}입니다.
+          {loaded.stale === 'notFound'
+            ? '지워졌거나 더는 볼 수 없게 됐습니다.'
+            : '새 내용이 있는지 확인하지 못했습니다.'}{' '}
+          보이는 것은 마지막으로 받은 {what}입니다.
         </p>
       )}
       {children(loaded.value)}

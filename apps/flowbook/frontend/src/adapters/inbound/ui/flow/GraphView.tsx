@@ -1,11 +1,12 @@
 import type { KeyboardEvent, PointerEvent } from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Finding, Flow } from '../../../../domain/flow/flow';
-import { nodeOf } from '../../../../domain/flow/flow';
+import type { Flow } from '../../../../domain/flow/flow';
 import type { PlacedNode } from '../../../../domain/flow/layout';
 import { layOut } from '../../../../domain/flow/layout';
-import { describePlace, explain, findingsAt } from '../../../../domain/flow/words';
+import type { NotedFinding } from '../../../../domain/flow/review';
+import { describePlace, explain, findingsAt, kindName } from '../../../../domain/flow/words';
 import { Icon } from '../common/Icon';
+import { FindingBadge } from './FindingBadge';
 import { GraphEdges, GraphLegend } from './GraphEdges';
 import { GraphNode } from './GraphNode';
 import type { Viewport } from './viewport';
@@ -15,7 +16,7 @@ const STEP = 60;
 
 export interface GraphViewProps {
   readonly flow: Flow;
-  readonly findings: readonly Finding[];
+  readonly findings: readonly NotedFinding[];
   readonly selected: string;
   /** 지금 자리로 오게 한 이동. */
   readonly via: string | undefined;
@@ -29,9 +30,12 @@ export function GraphView({ flow, findings, selected, via, comments, onOpen }: G
   const [view, setView] = useState<Viewport>({ x: 0, y: 0, scale: 1 });
   const [moving, setMoving] = useState(false);
   const [reason, setReason] = useState<{ readonly node: string; readonly inner?: string }>();
+  const [hint, setHint] = useState<{ readonly name: string; readonly x: number; readonly y: number }>();
   const pointers = useRef(new Map<number, { readonly x: number; readonly y: number }>());
   const box = layout.nodes.find((placed) => placed.node.id === selected);
   const opened = useRef(false);
+
+  const simple = view.scale < readableScale;
 
   const size = () => ({ width: pane.current?.clientWidth ?? 0, height: pane.current?.clientHeight ?? 0 });
   const fit = () => setView(fitted(size(), layout));
@@ -127,10 +131,17 @@ export function GraphView({ flow, findings, selected, via, comments, onOpen }: G
     setView((current) => showing(current, size(), placed));
   };
 
+  /** 간단한 모양에는 이름이 없다. 가리키거나 초점이 가면 칸 밖으로 나가지 않는 자리에 읽을 크기로 보인다. */
+  const hinted = ({ node, x, y, height }: PlacedNode) =>
+    setHint({
+      name: `${kindName(node)}: ${node.name}`,
+      x: Math.max(8, Math.min(size().width - 268, view.x + x * view.scale)),
+      y: Math.max(8, Math.min(size().height - 60, view.y + (y + height) * view.scale + 6)),
+    });
+
   return (
     <section className="graph" aria-label="흐름 그래프">
       <div className="graph-tools">
-        <FindingsMenu flow={flow} findings={findings} onOpen={onOpen} />
         <span className="tool-group" role="group" aria-label="그래프 크기">
           <button
             type="button"
@@ -172,6 +183,7 @@ export function GraphView({ flow, findings, selected, via, comments, onOpen }: G
       >
         <div
           className="graph-content"
+          data-simple={simple ? '' : undefined}
           style={{
             width: layout.width,
             height: layout.height,
@@ -191,15 +203,22 @@ export function GraphView({ flow, findings, selected, via, comments, onOpen }: G
               key={placed.node.id}
               placed={placed}
               flow={flow}
+              simple={simple}
               selected={placed.node.id === selected}
               findings={findingsAt(findings, placed.node.id)}
               comments={comments.get(placed.node.id) ?? 0}
               onOpen={onOpen}
               onReason={(inner) => setReason({ node: placed.node.id, inner })}
               onFocus={() => focused(placed)}
+              onHint={(shown) => (shown ? hinted(placed) : setHint(undefined))}
             />
           ))}
         </div>
+        {simple && hint !== undefined && (
+          <span className="graph-hint" style={{ left: hint.x, top: hint.y }}>
+            {hint.name}
+          </span>
+        )}
         {layout.nodes.length === 0 && <p className="message quiet">아직 그래프에 노드가 없습니다.</p>}
       </div>
       {reason !== undefined && (
@@ -221,7 +240,7 @@ function Reasons({
   onClose,
 }: {
   readonly flow: Flow;
-  readonly findings: readonly Finding[];
+  readonly findings: readonly NotedFinding[];
   readonly onClose: () => void;
 }) {
   if (findings.length === 0) return null;
@@ -230,7 +249,8 @@ function Reasons({
       <ul>
         {findings.map((finding, index) => (
           <li key={index}>
-            <strong>{describePlace(finding, flow)}</strong> {explain(finding, flow)}
+            <FindingBadge kind={finding.kind} /> <strong>{describePlace(finding, flow)}</strong>{' '}
+            {explain(finding, flow)}
           </li>
         ))}
       </ul>
@@ -238,56 +258,5 @@ function Reasons({
         <Icon name="close" />
       </button>
     </div>
-  );
-}
-
-function FindingsMenu({
-  flow,
-  findings,
-  onOpen,
-}: {
-  readonly flow: Flow;
-  readonly findings: readonly Finding[];
-  readonly onOpen: (node: string) => void;
-}) {
-  if (findings.length === 0) {
-    return (
-      <span className="badge" data-tone="ok">
-        <Icon name="check" size={13} />
-        빈틈 없음
-      </span>
-    );
-  }
-  return (
-    <details className="menu">
-      <summary>
-        <Icon name="warning" />
-        확인할 곳 {findings.length}개
-      </summary>
-      <ul>
-        {findings.map((finding, index) => {
-          const node = nodeOf(flow, finding.at[0]);
-          return (
-            <li key={index}>
-              {node === undefined ? (
-                <strong>{describePlace(finding, flow)}</strong>
-              ) : (
-                <button
-                  type="button"
-                  className="link"
-                  onClick={(event) => {
-                    event.currentTarget.closest('details')?.removeAttribute('open');
-                    onOpen(node.id);
-                  }}
-                >
-                  {describePlace(finding, flow)}
-                </button>
-              )}
-              <span>{explain(finding, flow)}</span>
-            </li>
-          );
-        })}
-      </ul>
-    </details>
   );
 }

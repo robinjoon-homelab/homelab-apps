@@ -13,8 +13,8 @@ export type Loaded<T> =
   | {
       readonly state: 'ready';
       readonly value: T;
-      /** 마지막으로 바뀌었는지 묻는 데 실패했다. 보이는 값은 그 전에 받은 것이다. */
-      readonly stale: boolean;
+      /** 바뀌었는지 묻는 데 실패한 이유. 보이는 값은 그 전에 받은 것이다. */
+      readonly stale?: ApiErrorKind;
     };
 
 export interface Resource<T> {
@@ -60,7 +60,7 @@ export function useResource<T>(key: string, load: Load<T>, poll = false): Resour
       (answer) => {
         if (answer === UNCHANGED || !active) return;
         current.current.etag = answer.etag;
-        settle({ state: 'ready', value: answer.value, stale: false });
+        settle({ state: 'ready', value: answer.value });
       },
       (error: unknown) => {
         settle({ state: 'failed', kind: errorKind(error) });
@@ -90,15 +90,15 @@ export function useResource<T>(key: string, load: Load<T>, poll = false): Resour
         if (!active || current.current.changes !== changes) return;
         recovered();
         if (answer === UNCHANGED) {
-          change((value) => ({ state: 'ready', value, stale: false }));
+          change((value) => ({ state: 'ready', value }));
           return;
         }
         current.current.etag = answer.etag;
-        change(() => ({ state: 'ready', value: answer.value, stale: false }));
+        change(() => ({ state: 'ready', value: answer.value }));
       } catch (error) {
         if (!active) return;
         report(error);
-        change((value) => ({ state: 'ready', value, stale: true }));
+        change((value) => ({ state: 'ready', value, stale: errorKind(error) }));
       }
     };
     const timer = window.setInterval(() => void check(), POLL_INTERVAL);

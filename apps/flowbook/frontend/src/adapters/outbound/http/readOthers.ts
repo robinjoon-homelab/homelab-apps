@@ -2,7 +2,7 @@ import { stages } from '../../../domain/flow/words';
 import type { InputType, Kit, Part } from '../../../domain/kit/kit';
 import type { Connection } from '../../../domain/shared/connection';
 import type { Space, SpaceSummary } from '../../../domain/space/space';
-import type { AnchorTarget, Thread, ThreadStatus } from '../../../domain/thread/thread';
+import type { AnchorTarget, PlacedThread, Thread, ThreadStatus } from '../../../domain/thread/thread';
 import { Reader, readList } from './json';
 import { partStates, readAuthor, readInput } from './readFlow';
 
@@ -96,6 +96,18 @@ function readLook(look: Reader) {
 
 export function readThreads(value: unknown): readonly Thread[] {
   return readList(value, 'threads', threadOf);
+}
+
+export function readPlacedThreads(value: unknown): readonly PlacedThread[] {
+  return readList(value, 'answered', (placed) => {
+    const flow = placed.object('flow');
+    const space = placed.object('space');
+    return {
+      thread: threadOf(placed.object('thread')),
+      flow: { id: flow.text('id'), title: flow.text('title') },
+      space: { slug: space.text('slug'), name: space.text('name') },
+    };
+  });
 }
 
 export function readThread(value: unknown): Thread {

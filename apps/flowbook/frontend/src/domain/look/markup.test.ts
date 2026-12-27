@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PartInput } from '../kit/kit';
 import type { ParsedElement } from './markup';
-import { fill, filterMarkup, holds } from './markup';
+import { canMarkHost } from './allowed';
+import { attaches, fill, filterMarkup, holds } from './markup';
 
 const input = (name: string, type: PartInput['type']): PartInput => ({
   name,
@@ -88,6 +89,22 @@ describe('부품 HTML 거르기', () => {
   });
 });
 
+describe('호스트 속성이 되는 입력값 이름', () => {
+  it('이벤트와 브라우저가 뜻을 아는 이름만 거절한다', () => {
+    for (const name of ['on', 'one-line', 'variant', 'wide', 'on-2']) expect(canMarkHost(name)).toBe(true);
+    for (const name of ['onclick', 'onpointerdown', 'style', 'state', 'data-x', 'aria-label', 'Wide']) {
+      expect(canMarkHost(name)).toBe(false);
+    }
+  });
+
+  it('붙이지 못하는 선택지는 걸러낸 목록에 넣는다', () => {
+    const inputs = [input('onclick', 'CHOICE'), input('style', 'TEXT')];
+    expect(filterMarkup([element('p')], { inputs }, new Set()).removed).toEqual([
+      { what: 'hostAttribute', text: 'onclick' },
+    ]);
+  });
+});
+
 describe('입력값 채우기', () => {
   const inputs = new Map<string, string | boolean>([
     ['label', '<b>{{wide}}</b>'],
@@ -110,5 +127,17 @@ describe('입력값 채우기', () => {
     expect(holds({ input: 'wide', equals: 'true' }, inputs)).toBe(true);
     expect(holds({ input: 'label', equals: '저장' }, inputs)).toBe(false);
     expect(holds(undefined, inputs)).toBe(true);
+  });
+
+  it('꺼졌거나 없는 값은 false와 같다고 본다', () => {
+    expect(holds({ input: 'none', equals: 'false' }, inputs)).toBe(true);
+    expect(holds({ input: 'wide', equals: 'false' }, inputs)).toBe(false);
+  });
+
+  it('참·거짓 속성은 넣은 입력값이 참일 때만 붙인다', () => {
+    expect(attaches('checked', '{{wide}}', inputs)).toBe(true);
+    expect(attaches('checked', '{{none}}', inputs)).toBe(false);
+    expect(attaches('disabled', '', inputs)).toBe(true);
+    expect(attaches('value', '{{none}}', inputs)).toBe(true);
   });
 });

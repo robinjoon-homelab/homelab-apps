@@ -53,7 +53,12 @@ export function BranchList({
         const missing = nodeOf(flow, transition.to) === undefined;
         return (
           <li key={transition.id}>
-            <button type="button" disabled={missing} onClick={() => onGo(transition)}>
+            <button
+              type="button"
+              disabled={missing}
+              data-lost={missing ? '' : undefined}
+              onClick={() => onGo(transition)}
+            >
               <Icon name={triggerIcons[transition.by]} />
               <span className="branch-words">
                 <strong>

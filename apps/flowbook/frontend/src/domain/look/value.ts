@@ -1,7 +1,7 @@
 import { allowedValues, propertyKeywords, propertyRules, tokenFunctions } from './allowed';
 
 /*
- * 값은 허용한 낱말로만 다시 쓴다. 중괄호, 세미콜론, 역슬래시, 주석, @, <는 어떤 낱말에도 들어가지 않으므로
+ * 값은 허용한 낱말로만 다시 쓴다. 중괄호, 세미콜론, 역슬래시, 주석의 시작과 끝, @, <는 어떤 낱말에도 들어가지 않으므로
  * 값에서 빠져나와 다른 규칙을 만들 수 없다.
  */
 
@@ -11,7 +11,7 @@ interface Word {
 }
 
 const wordPattern =
-  /\s*(?:(?<string>"[^"\\\n\r\f{}<]*"|'[^'\\\n\r\f{}<]*')|(?<number>[+-]?(?:\d+\.?\d*|\.\d+)(?:%|[a-z]+)?)|(?<hash>#[0-9a-f]{3,8}\b)|(?<open>[a-z-]*\()|(?<close>\))|(?<word>--[\p{L}\p{N}_-]+|-?[a-z][a-z0-9-]*)|(?<mark>[,/*+-]))/iuy;
+  /\s*(?:(?<string>"[^"\\\n\r\f{}<]*"|'[^'\\\n\r\f{}<]*')|(?<number>[+-]?(?:\d+\.?\d*|\.\d+)(?:%|[a-z]+)?)|(?<hash>#[0-9a-f]{3,8}\b)|(?<open>[a-z-]*\()|(?<close>\))|(?<word>--[\p{L}\p{N}_-]+|-?[a-z][a-z0-9-]*)|(?<mark>[,+-]|\/(?!\*)|\*(?!\/)))/iuy;
 
 function words(value: string): readonly Word[] | null {
   const found: Word[] = [];
@@ -126,4 +126,10 @@ export function isUsableToken(name: string, value: string): boolean {
   return (
     words(value)?.every((word) => word.kind !== 'open' || allowedFunction(word.text, tokenFunctions)) === true
   );
+}
+
+/** 숫자는 `0`, `0.0`, `0%`를 같은 값으로 본다. */
+export function sameValue(value: string, refused: string): boolean {
+  if (value.toLowerCase() === refused) return true;
+  return /^[+-]?[\d.]+%?$/.test(value) && Number.parseFloat(value) === Number(refused);
 }

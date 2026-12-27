@@ -79,6 +79,67 @@ describe('부품 스타일 거르기', () => {
   });
 });
 
+describe('부품을 숨기는 스타일', () => {
+  it.each([
+    ':host { display: none; }',
+    ':host { visibility: hidden; }',
+    ':host { opacity: 0; }',
+    ':host { opacity: 0.0; }',
+    ':host { opacity: 0%; }',
+    ':host(*) { display: none; }',
+    'p, :host { display: NONE; }',
+  ])('조건 없이 호스트를 숨기지 못한다: %s', (css) => {
+    expect(kept(css)).toBe('');
+    expect(removed(css).map((removal) => removal.what)).toEqual(['hiddenHost']);
+  });
+
+  it.each([
+    ':host([state="busy"]) { display: none; }',
+    ':host { opacity: 0.5; display: flex; }',
+    '.busy { display: none; opacity: 0; }',
+  ])('조건이 있거나 안쪽 요소면 받는다: %s', (css) => {
+    expect(removed(css)).toEqual([]);
+  });
+});
+
+describe('주석과 긴 공백', () => {
+  it('닫지 않은 주석 뒤를 버리고 알린다', () => {
+    const css = 'em { display: block } p { margin: 0px /* 1px; }\np { display: flex; }';
+    expect(kept(css)).toBe('em { display: block }');
+    expect(removed(css).map((removal) => removal.what)).toEqual(['brokenCss', 'brokenCss']);
+  });
+
+  it('따옴표 안의 주석 표시는 글자다', () => {
+    expect(kept('p::before { content: "/*"; } em { display: block; }')).toBe(
+      'p::before { content: "/*" } em { display: block }',
+    );
+    expect(isUsableToken('ink', '1px /* x')).toBe(false);
+  });
+
+  it('공백이 긴 선택자도 금방 읽는다', () => {
+    const wide = ' '.repeat(7900);
+    const started = performance.now();
+    for (const css of [
+      `p:not([role="a${wide}b"]) { display: block; }`,
+      `p${wide}em { display: block; }`,
+      `p${wide}> > em { display: block; }`,
+      `p[role${wide}!] { display: block; }`,
+    ]) {
+      filterCss(css, tokens);
+    }
+    // 고치기 전에는 첫 줄 하나에 2초가 넘게 걸렸다.
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(removed(`p:not([role="a${wide}b"]) { display: block; }`)).toEqual([]);
+  });
+
+  it('결합자 앞뒤의 공백과 줄바꿈을 받고, 빠지거나 겹친 결합자는 뺀다', () => {
+    expect(removed('ul>li, ul >\n li, ul\tli { display: block; }')).toEqual([]);
+    for (const selector of ['> li', 'ul >', 'ul > > li', 'ul + ~ li']) {
+      expect(removed(`${selector} { display: block; }`).map((removal) => removal.what)).toEqual(['selector']);
+    }
+  });
+});
+
 describe('토큰 값', () => {
   it.each([
     ['ink', 'light-dark(#1f2328, #f0f3f6)'],
