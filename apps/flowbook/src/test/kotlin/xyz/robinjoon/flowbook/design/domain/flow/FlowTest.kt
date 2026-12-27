@@ -9,10 +9,12 @@ import xyz.robinjoon.flowbook.design.domain.InputValue
 import xyz.robinjoon.flowbook.design.domain.Role
 import xyz.robinjoon.flowbook.design.domain.SpaceId
 import xyz.robinjoon.flowbook.design.domain.accepted
+import xyz.robinjoon.flowbook.design.domain.flow.graph.Frame
 import xyz.robinjoon.flowbook.design.domain.flow.graph.GapRule
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Node
 import xyz.robinjoon.flowbook.design.domain.flow.graph.NodeId
 import xyz.robinjoon.flowbook.design.domain.flow.graph.NodeKind
+import xyz.robinjoon.flowbook.design.domain.flow.graph.ScreenContent
 import xyz.robinjoon.flowbook.design.domain.flow.graph.StructureRule
 import xyz.robinjoon.flowbook.design.domain.flow.graph.TransitionId
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Trigger
@@ -259,13 +261,13 @@ class FlowTest {
         fun set(
             element: String,
             connection: Connection? = null,
-        ) = FlowChange.SetElement(NodeId("s1-state"), ElementId(element), text, connection)
+        ) = FlowChange.SetElement(NodeId("s1-state"), ElementId(element), text, connection = connection)
 
         val edited = complete.change(listOf(set("back"), set("go"))).accepted()
 
         val inserted = Edit.Insert(ElementId("go"), Position.After, listOf(button("back", "s1-back").copy(inputs = text)))
         assertThat(edited.content.bodies[NodeId("s1-state")])
-            .isEqualTo(StateBody(listOf(inserted, Edit.ChangeInputs(ElementId("go"), text))))
+            .isEqualTo(StateBody(listOf(inserted, Edit.Change(ElementId("go"), text))))
         assertThat(complete.change(listOf(set("go", Connection(reasonForNone = "x")))).rejected())
             .containsExactly(Finding(IdRule.UNKNOWN_ID, listOf("s1-state", "go")))
     }
@@ -303,6 +305,21 @@ class FlowTest {
     fun `다른 스페이스의 디자인 시스템은 쓸 수 없다`() {
         assertThatThrownBy { newFlow().change(listOf(FlowChange.UseKit(catalog.copy(space = SpaceId(UUID(0, 1)))))) }
             .isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `화면 크기는 판정에 쓰지 않고 화면마다 바꿀 수 있다`() {
+        val complete = drawn.draw(stateBody).accepted()
+        val phone = complete.firstScreen().copy(kind = NodeKind.Screen(ScreenContent.NONE, Frame.PHONE))
+
+        val resized = complete.change(listOf(FlowChange.UseFrame(Frame.TABLET), FlowChange.PutNode(phone))).accepted()
+
+        assertThat(
+            listOf(newFlow(), complete, resized).map { it.content.frame },
+        ).containsExactly(Frame.DESKTOP, Frame.DESKTOP, Frame.TABLET)
+        assertThat(resized.stage).isEqualTo(Stage.COMPLETE)
+        assertThat(resized.content.changedSince(complete.content)).containsExactly(FlowTarget.OfFrame, FlowTarget.OfNode(NodeId("s1")))
+        assertThat(resized.overlaps(listOf(FlowChange.UseFrame(Frame.PHONE)), complete.content)).containsExactly(FlowTarget.OfFrame)
     }
 
     @Test

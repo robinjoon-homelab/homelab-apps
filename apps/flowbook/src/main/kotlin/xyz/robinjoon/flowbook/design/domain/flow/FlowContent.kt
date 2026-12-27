@@ -1,6 +1,7 @@
 package xyz.robinjoon.flowbook.design.domain.flow
 
 import xyz.robinjoon.flowbook.design.domain.PartCatalog
+import xyz.robinjoon.flowbook.design.domain.flow.graph.Frame
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Node
 import xyz.robinjoon.flowbook.design.domain.flow.graph.NodeId
 import xyz.robinjoon.flowbook.design.domain.flow.screen.Body
@@ -11,7 +12,8 @@ data class FlowContent(
     val kit: PartCatalog? = null,
     val nodes: List<Node> = emptyList(),
     val bodies: Map<NodeId, Body> = emptyMap(),
+    val frame: Frame = Frame.DESKTOP,
 ) {
     fun detached(): FlowContent =
-        FlowContent(kit?.detached(), nodes.map(Node::detached).snapshot(), bodies.mapValues { it.value.detached() }.snapshot())
+        FlowContent(kit?.detached(), nodes.map(Node::detached).snapshot(), bodies.mapValues { it.value.detached() }.snapshot(), frame)
 }

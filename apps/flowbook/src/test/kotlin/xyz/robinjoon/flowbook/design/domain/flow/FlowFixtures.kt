@@ -6,6 +6,7 @@ import xyz.robinjoon.flowbook.design.domain.InputValue
 import xyz.robinjoon.flowbook.design.domain.PartCatalog
 import xyz.robinjoon.flowbook.design.domain.PartId
 import xyz.robinjoon.flowbook.design.domain.PartSpec
+import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.Role
 import xyz.robinjoon.flowbook.design.domain.Slot
 import xyz.robinjoon.flowbook.design.domain.SpaceId
@@ -71,6 +72,7 @@ val catalog =
                     Input("wide", InputType.Flag),
                     Input("icon", InputType.Image),
                 ),
+                states = setOf(PartState.DISABLED, PartState.BUSY),
             ),
             PartSpec(PartId("box"), Role.LAYOUT, slots = listOf(Slot("content", Role.entries.toSet()))),
             PartSpec(PartId("card"), Role.GROUP, slots = listOf(Slot("actions", setOf(Role.ACTION, Role.LINK)))),

@@ -2,6 +2,7 @@ package xyz.robinjoon.flowbook.design.example
 
 import xyz.robinjoon.flowbook.design.domain.InputValue
 import xyz.robinjoon.flowbook.design.domain.PartId
+import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.Role
 import xyz.robinjoon.flowbook.design.domain.flow.FlowChange
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Branch
@@ -158,13 +159,13 @@ object NotesFlow {
             "editor-invalid" to
                 StateBody(
                     listOf(
-                        Edit.ChangeInputs(ElementId("title-field"), texts("error" to "제목을 적어 주세요")),
+                        Edit.Change(ElementId("title-field"), texts("error" to "제목을 적어 주세요"), PartState.ERROR),
                         swap("save-button", button("resubmit-button", "저장", "resubmit")),
                     ),
                 ),
             "editor-saving" to
                 StateBody(
-                    listOf(Edit.ChangeInputs(ElementId("save-button"), mapOf("busy" to InputValue.Flag(true))), hide("discard-button")),
+                    listOf(Edit.Change(ElementId("save-button"), emptyMap(), PartState.BUSY), hide("discard-button")),
                 ),
             "editor-failed" to
                 StateBody(listOf(after("heading", notice("저장하지 못했습니다")), swap("save-button", button("retry-button", "다시 시도", "retry")))),

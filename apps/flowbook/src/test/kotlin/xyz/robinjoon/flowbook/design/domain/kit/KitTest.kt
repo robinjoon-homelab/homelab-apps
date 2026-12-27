@@ -12,6 +12,7 @@ import xyz.robinjoon.flowbook.design.domain.InputType
 import xyz.robinjoon.flowbook.design.domain.InputValue
 import xyz.robinjoon.flowbook.design.domain.PartId
 import xyz.robinjoon.flowbook.design.domain.PartSpec
+import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.Role
 import xyz.robinjoon.flowbook.design.domain.Slot
 import xyz.robinjoon.flowbook.design.domain.accepted
@@ -162,7 +163,7 @@ class KitTest {
 
     @Test
     fun `화면을 적는 문법이 쓰는 이름은 부품과 입력값에 쓸 수 없다`() {
-        val reserved = listOf("el", "go", "stay", "repeat", "hidden")
+        val reserved = listOf("el", "go", "stay", "state", "repeat", "hidden")
         val card =
             part("card", Role.GROUP).copy(
                 spec =
@@ -219,8 +220,8 @@ class KitTest {
         val inputs = mutableListOf(Input("tone", InputType.Choice(options)))
         val accepts = mutableSetOf(Role.ACTION)
         val states = mutableSetOf(PartState.DEFAULT)
-        val spec = PartSpec(PartId("card"), Role.GROUP, inputs, listOf(Slot("actions", accepts)))
-        val card = part("card", Role.GROUP).copy(spec = spec, states = states)
+        val spec = PartSpec(PartId("card"), Role.GROUP, inputs, listOf(Slot("actions", accepts)), states)
+        val card = part("card", Role.GROUP).copy(spec = spec)
         val (kit, release) =
             ready
                 .change(listOf(KitChange.PutPart(card)))
@@ -239,8 +240,9 @@ class KitTest {
                 Role.GROUP,
                 listOf(Input("tone", InputType.Choice(listOf("plain")))),
                 listOf(Slot("actions", setOf(Role.ACTION))),
+                setOf(PartState.DEFAULT),
             )
-        assertThat(kit.draft.parts.last()).isEqualTo(card.copy(spec = kept, states = setOf(PartState.DEFAULT)))
+        assertThat(kit.draft.parts.last()).isEqualTo(card.copy(spec = kept))
         assertThat(release.catalog(space).part(PartId("card"))).isEqualTo(kept)
         assertThat(kit.draft.parts).isUnmodifiable()
         assertThat(release.catalog(space).parts).isUnmodifiable()
@@ -283,5 +285,5 @@ class KitTest {
         role: Role,
         name: String = id,
         states: Set<PartState> = emptySet(),
-    ) = Part(PartSpec(PartId(id), role), name, Usage("테스트할 때", "운영할 때"), states)
+    ) = Part(PartSpec(PartId(id), role, states = states), name, Usage("테스트할 때", "운영할 때"))
 }

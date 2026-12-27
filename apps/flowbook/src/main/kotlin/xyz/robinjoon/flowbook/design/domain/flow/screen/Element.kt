@@ -2,6 +2,7 @@ package xyz.robinjoon.flowbook.design.domain.flow.screen
 
 import xyz.robinjoon.flowbook.design.domain.InputValue
 import xyz.robinjoon.flowbook.design.domain.PartId
+import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.flow.graph.TransitionId
 import xyz.robinjoon.flowbook.design.domain.snapshot
 
@@ -21,7 +22,9 @@ data class Connection(
     val reasonForNone: String? = null,
 )
 
+/** 부품을 어떻게 보일지. [state]는 부품이 갖춘 상태 가운데 하나다. */
 data class Display(
+    val state: PartState = PartState.DEFAULT,
     val repeated: Boolean = false,
     val visible: Boolean = true,
 )

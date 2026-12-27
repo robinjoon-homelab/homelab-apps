@@ -15,6 +15,8 @@ sealed interface FlowTarget {
     ) : FlowTarget
 
     data object OfKit : FlowTarget
+
+    data object OfFrame : FlowTarget
 }
 
 /** [base]와 견주어 더하거나 바꾸거나 지운 대상. */
@@ -23,6 +25,7 @@ fun FlowContent.changedSince(base: FlowContent): Set<FlowTarget> {
     val after = nodes.associateBy { it.id }
     return buildSet {
         if (kit?.version != base.kit?.version) add(FlowTarget.OfKit)
+        if (frame != base.frame) add(FlowTarget.OfFrame)
         (after.keys + before.keys).filter { after[it] != before[it] }.forEach { add(FlowTarget.OfNode(it)) }
         (bodies.keys + base.bodies.keys).filter { bodies[it] != base.bodies[it] }.forEach { add(FlowTarget.OfBody(it)) }
     }
@@ -46,6 +49,10 @@ private fun targetsOf(
     nodes: Map<NodeId, Node>,
 ): List<FlowTarget> =
     when (change) {
+        is FlowChange.UseFrame -> {
+            listOf(FlowTarget.OfFrame)
+        }
+
         is FlowChange.UseKit -> {
             listOf(FlowTarget.OfKit)
         }

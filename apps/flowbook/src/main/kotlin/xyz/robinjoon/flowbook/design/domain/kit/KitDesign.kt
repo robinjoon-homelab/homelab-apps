@@ -3,6 +3,7 @@ package xyz.robinjoon.flowbook.design.domain.kit
 import xyz.robinjoon.flowbook.design.domain.Finding
 import xyz.robinjoon.flowbook.design.domain.IdRule
 import xyz.robinjoon.flowbook.design.domain.InputType
+import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.Role
 import xyz.robinjoon.flowbook.design.domain.duplicateIds
 import xyz.robinjoon.flowbook.design.domain.hasVisibleText
@@ -64,7 +65,7 @@ data class KitDesign(
                 .map { Finding(KitRule.OPTIONS_MISSING, listOf(part.id.value, it.name)) }
 
     private fun states(part: Part): List<Finding> {
-        val missing = requiredStates[part.spec.role].orEmpty() - part.states
+        val missing = requiredStates[part.spec.role].orEmpty() - part.spec.states
         return if (missing.isEmpty()) {
             emptyList()
         } else {
@@ -76,7 +77,7 @@ data class KitDesign(
 
     private companion object {
         val reservedParts = setOf("exception", "slot")
-        val reservedInputs = setOf("el", "go", "stay", "repeat", "hidden")
+        val reservedInputs = setOf("el", "go", "stay", "state", "repeat", "hidden")
         val requiredTokens = listOf(TokenKind.COLOR, TokenKind.TEXT, TokenKind.SPACE, TokenKind.RADIUS)
         val requiredStates =
             mapOf(

@@ -5,11 +5,11 @@ import xyz.robinjoon.flowbook.design.domain.InputType
 import xyz.robinjoon.flowbook.design.domain.InputValue
 import xyz.robinjoon.flowbook.design.domain.PartId
 import xyz.robinjoon.flowbook.design.domain.PartSpec
+import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.Role
 import xyz.robinjoon.flowbook.design.domain.Slot
 import xyz.robinjoon.flowbook.design.domain.kit.KitChange
 import xyz.robinjoon.flowbook.design.domain.kit.Part
-import xyz.robinjoon.flowbook.design.domain.kit.PartState
 import xyz.robinjoon.flowbook.design.domain.kit.Token
 import xyz.robinjoon.flowbook.design.domain.kit.TokenKind
 import xyz.robinjoon.flowbook.design.domain.kit.Usage
@@ -42,7 +42,7 @@ object NotesKit {
             part(PartSpec(PartId("text-field"), Role.INPUT, listOf(label, Input("error", InputType.Text))), "한 줄 글자를 받을 때"),
             part(PartSpec(PartId("dialog"), Role.DIALOG, listOf(text), listOf(actions)), "하던 일을 멈추고 확인받을 때"),
             part(PartSpec(PartId("notice"), Role.ALERT, listOf(text)), "결과나 진행을 알릴 때"),
-            part(PartSpec(PartId("button"), Role.ACTION, listOf(label, tone, Input("busy", InputType.Flag))), "누르면 일이 일어날 때"),
+            part(PartSpec(PartId("button"), Role.ACTION, listOf(label, tone)), "누르면 일이 일어날 때"),
         )
 
     val changes: List<KitChange> = tokens.map(KitChange::PutToken) + parts.map(KitChange::PutPart)
@@ -50,5 +50,5 @@ object NotesKit {
     private fun part(
         spec: PartSpec,
         whenToUse: String,
-    ) = Part(spec, spec.id.value, Usage(whenToUse, "더 알맞은 역할의 부품이 있을 때"), PartState.entries.toSet())
+    ) = Part(spec.copy(states = PartState.entries.toSet()), spec.id.value, Usage(whenToUse, "더 알맞은 역할의 부품이 있을 때"))
 }

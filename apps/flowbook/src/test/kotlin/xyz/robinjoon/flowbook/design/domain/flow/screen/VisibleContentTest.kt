@@ -54,9 +54,9 @@ class VisibleContentTest {
     fun `글자나 순서나 반복이 달라지면 다른 모습이다`() {
         val edits =
             listOf(
-                Edit.ChangeInputs(title, mapOf("text" to InputValue.Text("새 제목"))),
+                Edit.Change(title, mapOf("text" to InputValue.Text("새 제목"))),
                 Edit.Replace(title, listOf(label("title").copy(display = Display(repeated = true)))),
-                Edit.ChangeInputs(ElementId("go"), mapOf("tone" to InputValue.Text("danger"))),
+                Edit.Change(ElementId("go"), mapOf("tone" to InputValue.Text("danger"))),
                 Edit.Insert(ElementId("go"), Position.After, listOf(label("more"))),
             )
 
@@ -167,8 +167,8 @@ class VisibleContentTest {
             listOf(
                 arrayOf("빈 배치 부품", after(box("blank"))),
                 arrayOf("글자가 빈 부품", after(label("blank", text = ""))),
-                arrayOf("기본값을 그대로 적음", Edit.ChangeInputs(ElementId("go"), mapOf("tone" to InputValue.Text("plain")))),
-                arrayOf("꺼진 표시를 적음", Edit.ChangeInputs(ElementId("go"), mapOf("wide" to InputValue.Flag(false)))),
+                arrayOf("기본값을 그대로 적음", Edit.Change(ElementId("go"), mapOf("tone" to InputValue.Text("plain")))),
+                arrayOf("꺼진 표시를 적음", Edit.Change(ElementId("go"), mapOf("wide" to InputValue.Flag(false)))),
                 arrayOf("요소 ID만 바꿈", swap(label("title-2", text = "title"))),
                 arrayOf("이동이 없는 이유만 더함", swap(label("title").copy(connection = Connection(reasonForNone = "x")))),
                 arrayOf("이동만 바꿈", Edit.Replace(ElementId("go"), listOf(button("go", "s1-back")))),

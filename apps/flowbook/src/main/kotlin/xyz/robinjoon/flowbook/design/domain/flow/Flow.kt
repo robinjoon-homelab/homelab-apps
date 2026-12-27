@@ -56,6 +56,9 @@ class Flow private constructor(
     /** 지금 규칙으로는 저장할 수 없는 점. 저장한 뒤에 규칙이 바뀌었을 때만 생긴다. */
     val violations: List<Finding> by lazy { (graph.errors() + review?.violations.orEmpty()).snapshot() }
 
+    /** 지금 단계를 끝내려면 고치거나 채워야 하는 것. */
+    val left: List<Finding> get() = gaps + violations + if (gaps.isEmpty()) remaining else emptyList()
+
     val warnings: List<Finding> get() = review?.warnings.orEmpty()
 
     val stage: Stage

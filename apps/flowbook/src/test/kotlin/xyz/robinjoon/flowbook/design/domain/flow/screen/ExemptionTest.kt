@@ -201,7 +201,7 @@ class ExemptionTest {
         val two =
             arrayOf(
                 "s1" to ScreenBody(labels(9) + exemption("sign")),
-                "s1-state" to StateBody(listOf(Edit.ChangeInputs(ElementId("label-1"), label("x").inputs))),
+                "s1-state" to StateBody(listOf(Edit.Change(ElementId("label-1"), label("x").inputs))),
             )
 
         assertThat(flow.draw(*two).warned()).isEmpty()

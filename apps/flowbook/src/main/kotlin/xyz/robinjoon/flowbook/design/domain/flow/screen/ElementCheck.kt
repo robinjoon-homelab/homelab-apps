@@ -41,7 +41,10 @@ internal class ElementCheck(
         return use.inputs.mapNotNull { (name, value) -> given(use, spec, name to value) } +
             spec.inputs.filter { it.missingIn(use.inputs[it.name]) }.map { missing(use, it) } +
             use.slots.flatMap { (name, children) -> slot(use, spec.slot(name), name to children) } +
-            listOfNotNull(use.finding(ScreenRule.CONNECTION_MISSING).takeIf { unconnected })
+            listOfNotNull(
+                use.finding(ScreenRule.STATE_NOT_SUPPORTED, spec.states.map { it.name }).takeUnless { spec.supports(use.display.state) },
+                use.finding(ScreenRule.CONNECTION_MISSING).takeIf { unconnected },
+            )
     }
 
     // 시스템이 일으키는 이동만 달면 눌러도 아무 일이 없다. 모르는 이동은 따로 거절하므로 여기서는 넘어간다.

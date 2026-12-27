@@ -3,6 +3,7 @@ package xyz.robinjoon.flowbook.design.domain.flow.screen
 import xyz.robinjoon.flowbook.design.domain.InputValue
 import xyz.robinjoon.flowbook.design.domain.PartCatalog
 import xyz.robinjoon.flowbook.design.domain.PartSpec
+import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.Role
 
 /** 사용자에게 보이는 내용이 있는 요소. [children]에도 그런 요소만 남는다. */
@@ -65,6 +66,7 @@ internal class Appearance(
 internal data class Look(
     val what: Any,
     val inputs: Map<String, InputValue>,
+    val state: PartState,
     val repeated: Boolean,
     val slots: Map<String, List<Look>>,
 )
@@ -75,8 +77,8 @@ internal fun List<SeenElement>.look(): List<Look> =
         val slots = seen.children.mapValues { it.value.look() }
         val repeated = seen.element is PartUse && seen.element.display.repeated
         when (val element = seen.element) {
-            is Exemption -> listOf(Look(element.pieces, emptyMap(), false, emptyMap()))
+            is Exemption -> listOf(Look(element.pieces, emptyMap(), PartState.DEFAULT, false, emptyMap()))
             is PartUse if seen.layout && !repeated -> slots.values.flatten()
-            is PartUse -> listOf(Look(element.part, seen.inputs, repeated, slots))
+            is PartUse -> listOf(Look(element.part, seen.inputs, element.display.state, repeated, slots))
         }
     }

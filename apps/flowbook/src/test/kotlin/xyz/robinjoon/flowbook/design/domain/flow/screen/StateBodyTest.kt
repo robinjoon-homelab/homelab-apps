@@ -6,6 +6,7 @@ import xyz.robinjoon.flowbook.design.domain.Finding
 import xyz.robinjoon.flowbook.design.domain.IdRule
 import xyz.robinjoon.flowbook.design.domain.InputValue
 import xyz.robinjoon.flowbook.design.domain.PartId
+import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.Verdict
 import xyz.robinjoon.flowbook.design.domain.accepted
 import xyz.robinjoon.flowbook.design.domain.flow.Flow
@@ -30,7 +31,7 @@ class StateBodyTest {
     fun `다른 점을 적용한 결과를 그리고 화면 본문은 그대로 둔다`() {
         val state =
             arrayOf(
-                Edit.ChangeInputs(ElementId("title"), text),
+                Edit.Change(ElementId("title"), text),
                 Edit.Hide(ElementId("first")),
                 Edit.Show(ElementId("note")),
                 Edit.Insert(ElementId("title"), Position.Before, listOf(label("above"))),
@@ -61,13 +62,29 @@ class StateBodyTest {
         val same = Finding(ScreenRule.SAME_AS_SCREEN, listOf("s1-state"), listOf("s1"))
 
         assertThat(draw().rejected()).containsExactly(same)
-        assertThat(draw(Edit.ChangeInputs(ElementId("title"), title.inputs)).rejected()).containsExactly(same)
+        assertThat(draw(Edit.Change(ElementId("title"), title.inputs)).rejected()).containsExactly(same)
         assertThat(draw(Edit.Hide(ElementId("note"))).rejected()).containsExactly(same)
         assertThat(draw(Edit.Hide(ElementId("title")), Edit.Show(ElementId("title"))).rejected()).containsExactly(same)
         assertThat(
             draw(Edit.Insert(ElementId("title"), Position.After, listOf(label("ghost", visible = false)))).rejected(),
         ).containsExactly(same)
         assertThat(draw(Edit.Hide(ElementId("title"))).accepted().content.bodies).hasSize(2)
+    }
+
+    @Test
+    fun `부품 상태만 바꿔도 화면과 다른 모습이다`() {
+        val screen = "s1" to ScreenBody(listOf(button("go", "s1-next")))
+
+        fun state(state: PartState?) = "s1-state" to StateBody(listOf(Edit.Change(ElementId("go"), emptyMap(), state)))
+
+        val busy = flow.draw(screen, state(PartState.BUSY)).accepted()
+
+        assertThat(
+            busy.drawn(NodeId("s1-state")),
+        ).isEqualTo(ScreenBody(listOf(button("go", "s1-next").copy(display = Display(PartState.BUSY)))))
+        for (same in listOf(null, PartState.DEFAULT)) {
+            assertThat(flow.draw(screen, state(same)).rejected().map { it.rule }).containsExactly(ScreenRule.SAME_AS_SCREEN)
+        }
     }
 
     @Test
@@ -82,14 +99,15 @@ class StateBodyTest {
     }
 
     @Test
-    fun `예외에는 입력값도 자리도 없다`() {
+    fun `예외에는 입력값도 부품 상태도 자리도 없다`() {
         val screen = "s1" to ScreenBody(labels(9) + exemption("sign"))
         val sign = ElementId("sign")
-        val edits = listOf(Edit.ChangeInputs(sign, text), Edit.Insert(sign, Position.Into("content"), listOf(label("x"))))
+        val edits = listOf(Edit.Change(sign, text, PartState.BUSY), Edit.Insert(sign, Position.Into("content"), listOf(label("x"))))
 
         assertThat(flow.draw(screen, "s1-state" to StateBody(edits)).rejected())
             .containsExactly(
                 Finding(ScreenRule.UNKNOWN_INPUT, listOf("s1-state", "sign", "text")),
+                Finding(ScreenRule.STATE_NOT_SUPPORTED, listOf("s1-state", "sign")),
                 Finding(ScreenRule.UNKNOWN_SLOT, listOf("s1-state", "sign", "content")),
             )
     }
@@ -98,7 +116,7 @@ class StateBodyTest {
     fun `적용한 결과에도 부품 계약을 똑같이 적용한다`() {
         val edits =
             arrayOf(
-                Edit.ChangeInputs(ElementId("title"), mapOf("text" to InputValue.Flag(true))),
+                Edit.Change(ElementId("title"), mapOf("text" to InputValue.Flag(true))),
                 Edit.Insert(ElementId("title"), Position.After, listOf(label("first"))),
                 Edit.Insert(ElementId("title"), Position.Into("footer"), listOf(label("x"))),
             )
