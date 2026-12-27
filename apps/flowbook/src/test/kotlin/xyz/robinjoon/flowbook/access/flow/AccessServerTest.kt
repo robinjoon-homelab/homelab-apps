@@ -9,6 +9,7 @@ import xyz.robinjoon.flowbook.support.PostgresConfig
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(
     PostgresConfig::class,
+    GitHubConfig::class,
     AccessServerConfig::class,
     AccessServerConfig.CallerController::class,
     AccessServerConfig.ScreenController::class,

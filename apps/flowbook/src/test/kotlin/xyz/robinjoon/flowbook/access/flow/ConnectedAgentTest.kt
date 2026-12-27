@@ -4,11 +4,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.test.web.server.LocalServerPort
-import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
-import org.springframework.test.context.DynamicPropertyRegistrar
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import xyz.robinjoon.flowbook.support.PostgresConfig
@@ -19,25 +16,12 @@ import java.net.http.HttpResponse
 
 /** 에이전트가 등록부터 회수까지 진짜 토큰으로 도구를 쓴다. GitHub만 가짜다. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Import(PostgresConfig::class, ConnectedAgentTest.GitHubConfig::class)
+@Import(PostgresConfig::class, GitHubConfig::class)
 class ConnectedAgentTest
     @Autowired
     constructor(
         @param:LocalServerPort private val port: Int,
     ) {
-        @TestConfiguration(proxyBeanMethods = false)
-        class GitHubConfig {
-            @Bean
-            fun github(): FakeGitHub = FakeGitHub()
-
-            @Bean
-            fun githubAddresses(github: FakeGitHub): DynamicPropertyRegistrar =
-                DynamicPropertyRegistrar { registry ->
-                    registry.add("spring.security.oauth2.client.provider.github.token-uri") { github.url("/token") }
-                    registry.add("spring.security.oauth2.client.provider.github.user-info-uri") { github.url("/user") }
-                }
-        }
-
         private val json = JsonMapper.shared()
         private val http = HttpClient.newHttpClient()
         private val owner = Browser(port).signedIn()

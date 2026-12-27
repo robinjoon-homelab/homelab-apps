@@ -4,7 +4,6 @@ import org.springframework.transaction.annotation.Transactional
 import xyz.robinjoon.flowbook.design.application.model.CurrentValue
 import xyz.robinjoon.flowbook.design.application.model.KitOp
 import xyz.robinjoon.flowbook.design.application.model.KitWrite
-import xyz.robinjoon.flowbook.design.application.model.Progress
 import xyz.robinjoon.flowbook.design.application.model.Receipt
 import xyz.robinjoon.flowbook.design.application.model.Requester
 import xyz.robinjoon.flowbook.design.application.port.input.BaseRequiredException
@@ -29,6 +28,7 @@ class KitWriteService(
     private val releases: ReleaseStore,
     private val spaces: SpaceRepository,
     private val looks: LookVerifier,
+    private val images: ImageCheck,
     private val journal: WriteJournal,
 ) : WriteKitUseCase {
     override fun write(
@@ -47,6 +47,8 @@ class KitWriteService(
         requireBase(kit, request.base, changes)
         val causes = KitCauses(request.ops)
         val changed = if (changes.isEmpty()) kit else kit.change(changes, looks::verify).orReject(causes)
+        val missing = images.missing(changed, kit)
+        if (missing.isNotEmpty()) throw RejectedException(causes.locate(missing))
         val published = if (KitOp.Publish in request.ops) changed.publish().orReject(causes) else null
         val next = published?.kit ?: changed
         if (request.mark != null) save(requester, request, next, published?.release?.takeIf { it.version > kit.released })

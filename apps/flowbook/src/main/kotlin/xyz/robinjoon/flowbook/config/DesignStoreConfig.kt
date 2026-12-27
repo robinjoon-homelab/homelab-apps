@@ -3,6 +3,7 @@ package xyz.robinjoon.flowbook.config
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import xyz.robinjoon.flowbook.application.port.output.SpaceCatalog
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedAssetStore
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedFlowListStore
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedFlowRepository
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedKitRepository
@@ -12,6 +13,8 @@ import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedSpaceCa
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedSpaceRepository
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedThreadListStore
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedThreadRepository
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedUploadGrantStore
+import xyz.robinjoon.flowbook.design.application.port.output.AssetStore
 import xyz.robinjoon.flowbook.design.application.port.output.FlowListStore
 import xyz.robinjoon.flowbook.design.application.port.output.FlowRepository
 import xyz.robinjoon.flowbook.design.application.port.output.KitRepository
@@ -20,6 +23,7 @@ import xyz.robinjoon.flowbook.design.application.port.output.ReleaseStore
 import xyz.robinjoon.flowbook.design.application.port.output.SpaceRepository
 import xyz.robinjoon.flowbook.design.application.port.output.ThreadListStore
 import xyz.robinjoon.flowbook.design.application.port.output.ThreadRepository
+import xyz.robinjoon.flowbook.design.application.port.output.UploadGrantStore
 
 /** 디자인 시스템과 흐름의 저장소. */
 @Configuration(proxyBeanMethods = false)
@@ -47,6 +51,12 @@ class DesignStoreConfig {
 
     @Bean
     fun threadListStore(): ThreadListStore = ExposedThreadListStore()
+
+    @Bean
+    fun assetStore(): AssetStore = ExposedAssetStore()
+
+    @Bean
+    fun uploadGrantStore(): UploadGrantStore = ExposedUploadGrantStore()
 
     @Bean
     fun operationStore(): OperationStore = ExposedOperationStore()

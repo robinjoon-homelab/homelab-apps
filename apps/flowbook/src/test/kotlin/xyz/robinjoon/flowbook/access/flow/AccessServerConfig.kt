@@ -4,7 +4,6 @@ import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
 import org.springframework.stereotype.Controller
-import org.springframework.test.context.DynamicPropertyRegistrar
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
 import xyz.robinjoon.flowbook.access.application.model.ClientMetadataDocument
@@ -20,16 +19,6 @@ import java.util.UUID
 
 @TestConfiguration(proxyBeanMethods = false)
 class AccessServerConfig {
-    @Bean
-    fun github(): FakeGitHub = FakeGitHub()
-
-    @Bean
-    fun githubAddresses(github: FakeGitHub): DynamicPropertyRegistrar =
-        DynamicPropertyRegistrar { registry ->
-            registry.add("spring.security.oauth2.client.provider.github.token-uri") { github.url("/token") }
-            registry.add("spring.security.oauth2.client.provider.github.user-info-uri") { github.url("/user") }
-        }
-
     @Bean
     @Primary
     fun movableClock(): MovableClock = MovableClock(Instant.parse("2026-12-27T00:00:00Z"))

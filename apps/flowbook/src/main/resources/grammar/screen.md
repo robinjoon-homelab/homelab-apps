@@ -16,7 +16,7 @@ Change parts of it instead of sending it again:
 States show the change too: restyled in the answer lists the ones that now look different. Check them.
 
 Markup: MARKUP_BROKEN, MARKUP_TOO_DEEP, MARKUP_EMPTY, MARKUP_TOO_LONG: 100000 characters. values are line and column.
-TEXT_NOT_ALLOWED: no text here. SLOT_NAME_NEEDED: pick one of values. UNKNOWN_ATTRIBUTE.
+ASSET_MISSING: no such image in this space; get an id with the upload tool. TEXT_NOT_ALLOWED: no text here. SLOT_NAME_NEEDED: pick one of values. UNKNOWN_ATTRIBUTE.
 Body: BODY_NOT_ALLOWED: only screens and states have one, and edit is for screens. EMPTY_BODY: nothing visible besides layout.
 BODY_TOO_DEEP: 64. TOO_MANY_ELEMENTS: 1000. TOO_LONG: text 5000, stay 500.
 Parts: UNKNOWN_PART. UNKNOWN_INPUT: values are the inputs it has. INPUT_MISMATCH: values are what it takes.

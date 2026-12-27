@@ -31,6 +31,7 @@ class FlowWriteService(
     private val spaces: SpaceRepository,
     private val threads: ThreadRepository,
     private val versions: KitVersions,
+    private val images: ImageCheck,
     private val journal: WriteJournal,
 ) : WriteFlowUseCase {
     override fun write(
@@ -56,6 +57,8 @@ class FlowWriteService(
                 is Verdict.Accepted -> verdict.value
                 is Verdict.Rejected -> throw RejectedException(causes.locate(verdict.findings, flow.left))
             }
+        val missing = images.missing(next, flow)
+        if (missing.isNotEmpty()) throw RejectedException(causes.locate(missing, emptyList()))
         if (request.mark != null) {
             save(requester, request, next)
             // 상태는 바꾸지 않는다. 답변함은 에이전트가 무엇을 고쳤는지 댓글로 알릴 때 바꾼다.

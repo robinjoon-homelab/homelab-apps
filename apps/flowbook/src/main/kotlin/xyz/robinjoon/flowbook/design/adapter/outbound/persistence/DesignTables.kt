@@ -3,6 +3,7 @@ package xyz.robinjoon.flowbook.design.adapter.outbound.persistence
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.java.javaUUID
 import org.jetbrains.exposed.v1.javatime.timestampWithTimeZone
+import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.integer
 
 internal object SpacesTable : Table("spaces") {
     val id = javaUUID("id")
@@ -90,4 +91,31 @@ internal object CommentsTable : Table("comments") {
     val editedAt = timestampWithTimeZone("edited_at").nullable()
 
     override val primaryKey = PrimaryKey(id)
+}
+
+internal object AssetContentsTable : Table("asset_contents") {
+    val sha256 = text("sha256")
+    val bytes = binary("bytes")
+}
+
+internal object AssetsTable : Table("assets") {
+    val id = javaUUID("id")
+    val space = javaUUID("space_id")
+    val sha256 = text("sha256")
+    val format = text("format")
+    val width = integer("width")
+    val height = integer("height")
+    val description = text("description")
+    val author = text("author")
+    val client = text("client").nullable()
+    val createdAt = timestampWithTimeZone("created_at")
+}
+
+internal object UploadGrantsTable : Table("upload_grants") {
+    val secretHash = text("secret_hash")
+    val space = javaUUID("space_id")
+    val description = text("description")
+    val author = text("author")
+    val client = text("client").nullable()
+    val expiresAt = timestampWithTimeZone("expires_at")
 }

@@ -14,10 +14,12 @@ import kotlin.time.measureTime
 /** 에이전트가 읽는 양과 데이터베이스에 보내는 문장 수를 고정한다. */
 class McpLimitsTest : McpTest() {
     @Test
-    fun `도구는 늘 같은 순서로 다섯 개이고 설명은 모두 합해 8000바이트를 넘지 않는다`() {
+    fun `도구는 늘 같은 순서로 여섯 개이고 설명은 모두 합해 8000바이트를 넘지 않는다`() {
         val tools = agent.request("tools/list", emptyMap<String, Any>()).path("tools")
 
-        assertThat(tools.values().map { it.path("name").asString() }).containsExactly("find", "read", "write", "comment", "manage")
+        assertThat(
+            tools.values().map { it.path("name").asString() },
+        ).containsExactly("find", "read", "write", "comment", "upload", "manage")
         val size = McpClient.json.writeValueAsBytes(tools).size
         assertThat(size).isLessThanOrEqualTo(8_000)
         note("tools", size)

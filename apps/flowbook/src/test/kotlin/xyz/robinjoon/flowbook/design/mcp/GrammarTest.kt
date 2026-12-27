@@ -13,9 +13,11 @@ import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.JsonInput
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.KitJson
 import xyz.robinjoon.flowbook.design.application.model.MarkupRule
 import xyz.robinjoon.flowbook.design.domain.IdRule
+import xyz.robinjoon.flowbook.design.domain.LimitRule
 import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.Role
 import xyz.robinjoon.flowbook.design.domain.Rule
+import xyz.robinjoon.flowbook.design.domain.asset.AssetRule
 import xyz.robinjoon.flowbook.design.domain.flow.StageRule
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Frame
 import xyz.robinjoon.flowbook.design.domain.flow.graph.GapRule
@@ -29,7 +31,6 @@ import xyz.robinjoon.flowbook.design.domain.flow.screen.ScreenRule
 import xyz.robinjoon.flowbook.design.domain.kit.KitRule
 import xyz.robinjoon.flowbook.design.domain.kit.LookRule
 import xyz.robinjoon.flowbook.design.domain.kit.TokenKind
-import xyz.robinjoon.flowbook.support.McpClient
 
 /** 에이전트는 문법만 보고 도구를 쓴다. 코드에 더한 규칙과 값이 문법에서 빠지지 않게 한다. */
 class GrammarTest {
@@ -37,7 +38,7 @@ class GrammarTest {
     fun `응답에 나올 수 있는 모든 규칙의 뜻이 있다`() {
         val rules: List<Rule> =
             IdRule.entries + StructureRule.entries + GapRule.entries + StageRule.entries + ScreenRule.entries + KitRule.entries +
-                MarkupRule.entries + LookRule.entries
+                MarkupRule.entries + LookRule.entries + LimitRule.entries + AssetRule.entries
 
         assertThat(rules.map { it.name }.filterNot { Regex("\\b$it\\b").containsMatchIn(Grammar.all) }).isEmpty()
     }

@@ -4,11 +4,10 @@ import io.modelcontextprotocol.server.McpStatelessServerFeatures
 import io.modelcontextprotocol.spec.McpSchema
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
-import xyz.robinjoon.flowbook.application.model.CallerPermission
 import xyz.robinjoon.flowbook.application.model.CallerPrincipal
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.UnexpectedFailureExceptionHandler
+import xyz.robinjoon.flowbook.design.adapter.inbound.web.requester
 import xyz.robinjoon.flowbook.design.application.model.Requester
-import xyz.robinjoon.flowbook.design.domain.SpaceId
 import java.security.Principal
 
 /** 도구를 공식 MCP SDK에 연결한다. 프로토콜과 모르는 도구 이름은 SDK가 처리하고, 입력은 도구가 검사한다. */
@@ -47,17 +46,8 @@ internal class McpCalls(
             .build()
     }
 
-    private fun requester(principal: Principal?): Requester {
-        val caller = checkNotNull(principal as? CallerPrincipal) { "The request reached a tool without an authenticated caller." }.caller
-        return Requester(
-            key = caller.connection?.let { "agent:$it" } ?: "human:${caller.login}",
-            login = caller.login,
-            client = caller.client,
-            commenter = caller.permission != CallerPermission.READ,
-            editor = caller.permission == CallerPermission.EDIT,
-            spaces = caller.spaces?.map(::SpaceId)?.toSet(),
-        )
-    }
+    private fun requester(principal: Principal?): Requester =
+        checkNotNull(principal as? CallerPrincipal) { "The request reached a tool without an authenticated caller." }.requester()
 
     companion object {
         /** 요청의 principal을 도구 호출까지 옮기는 자리. */

@@ -14,6 +14,8 @@ import org.springframework.context.annotation.DependsOn
 import org.springframework.web.servlet.function.RouterFunction
 import org.springframework.web.servlet.function.ServerResponse
 import tools.jackson.databind.json.JsonMapper
+import xyz.robinjoon.flowbook.access.application.model.AccessSettings
+import xyz.robinjoon.flowbook.design.adapter.inbound.web.UploadController
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.CommentTool
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.FindTool
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.ManageTool
@@ -22,7 +24,9 @@ import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.McpEnvelope
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.McpInstructions
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.McpTool
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.ReadTool
+import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.UploadTool
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.WriteTool
+import xyz.robinjoon.flowbook.design.application.port.input.AssetUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.DiscussUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.FindUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.ManageUseCase
@@ -86,6 +90,12 @@ class McpConfig {
 
     @Bean
     internal fun commentTool(discuss: DiscussUseCase): McpTool = CommentTool(discuss)
+
+    @Bean
+    internal fun uploadTool(
+        assets: AssetUseCase,
+        settings: AccessSettings,
+    ): McpTool = UploadTool(assets, settings.issuer + UploadController.PATH)
 
     @Bean
     internal fun manageTool(manage: ManageUseCase): McpTool = ManageTool(manage)

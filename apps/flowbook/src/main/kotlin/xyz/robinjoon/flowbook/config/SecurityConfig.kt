@@ -35,6 +35,7 @@ import xyz.robinjoon.flowbook.access.adapter.inbound.web.SignOutHandler
 import xyz.robinjoon.flowbook.access.application.model.AccessSettings
 import xyz.robinjoon.flowbook.access.application.port.input.AgentCallerUseCase
 import xyz.robinjoon.flowbook.access.application.port.input.WebSessionUseCase
+import xyz.robinjoon.flowbook.design.adapter.inbound.web.UploadController
 
 /**
  * 에이전트와 사람의 인증을 섞지 않는다. MCP는 연결 토큰만 받으므로 브라우저 쿠키를 노린 요청이 통하지 않고, 나머지는
@@ -53,12 +54,19 @@ class SecurityConfig {
         settings: AccessSettings,
     ): SecurityFilterChain =
         http
-            .securityMatcher("/mcp", "/mcp/**", "/oauth/token", "/oauth/revoke", "/oauth/register", "/.well-known/**")
-            .csrf { it.disable() }
+            .securityMatcher(
+                "/mcp",
+                "/mcp/**",
+                "/oauth/token",
+                "/oauth/revoke",
+                "/oauth/register",
+                "/.well-known/**",
+                UploadController.PATH,
+            ).csrf { it.disable() }
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .addFilterBefore(ParameterFilter(), AuthorizationFilter::class.java)
             .addFilterBefore(BearerTokenFilter(callers), AuthorizationFilter::class.java)
-            .addFilterAfter(BodyLimitFilter(), BearerTokenFilter::class.java)
+            .addFilterAfter(BodyLimitFilter(uploads), BearerTokenFilter::class.java)
             .authorizeHttpRequests {
                 it.dispatcherTypeMatchers(*internalDispatches).permitAll()
                 it.requestMatchers("/mcp", "/mcp/**").authenticated()
@@ -119,6 +127,9 @@ class SecurityConfig {
         }
 
     private companion object {
+        // 이미지는 로그인 대신 일회용 비밀로 올린다. 비밀은 컨트롤러가 본문을 읽기 전에 확인한다.
+        val uploads = PathPatternRequestMatcher.withDefaults().matcher(UploadController.PATH) to UploadController.MAX_BYTES
+
         // 처음 요청을 이미 검사했다. 다시 검사하면 오류 응답이 401로 바뀐다.
         val internalDispatches = arrayOf(DispatcherType.ASYNC, DispatcherType.ERROR)
 

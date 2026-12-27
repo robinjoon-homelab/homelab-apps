@@ -2,13 +2,16 @@ package xyz.robinjoon.flowbook.config
 
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import xyz.robinjoon.flowbook.design.adapter.outbound.image.HeaderImageInspector
 import xyz.robinjoon.flowbook.design.adapter.outbound.look.AllowListLookVerifier
+import xyz.robinjoon.flowbook.design.application.port.input.AssetUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.DiscussUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.FindUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.ManageUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.ReadUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.WriteFlowUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.WriteKitUseCase
+import xyz.robinjoon.flowbook.design.application.port.output.AssetStore
 import xyz.robinjoon.flowbook.design.application.port.output.FlowListStore
 import xyz.robinjoon.flowbook.design.application.port.output.FlowRepository
 import xyz.robinjoon.flowbook.design.application.port.output.KitRepository
@@ -17,9 +20,12 @@ import xyz.robinjoon.flowbook.design.application.port.output.ReleaseStore
 import xyz.robinjoon.flowbook.design.application.port.output.SpaceRepository
 import xyz.robinjoon.flowbook.design.application.port.output.ThreadListStore
 import xyz.robinjoon.flowbook.design.application.port.output.ThreadRepository
+import xyz.robinjoon.flowbook.design.application.port.output.UploadGrantStore
+import xyz.robinjoon.flowbook.design.application.service.AssetService
 import xyz.robinjoon.flowbook.design.application.service.DiscussService
 import xyz.robinjoon.flowbook.design.application.service.FindService
 import xyz.robinjoon.flowbook.design.application.service.FlowWriteService
+import xyz.robinjoon.flowbook.design.application.service.ImageCheck
 import xyz.robinjoon.flowbook.design.application.service.KitVersions
 import xyz.robinjoon.flowbook.design.application.service.KitWriteService
 import xyz.robinjoon.flowbook.design.application.service.ManageService
@@ -42,6 +48,16 @@ class DesignConfig(
     ) = WriteJournal(operations, clock)
 
     @Bean
+    fun imageCheck(assets: AssetStore) = ImageCheck(assets)
+
+    @Bean
+    fun assets(
+        assets: AssetStore,
+        grants: UploadGrantStore,
+        clock: Clock,
+    ): AssetUseCase = AssetService(assets, grants, spaces, HeaderImageInspector(), clock)
+
+    @Bean
     fun kitVersions() = KitVersions(kits, releases)
 
     @Bean
@@ -57,11 +73,15 @@ class DesignConfig(
     fun writeFlow(
         threads: ThreadRepository,
         versions: KitVersions,
+        images: ImageCheck,
         journal: WriteJournal,
-    ): WriteFlowUseCase = FlowWriteService(flows, spaces, threads, versions, journal)
+    ): WriteFlowUseCase = FlowWriteService(flows, spaces, threads, versions, images, journal)
 
     @Bean
-    fun writeKit(journal: WriteJournal): WriteKitUseCase = KitWriteService(kits, releases, spaces, AllowListLookVerifier(), journal)
+    fun writeKit(
+        images: ImageCheck,
+        journal: WriteJournal,
+    ): WriteKitUseCase = KitWriteService(kits, releases, spaces, AllowListLookVerifier(), images, journal)
 
     @Bean
     fun manage(journal: WriteJournal): ManageUseCase = ManageService(spaces, kits, flows, journal)

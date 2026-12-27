@@ -7,6 +7,7 @@ import xyz.robinjoon.flowbook.design.domain.IdRule
 import xyz.robinjoon.flowbook.design.domain.LimitRule
 import xyz.robinjoon.flowbook.design.domain.PartCatalog
 import xyz.robinjoon.flowbook.design.domain.PartId
+import xyz.robinjoon.flowbook.design.domain.asset.AssetRule
 import xyz.robinjoon.flowbook.design.domain.flow.Flow
 import xyz.robinjoon.flowbook.design.domain.flow.FlowChange
 import xyz.robinjoon.flowbook.design.domain.flow.StageRule
@@ -70,6 +71,7 @@ internal class FlowCauses(
         val node = finding.target.firstOrNull() ?: return settings(finding)
         return when (val rule = finding.rule) {
             is ScreenRule -> drawing(finding, node).ifEmpty { around(rule, node) }
+            is AssetRule -> drawing(finding, node)
             is IdRule, is LimitRule -> written(finding, node)
             GapRule.UNREACHABLE -> emptyList()
             GapRule.TARGET_MISSING, StructureRule.STATE_WITHOUT_SCREEN -> planning(node) + planning(finding.values.first())
