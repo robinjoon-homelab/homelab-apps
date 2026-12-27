@@ -189,22 +189,23 @@ class ExposedStoresTest {
     @Test
     fun `발행이 취소되면 같은 번호로 다시 발행한 내용을 읽는다`() {
         prepare()
-        val other =
-            published.kit
-                .change(
-                    listOf(
-                        KitChange.PutToken(
-                            published.kit.draft.tokens[0]
-                                .copy(value = "#fff"),
+        val (cancelled, real) =
+            listOf("#fff", "#eee").map { value ->
+                published.kit
+                    .change(
+                        listOf(
+                            KitChange.PutToken(
+                                published.kit.draft.tokens[0]
+                                    .copy(value = value),
+                            ),
                         ),
-                    ),
-                ) { emptyList() }
-                .accepted()
-        val cancelled =
-            published.kit
-                .publish()
-                .accepted()
-                .release
+                    ) { emptyList() }
+                    .accepted()
+                    .publish()
+                    .accepted()
+                    .release
+            }
+        assertThat(cancelled.version).isEqualTo(2)
         runCatching {
             database.inTransaction {
                 releases.add(space, cancelled, revision)
@@ -212,7 +213,6 @@ class ExposedStoresTest {
             }
         }
         assertThat(database.inTransaction { releases.find(space, 2) }).isNull()
-        val real = other.publish().accepted().release
         database.inTransaction { releases.add(space, real, revision) }
 
         assertThat(database.inTransaction { releases.find(space, 2) }).isEqualTo(real).isNotEqualTo(cancelled)

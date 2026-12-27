@@ -34,7 +34,7 @@ data class Comment(
             at: Instant,
         ): Comment = Comment(id, author, checked(body), at)
 
-        // PostgreSQL은 글자 안의 NUL을 저장하지 못한다.
+        // 화면에 나올 수 없는 문자라 글에 들어올 까닭이 없다.
         private const val NUL = '\u0000'
 
         private fun checked(body: String): String =

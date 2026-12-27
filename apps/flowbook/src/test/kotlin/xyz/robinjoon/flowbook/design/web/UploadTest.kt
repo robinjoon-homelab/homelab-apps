@@ -1,12 +1,17 @@
 package xyz.robinjoon.flowbook.design.web
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import xyz.robinjoon.flowbook.access.flow.Browser
 import xyz.robinjoon.flowbook.access.flow.rawRequest
 import xyz.robinjoon.flowbook.application.model.CallerPermission
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.UploadController
+import xyz.robinjoon.flowbook.design.application.model.Requester
+import xyz.robinjoon.flowbook.design.application.port.input.AssetUseCase
+import xyz.robinjoon.flowbook.design.application.port.input.NotFoundException
+import xyz.robinjoon.flowbook.design.domain.SpaceId
 import xyz.robinjoon.flowbook.support.McpClient
 import xyz.robinjoon.flowbook.support.Pictures
 import java.net.http.HttpRequest
@@ -18,6 +23,9 @@ import javax.sql.DataSource
 class UploadTest : WebTest() {
     @Autowired
     private lateinit var dataSource: DataSource
+
+    @Autowired
+    private lateinit var assets: AssetUseCase
 
     private val kit =
         smallKit.dropLast(1) +
@@ -198,6 +206,16 @@ class UploadTest : WebTest() {
         for (missing in listOf(UUID.randomUUID().toString(), "not-an-id")) {
             assertThat(owner.get("/api/assets/$missing/content").statusCode()).isEqualTo(404)
         }
+    }
+
+    @Test
+    fun `스페이스를 고른 요청자는 다른 스페이스의 그림을 볼 수 없다`() {
+        val id = UUID.fromString(asset(space(), Pictures.noise(35)))
+        val stranger = Requester("agent:x", "owner", "codex", commenter = true, editor = true, spaces = setOf(SpaceId(UUID.randomUUID())))
+
+        assertThat(assets.load(stranger.copy(spaces = null), id).asset.id).isEqualTo(id)
+        assertThatThrownBy { assets.find(stranger, id) }.isInstanceOf(NotFoundException::class.java)
+        assertThatThrownBy { assets.load(stranger, id) }.isInstanceOf(NotFoundException::class.java)
     }
 
     private fun rows(sql: String): List<String> =

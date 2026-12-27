@@ -134,6 +134,25 @@ class McpCausesTest : McpTest() {
             )
     }
 
+    @Test
+    fun `걸린 부품이 많아도 묶은 거절은 1000바이트를 넘지 않고 전체 수를 알린다`() {
+        val extra = (1..25).map { "a-part-with-a-rather-long-name-$it" }
+        val label = smallKit.mapNotNull { it["part"] as? Map<*, *> }.single { it["id"] == "label" }
+        val parts = extra.map { mapOf("part" to label.mapNotNull { (key, value) -> value?.let { key to it } }.toMap() + ("id" to it)) }
+        val space = space(smallKit.dropLast(1) + parts + smallKit.last())
+        val body = extra.joinToString("") { "<$it>글</$it><$it>글</$it>" }
+        val flow = flow(space, screen("a", """$body<button go="next">다음</button>"""))
+        val drops = extra.map { mapOf("drop" to mapOf("part" to it)) }
+        agent.ok("write", "kit" to space, "base" to 1, "opId" to opId(), "ops" to drops + mapOf("publish" to true))
+
+        val upgrade = mapOf("flow" to flow, "base" to 1, "opId" to opId(), "ops" to listOf(mapOf("use_kit" to "latest")))
+        val answer = agent.text("write", upgrade)
+
+        assertThat(answer.toByteArray().size).isLessThanOrEqualTo(1_000)
+        assertThat(json(answer).path("total").intValue()).isEqualTo(50)
+        assertThat(json(answer).path("findings").size()).isGreaterThan(3)
+    }
+
     private val state = mapOf("node" to mapOf("id" to "a-off", "kind" to "state", "of" to "a", "state" to "other", "name" to "꺼짐"))
 
     private fun change(

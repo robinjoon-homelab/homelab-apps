@@ -30,6 +30,10 @@ class StateChangesTest {
         val twice = state(text("title", "하나"), text("title", "둘"), back)
 
         assertThat(shown(twice.set("title", "셋"), "title")).isEqualTo("셋")
+        // 앞의 편집에 합쳐 뒤로 옮기면 그 뒤에 고친 다른 값이 되돌아간다.
+        val first = Edit.Change(ElementId("go"), mapOf("label" to InputValue.Text("하나"), "tone" to InputValue.Text("danger")))
+        val toned = state(first, text("go", "둘"), back).change(listOf(set("go", InputValue.Text("plain"), "tone"))).accepted()
+        assertThat(shown(toned, "go", "label")).isEqualTo("둘")
     }
 
     @Test
