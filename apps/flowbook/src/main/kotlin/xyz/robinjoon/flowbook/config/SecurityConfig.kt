@@ -100,7 +100,7 @@ class SecurityConfig {
             .authorizeHttpRequests {
                 it.dispatcherTypeMatchers(*internalDispatches).permitAll()
                 it.requestMatchers("/login", "/oauth2/authorization/*", "/actuator/health", "/actuator/health/**").permitAll()
-                it.requestMatchers(HttpMethod.GET, "/oauth/authorize", *screens).permitAll()
+                it.requestMatchers(HttpMethod.GET, "/oauth/authorize", METRICS, *screens).permitAll()
                 it.anyRequest().authenticated()
             }.exceptionHandling {
                 it.authenticationEntryPoint(ApiAuthenticationEntryPoint(settings))
@@ -129,6 +129,9 @@ class SecurityConfig {
     private companion object {
         // 이미지는 로그인 대신 일회용 비밀로 올린다. 비밀은 컨트롤러가 본문을 읽기 전에 확인한다.
         val uploads = PathPatternRequestMatcher.withDefaults().matcher(UploadController.PATH) to UploadController.MAX_BYTES
+
+        /** 관리 포트에도 웹의 체인이 걸린다. 서비스 포트에는 이 주소가 없다. 두 포트의 주소는 [ManagementConfig]가 나눈다. */
+        const val METRICS = "/actuator/prometheus"
 
         // 처음 요청을 이미 검사했다. 다시 검사하면 오류 응답이 401로 바뀐다.
         val internalDispatches = arrayOf(DispatcherType.ASYNC, DispatcherType.ERROR)

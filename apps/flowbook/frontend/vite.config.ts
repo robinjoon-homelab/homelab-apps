@@ -53,5 +53,7 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.{ts,tsx}'],
     environment: 'node',
+    // 캐시는 import.meta.glob이 찾은 파일 목록까지 담아서, 서버 테스트가 응답 예시를 다시 만들어도 옛 목록을 쓴다.
+    fsModuleCache: false,
   },
 });

@@ -19,7 +19,7 @@ java -jar apps/flowbook/build/libs/application.jar
 
 JAR를 실행하려면 [배포 준비](#배포-준비)의 환경변수가 필요하다. 서버 없이 웹 화면만 보려면 `apps/flowbook/frontend`에서 `pnpm install`과 `pnpm dev:fake`를 실행한다.
 
-`/login`에서 로그인하고 로그아웃한다. 로그인하면 `/`로 간다.
+`/login`에서 로그인하고 로그아웃한다. 로그인하면 `/`로 간다. 화면을 보다가 로그인하러 갔으면 보던 화면으로 돌아간다.
 
 ## 배포 준비
 
@@ -44,6 +44,13 @@ PostgreSQL에 빈 데이터베이스와 그 데이터베이스를 소유한 계�
 | `GITHUB_CLIENT_SECRET` | GitHub OAuth 앱의 비밀 | 시작은 하지만 로그인이 실패한다 |
 | `CLIENT_DOCUMENT_HOSTS` | 클라이언트 메타데이터 문서를 받아 올 호스트. 쉼표로 나눈다. | Claude Code와 Codex가 쓰는 `claude.ai,chatgpt.com` |
 | `PORT` | 받을 포트 | 8080 |
+
+### 상태 확인과 지표
+
+- 상태 확인: 서비스 포트의 `/actuator/health`. 인증 없이 `UP`만 답한다.
+- 지표: Kubernetes를 감지하면 별도 프로필 없이 내부 관리 포트 `9091`을 연다. 이 포트에서는 Alloy의 `GET /actuator/prometheus`만 인증 없이 허용한다. 하네스 워크로드에 `metrics`라는 이름의 포트로 선언하고 Service와 Ingress에는 연결하지 않는다.
+
+### 주의할 점
 
 운영에서는 `PUBLIC_URL`을 반드시 지정한다. 기본값 그대로 두면 MCP 클라이언트가 잘못된 주소로 가고, 실제 주소의 화면에서 보낸 승인, 로그아웃, 댓글을 모두 거절한다.
 

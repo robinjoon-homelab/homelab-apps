@@ -4,20 +4,24 @@ import { createHttpBackend } from './httpBackend';
 
 /*
  * 서버 테스트가 남긴 실제 응답을 웹의 어댑터로 읽는다. 계약이 한쪽에서만 바뀌면 여기서 드러난다. Gradle은 서버 테스트를
- * 먼저 돌리고 이 시험을 꼭 하게 한다. pnpm만 쓸 때는 마지막 서버 테스트의 응답을 쓰고, 없으면 건너뛴다.
+ * 먼저 돌리고 이 시험을 꼭 하게 한다. pnpm만 쓸 때는 마지막 서버 테스트의 응답을 쓰고, 서버 테스트를 일부만 돌려 모자라면 건너뛴다.
  */
 const answers = import.meta.glob<string>('../../../../../build/generated-snippets/*/http-response.adoc', {
   query: '?raw',
   import: 'default',
   eager: true,
 });
-const skipped = Object.keys(answers).length === 0 && import.meta.env.VITE_NEED_SERVER_ANSWERS !== 'true';
+const pathOf = (name: string) => `../../../../../build/generated-snippets/${name}/http-response.adoc`;
+const complete = ['me', 'connections-list', 'web-kit', 'web-flow', 'web-threads'].every(
+  (name) => pathOf(name) in answers,
+);
+const skipped = !complete && import.meta.env.VITE_NEED_SERVER_ANSWERS !== 'true';
 
 type Json = Record<string, unknown>;
 
 /** 응답 예시에서 헤더와 본문을 꺼낸다. */
 function answerOf(name: string): Response {
-  const text = answers[`../../../../../build/generated-snippets/${name}/http-response.adoc`];
+  const text = answers[pathOf(name)];
   if (text === undefined) throw new Error(`서버 테스트가 ${name} 응답을 남기지 않았다`);
   const [head = '', ...body] = (text.split('----')[1] ?? '').trim().split('\n\n');
   const headers = head

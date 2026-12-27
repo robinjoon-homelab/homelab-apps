@@ -15,6 +15,7 @@ dependencies {
     implementation(libs.mcp.jackson)
     implementation(libs.spring.ai.mcp.webmvc)
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-client")
+    runtimeOnly("io.micrometer:micrometer-registry-prometheus")
 
     testImplementation(libs.embedded.postgres)
     testImplementation(libs.mockwebserver)
@@ -35,4 +36,12 @@ tasks.named<PnpmTask>("frontendCheck") {
     inputs.dir(answers)
     inputs.file(isolated.rootProject.projectDirectory.file("platform/thymeleaf-kit/src/main/resources/static/ui/tokens.css"))
     environment.put("VITE_NEED_SERVER_ANSWERS", "true")
+}
+
+// 관리 컨텍스트 설정도 일반 앱 리소스와 같은 클래스 경로에 둔다.
+tasks.named<Jar>("bootJar") {
+    exclude("META-INF/spring/*.imports")
+    from("src/main/resources/META-INF/spring") {
+        into("BOOT-INF/classes/META-INF/spring")
+    }
 }
