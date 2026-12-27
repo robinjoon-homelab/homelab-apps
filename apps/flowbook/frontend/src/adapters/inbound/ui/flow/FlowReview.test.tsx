@@ -440,12 +440,12 @@ describe('따라가기', () => {
     const shrink = () => fireEvent.keyDown(document.activeElement as HTMLElement, { key: '-' });
     screen.getByRole('button', { name: '화면, 다음' }).focus();
     for (let times = 0; times < 6; times += 1) shrink();
-    expect(document.querySelector('[data-simple]')).toBeTruthy();
+    expect(document.querySelector('[data-size="shape"]')).toBeTruthy();
     expect(focused()).toBe('next');
     for (let times = 0; times < 6; times += 1) {
       fireEvent.keyDown(document.activeElement as HTMLElement, { key: '+' });
     }
-    expect(document.querySelector('[data-simple]')).toBeNull();
+    expect(document.querySelector('[data-size="full"]')).toBeTruthy();
     expect(focused()).toBe('next');
   });
 

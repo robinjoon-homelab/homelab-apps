@@ -1,8 +1,9 @@
-import type { Flow, FlowNode, Transition } from './flow';
+import type { Trigger } from './flow';
+import type { Card, Link, Picture } from './picture';
 
 /*
- * 그래프를 왼쪽에서 오른쪽으로 놓는다. 화면과 그 상태들은 한 묶음으로 같은 열에 쌓는다.
- * 이동은 노드 안에 한 줄씩 적고 선은 그 줄에서 나간다. 선 위에 글자를 얹지 않아 겹쳐 읽을 일이 없다.
+ * 그래프를 왼쪽에서 오른쪽으로 놓는다. 화면과 펼친 상태는 한 묶음으로 같은 열에 쌓는다.
+ * 이동은 카드 안에 한 줄씩 적고 선은 그 줄에서 나간다. 선 위에 이름을 얹지 않아 겹쳐 읽을 일이 없다.
  */
 
 export const nodeWidth = 232;
@@ -14,6 +15,7 @@ const groupPadding = 12;
 const groupGap = 36;
 const columnGap = 96;
 const margin = 40;
+const countGap = 18;
 
 export interface Box {
   readonly x: number;
@@ -22,86 +24,94 @@ export interface Box {
   readonly height: number;
 }
 
-export interface PlacedNode extends Box {
-  readonly node: FlowNode;
+export interface PlacedCard extends Box {
+  readonly card: Card;
 }
 
 export interface PlacedEdge {
   readonly from: string;
-  readonly to: string;
-  readonly transition: Transition;
+  readonly link: Link;
   readonly path: string;
+  /** 선이 카드를 막 떠난 자리. 합친 이동의 수를 여기에 적는다. 줄마다 높이가 달라 서로 겹치지 않는다. */
+  readonly start: { readonly x: number; readonly y: number };
 }
 
 export interface GraphLayout {
   readonly width: number;
   readonly height: number;
-  readonly nodes: readonly PlacedNode[];
+  readonly cards: readonly PlacedCard[];
   readonly groups: readonly (Box & { readonly screen: string })[];
   readonly edges: readonly PlacedEdge[];
 }
 
 interface Group {
   readonly id: string;
-  readonly members: readonly FlowNode[];
+  readonly members: readonly Card[];
   readonly height: number;
 }
 
-export function nodeHeight(node: FlowNode): number {
-  return headHeight + (node.go.length === 0 ? 0 : node.go.length * rowHeight + nodePadding);
+/** 이동보다 먼저 적는 줄의 수. 상태가 있으면 접고 펴는 줄이 맨 위에 온다. */
+const rowsBefore = (card: Card) => (card.states > 0 ? 1 : 0);
+
+export function cardHeight(card: Card): number {
+  const rows = rowsBefore(card) + card.links.length + (card.hidden.length > 0 ? 1 : 0);
+  return headHeight + (rows === 0 ? 0 : rows * rowHeight + nodePadding);
 }
 
-export function layOut(flow: Flow): GraphLayout {
-  const groups = groupsOf(flow);
-  const groupOf = new Map(
-    groups.flatMap((group) => group.members.map((node) => [node.id, group.id] as const)),
-  );
+/** 합친 선은 사람이 누르는 이동이 하나라도 있으면 누르는 선으로 그린다. */
+export function triggerOf({ moves }: Link): Trigger {
+  const kinds = moves.map((move) => move.transition.by);
+  return kinds.includes('USER') ? 'USER' : (kinds[0] ?? 'SYSTEM');
+}
+
+export function layOut({ cards, ranks, route }: Pick<Picture, 'cards' | 'ranks' | 'route'>): GraphLayout {
+  const groups = groupsOf(cards);
+  const groupOf = new Map(cards.map((card) => [card.node.id, card.group]));
   const links = groups.map((group) => ({
     id: group.id,
     next: [
       ...new Set(
         group.members
-          .flatMap((node) => node.go.map((transition) => groupOf.get(transition.to)))
+          .flatMap((card) => card.links.map((link) => groupOf.get(link.to)))
           .filter((id) => id !== undefined && id !== group.id),
       ),
     ] as string[],
   }));
-  const columns = ordered(columnsOf(links, startsOf(flow, groupOf)), links);
-  return place(groups, columns, flow);
+  const starts = cards.filter(({ node }) => node.kind === 'START').map((card) => card.group);
+  const columns = ranks === undefined ? columnsOf(links, starts) : columnsBy(links, ranks);
+  // 길은 지나는 순서대로 읽어야 해서 선이 엇갈려도 순서를 바꾸지 않는다.
+  return place(groups, route === undefined ? ordered(columns, links) : columns, cards);
 }
 
-function groupsOf(flow: Flow): readonly Group[] {
-  const states = new Map<string | undefined, FlowNode[]>();
-  for (const node of flow.nodes.filter(({ kind }) => kind === 'STATE')) {
-    states.set(node.screen, [...(states.get(node.screen) ?? []), node]);
-  }
-  const screens = new Set(flow.nodes.filter((node) => node.kind === 'SCREEN').map((node) => node.id));
-  return flow.nodes
-    .filter((node) => node.kind !== 'STATE' || !screens.has(node.screen ?? ''))
-    .map((node) => {
-      const members = node.kind === 'SCREEN' ? [node, ...(states.get(node.id) ?? [])] : [node];
-      const height = members.reduce(
-        (sum, member) => sum + nodeHeight(member),
-        (members.length - 1) * stateGap,
-      );
-      return { id: node.id, members, height: height + (members.length > 1 ? groupPadding * 2 : 0) };
-    });
+function groupsOf(cards: readonly Card[]): readonly Group[] {
+  const members = new Map<string, Card[]>();
+  for (const card of cards) members.set(card.group, [...(members.get(card.group) ?? []), card]);
+  return [...members].map(([id, own]) => {
+    const height = own.reduce((sum, card) => sum + cardHeight(card), (own.length - 1) * stateGap);
+    return { id, members: own, height: height + (own.length > 1 ? groupPadding * 2 : 0) };
+  });
 }
 
-function startsOf(flow: Flow, groupOf: ReadonlyMap<string, string>): readonly string[] {
-  const start = flow.nodes
-    .filter((node) => node.kind === 'START')
-    .map((node) => groupOf.get(node.id) ?? node.id);
-  return start.length > 0 ? start : flow.nodes.slice(0, 1).map((node) => groupOf.get(node.id) ?? node.id);
-}
-
-interface Link {
+interface Reach {
   readonly id: string;
   readonly next: readonly string[];
 }
 
+/** 정해 준 순서대로 열을 나눈다. */
+function columnsBy(
+  links: readonly Reach[],
+  ranks: ReadonlyMap<string, number>,
+): readonly (readonly string[])[] {
+  const columns = new Map<number, string[]>();
+  for (const { id } of links) {
+    const rank = ranks.get(id) ?? 0;
+    columns.set(rank, [...(columns.get(rank) ?? []), id]);
+  }
+  return [...columns].toSorted(([a], [b]) => a - b).map(([, column]) => column);
+}
+
 /** 되돌아가는 이동을 뺀 가장 긴 길의 길이로 열을 정한다. 시작에서 갈 수 없는 묶음도 빠뜨리지 않는다. */
-function columnsOf(links: readonly Link[], starts: readonly string[]): readonly (readonly string[])[] {
+function columnsOf(links: readonly Reach[], starts: readonly string[]): readonly (readonly string[])[] {
   const byId = new Map(links.map((link) => [link.id, link]));
   const order: string[] = [];
   const forward = new Map<string, string[]>(links.map((link) => [link.id, []]));
@@ -141,7 +151,7 @@ function columnsOf(links: readonly Link[], starts: readonly string[]): readonly 
 /** 이웃한 열에 이어진 묶음의 평균 자리로 순서를 바꿔 선이 덜 엇갈리게 한다. */
 function ordered(
   columns: readonly (readonly string[])[],
-  links: readonly Link[],
+  links: readonly Reach[],
 ): readonly (readonly string[])[] {
   const neighbours = new Map<string, Set<string>>(links.map((link) => [link.id, new Set(link.next)]));
   for (const link of links) for (const next of link.next) neighbours.get(next)?.add(link.id);
@@ -167,7 +177,11 @@ function ordered(
   return current;
 }
 
-function place(groups: readonly Group[], columns: readonly (readonly string[])[], flow: Flow): GraphLayout {
+function place(
+  groups: readonly Group[],
+  columns: readonly (readonly string[])[],
+  cards: readonly Card[],
+): GraphLayout {
   const byId = new Map(groups.map((group) => [group.id, group]));
   const members = (column: readonly string[]) =>
     column.map((id) => byId.get(id)).filter((group) => group !== undefined);
@@ -175,7 +189,7 @@ function place(groups: readonly Group[], columns: readonly (readonly string[])[]
     members(column).reduce((sum, group) => sum + group.height + groupGap, -groupGap),
   );
   const height = Math.max(0, ...heights);
-  const nodes: PlacedNode[] = [];
+  const placed: PlacedCard[] = [];
   const frames: (Box & { readonly screen: string })[] = [];
   columns.forEach((column, index) => {
     const x = margin + index * (nodeWidth + groupPadding * 2 + columnGap);
@@ -186,9 +200,9 @@ function place(groups: readonly Group[], columns: readonly (readonly string[])[]
         frames.push({ screen: group.id, x, y, width: nodeWidth + groupPadding * 2, height: group.height });
       }
       let top = y + (grouped ? groupPadding : 0);
-      for (const node of group.members) {
-        const own = nodeHeight(node);
-        nodes.push({ node, x: x + groupPadding, y: top, width: nodeWidth, height: own });
+      for (const card of group.members) {
+        const own = cardHeight(card);
+        placed.push({ card, x: x + groupPadding, y: top, width: nodeWidth, height: own });
         top += own + stateGap;
       }
       y += group.height + groupGap;
@@ -197,21 +211,22 @@ function place(groups: readonly Group[], columns: readonly (readonly string[])[]
   return {
     width: margin * 2 + columns.length * (nodeWidth + groupPadding * 2 + columnGap) - columnGap,
     height: height + margin * 2,
-    nodes,
+    cards: placed,
     groups: frames,
-    edges: edgesOf(flow, nodes),
+    edges: edgesOf(cards, placed),
   };
 }
 
-function edgesOf(flow: Flow, nodes: readonly PlacedNode[]): readonly PlacedEdge[] {
-  const byId = new Map(nodes.map((placed) => [placed.node.id, placed]));
-  return flow.nodes.flatMap((node) =>
-    node.go.flatMap((transition, index) => {
-      const from = byId.get(node.id);
-      const to = byId.get(transition.to);
+function edgesOf(cards: readonly Card[], placed: readonly PlacedCard[]): readonly PlacedEdge[] {
+  const byId = new Map(placed.map((box) => [box.card.node.id, box]));
+  return cards.flatMap((card) =>
+    card.links.flatMap((link, index) => {
+      const from = byId.get(card.node.id);
+      const to = byId.get(link.to);
       if (from === undefined || to === undefined) return [];
-      const row = from.y + headHeight + (index + 0.5) * rowHeight;
-      return [{ from: node.id, to: transition.to, transition, path: path(from, row, to) }];
+      const row = from.y + headHeight + (rowsBefore(card) + index + 0.5) * rowHeight;
+      const x = to.x < from.x ? from.x - countGap : from.x + from.width + countGap;
+      return [{ from: card.node.id, link, path: path(from, row, to), start: { x, y: row } }];
     }),
   );
 }

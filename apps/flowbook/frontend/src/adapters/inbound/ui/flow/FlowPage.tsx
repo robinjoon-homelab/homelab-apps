@@ -16,11 +16,14 @@ import type { DrawReport } from '../look/drawBody';
 import type { Mark } from '../look/marks';
 import { preparedKit } from '../look/preparedKit';
 import { AboutPanel } from './AboutPanel';
+import { writeFilter } from './filterAddress';
 import { FindingsMenu, ReviewMenu } from './FlowMenus';
+import type { Came } from './GraphEdges';
 import { GraphView } from './GraphView';
 import { ScreenView, STAGE_ID } from './ScreenView';
 import { ThreadPanel } from './ThreadPanel';
 import { useComposer } from './useComposer';
+import type { FlowPlace } from './useFlowPlace';
 import { useFlowPlace } from './useFlowPlace';
 
 const noKit: Kit = { version: 'draft', releases: [], tokens: [], parts: [] };
@@ -143,6 +146,7 @@ function FlowWork({
     if (view === 'graph') onArrange({ view: roomy ? 'both' : 'screen' });
   };
   const threadsName = `댓글 ${unresolved.length}`;
+  const latest = latestAddress(flow, node, at);
 
   return (
     <>
@@ -161,7 +165,7 @@ function FlowWork({
         flow={flow}
         missing={at.missing}
         lostElement={lost(flow, node, at.el, at.missing)}
-        latest={latestAddress(flow, node, at.el)}
+        latest={latest}
       />
       {narrow ? (
         <Choices
@@ -195,9 +199,12 @@ function FlowWork({
             flow={flow}
             findings={findings}
             selected={at.place.at}
-            via={at.place.via}
+            came={cameBy(flow, at)}
             comments={comments}
+            filter={at.filter}
+            onFilter={at.refine}
             onOpen={openNode}
+            onFind={at.open}
           />
         )}
         {shows('screen') && (
@@ -258,7 +265,7 @@ function FlowWork({
               node={node}
               composer={composer}
               threads={threads}
-              latest={latestAddress(flow, node, at.el)}
+              latest={latest}
               onOpen={openPlace}
             />
           </div>
@@ -268,11 +275,19 @@ function FlowWork({
   );
 }
 
-/** 지금 버전에서 같은 자리를 여는 주소. */
-function latestAddress(flow: Flow, node: FlowNode | undefined, el: string | undefined): string {
+/** 지금 자리로 오게 한 이동. 그래프에서 바로 골라 왔으면 없다. */
+function cameBy(flow: Flow, { place, trail }: FlowPlace): Came | undefined {
+  const before = nodeOf(flow, trail.at(-2)?.at);
+  if (place.via === undefined || before === undefined) return undefined;
+  return { via: place.via, from: [before.id, ...(before.screen === undefined ? [] : [before.screen])] };
+}
+
+/** 지금 버전에서 같은 자리를 같은 필터로 여는 주소. */
+function latestAddress(flow: Flow, node: FlowNode | undefined, { el, filter }: FlowPlace): string {
   const search = new URLSearchParams();
   if (node !== undefined) search.set('node', node.id);
   if (el !== undefined) search.set('el', el);
+  writeFilter(search, filter);
   return `/flows/${encodeURIComponent(flow.id)}?${search.toString()}`;
 }
 
