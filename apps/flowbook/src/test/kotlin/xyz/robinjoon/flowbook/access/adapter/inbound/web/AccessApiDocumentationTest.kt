@@ -25,6 +25,9 @@ import org.springframework.restdocs.request.RequestDocumentation.formParameters
 import org.springframework.restdocs.request.RequestDocumentation.parameterWithName
 import org.springframework.restdocs.request.RequestDocumentation.queryParameters
 import org.springframework.restdocs.snippet.Snippet
+import org.springframework.security.web.csrf.CsrfToken
+import org.springframework.security.web.csrf.DefaultCsrfToken
+import org.springframework.security.web.method.annotation.CsrfTokenArgumentResolver
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
@@ -62,6 +65,7 @@ class AccessApiDocumentationTest {
                 RegistrationController(registrations),
                 TokenController(tokens),
             ).setControllerAdvice(AccessExceptionHandler())
+            .setCustomArgumentResolvers(CsrfTokenArgumentResolver())
             .apply<StandaloneMockMvcBuilder>(
                 documentationConfiguration(documentation)
                     .uris()
@@ -83,9 +87,20 @@ class AccessApiDocumentationTest {
     @Test
     fun `로그인한 사람을 알려 준다`() {
         mvc
-            .perform(get("/api/me").principal(CallerPrincipal(Caller(CallerKind.HUMAN, "robinjoon", CallerPermission.EDIT))))
-            .andExpect(status().isOk)
-            .andDo(documented("me", responseFields(fieldWithPath("login").description("GitHub 로그인 이름"))))
+            .perform(
+                get("/api/me")
+                    .principal(CallerPrincipal(Caller(CallerKind.HUMAN, "robinjoon", CallerPermission.EDIT)))
+                    .requestAttr(CsrfToken::class.java.name, DefaultCsrfToken("X-CSRF-TOKEN", "_csrf", "csrf-example")),
+            ).andExpect(status().isOk)
+            .andDo(
+                documented(
+                    "me",
+                    responseFields(
+                        fieldWithPath("login").description("GitHub 로그인 이름"),
+                        fieldWithPath("csrfToken").description("상태를 바꾸는 요청의 `X-CSRF-TOKEN` 헤더에 넣을 값. 로그아웃할 때까지 쓸 수 있다"),
+                    ),
+                ),
+            )
     }
 
     @Test
@@ -197,7 +212,7 @@ class AccessApiDocumentationTest {
                     "oauth-register",
                     requestFields(
                         fieldWithPath("client_name").optional().description("승인 화면에 보일 이름"),
-                        fieldWithPath("redirect_uris").description("https 또는 loopback http 주소, 1~10개"),
+                        fieldWithPath("redirect_uris").description("https 또는 loopback http 주소. 1~10개이고 하나에 2,000자까지다"),
                     ),
                 ),
             )

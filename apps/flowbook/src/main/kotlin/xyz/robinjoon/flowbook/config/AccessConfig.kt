@@ -46,7 +46,8 @@ class AccessConfig {
     fun clientDirectory(
         ports: AccessPorts,
         documents: ClientMetadataSource,
-    ): ClientDirectory = ClientDirectory(ports.clients, documents, ports.secrets, ports.clock)
+        properties: AccessProperties,
+    ): ClientDirectory = ClientDirectory(ports.clients, documents, properties.clientDocumentHosts, ports.secrets, ports.clock)
 
     @Bean
     fun webSessionUseCase(

@@ -10,11 +10,12 @@ import java.net.http.HttpRequest.BodyPublishers
 import java.net.http.HttpResponse
 import java.net.http.HttpResponse.BodyHandlers
 
-/** 쿠키를 지키고 이동은 따라가지 않는다. 테스트가 이동할 주소를 직접 확인한다. */
+/** 쿠키를 지키고 이동은 따라가지 않는다. [origin]은 요청을 보낸 화면의 주소이고, 브라우저가 아니면 null이다. */
 class Browser(
     private val port: Int,
+    private val origin: String? = "http://localhost:8080",
+    private val cookies: CookieManager = CookieManager(),
 ) {
-    private val cookies = CookieManager()
     private val client = HttpClient.newBuilder().cookieHandler(cookies).build()
 
     fun cookie(name: String): String? =
@@ -33,6 +34,9 @@ class Browser(
             version = 0
         },
     )
+
+    /** 같은 브라우저에서 열린 다른 사이트의 화면이다. 쿠키는 함께 쓴다. */
+    fun openedOn(origin: String?): Browser = Browser(port, origin, cookies)
 
     fun get(
         path: String,
@@ -55,6 +59,14 @@ class Browser(
         body: String,
     ): HttpResponse<String> = send(request(path, "Content-Type" to "application/json").POST(BodyPublishers.ofString(body)))
 
+    /** 길이를 밝히지 않고 보낸다. */
+    fun stream(
+        path: String,
+        contentType: String,
+        body: String,
+    ): HttpResponse<String> =
+        send(request(path, "Content-Type" to contentType).POST(BodyPublishers.ofInputStream { body.byteInputStream() }))
+
     /** GitHub에서 [login] 계정으로 승인하고 돌아온 뒤의 응답이다. */
     fun signIn(login: String): HttpResponse<String> {
         val github = get("/oauth2/authorization/github").location()
@@ -65,10 +77,12 @@ class Browser(
     private fun request(
         path: String,
         vararg headers: Pair<String, String>,
-    ): HttpRequest.Builder =
-        HttpRequest.newBuilder(URI("http://localhost:$port$path")).apply {
-            for ((name, value) in headers) header(name, value)
-        }
+    ): HttpRequest.Builder {
+        val request = HttpRequest.newBuilder(URI("http://localhost:$port$path"))
+        for ((name, value) in headers) request.header(name, value)
+        if (origin != null) request.header("Origin", origin)
+        return request
+    }
 
     private fun send(request: HttpRequest.Builder): HttpResponse<String> = client.send(request.build(), BodyHandlers.ofString())
 }

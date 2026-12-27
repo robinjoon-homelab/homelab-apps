@@ -2,8 +2,12 @@ package xyz.robinjoon.flowbook.access.adapter.outbound.persistence
 
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import xyz.robinjoon.flowbook.access.application.port.output.AuthorizationRequestRepository
@@ -14,6 +18,7 @@ import xyz.robinjoon.flowbook.access.domain.authorization.AuthorizationDecision
 import xyz.robinjoon.flowbook.access.domain.authorization.AuthorizationRequest
 import xyz.robinjoon.flowbook.access.domain.authorization.AuthorizationRequestId
 import xyz.robinjoon.flowbook.access.domain.authorization.PkceChallenge
+import java.time.Instant
 
 class ExposedAuthorizationRequestRepository : AuthorizationRequestRepository {
     override fun add(request: AuthorizationRequest) {
@@ -43,6 +48,20 @@ class ExposedAuthorizationRequestRepository : AuthorizationRequestRepository {
             .forUpdate()
             .singleOrNull()
             ?.toRequest()
+
+    override fun deleteExpired(
+        at: Instant,
+        limit: Int,
+    ) {
+        val expired =
+            AuthorizationRequestsTable
+                .select(AuthorizationRequestsTable.id)
+                .where { AuthorizationRequestsTable.expiresAt lessEq at.utc() }
+                .limit(limit)
+                .forUpdate(skipLocked)
+                .map { it[AuthorizationRequestsTable.id] }
+        AuthorizationRequestsTable.deleteWhere { id inList expired }
+    }
 
     private fun byId(id: AuthorizationRequestId) =
         AuthorizationRequestsTable.selectAll().where { AuthorizationRequestsTable.id eq id.value }

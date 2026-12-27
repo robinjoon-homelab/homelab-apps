@@ -5,8 +5,6 @@ import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
 import tools.jackson.databind.json.JsonMapper
 import xyz.robinjoon.flowbook.access.application.model.ClientMetadataDocument
 import xyz.robinjoon.flowbook.access.application.model.ClientMetadataUnavailableException
@@ -16,11 +14,10 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.util.concurrent.CompletableFuture
 
-/** IP를 직접 적은 주소만 써서 이름을 찾으러 네트워크에 나가지 않는다. */
 class HttpClientMetadataSourceTest {
     private val client = mockk<HttpClient>()
     private val source = HttpClientMetadataSource(JsonMapper.shared(), client)
-    private val clientId = "https://93.184.216.34/oauth/client-metadata"
+    private val clientId = "https://claude.ai/oauth/claude-code-client-metadata"
 
     @Test
     fun `서버가 확인하는 값만 읽는다`() {
@@ -41,16 +38,6 @@ class HttpClientMetadataSourceTest {
         answer(response(302, ""), response(200, "<html>"), CompletableFuture.failedFuture(IOException("body exceeds the limit")))
 
         repeat(3) { assertThatThrownBy { source.fetch(clientId) }.isInstanceOf(ClientMetadataUnavailableException::class.java) }
-    }
-
-    @ParameterizedTest
-    @ValueSource(
-        strings = ["127.0.0.1", "10.0.0.1", "192.168.0.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "[::1]", "[fd00::1]", "[fe80::1]"],
-    )
-    fun `내부망 주소는 부르지 않는다`(host: String) {
-        answer(response(200, """{"client_id":"https://$host/client"}"""))
-
-        assertThatThrownBy { source.fetch("https://$host/client") }.isInstanceOf(ClientMetadataUnavailableException::class.java)
     }
 
     private fun answer(vararg responses: CompletableFuture<HttpResponse<ByteArray>>) {

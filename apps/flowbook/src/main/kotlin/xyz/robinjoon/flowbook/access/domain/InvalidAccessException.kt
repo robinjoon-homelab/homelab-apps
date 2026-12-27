@@ -1,5 +1,5 @@
 package xyz.robinjoon.flowbook.access.domain
 
-class InvalidAccessException(
+open class InvalidAccessException(
     message: String,
 ) : IllegalArgumentException(message)

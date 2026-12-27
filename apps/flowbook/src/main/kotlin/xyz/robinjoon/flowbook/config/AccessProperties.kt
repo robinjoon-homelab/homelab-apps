@@ -6,4 +6,5 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 data class AccessProperties(
     val owner: String,
     val publicUrl: String,
+    val clientDocumentHosts: Set<String>,
 )

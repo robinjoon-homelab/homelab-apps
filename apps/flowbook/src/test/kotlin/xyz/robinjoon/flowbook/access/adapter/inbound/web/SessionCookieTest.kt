@@ -14,7 +14,8 @@ class SessionCookieTest {
         SessionCookie(secure).write(response, "session_token")
 
         val attributes = requireNotNull(response.getHeader("Set-Cookie")).split("; ")
-        assertThat(attributes).contains("web_session=session_token", "HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=2592000")
+        val name = if (secure) "__Host-web_session" else "web_session"
+        assertThat(attributes).contains("$name=session_token", "HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=2592000")
         assertThat("Secure" in attributes).isEqualTo(secure)
     }
 }

@@ -9,6 +9,7 @@ internal object OAuthClientsTable : Table("oauth_clients") {
     val name = text("name")
     val redirectUris = array("redirect_uris", TextColumnType())
     val registeredAt = timestampWithTimeZone("registered_at")
+    val lastUsedAt = timestampWithTimeZone("last_used_at")
 
     override val primaryKey = PrimaryKey(clientId)
 }
