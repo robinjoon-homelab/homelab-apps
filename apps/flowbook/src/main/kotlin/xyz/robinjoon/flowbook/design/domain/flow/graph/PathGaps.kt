@@ -7,9 +7,17 @@ internal class PathGaps(
     private val graph: Graph,
 ) {
     private val nodes = graph.nodes
+
+    // 기다리는 상태가 아니면 화면에 있던 버튼을 그대로 쓸 수 있으므로 주인 화면의 이동도 길이다.
+    // 상태마다 주인의 이동을 베끼면 이동 수가 곱으로 늘어서, 화면의 이동을 모은 자리를 하나 두고 함께 거친다.
     private val steps =
         nodes.flatMap { node ->
-            node.transitions.filter { graph.node(it.to) != null }.map { node.id to it.to }
+            val targets = node.transitions.map { it.to }.filter { graph.node(it) != null }
+            when (val kind = node.kind) {
+                is NodeKind.Screen -> targets.map { exits(node.id) to it } + (node.id to exits(node.id))
+                is NodeKind.State if !kind.waiting -> targets.map { node.id to it } + (node.id to exits(kind.screen))
+                else -> targets.map { node.id to it }
+            }
         }
 
     fun find(): List<Finding> = unreachable() + stuck() + missingTargets()
@@ -44,6 +52,9 @@ internal class PathGaps(
         }
         return seen
     }
+
+    // 노드 ID에 쓸 수 없는 문자를 넣어 실제 노드와 겹치지 않게 한다.
+    private fun exits(screen: NodeId) = NodeId("$screen/exits")
 
     private fun missingTargets(): List<Finding> =
         nodes.flatMap { node ->

@@ -73,7 +73,7 @@ class ExemptionTest {
     @Test
     fun `배치 부품을 겹겹이 넣어도 비율은 그대로다`() {
         val nested = labels(8).foldIndexed(box("box-0")) { depth, inner, part -> box("box-${depth + 1}", inner, part) }
-        val padded = (1..200).fold(nested) { inner, depth -> box("pad-$depth", inner) }
+        val padded = (1..50).fold(nested) { inner, depth -> box("pad-$depth", inner) }
 
         assertThat(draw(listOf(padded, exemption("sign"))).rejected()).containsExactly(ratio("s1", 1, 9))
         assertThat(draw(listOf(box("outer", padded, label("ninth")), exemption("sign"))).warned()).isEmpty()
@@ -149,6 +149,42 @@ class ExemptionTest {
             )
 
         assertThat(flow.draw(*copies).rejected().map { it.rule }).containsExactly(ScreenRule.EXEMPTION_REPEATED)
+    }
+
+    @Test
+    fun `좌표를 적는 방식만 바꾼 벡터는 같은 모양으로 본다`() {
+        val bodies =
+            listOf("M0 0L9 9", " M0,0 L9,9 ", "M 0 0\n L 9 9").mapIndexed { index, path ->
+                "s${index + 1}" to ScreenBody(labels(9) + exemption("sign", Piece(PieceKind.VECTOR, path)))
+            }
+
+        assertThat(flow.draw(*bodies.toTypedArray()).rejected())
+            .containsExactly(Finding(ScreenRule.EXEMPTION_REPEATED, listOf("s3", "sign"), listOf("s1", "s2", "s3")))
+    }
+
+    @Test
+    fun `조각을 나누거나 글자를 덧붙여도 되풀이한 조각을 찾는다`() {
+        val together = "s1" to ScreenBody(labels(27) + exemption("a", wave, dot))
+        val apart = "s2" to ScreenBody(labels(27) + exemption("a", wave) + exemption("b", dot))
+        val captioned = "s3" to ScreenBody(labels(27) + exemption("a", wave, Piece(PieceKind.TEXT, "설명")))
+
+        assertThat(flow.draw(together, apart, captioned).rejected())
+            .containsExactly(Finding(ScreenRule.EXEMPTION_REPEATED, listOf("s3", "a"), listOf("s1", "s2", "s3")))
+        assertThat(flow.draw(together, apart).warned().map { it.target }).containsExactly(listOf("s2", "a"), listOf("s2", "b"))
+    }
+
+    @Test
+    fun `글자만 있는 예외는 글자 수가 다르면 다른 모양이다`() {
+        val caption = Piece(PieceKind.TEXT, "설명")
+        val bodies = (1..3).map { "s$it" to ScreenBody(labels(27) + exemption("sign", *Array(it) { caption })) }
+
+        assertThat(flow.draw(*bodies.toTypedArray()).warned()).isEmpty()
+    }
+
+    @Test
+    fun `내용이 빈 조각은 조각이 없는 것과 같다`() {
+        assertThat(draw(labels(9) + exemption("sign", Piece(PieceKind.BOX, " "))).rejected())
+            .containsExactly(Finding(ScreenRule.EXEMPTION_EMPTY, listOf("s1", "sign")))
     }
 
     @Test

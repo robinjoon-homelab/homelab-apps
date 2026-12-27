@@ -6,7 +6,14 @@ sealed interface Body {
     /** 이 본문이 직접 놓은 요소를 자식까지 모두 펼친 목록. 상태가 화면에서 물려받은 요소는 들어가지 않는다. */
     fun placed(): List<Element>
 
+    /** 자식을 품은 깊이가 [MAX_DEPTH]를 넘는다. 넘으면 다른 일을 하기 전에 거절해야 한다. 나머지 일은 재귀로 한다. */
+    fun tooDeep(): Boolean
+
     fun detached(): Body
+
+    companion object {
+        const val MAX_DEPTH = 64
+    }
 }
 
 data class ScreenBody(
@@ -14,21 +21,9 @@ data class ScreenBody(
 ) : Body {
     override fun placed(): List<Element> = elements.flattened()
 
+    override fun tooDeep(): Boolean = elements.tooDeep()
+
     override fun detached(): ScreenBody = copy(elements = elements.map(Element::detached).snapshot())
-
-    /** 숨긴 요소를 자식까지 뺀, 사용자가 실제로 보는 본문. */
-    fun shown(): ScreenBody = ScreenBody(elements.shown())
-
-    private fun List<Element>.shown(): List<Element> =
-        filter { it.visible }.map { element ->
-            if (element is PartUse) {
-                element.copy(
-                    slots = element.slots.mapValues { it.value.shown() }.filterValues { it.isNotEmpty() },
-                )
-            } else {
-                element
-            }
-        }
 }
 
 /** 주인 화면의 본문과 다른 점만 담는다. */
@@ -36,6 +31,8 @@ data class StateBody(
     val edits: List<Edit>,
 ) : Body {
     override fun placed(): List<Element> = edits.flatMap { it.elements.flattened() }
+
+    override fun tooDeep(): Boolean = edits.any { it.elements.tooDeep() }
 
     override fun detached(): StateBody = copy(edits = edits.map(Edit::detached).snapshot())
 }
@@ -50,4 +47,10 @@ private fun List<Element>.flattened(): List<Element> {
         if (element is PartUse) waiting.addAll(0, element.slots.values.flatten())
     }
     return found
+}
+
+private fun List<Element>.tooDeep(): Boolean {
+    var level = this
+    repeat(Body.MAX_DEPTH) { level = level.filterIsInstance<PartUse>().flatMap { it.slots.values.flatten() } }
+    return level.isNotEmpty()
 }

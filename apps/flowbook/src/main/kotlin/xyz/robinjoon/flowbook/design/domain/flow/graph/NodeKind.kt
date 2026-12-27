@@ -37,6 +37,9 @@ sealed interface NodeKind {
 
     data object End : NodeKind
 
+    /** 저절로 끝나기를 기다리는 상태. 사용자가 할 수 있는 일이 없을 수 있어 스스로 빠져나와야 한다. */
+    val waiting: Boolean get() = this is State && (kind == StateKind.LOADING || kind == StateKind.SUBMITTING)
+
     /** 본문이 붙어 사용자가 무언가를 누를 수 있는 노드. */
     val drawable: Boolean get() = this is Screen || this is State
 }

@@ -62,10 +62,21 @@ enum class PieceKind(
 /** 직접 그린 조각. [content]에는 글자면 문구, 이미지면 자산, 나머지는 모양을 정하는 값을 적는다. */
 data class Piece(
     val kind: PieceKind,
-    val content: String = "",
+    val content: String,
 ) {
-    /** 글자와 이미지는 부품의 입력값으로 바꿔 넣을 수 있는 내용이라 모양을 비교할 때 뺀다. */
-    val shape: String get() = if (kind.fillable) kind.name else "${kind.name}:$content"
+    /**
+     * 같은 모양인지 견줄 때 쓰는 값.
+     *
+     * 글자와 이미지는 부품의 입력값으로 바꿔 넣을 수 있는 내용이라 뺀다. 좌표 사이의 공백과 쉼표는 모양을 바꾸지 않는다.
+     */
+    val shape: String get() = if (kind.fillable) kind.name else "${kind.name}:${outline()}"
+
+    private fun outline(): String = content.replace(separators, " ").trim().replace(aroundCommand, "$1")
+
+    private companion object {
+        val separators = Regex("[\\s,]+")
+        val aroundCommand = Regex(" ?([A-Za-z]) ?")
+    }
 }
 
 /** 부품으로 표현할 수 없어 직접 그린 예외. */
@@ -77,8 +88,16 @@ data class Exemption(
     override val transitions: List<TransitionId> = emptyList(),
     override val visible: Boolean = true,
 ) : Element {
-    /** 조각의 순서만 바꾼 예외는 같은 모양으로 본다. */
-    val shape: List<String> get() = pieces.map { it.shape }.sorted()
+    /**
+     * 되풀이해 그렸는지 견줄 모양들. 하나만 겹쳐도 되풀이한 것이다.
+     *
+     * 조각을 나누거나 글자를 덧붙여 다른 예외처럼 만들지 못하게 조각마다 견준다. 글자만 있는 예외는 흔해서 통째로 견준다.
+     */
+    val shapes: Set<String>
+        get() {
+            val drawn = pieces.filter { it.kind != PieceKind.TEXT }.map { it.shape }
+            return drawn.ifEmpty { listOf(pieces.joinToString { it.shape }) }.toSet()
+        }
 
     override fun withVisible(visible: Boolean): Exemption = copy(visible = visible)
 

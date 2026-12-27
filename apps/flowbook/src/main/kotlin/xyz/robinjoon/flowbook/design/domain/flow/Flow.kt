@@ -4,12 +4,15 @@ import xyz.robinjoon.flowbook.design.domain.Finding
 import xyz.robinjoon.flowbook.design.domain.PartCatalog
 import xyz.robinjoon.flowbook.design.domain.SpaceId
 import xyz.robinjoon.flowbook.design.domain.Verdict
+import xyz.robinjoon.flowbook.design.domain.flow.graph.GapRule
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Graph
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Node
 import xyz.robinjoon.flowbook.design.domain.flow.graph.NodeId
 import xyz.robinjoon.flowbook.design.domain.flow.graph.Trigger
 import xyz.robinjoon.flowbook.design.domain.flow.screen.BodyReview
+import xyz.robinjoon.flowbook.design.domain.flow.screen.Drawing
 import xyz.robinjoon.flowbook.design.domain.flow.screen.Drawings
+import xyz.robinjoon.flowbook.design.domain.flow.screen.Element
 import xyz.robinjoon.flowbook.design.domain.flow.screen.ScreenBody
 import xyz.robinjoon.flowbook.design.domain.snapshot
 import xyz.robinjoon.flowbook.domain.AggregateRoot
@@ -36,7 +39,7 @@ class Flow private constructor(
     val trashedAt: Instant?,
 ) {
     val graph = Graph(content.nodes.associateBy { it.id })
-    private val drawings by lazy { Drawings(graph, content.bodies) }
+    private val drawings by lazy { Drawings(graph, content.bodies, content.kit) }
     private val review by lazy { content.kit?.let { BodyReview(drawings, it) } }
 
     /** 화면을 그리기 전에 채워야 하는 조건. */
@@ -65,6 +68,9 @@ class Flow private constructor(
 
     /** 실제로 그릴 본문. 상태면 주인 화면에 다른 점을 적용한 결과다. */
     fun drawn(node: NodeId): ScreenBody? = drawings.of(node)?.body
+
+    /** 사용자에게 보이는 내용이 있는 요소만 자식까지 펼친 목록. */
+    fun seen(node: NodeId): List<Element>? = drawings.of(node)?.seen?.map { it.element }
 
     /** 모두 적용한 결과로 판정한다. 하나라도 거절되면 이 흐름을 그대로 쓴다. */
     fun change(changes: List<FlowChange>): Verdict<Flow> {
@@ -123,10 +129,22 @@ class Flow private constructor(
 
     private fun unfinished(node: Node): List<Finding> {
         val drawing = drawings.of(node.id) ?: return listOf(Finding(StageRule.BODY_MISSING, listOf(node.id.value)))
-        return node.transitions
-            .filter { it.trigger == Trigger.USER && !drawing.connects(it) }
-            .map { Finding(StageRule.TRANSITION_NOT_CONNECTED, listOf(node.id.value, it.id.value)) }
+        val unconnected =
+            node.transitions
+                .filter { it.trigger == Trigger.USER && !drawing.connects(it) }
+                .map { Finding(StageRule.TRANSITION_NOT_CONNECTED, listOf(node.id.value, it.id.value)) }
+        return unconnected.ifEmpty {
+            listOfNotNull(
+                Finding(GapRule.USER_ACTION_MISSING, listOf(node.id.value)).takeIf { idle(node, drawing) },
+            )
+        }
     }
+
+    // 사용자가 할 수 있는 일이 하나도 보이지 않으면 그 화면에 갇힌다. 저절로 끝나는 상태는 그래프에서 이미 확인했다.
+    private fun idle(
+        node: Node,
+        drawing: Drawing,
+    ): Boolean = !node.kind.waiting && !drawing.offersUserAction() && !node.skipped(GapRule.USER_ACTION_MISSING)
 
     companion object {
         fun start(

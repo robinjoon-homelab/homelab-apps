@@ -1,20 +1,32 @@
 package xyz.robinjoon.flowbook.design.domain
 
 sealed interface InputValue {
+    /** 값은 있지만 사용자에게 보이는 것이 없다. */
+    val blank: Boolean
+
     data class Text(
         val value: String,
-    ) : InputValue
+    ) : InputValue {
+        override val blank: Boolean get() = !value.hasVisibleText()
+    }
 
     data class Flag(
         val on: Boolean,
-    ) : InputValue
+    ) : InputValue {
+        override val blank: Boolean get() = !on
+    }
 
     data class Image(
         val asset: String,
-    ) : InputValue
+    ) : InputValue {
+        override val blank: Boolean get() = !asset.hasVisibleText()
+    }
 }
 
 sealed interface InputType {
+    /** 채운 값이 그대로 화면에 나오는 형식. 참·거짓과 선택지는 모양만 바꾼다. */
+    val visible: Boolean get() = this == Text || this == Image
+
     data object Text : InputType
 
     data object Flag : InputType
@@ -50,5 +62,6 @@ data class Input(
     val required: Boolean = false,
     val default: InputValue? = null,
 ) {
-    val mustBeGiven: Boolean get() = required && default == null
+    /** 필수인데 글자나 이미지가 비어 있어도 빠진 것이다. */
+    fun missingIn(given: InputValue?): Boolean = required && (given ?: default).let { it == null || (type.visible && it.blank) }
 }

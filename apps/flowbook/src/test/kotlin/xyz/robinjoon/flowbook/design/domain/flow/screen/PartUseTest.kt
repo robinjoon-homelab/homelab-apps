@@ -104,6 +104,31 @@ class PartUseTest {
     }
 
     @Test
+    fun `시스템이 일으키는 이동만 단 버튼은 이동이 없는 것과 같다`() {
+        assertThat(draw(button("go", "s1-wait")).rejected()).containsExactly(Finding(ScreenRule.CONNECTION_MISSING, listOf("s1", "go")))
+        assertThat(draw(button("go", "s1-wait", "s1-next")).accepted().warnings).isEmpty()
+    }
+
+    @Test
+    fun `본문은 64겹까지 받고 더 깊으면 거절한다`() {
+        fun nested(depth: Int) = (2..depth).fold<Int, Element>(next) { inner, level -> box("box-$level", inner) }
+        val tooDeep = Finding(ScreenRule.BODY_TOO_DEEP, listOf("s1"), listOf("64"))
+
+        assertThat(draw(nested(64)).accepted().content.bodies).hasSize(1)
+        assertThat(draw(nested(65)).rejected()).containsExactly(tooDeep)
+        assertThat(draw(nested(100_000)).rejected()).containsExactly(tooDeep)
+    }
+
+    @Test
+    fun `상태에서 끼워 넣어 64겹을 넘어도 거절한다`() {
+        val deep = (2..64).fold<Int, Element>(next) { inner, level -> box("box-$level", inner) }
+        val insert = Edit.Insert(ElementId("box-2"), Position.Into("content"), listOf(box("more", label("bottom"))))
+
+        assertThat(flow.draw("s1" to ScreenBody(listOf(deep)), "s1-state" to StateBody(listOf(insert))).rejected())
+            .containsExactly(Finding(ScreenRule.BODY_TOO_DEEP, listOf("s1-state"), listOf("64")))
+    }
+
+    @Test
     fun `다른 노드에서 나가는 이동이나 없는 이동을 연결하면 거절한다`() {
         val row = label("row").copy(connection = Connection(listOf("s1-next", "s2-next", "s1-back", "ghost").map(::TransitionId)))
         val drawing = exemption("drawing").copy(transitions = listOf(TransitionId("s2-next")))

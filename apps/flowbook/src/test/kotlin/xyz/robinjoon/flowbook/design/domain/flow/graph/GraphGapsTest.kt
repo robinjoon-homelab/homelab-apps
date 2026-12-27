@@ -4,6 +4,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.ValueSource
 import xyz.robinjoon.flowbook.design.domain.Finding
 import xyz.robinjoon.flowbook.design.domain.accepted
 import xyz.robinjoon.flowbook.design.domain.flow.FlowChange
@@ -137,7 +138,7 @@ class GraphGapsTest {
     @EnumSource(value = Opening::class, names = ["SHEET", "POPUP"])
     fun `시트나 팝업으로 여는 화면에는 닫기가 있거나 이유가 있어야 한다`(opening: Opening) {
         val base = node("a", screen, go("ask", "b").copy(opening = opening), go("done", "end"))
-        val closing = node("b", screen, go("close", "a").copy(opening = Opening.CLOSE))
+        val closing = node("b", screen, go("close", "a", Trigger.USER).copy(opening = Opening.CLOSE))
         val open = node("b", screen, go("done-b", "end"))
 
         assertThat(gaps(start("a"), base, closing, end)).isEmpty()
@@ -153,6 +154,66 @@ class GraphGapsTest {
 
         assertThat(gaps(start("a"), node("a", screen, popup), state, target, end)).containsExactly(gap(GapRule.CLOSE_MISSING, "b"))
         assertThat(gaps(start("a"), node("a", screen, popup.copy(opening = Opening.PAGE)), state, target, end)).isEmpty()
+    }
+
+    @Test
+    fun `사용자가 닫을 수 없는 팝업은 닫기가 없는 것과 같다`() {
+        val closing = node("b", screen, go("close", "a").copy(opening = Opening.CLOSE))
+        val base = node("a", screen, go("ask", "b").copy(opening = Opening.POPUP), go("done", "end"))
+
+        assertThat(gaps(start("a"), base, closing, end)).containsExactly(gap(GapRule.CLOSE_MISSING, "b"))
+    }
+
+    @Test
+    fun `팝업으로 여는 이동이 판단을 거치면 판단 뒤의 화면에 닫기를 요구한다`() {
+        val otherwise = Branch(Outcome.OTHERWISE)
+        val base = node("a", screen, go("ask", "d1").copy(opening = Opening.POPUP), go("done", "end"))
+        val first = node("d1", NodeKind.Decision, go("allowed", "d2"), go("denied", "a").copy(branch = otherwise))
+        val second = node("d2", NodeKind.Decision, go("new", "b"), go("again", "c").copy(branch = otherwise))
+        val opened = arrayOf(node("b", screen, go("b-done", "end")), node("c", screen, go("c-done", "end")))
+
+        assertThat(gaps(start("a"), base, first, second, *opened, end))
+            .containsExactly(gap(GapRule.CLOSE_MISSING, "b"), gap(GapRule.CLOSE_MISSING, "c"))
+    }
+
+    @Test
+    fun `판단에 나머지가 둘이면 어느 쪽으로 갈지 알 수 없다`() {
+        val otherwise = Branch(Outcome.OTHERWISE)
+
+        fun decision(vararg more: Transition) = node("d", NodeKind.Decision, go("x", "end").copy(branch = otherwise), *more)
+        val second = go("y", "end").copy(branch = otherwise)
+
+        assertThat(gaps(start("d"), decision(second, go("z", "end")), end)).containsExactly(gap(GapRule.OTHERWISE_REPEATED, "d"))
+        assertThat(gaps(start("d"), decision(second), end))
+            .containsExactly(gap(GapRule.TOO_FEW_BRANCHES, "d"), gap(GapRule.OTHERWISE_REPEATED, "d"))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["\u200B", "\u3164", "\u00A0\u2060"])
+    fun `보이지 않는 문자만 적은 이유는 인정하지 않는다`(reason: String) {
+        val list = node("a", NodeKind.Screen(ScreenContent.DETAIL), go("done", "end"))
+        val skips = mapOf(GapRule.LOADING_STATE_MISSING to reason, GapRule.FAILED_STATE_MISSING to "오프라인 앱이다")
+
+        assertThat(gaps(start("a"), list.copy(skips = skips), end)).containsExactly(gap(GapRule.LOADING_STATE_MISSING, "a"))
+    }
+
+    @ParameterizedTest
+    @EnumSource(StateKind::class)
+    fun `기다리는 상태만 스스로 빠져나와야 하고 다른 상태는 주인 화면의 이동을 쓸 수 있다`(kind: StateKind) {
+        val state = node("a-state", NodeKind.State(NodeId("a"), kind))
+        val owner = node("a", screen, go("done", "end"), go("turn", "a-state"))
+        val waiting = kind == StateKind.LOADING || kind == StateKind.SUBMITTING
+
+        val expected = if (waiting) listOf(gap(GapRule.NO_WAY_TO_END, "a-state")) else emptyList()
+        assertThat(gaps(start("a"), owner, state, end)).isEqualTo(expected)
+    }
+
+    @Test
+    fun `상태에서 주인 화면의 이동으로 가는 노드도 갈 수 있는 노드다`() {
+        val state = node("a-state", NodeKind.State(NodeId("a"), StateKind.EMPTY))
+
+        assertThat(gaps(start("a-state"), state, node("a", screen, go("next", "b")), node("b", screen, go("done", "end")), end))
+            .containsExactly(gap(GapRule.UNREACHABLE, "a"))
     }
 
     @Test

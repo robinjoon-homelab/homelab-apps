@@ -2,8 +2,10 @@ package xyz.robinjoon.flowbook.design.domain.kit
 
 import xyz.robinjoon.flowbook.design.domain.Finding
 import xyz.robinjoon.flowbook.design.domain.IdRule
+import xyz.robinjoon.flowbook.design.domain.InputType
 import xyz.robinjoon.flowbook.design.domain.Role
 import xyz.robinjoon.flowbook.design.domain.duplicateIds
+import xyz.robinjoon.flowbook.design.domain.hasVisibleText
 import xyz.robinjoon.flowbook.design.domain.invalidIds
 import xyz.robinjoon.flowbook.design.domain.snapshot
 
@@ -16,7 +18,7 @@ data class KitDesign(
 
     /** 초안에도 저장하지 않는 오류. */
     internal fun errors(): List<Finding> =
-        tokens.filter { it.name.isBlank() }.map { Finding(IdRule.INVALID_ID, listOf(it.name)) } +
+        tokens.filterNot { it.name.hasVisibleText() }.map { Finding(IdRule.INVALID_ID, listOf(it.name)) } +
             duplicateIds(tokens.map { listOf(it.name) }) +
             invalidIds(parts.map { listOf(it.id.value) }) +
             duplicateIds(parts.map { listOf(it.id.value) }) +
@@ -42,14 +44,24 @@ data class KitDesign(
                 Finding(KitRule.PART_MISSING).takeIf { parts.isEmpty() },
                 Finding(KitRule.LAYOUT_PART_MISSING).takeIf { parts.none { it.spec.role == Role.LAYOUT } },
             ) +
-            tokens.filter { it.usage.isBlank() }.map { Finding(KitRule.TOKEN_USAGE_MISSING, listOf(it.name)) } +
-            parts.flatMap { usage(it) + states(it) }
+            tokens.flatMap(::blanks) +
+            parts.flatMap { blanks(it) + states(it) }
 
-    private fun usage(part: Part): List<Finding> =
+    private fun blanks(token: Token): List<Finding> =
         listOfNotNull(
-            Finding(KitRule.WHEN_TO_USE_MISSING, listOf(part.id.value)).takeIf { part.usage.whenToUse.isBlank() },
-            Finding(KitRule.WHEN_NOT_TO_USE_MISSING, listOf(part.id.value)).takeIf { part.usage.whenNotToUse.isBlank() },
-        )
+            KitRule.TOKEN_VALUE_MISSING.takeUnless { token.value.hasVisibleText() },
+            KitRule.TOKEN_USAGE_MISSING.takeUnless { token.usage.hasVisibleText() },
+        ).map { Finding(it, listOf(token.name)) }
+
+    private fun blanks(part: Part): List<Finding> =
+        listOfNotNull(
+            KitRule.PART_NAME_MISSING.takeUnless { part.name.hasVisibleText() },
+            KitRule.WHEN_TO_USE_MISSING.takeUnless { part.usage.whenToUse.hasVisibleText() },
+            KitRule.WHEN_NOT_TO_USE_MISSING.takeUnless { part.usage.whenNotToUse.hasVisibleText() },
+        ).map { Finding(it, listOf(part.id.value)) } +
+            part.spec.inputs
+                .filter { it.type is InputType.Choice && it.type.options.isEmpty() }
+                .map { Finding(KitRule.OPTIONS_MISSING, listOf(part.id.value, it.name)) }
 
     private fun states(part: Part): List<Finding> {
         val missing = requiredStates[part.spec.role].orEmpty() - part.states

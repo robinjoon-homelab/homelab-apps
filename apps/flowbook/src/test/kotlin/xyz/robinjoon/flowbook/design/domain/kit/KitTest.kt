@@ -101,6 +101,20 @@ class KitTest {
             )
     }
 
+    @Test
+    fun `값이 빈 토큰과 이름 없는 부품과 고를 것이 없는 선택은 발행하지 못한다`() {
+        val blank = token(TokenKind.SHADOW).copy(value = "\u200B")
+        val pick = Input("size", InputType.Choice(emptyList()))
+        val unnamed = part("badge", Role.BODY, name = " ").copy(spec = PartSpec(PartId("badge"), Role.BODY, listOf(pick)))
+
+        assertThat(kit(tokens + blank, listOf(stack, unnamed)).publish().rejected())
+            .containsExactly(
+                Finding(KitRule.TOKEN_VALUE_MISSING, listOf("shadow")),
+                Finding(KitRule.PART_NAME_MISSING, listOf("badge")),
+                Finding(KitRule.OPTIONS_MISSING, listOf("badge", "size")),
+            )
+    }
+
     @ParameterizedTest
     @EnumSource(Role::class)
     fun `조작하는 부품은 역할에 맞는 상태를 갖춰야 발행된다`(role: Role) {

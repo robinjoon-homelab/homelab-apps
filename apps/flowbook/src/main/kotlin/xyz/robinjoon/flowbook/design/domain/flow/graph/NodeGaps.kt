@@ -12,14 +12,7 @@ internal class NodeGaps(
             .groupBy({ it.screen }, { it.kind })
             .mapValues { it.value.toSet() }
 
-    // 상태로 바로 들어가도 그 상태의 화면이 시트나 팝업으로 열린 것이다.
-    private val overlays =
-        graph.nodes
-            .flatMap { it.transitions }
-            .filter { it.opening == Opening.SHEET || it.opening == Opening.POPUP }
-            .mapNotNull { graph.node(it.to) }
-            .mapNotNull(graph::screenOf)
-            .toSet()
+    private val overlays = Overlays(graph).screens
 
     fun find(): List<Finding> = graph.nodes.flatMap { node -> missing(node) + userTransitions(node) }
 
@@ -36,8 +29,9 @@ internal class NodeGaps(
 
     private fun decision(node: Node): List<GapRule> =
         listOfNotNull(
-            GapRule.TOO_FEW_BRANCHES.takeIf { node.transitions.size < 2 },
+            GapRule.TOO_FEW_BRANCHES.takeIf { node.transitions.size < 2 || node.count(Outcome.OTHERWISE) == node.transitions.size },
             GapRule.OTHERWISE_MISSING.takeUnless { node.leadsTo(Outcome.OTHERWISE) },
+            GapRule.OTHERWISE_REPEATED.takeIf { node.count(Outcome.OTHERWISE) > 1 },
         )
 
     private fun process(node: Node): List<GapRule> =
@@ -51,7 +45,7 @@ internal class NodeGaps(
         content: ScreenContent,
     ): List<GapRule> {
         val present = states[node.id].orEmpty()
-        val closes = node.transitions.any { it.opening == Opening.CLOSE }
+        val closes = node.transitions.any { it.opening == Opening.CLOSE && it.trigger == Trigger.USER }
         return requiredStates.getValue(content).filterKeys { it !in present }.values +
             listOfNotNull(GapRule.CLOSE_MISSING.takeIf { node.id in overlays && !closes })
     }

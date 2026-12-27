@@ -27,7 +27,7 @@ internal class FlowDraft(
             is FlowChange.UseKit -> kit = change.catalog.detached()
             is FlowChange.PutNode -> nodes.put(change.node.id, change.node.detached())
             is FlowChange.RemoveNode -> removeNode(change.id)
-            is FlowChange.DrawBody -> bodies.overwrite(change.node, change.body.detached())
+            is FlowChange.DrawBody -> draw(change)
             is FlowChange.SetElement -> setElement(change)
             is FlowChange.EraseBody -> bodies.remove(change.node)
         }
@@ -36,6 +36,14 @@ internal class FlowDraft(
     private fun removeNode(id: NodeId) {
         nodes.remove(id)
         bodies.discard(id)
+    }
+
+    private fun draw(change: FlowChange.DrawBody) {
+        if (change.body.tooDeep()) {
+            problems += Finding(ScreenRule.BODY_TOO_DEEP, listOf(change.node.value), listOf("${Body.MAX_DEPTH}"))
+        } else {
+            bodies.overwrite(change.node, change.body.detached())
+        }
     }
 
     private fun setElement(change: FlowChange.SetElement) {

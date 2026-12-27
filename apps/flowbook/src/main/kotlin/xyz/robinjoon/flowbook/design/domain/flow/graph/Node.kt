@@ -1,6 +1,7 @@
 package xyz.robinjoon.flowbook.design.domain.flow.graph
 
 import xyz.robinjoon.flowbook.design.domain.Role
+import xyz.robinjoon.flowbook.design.domain.hasVisibleText
 import xyz.robinjoon.flowbook.design.domain.snapshot
 
 /** 사람이 읽는 설명. 검사에는 쓰지 않는다. */
@@ -18,9 +19,11 @@ data class Node(
     val skips: Map<GapRule, String> = emptyMap(),
     val transitions: List<Transition> = emptyList(),
 ) {
-    fun leadsTo(outcome: Outcome): Boolean = transitions.any { it.branch.outcome == outcome }
+    fun leadsTo(outcome: Outcome): Boolean = count(outcome) > 0
 
-    fun skipped(rule: GapRule): Boolean = rule.skippable && !skips[rule].isNullOrBlank()
+    fun count(outcome: Outcome): Int = transitions.count { it.branch.outcome == outcome }
+
+    fun skipped(rule: GapRule): Boolean = rule.skippable && skips[rule]?.hasVisibleText() == true
 
     fun detached(): Node = copy(needs = needs.snapshot(), skips = skips.snapshot(), transitions = transitions.snapshot())
 }

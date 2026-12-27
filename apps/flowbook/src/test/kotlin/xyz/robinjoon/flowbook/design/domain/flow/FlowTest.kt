@@ -306,6 +306,17 @@ class FlowTest {
     }
 
     @Test
+    fun `받은 경고와 빈틈으로 흐름의 값을 바꿀 수 없다`() {
+        val signed = ScreenBody(labels(9) + exemption("sign"))
+        val warned = designedFlow(screens = 2).draw("s1" to signed, "s2" to signed).accepted()
+        val lacking = designed.change(listOf(FlowChange.PutNode(designed.firstScreen().copy(needs = setOf(Role.CHART))))).accepted()
+
+        assertThat(warned.warnings).hasSize(1).isUnmodifiable()
+        assertThat(lacking.gaps.single().values).isUnmodifiable()
+        assertThat(lacking.gaps.single().target).isUnmodifiable()
+    }
+
+    @Test
     fun `넘겨준 목록을 나중에 바꿔도 흐름은 변하지 않는다`() {
         val transitions = designed.firstScreen().transitions.toMutableList()
         val inputs = next.inputs.toMutableMap()

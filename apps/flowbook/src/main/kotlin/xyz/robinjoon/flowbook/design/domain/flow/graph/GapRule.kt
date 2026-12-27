@@ -14,6 +14,7 @@ enum class GapRule(
     USER_TRANSITION_WITHOUT_SCREEN,
     TOO_FEW_BRANCHES,
     OTHERWISE_MISSING,
+    OTHERWISE_REPEATED,
     SUCCESS_MISSING,
     FAILURE_MISSING(skippable = true),
     LOADING_STATE_MISSING(skippable = true),
@@ -23,4 +24,7 @@ enum class GapRule(
     SUBMITTING_STATE_MISSING(skippable = true),
     SUBMIT_FAILED_STATE_MISSING(skippable = true),
     CLOSE_MISSING(skippable = true),
+
+    /** 본문을 그려야 알 수 있어 설계가 아니라 완성할 때 확인한다. */
+    USER_ACTION_MISSING(skippable = true),
 }

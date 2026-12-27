@@ -6,6 +6,7 @@ import xyz.robinjoon.flowbook.design.domain.Rule
 enum class ScreenRule : Rule {
     BODY_NOT_ALLOWED,
     SCREEN_BODY_MISSING,
+    BODY_TOO_DEEP,
     EMPTY_BODY,
     SAME_AS_SCREEN,
     UNKNOWN_PART,
