@@ -2,6 +2,7 @@ package xyz.robinjoon.mailbox.delivery.application.service
 
 import xyz.robinjoon.mailbox.delivery.application.model.Author
 import xyz.robinjoon.mailbox.delivery.application.model.ChannelInfo
+import xyz.robinjoon.mailbox.delivery.application.model.LinkedText
 import xyz.robinjoon.mailbox.delivery.application.model.Post
 import xyz.robinjoon.mailbox.delivery.application.model.Session
 import xyz.robinjoon.mailbox.delivery.application.model.SlackLocation
@@ -206,11 +207,7 @@ class MailboxChannels(
     }
 
     fun relayText(post: Post): String {
-        val text =
-            post.content.text
-                .replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
+        val text = LinkedText(post.content.text).markdown()
         val target = post.content.mention ?: return text
         return "<@${checkNotNull(slack.userId(target))}> $text"
     }

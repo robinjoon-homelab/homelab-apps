@@ -256,9 +256,9 @@ class RelayTest : DeliveryFixture() {
                         .single()
                         .id,
                 )
-                api.relay("answer", Finalize(id, ref, "<&>"))
+                api.relay("answer", Finalize(id, ref, "<&> <https://a.test/1?x=1&y=2|결과>"))
             }
-        assertEquals("&lt;&amp;&gt;", final.text)
+        assertEquals("&lt;&amp;&gt; [결과](https://a.test/1?x=1&y=2)", final.text)
         assertEquals(first, final.slackThreadTs)
         assertThrows<IllegalStateException> { db.inTransaction { api.relay("other", Finalize(id, ref, "change")) } }
         db.inTransaction {

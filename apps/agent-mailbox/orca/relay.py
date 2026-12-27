@@ -15,7 +15,7 @@ import stat
 import subprocess
 import sys
 import time
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 import uuid
 
 HOME = Path.home() / "Library/Application Support/agent-mailbox"
@@ -24,6 +24,8 @@ CLI = "/Applications/Orca.app/Contents/Resources/bin/orca"
 TS = r"[0-9]{10}\.[0-9]{6}"
 SLACK_CHANNEL = r"[CG][A-Z0-9]{1,63}"
 AGENTS = {"dot", "muse", "pickle"}
+LINK = re.compile(r"<(https?://[^\s<>|]+)(?:\|([^<>\n]+))?>"
+                  r"|\[([^\[\]\n]+)\]\((https?://(?:[^\s<>|()]|\([^\s<>|()]*\))+)\)")
 SESSION_BYTES = 1_048_576
 
 
@@ -85,6 +87,19 @@ def expires(lease):
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def unescape(text):
+    return text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+
+def readable(text, decode=unescape):
+    """링크 표기와 이스케이프만 다른 글은 같은 값으로 맞춘다. 이스케이프 전 원문에는 decode=str을 쓴다."""
+    def link(match):
+        url, label = match[1] or match[4], match[2] or match[3]
+        same = not label or unquote(decode(label)) == unquote(decode(url))
+        return url if same else f"[{label}]({url})"
+    return unquote(decode(LINK.sub(link, text)))
 
 
 def cli(*args, body="", record=None):
@@ -901,16 +916,15 @@ class Relay:
             place += ":" + thread
         else:
             require(not result.get("slack_thread_ts"))
-        expected = job["text"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        if job["mention"]:
-            expected = f"<@{self.config['users'][job['mention']]}> " + expected
-        require(result["text"] == expected and digest(job["text"]) == job["hash"])
-        text = f"[{label}]\n" + expected
+        mention = f"<@{self.config['users'][job['mention']]}> " if job["mention"] else ""
+        require(result["text"].startswith(mention) and digest(job["text"]) == job["hash"])
+        require(readable(result["text"][len(mention):]) == readable(job["text"], str))
+        text = f"[{label}]\n" + result["text"]
         require(text.strip() and job["sid"] not in text)
         tags = re.findall(r"<@([^>]+)>", text)
         require(tags == ([self.config["users"][job["mention"]]] if job["mention"] else []))
         require("<!" not in text)
-        self.save(job, state="post_unknown", place=place, post_hash=digest(text), label=label)
+        self.save(job, state="post_unknown", place=place, post_hash=digest(readable(text)), label=label)
         proof = cli("slack", "post", place, "--text-file", "-", body=text)
         self.save(job, proof=proof["target"]["ref"])
         self.reconcile(job)
@@ -941,7 +955,7 @@ class Relay:
         refs = message_refs(base, thread, ts)
         message = one(m for m in read["messages"] if m["ref"] in refs)
         require(message["app"] is True and message.get("userId", self.config["orca"]) == self.config["orca"])
-        normalized = re.sub(r"<@(U[A-Z0-9]+)\|[^>]*>", r"<@\1>", message["text"])
+        normalized = readable(re.sub(r"<@(U[A-Z0-9]+)\|[^>]*>", r"<@\1>", message["text"]))
         require(digest(normalized) == job["post_hash"] or
                 (normalized.endswith("\n") and digest(normalized[:-1]) == job["post_hash"]))
         self.save(job, state="posted", ts=ts)
