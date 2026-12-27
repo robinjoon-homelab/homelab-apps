@@ -1,0 +1,759 @@
+/* 흐름 화면은 창에 맞추고 안쪽 칸만 스크롤한다. */
+.flow-page {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: calc(100dvh - var(--app-bar-height));
+}
+
+.flow-page > .choices {
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+}
+
+.choices button {
+  border-color: transparent;
+  background: transparent;
+}
+
+.flow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 8px 16px;
+  background: var(--ui-surface);
+}
+
+.flow-head h1 {
+  font-size: 1.0625rem;
+  line-height: 1.5;
+}
+
+.flow-links {
+  display: flex;
+  gap: 14px;
+  margin-inline-start: auto;
+}
+
+.flow-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.strip.old {
+  border-inline-start-width: 12px;
+}
+
+.flow-work {
+  display: grid;
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) 340px;
+  min-height: 0;
+}
+
+.flow-work[data-view='graph'],
+.flow-work[data-view='screen'] {
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+
+.flow-work[data-view='one'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.flow-work > * + * {
+  border-inline-start: 1px solid var(--ui-line);
+}
+
+/* 그래프 */
+.graph {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.graph-tools,
+.screen-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 44px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+}
+
+.tool-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+
+.tool-group output {
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.menu {
+  position: relative;
+}
+
+.menu summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--hl-compact-min);
+  padding: 0 10px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-warning-bg);
+  color: var(--ui-warning-text);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.menu ul {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(420px, 86vw);
+  max-height: 50vh;
+  overflow: auto;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+
+.menu li {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  padding: 8px 12px;
+}
+
+.menu li + li {
+  border-top: 1px solid var(--ui-line);
+}
+
+.graph-pane {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  outline-offset: -3px;
+  background: var(--ui-bg);
+  cursor: grab;
+  touch-action: none;
+}
+
+.graph-pane[data-moving] {
+  cursor: grabbing;
+}
+
+.graph-content {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.graph-group {
+  position: absolute;
+  border: 1px dashed var(--ui-edge);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ui-hover) 55%, transparent);
+}
+
+.graph-edges {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.edge {
+  fill: none;
+  stroke: var(--ui-edge);
+  stroke-width: 1.5;
+}
+
+.edge.far {
+  opacity: 0.55;
+}
+
+.edge.near {
+  stroke: var(--ui-text);
+}
+
+.edge.via {
+  stroke: var(--ui-accent);
+  stroke-width: 3;
+}
+
+.edge[data-by='SYSTEM'] {
+  stroke-dasharray: 7 4;
+}
+
+.edge[data-by='TIME'] {
+  stroke-dasharray: 2 4;
+}
+
+.edge[data-by='EXTERNAL'] {
+  stroke-dasharray: 10 4 2 4;
+}
+
+.arrow {
+  fill: var(--ui-edge);
+}
+
+.arrow.near {
+  fill: var(--ui-text);
+}
+
+.arrow.via {
+  fill: var(--ui-accent);
+}
+
+.graph-node {
+  position: absolute;
+  border: 1px solid var(--ui-edge);
+  border-radius: 10px;
+  background: var(--ui-surface);
+}
+
+/* 종류를 테두리 모양으로도 구별한다. 글자와 아이콘은 늘 함께 있다. */
+.graph-node[data-kind='START'],
+.graph-node[data-kind='END'] {
+  border-width: 2px;
+  border-radius: 26px;
+}
+
+.graph-node[data-kind='END'] {
+  border-style: double;
+  border-width: 4px;
+}
+
+.graph-node[data-kind='DECISION'] {
+  border-radius: 10px 26px;
+  border-width: 2px;
+}
+
+.graph-node[data-kind='PROCESS'] {
+  border-inline-width: 6px;
+}
+
+.graph-node[data-kind='EXTERNAL'] {
+  border-style: dashed;
+  border-width: 2px;
+}
+
+.graph-node[data-selected] {
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-accent) 40%, transparent);
+}
+
+.graph-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline-end: 8px;
+}
+
+button.graph-name {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  place-content: center start;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  text-align: start;
+}
+
+.graph-name strong {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graph-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.graph-comments {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--ui-focus);
+  font-size: 12px;
+}
+
+button.graph-gap {
+  gap: 2px;
+  min-height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--ui-warning-text);
+  background: var(--ui-warning-bg);
+  color: var(--ui-warning-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.graph-node li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+}
+
+button.graph-go {
+  flex: 1;
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.graph-label {
+  flex: 1;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graph-outcome {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--ui-line);
+  border-radius: 4px;
+  background: var(--ui-bg);
+  color: var(--ui-text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  padding: 5px 12px;
+  border-top: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-text-muted);
+  font-size: 12px;
+}
+
+.graph-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.graph-reasons {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+  max-height: 30%;
+  padding: 8px 12px;
+  overflow: auto;
+  border-top: 3px solid var(--ui-warning-text);
+  background: var(--ui-warning-bg);
+}
+
+/* 화면 */
+.screen {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.trail {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  min-width: 60px;
+  overflow: hidden;
+  font-size: var(--hl-label-size);
+  white-space: nowrap;
+}
+
+.trail li + li::before {
+  content: '›';
+  margin-inline-end: 4px;
+  color: var(--ui-text-muted);
+}
+
+.trail li {
+  flex: none;
+}
+
+.trail li[aria-current] {
+  flex: 0 1 auto;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 0;
+  padding: 8px 16px 16px;
+  overflow: auto;
+}
+
+.stage-size {
+  flex: none;
+  font-size: 12px;
+}
+
+.device-room {
+  flex: none;
+  margin: auto;
+}
+
+/* 안쪽의 position: absolute와 sticky가 틀 밖으로 나가지 못하게 가둔다. */
+.device {
+  position: relative;
+  overflow: hidden;
+  contain: strict;
+  border-radius: 14px;
+  outline: 1px solid var(--ui-edge);
+  background: Canvas;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 14%);
+  transform-origin: 0 0;
+}
+
+.device-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.device-layer[data-opening='PAGE'] > .device-sheet {
+  height: 100%;
+  overflow: auto;
+}
+
+.device-layer:not([data-opening='PAGE']) {
+  display: grid;
+  background: rgb(0 0 0 / 45%);
+}
+
+.device-layer[data-opening='POPUP'] {
+  place-items: center;
+}
+
+.device-layer[data-opening='SHEET'] {
+  align-items: end;
+}
+
+.device-layer:not([data-opening='PAGE']) > .device-sheet {
+  max-width: 100%;
+  max-height: 90%;
+  overflow: auto;
+  border-radius: 16px;
+}
+
+.device-layer[data-opening='POPUP'] > .device-sheet {
+  max-width: 92%;
+}
+
+.device-layer[data-opening='SHEET'] > .device-sheet {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.device-dim {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 45%);
+}
+
+.body-surface {
+  height: 100%;
+}
+
+.device-layer:not([data-opening='PAGE']) .body-surface {
+  height: auto;
+}
+
+.node-card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  width: min(300px, 86%);
+  padding: 18px;
+  border: 2px solid var(--ui-edge);
+  border-radius: 14px;
+  background: var(--ui-surface);
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+
+.branches {
+  display: grid;
+  flex: none;
+  gap: 6px;
+  max-height: 45%;
+  padding: 10px 12px;
+  overflow: auto;
+  border-top: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+}
+
+.branches ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 6px;
+}
+
+.branches button {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 10px;
+}
+
+.branch-words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+}
+
+.branch-words strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.branch-words small {
+  color: var(--ui-text-muted);
+  font-weight: 400;
+}
+
+/* 설명과 댓글 */
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ui-surface);
+}
+
+.panel > .choices {
+  min-height: 44px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.panel-body {
+  flex: 1;
+  min-height: 0;
+  padding: 14px;
+  overflow: auto;
+}
+
+.about,
+.about section,
+.about header {
+  display: grid;
+  gap: 6px;
+}
+
+.about {
+  gap: 18px;
+  overflow-wrap: anywhere;
+}
+
+.about section + section:not(.strip, .picked),
+.about .elements {
+  padding-top: 14px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.about .findings ul {
+  display: grid;
+  gap: 4px;
+}
+
+.about .picked {
+  justify-items: start;
+  padding: 10px 12px;
+  border-inline-start: 4px solid var(--ui-focus);
+  background: var(--ui-bg);
+}
+
+.about dl,
+.exceptions,
+.moves,
+.elements ul {
+  display: grid;
+  gap: 8px;
+}
+
+.about dd {
+  color: var(--ui-text-muted);
+}
+
+.exceptions li {
+  padding: 8px 10px;
+  border: 1px dashed var(--ui-warning-text);
+  border-radius: var(--ui-radius);
+}
+
+.moves li {
+  display: flex;
+  gap: 8px;
+}
+
+.moves .icon {
+  margin-top: 3px;
+}
+
+.moves small {
+  display: block;
+}
+
+.elements summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.elements ul {
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.threads,
+.threads > ul {
+  display: grid;
+  gap: 14px;
+}
+
+.thread-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.comment-form {
+  display: grid;
+  gap: 8px;
+}
+
+.thread {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--hl-radius-group);
+}
+
+.thread[data-status='ANSWERED'] {
+  border-color: var(--hl-agent);
+}
+
+.thread > header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.thread > header .badge {
+  flex: none;
+}
+
+.thread > ul {
+  display: grid;
+  gap: 10px;
+}
+
+.drift {
+  padding: 6px 10px;
+  background: var(--ui-warning-bg);
+  font-size: var(--hl-label-size);
+}
+
+.drift .icon {
+  margin-inline-end: 4px;
+  vertical-align: -3px;
+}
+
+.comment-head {
+  font-size: var(--hl-label-size);
+}
+
+.comment-tools {
+  display: inline-flex;
+  gap: 8px;
+  margin-inline-start: 8px;
+}
+
+.comment-body {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 899px) {
+  .flow-links {
+    margin-inline-start: 0;
+  }
+
+  .flow-page > .choices button {
+    flex: 1;
+  }
+
+  .flow-page > .choices {
+    padding: 4px 8px;
+  }
+
+  .flow-head {
+    padding: 6px 12px;
+  }
+
+  .flow-head .crumbs {
+    width: 100%;
+  }
+}

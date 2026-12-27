@@ -13,6 +13,7 @@
 
 - 블로그·수집 플랫폼·예제는 [키트의 tokens.css](../platform/thymeleaf-kit/src/main/resources/static/ui/tokens.css)를 기존 [uiResources 구성](../platform/thymeleaf-kit/build.gradle.kts)과 [Thymeleaf 관례](../build-logic/src/main/kotlin/homelab.thymeleaf.gradle.kts)로 받는다. 앱에 복사하거나 CSS에서 `@import`하지 않는다. 제목·본문 색은 `--ui-text`, 기본 면은 `--ui-surface`, 보조 영역은 `--ui-bg`다. 글꼴은 `--ui-font-sans`, `--ui-font-mono`, `--ui-font-serif`로 참조한다. [Notion 표현 자산](../apps/notion-blog/docs/frontend.md#표현-자산)의 기존 버전을 수정하지 않는다.
 - Agent Docs는 [global.css](../apps/agent-docs/frontend/src/adapters/inbound/ui/styles/global.css)에서 같은 디렉터리의 [tokens.css](../apps/agent-docs/frontend/src/adapters/inbound/ui/styles/tokens.css)를 한 번 불러온다. `--bg`, `--text`, `--text-muted`, `--link`, `--focus`, `--danger` 등 기존 이름으로 접근한다. 글꼴, 보관 상태와 화면 흐름 전용 색은 앱이 소유한다. [개발 서버와 운영 빌드](../apps/agent-docs/docs/frontend-architecture.md#명령)는 같은 CSS를 읽는다.
+- 화면 흐름 앱의 웹은 [global.css](../apps/flowbook/frontend/src/adapters/inbound/ui/styles/global.css)에서 키트의 `tokens.css`를 [Vite 별칭](../apps/flowbook/frontend/vite.config.ts)으로 직접 읽는다. 사본이 없어 생성기에 출력 경로를 더하지 않는다. `--ui-*` 이름으로 접근한다.
 - 색은 `light-dark()`로 현재 `color-scheme`을 따른다. 키트의 시스템 설정과 React의 시스템 설정·명시적 `data-theme` 선택을 지킨다. 공통 값은 `--hl-*`로 참조하고 앱에서 재정의하지 않는다. 전용 화면의 상태·마크업·동작은 앱에 둔다. 외부 글꼴이나 CDN을 추가하지 않는다.
 
 ## 앱별 적용과 확인

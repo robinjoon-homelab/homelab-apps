@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { flow, memoFlow, node, transition } from '../../test-support/flows';
+import { firstNode, nodeOf } from './flow';
+import type { Place } from './walk';
+import { follow, placeAt, survivingTrail } from './walk';
+
+/** 이동 ID를 차례로 따라간 자리. */
+function walk(from: string, ...ids: readonly string[]): Place {
+  return ids.reduce(
+    (place, id) => {
+      const next = memoFlow.nodes.flatMap(({ go }) => go).find((candidate) => candidate.id === id);
+      const moved = next === undefined ? null : follow(memoFlow, place, next);
+      if (moved === null) throw new Error(`${id}로 갈 수 없다`);
+      return moved;
+    },
+    placeAt(memoFlow, from),
+  );
+}
+const layers = (place: Place) => place.layers.map((layer) => `${layer.opening} ${layer.node}`);
+
+describe('이동 따라가기', () => {
+  it('처음에는 시작에서 가장 가까운 화면을 연다', () => {
+    expect(firstNode(memoFlow)?.id).toBe('list');
+    expect(firstNode(flow([]))).toBeUndefined();
+    expect(firstNode(flow([node('start', 'START')]))?.id).toBe('start');
+  });
+
+  it('새 화면으로 가면 보던 화면을 바꾼다', () => {
+    expect(walk('list', 'write')).toEqual({
+      at: 'form',
+      via: 'write',
+      layers: [{ node: 'form', opening: 'PAGE' }],
+    });
+  });
+
+  it('팝업은 이전 화면 위에 쌓고 닫으면 이전 화면으로 돌아간다', () => {
+    expect(layers(walk('list', 'ask'))).toEqual(['PAGE list', 'POPUP confirm']);
+    expect(layers(walk('list', 'ask', 'keep'))).toEqual(['PAGE list']);
+  });
+
+  it('팝업의 상태가 바뀌어도 팝업은 열려 있고, 닫으며 아래 화면의 다른 상태로 갈 수 있다', () => {
+    expect(layers(walk('list', 'ask', 'delete'))).toEqual(['PAGE list', 'POPUP confirm-busy']);
+    expect(layers(walk('list', 'ask', 'delete', 'deleted'))).toEqual(['PAGE list-empty']);
+  });
+
+  it('처리에서는 보던 화면을 남기고 갈래를 고른 뒤에 바꾼다', () => {
+    const waiting = walk('list', 'write', 'submit', 'send');
+    expect(waiting.at).toBe('save');
+    expect(layers(waiting)).toEqual(['PAGE saving']);
+    expect(layers(walk('list', 'write', 'submit', 'send', 'saved'))).toEqual(['PAGE list']);
+    expect(layers(walk('list', 'write', 'submit', 'send', 'failed'))).toEqual(['PAGE form']);
+  });
+
+  it('판단을 거쳐 열려도 시트로 열리고, 원래 화면으로 돌아온 갈래는 시트가 아니다', () => {
+    expect(layers(walk('list', 'ask-limit', 'allowed'))).toEqual(['PAGE list', 'SHEET limit']);
+    expect(layers(walk('list', 'ask-limit', 'refused'))).toEqual(['PAGE list-empty']);
+  });
+
+  it('끝에 닿으면 화면을 모두 닫는다', () => {
+    expect(walk('list', 'leave')).toMatchObject({ at: 'end', layers: [] });
+  });
+
+  it('도착 노드가 없으면 가지 않는다', () => {
+    const lost = nodeOf(memoFlow, 'list')?.go.find(({ id }) => id === 'lost');
+    expect(lost && follow(memoFlow, placeAt(memoFlow, 'list'), lost)).toBeNull();
+  });
+});
+
+describe('바로 열기', () => {
+  it('팝업으로 열리는 화면은 연 화면 위에 띄운다', () => {
+    expect(layers(placeAt(memoFlow, 'confirm-busy'))).toEqual(['PAGE list', 'POPUP confirm-busy']);
+    expect(layers(placeAt(memoFlow, 'limit'))).toEqual(['PAGE list', 'SHEET limit']);
+    expect(layers(placeAt(memoFlow, 'form'))).toEqual(['PAGE form']);
+  });
+
+  it('팝업이 서로를 열어도 끝난다', () => {
+    const looped = flow([
+      node('a', 'SCREEN', [transition('to-b', 'b', { open: 'POPUP' })]),
+      node('b', 'SCREEN', [transition('to-a', 'a', { open: 'POPUP' })]),
+    ]);
+    expect(layers(placeAt(looped, 'a'))).toEqual(['PAGE a', 'POPUP b', 'POPUP a']);
+  });
+
+  it('흐름이 바뀌어 없어진 노드는 지나온 길에서 뺀다', () => {
+    const changed = flow(memoFlow.nodes.filter(({ id }) => id !== 'list'));
+    const trail = [walk('list'), walk('list', 'ask'), walk('list', 'write')];
+    expect(survivingTrail(changed, trail)).toEqual([
+      { at: 'confirm', via: 'ask', layers: [{ node: 'confirm', opening: 'PAGE' }] },
+      { at: 'form', via: 'write', layers: [{ node: 'form', opening: 'PAGE' }] },
+    ]);
+  });
+});
