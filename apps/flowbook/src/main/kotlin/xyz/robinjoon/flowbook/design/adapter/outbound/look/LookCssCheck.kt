@@ -58,7 +58,9 @@ internal class LookCssCheck(
     private fun rule(rule: ICSSTopLevelRule): List<LookProblem> {
         if (rule !is CSSStyleRule) return listOf(at(rule, LookRule.SELECTOR_NOT_ALLOWED, "@"))
         if (rule.hasRules()) return listOf(at(rule, LookRule.SELECTOR_NOT_ALLOWED, "{"))
-        return rule.allSelectors.mapNotNull { selector(it, rule) } + rule.allDeclarations.mapNotNull(::declaration)
+        val bare = rule.allSelectors.any { it.asCSSString == BARE_HOST }
+        return rule.allSelectors.mapNotNull { selector(it, rule) } +
+            rule.allDeclarations.mapNotNull { declaration(it) ?: hiding(it).takeIf { bare } }
     }
 
     private fun selector(
@@ -73,6 +75,19 @@ internal class LookCssCheck(
         return values.problem(property, kind, declaration.expressionAsCSSString)?.let { (rule, value) -> at(declaration, rule, value) }
     }
 
+    private fun hiding(declaration: CSSDeclaration): LookProblem? {
+        val value = declaration.expressionAsCSSString
+        return if (allowed.hidesHost(
+                declaration.property,
+                value,
+            )
+        ) {
+            at(declaration, LookRule.HOST_HIDDEN, "${declaration.property}: $value")
+        } else {
+            null
+        }
+    }
+
     private fun at(
         where: Any,
         rule: LookRule,
@@ -83,6 +98,7 @@ internal class LookCssCheck(
     }
 
     private companion object {
+        const val BARE_HOST = ":host"
         val charset = Regex("@charset", RegexOption.IGNORE_CASE)
 
         // 해석기마다 다르게 읽을 수 있는 글자. 따옴표나 주석 안에 있어도 받지 않는다.

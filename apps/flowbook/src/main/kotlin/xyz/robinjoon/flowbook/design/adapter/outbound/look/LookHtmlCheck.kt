@@ -88,7 +88,8 @@ internal class LookHtmlCheck(
 
     private fun unknownSlot(name: String) = (LookRule.LOOK_SLOT_UNKNOWN to name).takeIf { spec.slot(name) == null }
 
-    // `이름`은 값이 있을 때, `이름=값`은 값이 같을 때만 남긴다. 고를 수 없는 값을 적으면 영영 보이지 않는다.
+    // `이름`은 값이 있을 때, `이름=값`은 값이 같을 때만 남긴다. `이름=false`는 꺼졌거나 값이 없을 때라 어느 입력값에나 쓴다.
+    // 고를 수 없는 값을 적으면 영영 보이지 않는다.
     private fun condition(value: String): Pair<LookRule, String>? {
         val name = value.substringBefore('=')
         val input = spec.input(name) ?: return LookRule.LOOK_INPUT_UNKNOWN to name
@@ -98,10 +99,10 @@ internal class LookHtmlCheck(
 
     private fun Input.canBe(value: String): Boolean =
         when (val type = type) {
-            is InputType.Choice -> value in type.options
-            InputType.Flag -> value == "true" || value == "false"
+            is InputType.Choice -> value == ABSENT || value in type.options
+            InputType.Flag -> value == ABSENT || value == "true"
             InputType.Text -> true
-            InputType.Image -> false
+            InputType.Image -> value == ABSENT
         }
 
     private fun source(value: String): Pair<LookRule, String>? {
@@ -144,6 +145,7 @@ internal class LookHtmlCheck(
         const val CLOSING = "</body></html>"
         const val SLOT = "slot"
         const val NAME = "name"
+        const val ABSENT = "false"
         val placeholder = Regex("\\{\\{([a-z0-9-]+)}}")
         val braces = Regex("\\{\\{|}}")
         val svgValue = Regex("[\\w\\s.,()+%-]*")

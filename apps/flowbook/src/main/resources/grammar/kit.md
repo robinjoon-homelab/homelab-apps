@@ -16,7 +16,7 @@ Writing a part or token replaces all of it, except that a part without look keep
 Always rejected: INVALID_ID: part, input and slot names, and token names, use lowercase letters, digits,
   hyphens. DUPLICATE_ID. UNKNOWN_ID.
 RESERVED_NAME: parts exception, slot; inputs el, go, stay, state, repeat, hidden; flags and choices also not
-  class, style, id, slot, on..., data-..., aria-.... DEFAULT_MISMATCH: values are what it takes.
+  class, style, id, slot, event names like onclick, data-..., aria-..., and start with a letter. DEFAULT_MISMATCH: values are what it takes.
 ASSET_MISSING: a default image must be uploaded to this space first.
 TOKEN_VALUE_INVALID: the value does not fit its kind. TOO_LONG: names 100, use, avoid, usage and values 500, defaults 5000.
 To publish: TOKEN_MISSING: at least one color, text, space and radius. PART_MISSING. LAYOUT_PART_MISSING.

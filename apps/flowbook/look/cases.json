@@ -46,7 +46,10 @@
       "<div><svg viewBox=\"0 0 24 24\" width=\"24\"><path d=\"M4 12l5 5L20 6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg><slot name=\"icon\"></slot></div>",
       "<div><svg><rect width=\"10\" height=\"10\" rx=\"2\" fill=\"var(--accent)\" transform=\"translate(1, 2)\"/></svg><slot name=\"icon\"></slot></div>",
       "<label>{{label}}<input type=\"checkbox\" checked disabled><slot name=\"icon\"></slot></label>",
-      "<table><thead><tr><th colspan=\"2\">{{label}}</th></tr></thead><tbody><tr><td><slot name=\"icon\"></slot></td><td>1</td></tr></tbody></table>"
+      "<table><thead><tr><th colspan=\"2\">{{label}}</th></tr></thead><tbody><tr><td><slot name=\"icon\"></slot></td><td>1</td></tr></tbody></table>",
+      "<div><span data-when=\"wide=false\">-</span><strong data-when=\"photo=false\">그림 없음</strong><slot name=\"icon\"></slot></div>",
+      "<div><em data-when=\"variant=false\">고르지 않음</em><small data-when=\"label=false\">글자 없음</small><slot name=\"icon\"></slot></div>",
+      "<label><input type=\"checkbox\" checked=\"{{wide}}\" disabled=\"{{wide}}\"><slot name=\"icon\"></slot></label>"
     ],
     "refuse": [
       {
@@ -212,6 +215,14 @@
       {
         "value": "<div><slot name=\"icon\"></slot></span></div>",
         "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": "<div><strong data-when=\"photo=true\"></strong><slot name=\"icon\"></slot></div>",
+        "rule": "VALUE_NOT_ALLOWED"
+      },
+      {
+        "value": "<div><strong data-when=\"ghost=false\"></strong><slot name=\"icon\"></slot></div>",
+        "rule": "LOOK_INPUT_UNKNOWN"
       }
     ]
   },
@@ -234,7 +245,14 @@
       ".a { transform: translateX(-50%) rotate(45deg); aspect-ratio: 16 / 9 }",
       "/* 설명 */ .a { color: inherit }",
       "[aria-hidden=\"true\"] { visibility: hidden }",
-      "svg path { fill: var(--ink); stroke: currentColor; stroke-width: 2 }"
+      "svg path { fill: var(--ink); stroke: currentColor; stroke-width: 2 }",
+      ":host([state=\"busy\"]) { display: none }",
+      ":host([wide]) { visibility: hidden; opacity: 0 }",
+      ":host { opacity: 0.5; visibility: visible }",
+      ".a { display: none; opacity: 0 }",
+      ".a::before { content: \"/*\" }",
+      ".a::before { content: \"*/\" } /* \"따옴표 */ .b { color: inherit }",
+      "/**/ .a { color: inherit } /* 끝 */"
     ],
     "refuse": [
       {
@@ -444,6 +462,66 @@
       {
         "value": ".a { .b { color: inherit } }",
         "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": ":host { display: none }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host { display: NONE }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host { visibility: hidden }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host { opacity: 0 }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host { opacity: 0.0 }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host { opacity: 0% }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host { opacity: -0 }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ".a, :host { display: none }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host([wide]), :host { opacity: .0 }",
+        "rule": "HOST_HIDDEN"
+      },
+      {
+        "value": ":host(*) { display: none }",
+        "rule": "SELECTOR_NOT_ALLOWED"
+      },
+      {
+        "value": ".a { color: inherit } /* 닫지 않음",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": "/* 닫지 않음 .a { color: inherit }",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": ".a { color: inherit /* }",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": ".a { color: inherit } /*/",
+        "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": "/*",
+        "rule": "LOOK_BROKEN"
       }
     ]
   },
@@ -549,7 +627,10 @@
       "variant",
       "size",
       "wide",
-      "tone"
+      "tone",
+      "on",
+      "one-line",
+      "on-top"
     ],
     "refuse": [
       "onclick",
@@ -562,7 +643,11 @@
       "tabindex",
       "data-x",
       "aria-label",
-      "contenteditable"
+      "contenteditable",
+      "onfocus",
+      "onx",
+      "1st",
+      "-a"
     ]
   }
 }

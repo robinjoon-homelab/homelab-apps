@@ -13,6 +13,9 @@ enum class LookRule : Rule {
     SELECTOR_NOT_ALLOWED,
     PROPERTY_NOT_ALLOWED,
     VALUE_NOT_ALLOWED,
+
+    /** 부품이 늘 보이지 않게 된다. */
+    HOST_HIDDEN,
     LOOK_TOKEN_UNKNOWN,
     LOOK_INPUT_UNKNOWN,
     LOOK_SLOT_UNKNOWN,

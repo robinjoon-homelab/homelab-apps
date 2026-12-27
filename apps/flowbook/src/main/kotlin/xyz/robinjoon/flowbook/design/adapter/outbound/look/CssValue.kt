@@ -12,7 +12,9 @@ internal sealed interface CssPiece {
     data class Number(
         override val text: String,
         val unit: String,
-    ) : CssPiece
+    ) : CssPiece {
+        val amount: Double get() = text.dropLast(unit.length).toDouble()
+    }
 
     data class Quoted(
         override val text: String,
@@ -56,6 +58,19 @@ internal object CssValue {
     private val quoted = Regex("\"[^\"\\\\<>{}\\r\\n]*\"|'[^'\\\\<>{}\\r\\n]*'")
     private val color = Regex("#[0-9A-Fa-f]{3,8}(?![0-9A-Za-z_-])")
     private val sign = Regex("[,/+*-]")
+
+    /** 숫자는 값으로 견준다. `0`, `0.0`, `0%`는 같다. */
+    fun same(
+        value: String,
+        other: String,
+    ): Boolean {
+        val (one, two) = listOf(value, other).map { parse(it)?.singleOrNull() ?: return false }
+        return if (one is CssPiece.Number && two is CssPiece.Number) {
+            one.amount == two.amount
+        } else {
+            one.text.equals(two.text, ignoreCase = true)
+        }
+    }
 
     fun parse(source: String): List<CssPiece>? = Reader(source).list(0)?.takeIf { it.isNotEmpty() }
 

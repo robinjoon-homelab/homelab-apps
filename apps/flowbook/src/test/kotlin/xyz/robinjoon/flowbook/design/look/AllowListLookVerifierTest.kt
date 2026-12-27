@@ -1,6 +1,8 @@
 package xyz.robinjoon.flowbook.design.look
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatCode
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.Test
@@ -8,6 +10,7 @@ import org.junit.jupiter.api.TestFactory
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import xyz.robinjoon.flowbook.design.adapter.outbound.look.AllowListLookVerifier
+import xyz.robinjoon.flowbook.design.adapter.outbound.look.AllowedLook
 import xyz.robinjoon.flowbook.design.domain.Finding
 import xyz.robinjoon.flowbook.design.domain.Input
 import xyz.robinjoon.flowbook.design.domain.InputType
@@ -71,6 +74,20 @@ class AllowListLookVerifierTest {
                     assertThat(verified(name, InputType.Text)).isEmpty()
                 }
             }
+    }
+
+    @Test
+    fun `서버가 모르는 규칙이 허용 목록에 생기면 시작하지 않는다`() {
+        val source = File("look/allowed.json").readText()
+        val mapper = JsonMapper.shared()
+
+        assertThatCode { AllowedLook(mapper.readTree(source)) }.doesNotThrowAnyException()
+        for (known in listOf("\"maxBytes\": {", "\"attributes\": {", "\"selectors\": {", "\"css\": {", "\"properties\": {")) {
+            check(known in source)
+            assertThatThrownBy { AllowedLook(mapper.readTree(source.replaceFirst(known, "$known \"refusedLater\": [],"))) }
+                .isInstanceOf(IllegalStateException::class.java)
+                .hasMessageContaining("refusedLater")
+        }
     }
 
     @Test

@@ -4,7 +4,9 @@ Each part is drawn alone in its own shadow root. html and css may be 8192 bytes 
 html: exactly one root element, every tag closed, no comments
 - {{input}} in text or attribute values becomes the value. <img src="{{photo}}"> is the only use of an image input.
 - <slot name="actions"></slot> for every slot of the part.
-- data-when="error" keeps the element only when that input has a value; data-when="tone=danger" only for that value.
+- data-when="error" keeps the element only when that input has a value; data-when="tone=danger" only for that value;
+  data-when="wide=false" when it is off or missing, for any input.
+- checked="{{on}}" and disabled="{{off}}" are set only when the input has a value. Without {{}} they are always set.
 - tags: div span p strong em small h1-h6 ul ol li dl dt dd table thead tbody tr th td button a input textarea select option label
   fieldset legend progress img hr section header footer nav main article aside figure figcaption slot, and svg g path rect circle
   ellipse line polyline polygon
@@ -21,5 +23,6 @@ css: plain rules only, no @rules, nesting or !important
 
 Values of these rules are line, column and the refused text; at ends in html or css.
 LOOK_TOO_LONG. LOOK_BROKEN: not well formed. ROOT_NOT_SINGLE. TAG_NOT_ALLOWED. ATTRIBUTE_NOT_ALLOWED. SELECTOR_NOT_ALLOWED.
-PROPERTY_NOT_ALLOWED. VALUE_NOT_ALLOWED. LOOK_TOKEN_UNKNOWN, LOOK_INPUT_UNKNOWN, LOOK_SLOT_UNKNOWN: the kit or part has no such name.
+PROPERTY_NOT_ALLOWED. VALUE_NOT_ALLOWED. HOST_HIDDEN: a plain :host with display none, visibility hidden or opacity 0 never
+shows the part; do it for a state or flag, like :host([state="busy"]). LOOK_TOKEN_UNKNOWN, LOOK_INPUT_UNKNOWN, LOOK_SLOT_UNKNOWN: the kit or part has no such name.
 LOOK_SLOT_MISSING: the part declares a slot its html does not show.

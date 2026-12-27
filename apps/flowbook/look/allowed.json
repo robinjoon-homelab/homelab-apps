@@ -13,6 +13,7 @@
     "common": ["class", "role", "data-when"],
     "commonPrefixes": ["aria-"],
     "html": ["alt", "type", "placeholder", "value", "checked", "disabled", "colspan", "rowspan"],
+    "boolean": ["checked", "disabled"],
     "svg": [
       "viewBox", "preserveAspectRatio", "width", "height", "d", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy",
       "r", "rx", "ry", "points", "transform", "stroke-width", "stroke-linecap", "stroke-linejoin",
@@ -24,7 +25,8 @@
       "state", "class", "id", "style", "slot", "part", "exportparts", "is", "nonce", "popover", "contenteditable",
       "tabindex", "inert", "autofocus", "accesskey", "draggable"
     ],
-    "refusedOnHostPrefixes": ["on", "data-", "aria-"],
+    "refusedOnHostPattern": "^on[a-z]+$",
+    "refusedOnHostPrefixes": ["data-", "aria-"],
     "typeValues": [
       "button", "text", "checkbox", "radio", "number", "password", "email", "search", "tel", "url", "date",
       "time", "range"
@@ -85,6 +87,7 @@
       "shadow": ["box-shadow"],
       "string": ["content"]
     },
+    "refusedOnBareHost": { "display": ["none"], "visibility": ["hidden"], "opacity": ["0"] },
     "colorKeywords": ["transparent", "currentcolor", "inherit"],
     "lineKeywords": [
       "none", "solid", "dashed", "dotted", "double", "thin", "medium", "thick", "underline", "overline",
