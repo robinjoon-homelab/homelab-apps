@@ -215,7 +215,7 @@ p { margin: 0; font: var(--caption); color: var(--muted); }
     role: 'DIALOG',
     whenToUse: '하던 일을 멈추고 확인받을 때',
     whenNotToUse: '결과를 알리기만 할 때',
-    states: states('BUSY'),
+    states: states(),
     inputs: [text('title', true), text('text')],
     slots: [slot('actions', 'ACTION')],
     look: {
