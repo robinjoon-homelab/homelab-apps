@@ -1,4 +1,4 @@
-import { roleName } from '../../../../domain/flow/words';
+import { acceptedNames, roleName } from '../../../../domain/flow/words';
 import type { Part } from '../../../../domain/kit/kit';
 import type { Sample } from '../../../../domain/kit/sample';
 import { samplesOf } from '../../../../domain/kit/sample';
@@ -47,9 +47,7 @@ export function PartCard({ part, kit }: { readonly part: Part; readonly kit: Pre
         {part.slots.length > 0 && (
           <>
             <dt>자리</dt>
-            <dd>
-              {part.slots.map((slot) => `${slot.name}: ${slot.accepts.map(roleName).join(', ')}`).join(' · ')}
-            </dd>
+            <dd>{part.slots.map((slot) => `${slot.name}: ${acceptedNames(slot.accepts)}`).join(' · ')}</dd>
           </>
         )}
       </dl>

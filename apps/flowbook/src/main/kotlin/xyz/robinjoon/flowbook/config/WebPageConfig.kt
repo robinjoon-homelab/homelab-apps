@@ -1,7 +1,12 @@
 package xyz.robinjoon.flowbook.config
 
+import jakarta.servlet.http.HttpServletRequest
+import org.springframework.boot.webmvc.autoconfigure.error.ErrorViewResolver
+import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.CacheControl
+import org.springframework.http.HttpStatus
+import org.springframework.web.servlet.ModelAndView
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry
 import org.springframework.web.servlet.config.annotation.ViewControllerRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
@@ -25,6 +30,18 @@ class WebPageConfig : WebMvcConfigurer {
             .addResourceLocations("classpath:/static/assets/")
             .setCacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
     }
+
+    /** 브라우저로 없는 주소를 열면 화면 파일이 없는 주소라고 알린다. 상태 코드는 404 그대로다. API의 오류는 여기로 오지 않는다. */
+    @Bean
+    fun unknownPage(): ErrorViewResolver =
+        object : ErrorViewResolver {
+            override fun resolveErrorView(
+                request: HttpServletRequest,
+                status: HttpStatus,
+                model: Map<String, Any>,
+            ): ModelAndView? =
+                if (status == HttpStatus.NOT_FOUND && request.method == "GET") ModelAndView("forward:$PAGE", status) else null
+        }
 
     private companion object {
         const val PAGE = "/index.html"

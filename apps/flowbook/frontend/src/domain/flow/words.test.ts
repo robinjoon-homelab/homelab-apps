@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { memoFlow } from '../../test-support/flows';
-import { describePlace, explain, ruleName } from './words';
+import { acceptedNames, describePlace, explain, ruleName } from './words';
 
 describe('규칙 이름', () => {
   it('규칙과 값을 사람이 읽을 말로 바꾼다', () => {
@@ -22,5 +22,12 @@ describe('규칙 이름', () => {
     expect(place('list')).toBe('list');
     expect(place('list', 'write')).toBe('list › write');
     expect(place('list', 'chart')).toBe('list › 요소 chart');
+  });
+
+  it('역할을 모두 받는 자리는 줄여 적는다', () => {
+    const roles =
+      'ACTION LINK INPUT CHOICE NAVIGATION HEADING BODY MEDIA LIST TABLE FORM DIALOG ALERT CHART GROUP LAYOUT';
+    expect(acceptedNames(roles.split(' '))).toBe('모든 부품');
+    expect(acceptedNames(['LIST', 'CHART'])).toBe('목록, 차트');
   });
 });

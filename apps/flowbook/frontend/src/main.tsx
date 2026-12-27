@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './adapters/inbound/ui/app/App';
+import { restorePlace } from './adapters/inbound/ui/common/returnPlace';
 import { restoreTheme } from './adapters/inbound/ui/common/theme';
 import './adapters/inbound/ui/styles/global.css';
 import type { Backend } from './application/backend';
@@ -19,6 +20,7 @@ async function start(): Promise<void> {
   const root = document.getElementById('root');
   if (root === null) throw new Error('#root가 없다.');
   restoreTheme();
+  restorePlace();
   const backend = await backendForBuild();
   createRoot(root).render(
     <StrictMode>

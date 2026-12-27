@@ -102,6 +102,18 @@ class ScreenAccessTest
         }
 
         @Test
+        fun `로그인하고 없는 주소를 열면 화면이 없는 주소라고 알린다`() {
+            val owner = Browser(port).signedIn()
+            val page = owner.get("/unknown", "Accept" to "text/html")
+
+            assertThat(page.statusCode()).isEqualTo(404)
+            assertThat(page.body()).contains("test page")
+            assertThat(policyOf(page)).containsEntry("script-src", "'self'")
+            assertThat(owner.get("/api/unknown", "Accept" to "application/json").body()).doesNotContain("test page")
+            assertThat(visitor.get("/unknown", "Accept" to "text/html").statusCode()).isEqualTo(401)
+        }
+
+        @Test
         fun `서버가 그리는 화면은 정해 둔 스타일만 허용한다`() {
             val page = visitor.get("/login")
             val style = page.body().substringAfter("<style>").substringBefore("</style>")

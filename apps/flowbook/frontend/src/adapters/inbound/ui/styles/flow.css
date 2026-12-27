@@ -474,6 +474,7 @@ button.graph-go {
 .trail {
   display: flex;
   flex: 1;
+  justify-content: flex-end;
   gap: 4px;
   min-width: 60px;
   overflow: hidden;
@@ -487,14 +488,27 @@ button.graph-go {
   color: var(--ui-text-muted);
 }
 
+/* 자리가 모자라면 지나온 이름부터 줄인다. 지금 있는 곳은 끝까지 보여야 한다. */
 .trail li {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 2.5em;
+}
+
+.trail li[aria-hidden] {
   flex: none;
+  min-width: 0;
 }
 
 .trail li[aria-current] {
-  flex: 0 1 auto;
-  overflow: hidden;
+  flex: none;
+  max-width: 100%;
+  margin-inline-end: auto;
   font-weight: 600;
+}
+
+.trail button {
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 

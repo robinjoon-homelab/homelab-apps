@@ -6,12 +6,13 @@ import { stages } from '../../../../domain/flow/words';
 import { relativeTime } from '../../../../domain/shared/time';
 import type { IconName } from './Icon';
 import { Icon } from './Icon';
+import { rememberPlace } from './returnPlace';
 import type { Resource } from './useResource';
 
 const failures: Readonly<Record<ApiErrorKind, { readonly title: string; readonly body: string }>> = {
   signedOut: {
     title: '로그인이 필요합니다',
-    body: '로그인이 끝났습니다. 다시 로그인하면 이 주소를 그대로 열 수 있습니다.',
+    body: '로그인하면 이 화면으로 돌아옵니다.',
   },
   notFound: { title: '찾을 수 없습니다', body: '주소가 바뀌었거나 지워졌거나, 볼 수 있는 권한이 없습니다.' },
   forbidden: {
@@ -39,8 +40,8 @@ export function Failure({ kind, onRetry }: { readonly kind: ApiErrorKind; readon
       <h2>{failures[kind].title}</h2>
       <p>{failures[kind].body}</p>
       {kind === 'signedOut' ? (
-        <a className="button primary" href="/login">
-          다시 로그인
+        <a className="button primary" href="/login" onClick={rememberPlace}>
+          로그인
         </a>
       ) : kind === 'notFound' ? null : (
         <button type="button" onClick={onRetry}>

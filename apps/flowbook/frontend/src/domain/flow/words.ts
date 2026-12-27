@@ -105,6 +105,13 @@ export function roleName(role: string): string {
   return roles[role] ?? role;
 }
 
+/** 자리가 받는 부품. 역할을 모두 받으면 줄여 적는다. */
+export function acceptedNames(accepts: readonly string[]): string {
+  return Object.keys(roles).every((role) => accepts.includes(role))
+    ? '모든 부품'
+    : accepts.map(roleName).join(', ');
+}
+
 /** 상태는 어떤 상태인지, 화면은 무엇을 담는지까지 적는다. */
 export function kindName(node: FlowNode): string {
   if (node.kind === 'STATE') return `상태: ${stateKinds[node.state ?? 'OTHER']}`;
