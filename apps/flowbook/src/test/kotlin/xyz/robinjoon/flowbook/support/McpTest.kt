@@ -4,14 +4,12 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
-import org.springframework.test.context.DynamicPropertyRegistry
-import org.springframework.test.context.DynamicPropertySource
 import tools.jackson.databind.JsonNode
 import java.util.UUID
 
 /** 앱을 실제 포트와 PostgreSQL로 띄우고 `/mcp`를 부르는 테스트의 바탕. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Import(McpTestServer::class)
+@Import(PostgresConfig::class, McpTestServer::class)
 abstract class McpTest {
     @LocalServerPort
     protected var port: Int = 0
@@ -114,9 +112,5 @@ abstract class McpTest {
 
         const val SCREEN_A = """<stack el="root"><label el="title">첫 화면</label><button el="go" go="next">다음</button></stack>"""
         const val SCREEN_B = """<label el="title">둘째 화면</label><button el="go" go="done">끝</button>"""
-
-        @JvmStatic
-        @DynamicPropertySource
-        fun database(registry: DynamicPropertyRegistry) = TestDatabase.register(registry)
     }
 }

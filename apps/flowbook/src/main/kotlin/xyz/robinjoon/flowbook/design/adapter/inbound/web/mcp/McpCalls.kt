@@ -2,10 +2,8 @@ package xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp
 
 import io.modelcontextprotocol.server.McpStatelessServerFeatures
 import io.modelcontextprotocol.spec.McpSchema
-import org.springframework.security.core.Authentication
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
-import xyz.robinjoon.flowbook.application.model.Caller
 import xyz.robinjoon.flowbook.application.model.CallerPermission
 import xyz.robinjoon.flowbook.application.model.CallerPrincipal
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.UnexpectedFailureExceptionHandler
@@ -49,20 +47,16 @@ internal class McpCalls(
             .build()
     }
 
-    // Spring Security를 거친 요청의 principal은 인증 객체이고 그 안에 요청자가 들어 있다.
     private fun requester(principal: Principal?): Requester {
-        val found = principal as? CallerPrincipal ?: (principal as? Authentication)?.principal as? CallerPrincipal
-        return checkNotNull(found) { "The request reached a tool without an authenticated caller." }.caller.requester()
-    }
-
-    private fun Caller.requester() =
-        Requester(
-            key = connection?.let { "agent:$it" } ?: "human:$login",
-            login = login,
-            client = client,
-            editor = permission == CallerPermission.EDIT,
-            spaces = spaces?.map(::SpaceId)?.toSet(),
+        val caller = checkNotNull(principal as? CallerPrincipal) { "The request reached a tool without an authenticated caller." }.caller
+        return Requester(
+            key = caller.connection?.let { "agent:$it" } ?: "human:${caller.login}",
+            login = caller.login,
+            client = caller.client,
+            editor = caller.permission == CallerPermission.EDIT,
+            spaces = caller.spaces?.map(::SpaceId)?.toSet(),
         )
+    }
 
     companion object {
         /** 요청의 principal을 도구 호출까지 옮기는 자리. */

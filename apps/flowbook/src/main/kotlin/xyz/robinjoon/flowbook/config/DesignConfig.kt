@@ -2,11 +2,13 @@ package xyz.robinjoon.flowbook.config
 
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import xyz.robinjoon.flowbook.application.port.output.SpaceCatalog
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedFlowListStore
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedFlowRepository
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedKitRepository
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedOperationStore
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedReleaseStore
+import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedSpaceCatalog
 import xyz.robinjoon.flowbook.design.adapter.outbound.persistence.ExposedSpaceRepository
 import xyz.robinjoon.flowbook.design.application.port.input.FindUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.ManageUseCase
@@ -34,6 +36,9 @@ class DesignConfig {
     fun spaceRepository(): SpaceRepository = ExposedSpaceRepository()
 
     @Bean
+    fun spaceCatalog(): SpaceCatalog = ExposedSpaceCatalog()
+
+    @Bean
     fun kitRepository(): KitRepository = ExposedKitRepository()
 
     @Bean
@@ -49,7 +54,10 @@ class DesignConfig {
     fun operationStore(): OperationStore = ExposedOperationStore()
 
     @Bean
-    fun writeJournal(operations: OperationStore) = WriteJournal(operations, Clock.systemUTC())
+    fun writeJournal(
+        operations: OperationStore,
+        clock: Clock,
+    ) = WriteJournal(operations, clock)
 
     @Bean
     fun kitVersions(

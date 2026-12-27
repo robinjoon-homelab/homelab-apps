@@ -1,22 +1,14 @@
 package xyz.robinjoon.flowbook.support
 
-import jakarta.servlet.FilterChain
-import jakarta.servlet.http.HttpFilter
-import jakarta.servlet.http.HttpServletRequest
-import jakarta.servlet.http.HttpServletRequestWrapper
-import jakarta.servlet.http.HttpServletResponse
 import org.springframework.boot.test.context.TestConfiguration
-import org.springframework.boot.web.servlet.FilterRegistrationBean
 import org.springframework.context.annotation.Bean
-import org.springframework.core.Ordered
-import org.springframework.security.config.annotation.web.builders.HttpSecurity
-import org.springframework.security.web.SecurityFilterChain
+import org.springframework.context.annotation.Primary
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import xyz.robinjoon.flowbook.access.application.port.input.AgentCallerUseCase
 import xyz.robinjoon.flowbook.application.model.Caller
 import xyz.robinjoon.flowbook.application.model.CallerKind
 import xyz.robinjoon.flowbook.application.model.CallerPermission
-import xyz.robinjoon.flowbook.application.model.CallerPrincipal
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -24,38 +16,18 @@ import java.net.http.HttpResponse
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** 로그인이 없어도 도구를 부를 수 있게, 시험용 헤더에 적은 요청자를 로그인한 것처럼 싣는다. */
+/** 승인 절차를 거치지 않고 도구를 부를 수 있게 [McpClient]의 토큰을 아는 것으로 만든다. 토큰을 보는 보안 필터는 진짜다. */
 @TestConfiguration(proxyBeanMethods = false)
 class McpTestServer {
     @Bean
-    fun openMcp(http: HttpSecurity): SecurityFilterChain =
-        http
-            .csrf { it.disable() }
-            .authorizeHttpRequests { it.anyRequest().permitAll() }
-            .build()
-
-    @Bean
-    fun testCallerFilter(): FilterRegistrationBean<HttpFilter> =
-        FilterRegistrationBean<HttpFilter>(TestCallerFilter()).apply { order = Ordered.LOWEST_PRECEDENCE }
+    @Primary
+    fun testCallers(): AgentCallerUseCase =
+        object : AgentCallerUseCase {
+            override fun callerFor(token: String): Caller? = McpClient.caller(token)
+        }
 
     @Bean
     fun statementCounter(): StatementCounter = StatementCounter()
-}
-
-private class TestCallerFilter : HttpFilter() {
-    override fun doFilter(
-        request: HttpServletRequest,
-        response: HttpServletResponse,
-        chain: FilterChain,
-    ) {
-        val principal = request.getHeader(McpClient.CALLER)?.let(McpClient::caller)?.let(::CallerPrincipal)
-        chain.doFilter(
-            object : HttpServletRequestWrapper(request) {
-                override fun getUserPrincipal() = principal ?: super.getUserPrincipal()
-            },
-            response,
-        )
-    }
 }
 
 /** 에이전트 하나처럼 `/mcp`를 부르고 주고받은 양을 잰다. */
@@ -97,7 +69,7 @@ class McpClient(
                 .newBuilder(address)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json, text/event-stream")
-                .header(CALLER, connection.toString())
+                .header("Authorization", "Bearer $connection")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build()
         val response = http.send(request, HttpResponse.BodyHandlers.ofString())
@@ -142,13 +114,12 @@ class McpClient(
     ): JsonNode = ok("read", "flow" to flow, "ask" to listOf(mapOf(*question))).path("answers").path(0)
 
     companion object {
-        const val CALLER = "X-Test-Caller"
         private val callers = ConcurrentHashMap<String, Caller>()
         val json: JsonMapper = JsonMapper.builder().build()
 
-        fun caller(connection: String): Caller? = callers[connection]
+        fun caller(token: String): Caller? = callers[token]
 
-        /** 요청의 [CALLER] 헤더에 적을 값을 준다. */
+        /** 이 요청자의 토큰을 준다. */
         fun register(caller: Caller): String = UUID.randomUUID().toString().also { callers[it] = caller }
     }
 }

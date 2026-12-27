@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.boot.test.system.CapturedOutput
 import org.springframework.boot.test.system.OutputCaptureExtension
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import tools.jackson.databind.json.JsonMapper
 import xyz.robinjoon.flowbook.application.model.Caller
 import xyz.robinjoon.flowbook.application.model.CallerKind
@@ -27,15 +26,11 @@ class McpCallsTest {
     private val caller = Caller(CallerKind.AGENT, "owner", CallerPermission.READ, emptySet(), connection, "claude-code")
 
     @Test
-    fun `요청자는 principal에서 바로 꺼내거나 Spring Security의 인증 객체에서 꺼낸다`() {
-        val direct = CallerPrincipal(caller)
-        val expected = """{"key":"agent:$connection","editor":false}"""
+    fun `에이전트는 연결로 사람은 로그인 이름으로 구별한다`() {
+        val human = Caller(CallerKind.HUMAN, "owner", CallerPermission.EDIT)
 
-        assertThat(answer(direct)).isEqualTo(expected)
-        assertThat(answer(UsernamePasswordAuthenticationToken(direct, null, emptyList()))).isEqualTo(expected)
-        assertThat(
-            answer(CallerPrincipal(Caller(CallerKind.HUMAN, "owner", CallerPermission.EDIT))),
-        ).isEqualTo("""{"key":"human:owner","editor":true}""")
+        assertThat(answer(CallerPrincipal(caller))).isEqualTo("""{"key":"agent:$connection","editor":false}""")
+        assertThat(answer(CallerPrincipal(human))).isEqualTo("""{"key":"human:owner","editor":true}""")
     }
 
     @Test

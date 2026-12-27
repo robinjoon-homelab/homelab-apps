@@ -4,7 +4,9 @@
 :toclevels: 2
 :sectanchors:
 
-에이전트는 `/mcp`의 도구 네 개로 흐름을 찾고, 읽고, 고친다. 사람이 쓰는 API는 아직 없다.
+사람은 GitHub 로그인으로 받은 쿠키로, 에이전트는 OAuth로 받은 토큰으로 접속합니다. 쿠키는 `/mcp`에서, 토큰은 `/mcp` 밖에서 통하지 않습니다.
+
+쿠키로 보내는 `POST`와 `DELETE` 요청에는 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 함께 보냅니다. 인증하지 않은 요청에는 401과 함께 `WWW-Authenticate` 헤더로 메타데이터 위치를 알려 줍니다.
 
 == 연결
 
@@ -104,5 +106,81 @@ include::{snippets}/mcp-manage/http-response.adoc[]
 == 상태 확인
 
 include::{snippets}/health/http-request.adoc[]
-
 include::{snippets}/health/http-response.adoc[]
+
+== 현재 사용자
+
+include::{snippets}/me/http-request.adoc[]
+include::{snippets}/me/http-response.adoc[]
+include::{snippets}/me/response-fields.adoc[]
+
+== 에이전트 연결
+
+=== 목록
+
+회수했거나 기간이 끝난 연결도 최근에 만든 것부터 보여 줍니다.
+
+include::{snippets}/connections-list/http-request.adoc[]
+include::{snippets}/connections-list/http-response.adoc[]
+include::{snippets}/connections-list/response-fields.adoc[]
+
+=== 회수
+
+다음 요청부터 그 연결의 모든 토큰이 막힙니다. 이미 회수한 연결에도 204로 답합니다.
+
+include::{snippets}/connections-revoke/http-request.adoc[]
+include::{snippets}/connections-revoke/http-response.adoc[]
+
+== MCP 클라이언트의 OAuth
+
+비밀번호가 없는 공개 클라이언트만 받습니다. 클라이언트는 메타데이터를 읽고, 브라우저에서 소유자의 승인을 받은 뒤, 코드를 토큰으로 바꿉니다.
+
+=== 보호 리소스 메타데이터
+
+`/.well-known/oauth-protected-resource`에서도 같은 문서를 줍니다.
+
+include::{snippets}/oauth-protected-resource/http-request.adoc[]
+include::{snippets}/oauth-protected-resource/http-response.adoc[]
+
+=== 인가 서버 메타데이터
+
+include::{snippets}/oauth-authorization-server/http-request.adoc[]
+include::{snippets}/oauth-authorization-server/http-response.adoc[]
+
+=== 클라이언트 등록
+
+메타데이터 문서를 공개한 클라이언트는 문서의 https 주소를 `client_id`로 쓰므로 등록하지 않습니다.
+
+include::{snippets}/oauth-register/http-request.adoc[]
+include::{snippets}/oauth-register/request-fields.adoc[]
+include::{snippets}/oauth-register/http-response.adoc[]
+
+=== 인가
+
+브라우저에서 엽니다. 요청이 맞으면 승인 화면으로 이동합니다. 소유자가 결정하면 `redirect_uri`로 돌아가며 승인은 `code`를, 거절은 `error=access_denied`를 붙입니다. 두 경우 모두 `state`와 `iss`가 붙습니다. 클라이언트나 돌아갈 주소를 확인하지 못하면 이동하지 않고 400으로 답합니다.
+
+include::{snippets}/oauth-authorize/http-request.adoc[]
+include::{snippets}/oauth-authorize/query-parameters.adoc[]
+include::{snippets}/oauth-authorize/http-response.adoc[]
+
+=== 토큰
+
+접근 토큰은 1시간, 연결은 90일 동안 쓸 수 있습니다. 갱신하면 두 토큰이 모두 바뀌고 이전 토큰은 바로 막힙니다. 갱신해도 연결 기간은 늘지 않습니다.
+
+include::{snippets}/oauth-token/http-request.adoc[]
+include::{snippets}/oauth-token/form-parameters.adoc[]
+include::{snippets}/oauth-token/http-response.adoc[]
+include::{snippets}/oauth-token/response-fields.adoc[]
+
+갱신할 때는 `grant_type=refresh_token`과 `refresh_token`을 보냅니다. 실패하면 OAuth 오류 코드로 답합니다.
+
+include::{snippets}/oauth-token-error/http-request.adoc[]
+include::{snippets}/oauth-token-error/http-response.adoc[]
+
+=== 토큰 돌려주기
+
+토큰이 속한 연결을 끝냅니다. 모르는 토큰에도 200으로 답합니다.
+
+include::{snippets}/oauth-revoke/http-request.adoc[]
+include::{snippets}/oauth-revoke/form-parameters.adoc[]
+include::{snippets}/oauth-revoke/http-response.adoc[]

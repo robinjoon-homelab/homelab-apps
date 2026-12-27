@@ -14,8 +14,6 @@ import org.springframework.restdocs.operation.preprocess.Preprocessors.modifyHea
 import org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessRequest
 import org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessResponse
 import org.springframework.restdocs.operation.preprocess.Preprocessors.prettyPrint
-import org.springframework.test.context.DynamicPropertyRegistry
-import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import tools.jackson.databind.JsonNode
@@ -25,14 +23,14 @@ import xyz.robinjoon.flowbook.application.model.CallerPermission
 import xyz.robinjoon.flowbook.support.McpClient
 import xyz.robinjoon.flowbook.support.McpTest
 import xyz.robinjoon.flowbook.support.McpTestServer
-import xyz.robinjoon.flowbook.support.TestDatabase
+import xyz.robinjoon.flowbook.support.PostgresConfig
 import java.util.UUID
 
 /** 도구 계약 문서의 예시를 실제 요청과 응답으로 만든다. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @AutoConfigureRestDocs
-@Import(McpTestServer::class)
+@Import(PostgresConfig::class, McpTestServer::class)
 class McpApiDocumentationTest
     @Autowired
     constructor(
@@ -122,10 +120,9 @@ class McpApiDocumentationTest
             val body = McpClient.json.writeValueAsString(mapOf("jsonrpc" to "2.0", "id" to 1, "method" to method, "params" to params))
             val request =
                 post("/mcp")
-                    .header(McpClient.CALLER, caller)
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
-                    .header("Authorization", "Bearer ACCESS_TOKEN")
+                    .header("Authorization", "Bearer $caller")
                     .content(body)
             val onlyContract = modifyHeaders().removeMatching("Content-Length|Host|X-.*|Cache-Control|Pragma|Expires|Vary")
             val response =
@@ -135,17 +132,11 @@ class McpApiDocumentationTest
                     .andDo(
                         document(
                             "mcp-$document",
-                            preprocessRequest(prettyPrint(), onlyContract),
+                            preprocessRequest(prettyPrint(), onlyContract, modifyHeaders().set("Authorization", "Bearer ACCESS_TOKEN")),
                             preprocessResponse(prettyPrint(), onlyContract),
                         ),
                     ).andReturn()
                     .response
             return McpClient.json.readTree(response.contentAsByteArray).path("result")
-        }
-
-        companion object {
-            @JvmStatic
-            @DynamicPropertySource
-            fun database(registry: DynamicPropertyRegistry) = TestDatabase.register(registry)
         }
     }
