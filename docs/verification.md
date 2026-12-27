@@ -59,7 +59,7 @@ python3 delivery/ci.py select --plan --event workflow_dispatch
 로컬 이미지 검증에는 Docker가 필요하다. `APP`에 검증할 ID를 설정한다. `image-context`가 해당 앱의 JAR, Dockerfile, 신뢰 검사 소스와 .dockerignore만 준비하고 사용할 Java 이미지 버전을 출력한다.
 
 ```sh
-APP=agent-docs  # notion-blog, scraping-platform도 가능
+APP=agent-docs  # notion-blog, scraping-platform, flowbook도 가능
 ./gradlew ":apps:${APP}:build"
 git diff --exit-code
 temp_dir=$(mktemp -d)
@@ -69,7 +69,7 @@ docker buildx build --platform linux/amd64 --pull --load \
 bash delivery/verify-runtime-image.sh "$APP:local" "apps/$APP/build/libs/application.jar"
 ```
 
-검사기는 이미지 안의 JAR와 빌드한 JAR의 SHA-256, 플랫폼, UID/GID, 런타임 신뢰 저장소를 확인한다. 블로그·Agent Docs의 Java 이미지 버전은 `25.0.5.1_2`, 수집 플랫폼은 `25`다. 앱별 최초 생성 설정은 `apps/<id>/deploy/bootstrap.json`에 있다. 운영 릴리스는 기존 워크로드의 이미지 태그만 바꾼다. [런타임 신뢰 검증](../delivery/security/README.md)
+검사기는 이미지 안의 JAR와 빌드한 JAR의 SHA-256, 플랫폼, UID/GID, 런타임 신뢰 저장소를 확인한다. 블로그·Agent Docs·Flowbook의 Java 이미지 버전은 `25.0.5.1_2`, 수집 플랫폼은 `25`다. 앱별 최초 생성 설정은 `apps/<id>/deploy/bootstrap.json`에 있다. 운영 릴리스는 기존 워크로드의 이미지 태그만 바꾼다. [런타임 신뢰 검증](../delivery/security/README.md)
 
 ## 새 앱
 
@@ -86,7 +86,7 @@ bash delivery/verify-runtime-image.sh "$APP:local" "apps/$APP/build/libs/applica
 - `react-vite`는 `frontend/`의 고정 lockfile과 `pnpm check`를 사용해 `dist/`를 만들고 `bootJar`의 정적 자산으로 포함한다.
 - `kotlin-cli`는 독립 `cli` 하위 프로젝트를 등록하고 앱의 `check`에서 CLI `check`를 실행한다. 관례 플러그인은 CLI의 단위 테스트와 설치본 파일 대조를 `check`에 연결한다. 설치본의 `help` 실행은 CLI의 `build.gradle.kts`에서 `check`에 연결한다. 현재 이 기능을 선택한 앱은 없다.
 
-Agent Docs는 `react-vite`·`h2-test-support`를, 화면 흐름 앱은 `react-vite`·`postgres-test-support`를 선택한다. [Agent Docs의 React 빌드](../apps/agent-docs/docs/frontend-architecture.md#명령), [화면 흐름 앱의 React 빌드](../apps/flowbook/docs/frontend.md#명령)
+Agent Docs는 `react-vite`·`h2-test-support`를, Flowbook은 `react-vite`·`postgres-test-support`를 선택한다. [Agent Docs의 React 빌드](../apps/agent-docs/docs/frontend-architecture.md#명령), [Flowbook의 React 빌드](../apps/flowbook/docs/frontend.md#명령)
 
 ### AI 클라이언트
 

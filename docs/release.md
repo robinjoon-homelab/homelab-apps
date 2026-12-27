@@ -1,6 +1,6 @@
 # 운영 배포와 롤백
 
-`auto` 앱의 변경을 `main`에 병합하면 CI가 현재 운영 태그와 병합 커밋을 비교해 해당 앱을 자동 배포한다. 모드는 각 앱 디렉터리에 둔다. [블로그 모드](../apps/notion-blog/deploy/release-mode) · [수집 플랫폼 모드](../apps/scraping-platform/deploy/release-mode) · [Agent Docs 모드](../apps/agent-docs/deploy/release-mode)
+`auto` 앱의 변경을 `main`에 병합하면 CI가 현재 운영 태그와 병합 커밋을 비교해 해당 앱을 자동 배포한다. 모드는 각 앱 디렉터리에 둔다. [블로그 모드](../apps/notion-blog/deploy/release-mode) · [수집 플랫폼 모드](../apps/scraping-platform/deploy/release-mode) · [Agent Docs 모드](../apps/agent-docs/deploy/release-mode) · [Flowbook 모드](../apps/flowbook/deploy/release-mode)
 
 ## 대상 선정
 
@@ -38,7 +38,7 @@
 
 1. 운영 변경을 PR로 검증하고 `main`에 병합한다. 기존 앱을 처음 이관할 때는 이전 저장소의 배포와 이미 수락된 하네스 실행을 마친 뒤 운영 태그·digest를 기록한다. 하네스에 같은 앱 이름과 등록 이미지 경로가 있어야 하며 운영 SHA가 병합 이력에 포함돼야 한다.
 2. CI의 `Release <app>`에서 검증 이미지의 불변 태그·manifest digest와 하네스 실행 URL을 확인한다. 빌드나 배포가 실패하면 수정 커밋을 병합한다. 다음 실행은 현재 하네스 태그에서 미반영 변경을 다시 계산하므로 이전 실행의 실패나 아티팩트가 후속 병합의 배포를 막지 않는다.
-3. 아래 명령과 앱별 정상 동작을 확인한다. 앱 하나만 바꿨으면 다른 앱의 기존 태그도 대조한다. [블로그 운영 계약](../apps/notion-blog/docs/deployment.md) · [수집 운영 계약](../apps/scraping-platform/docs/deployment.md) · [Agent Docs 운영 계약](../apps/agent-docs/docs/deployment.md#배포-확인)
+3. 아래 명령과 앱별 정상 동작을 확인한다. 앱 하나만 바꿨으면 다른 앱의 기존 태그도 대조한다. [블로그 운영 계약](../apps/notion-blog/docs/deployment.md) · [수집 운영 계약](../apps/scraping-platform/docs/deployment.md) · [Agent Docs 운영 계약](../apps/agent-docs/docs/deployment.md#배포-확인) · [Flowbook 배포 준비](../apps/flowbook/README.md#배포-준비)
 
 모노레포 CI의 기존 SMS 정책은 저장소 ID `1490772404`, 소유자 ID `328391212`, `refs/heads/main`의 `push`·`workflow_dispatch`, 워크플로 `robinjoon-homelab/homelab-apps/.github/workflows/ci.yml@refs/heads/main`으로 제한한다. `zot`은 레지스트리 자격, `harness`는 하네스 호출 자격을 제공한다. [OIDC 운영 계약](https://github.com/robinjoon-homelab/Simple-K3S-Herness/blob/main/docs/runbooks/load-ci-secrets.md)
 

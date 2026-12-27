@@ -14,7 +14,9 @@ import java.net.http.HttpResponse.BodyHandlers
 
 /** TLS를 앞단에서 푸는 운영과 같은 조건이다. Secure 쿠키를 http로 보내는 브라우저는 없으므로 헤더를 직접 다룬다. */
 @AccessServerTest
-@TestPropertySource(properties = ["access.public-url=https://flow.example.com"])
+@TestPropertySource(
+    properties = ["access.public-url=https://flow.example.com", "spring.main.cloud-platform=kubernetes", "management.server.port=0"],
+)
 class HttpsCookieTest
     @Autowired
     constructor(
@@ -38,11 +40,20 @@ class HttpsCookieTest
             assertThat(get("/api/me", value.removePrefix("__Host-")).statusCode()).isEqualTo(401)
         }
 
+        @Test
+        fun `GitHub에는 앞단의 공개 주소로 돌아오라고 알린다`() {
+            val start = get("/oauth2/authorization/github").location()
+
+            assertThat(parameter(start, "redirect_uri")).isEqualTo("https://flow.example.com/login/oauth2/code/github")
+        }
+
         private fun get(
             path: String,
             cookie: String? = null,
         ): HttpResponse<String> {
             val request = HttpRequest.newBuilder(URI("http://localhost:$port$path"))
+            // 앞단의 프록시가 붙이는 헤더다.
+            request.headers("X-Forwarded-Proto", "https", "X-Forwarded-Host", "flow.example.com", "X-Forwarded-Port", "443")
             cookie?.let { request.header("Cookie", it) }
             return client.send(request.build(), BodyHandlers.ofString())
         }

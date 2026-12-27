@@ -1,6 +1,6 @@
-# 화면 흐름 앱
+# Flowbook
 
-에이전트가 화면 흐름을 설계하고 화면을 그리는 앱이다. 흐름 그래프와 디자인 시스템을 먼저 완성해야 화면을 저장할 수 있다. 에이전트는 MCP 도구로 흐름을 고치고, 소유자 한 사람은 웹에서 흐름을 보고 댓글을 남긴다. 아직 운영에 배포하지 않는다.
+에이전트가 화면 흐름을 설계하고 화면을 그리는 앱이다. 흐름 그래프와 디자인 시스템을 먼저 완성해야 화면을 저장할 수 있다. 에이전트는 MCP 도구로 흐름을 고치고, 소유자 한 사람은 웹에서 흐름을 보고 댓글을 남긴다. 운영 주소는 [flowbook.homelab.robinjoon.xyz](https://flowbook.homelab.robinjoon.xyz)다.
 
 - [도메인 결정](docs/domain.md): 규칙과 저장 방식을 그렇게 정한 이유
 - [웹 화면](docs/frontend.md): 화면의 구조와 시안을 안전하게 그리는 방법
@@ -61,14 +61,3 @@ GitHub에서 계정 이름을 바꾸면 `OWNER_LOGIN`도 바로 바꾼다. 앱�
 MCP 클라이언트에 `<PUBLIC_URL>/mcp`를 등록하면 클라이언트가 브라우저에서 승인 화면을 연다. 소유자가 권한(읽기, 댓글, 편집)과 스페이스 범위를 골라 승인한다. 연결은 90일 뒤 끝난다. 그 전에 끝내려면 웹의 `연결`에서 회수한다.
 
 `CLIENT_DOCUMENT_HOSTS`에 없는 호스트의 문서를 ID로 쓰는 클라이언트는 연결할 수 없다. 동적 등록을 쓰게 하거나 호스트를 추가한다.
-
-## 이름 바꾸기
-
-`flowbook`은 임시 이름이다. 배포하기 전에 바꾼다면 다음을 고친다. 클래스, 규칙, 설정, 도구 이름, 화면 문구에는 이 이름을 쓰지 않는다.
-
-- 앱 디렉터리 `apps/flowbook`과 이 디렉터리의 안내 문서에 적힌 경로와 명령
-- Kotlin 패키지 `xyz.robinjoon.flowbook`과 그 디렉터리(`src/main`, `src/test`)
-- [앱 목록](../../delivery/apps.json)의 ID와 `imageRepository`
-- 루트 [README](../../README.md)와 [AGENTS](../../AGENTS.md), [공통 디자인 토큰](../../docs/design.md), [빌드와 이미지 검증](../../docs/verification.md)의 링크와 명령
-
-바꾼 뒤 저장소 루트에서 `git grep -n flowbook`에 남는 것이 없는지 본다.

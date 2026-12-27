@@ -8,7 +8,7 @@
 | [수집 플랫폼](apps/scraping-platform/README.md) | HTTP로 받은 JSON을 어댑터 설정대로 변환해 PostgreSQL에 저장하고 처리 이력을 제공한다. | [scraping-platform.homelab.robinjoon.xyz](https://scraping-platform.homelab.robinjoon.xyz) · `scraping_platform` |
 | [Agent Docs](apps/agent-docs/README.md) | 화면 흐름 문서와 댓글을 웹, REST와 MCP로 제공한다. | [agent-docs.homelab.robinjoon.xyz](https://agent-docs.homelab.robinjoon.xyz) · `agent_docs` |
 | [Agent Mailbox](apps/agent-mailbox/README.md) | 인증한 에이전트의 요청과 결과를 전달하고 Slack과 Orca 세션을 연결한다. | [agent-mailbox.homelab.robinjoon.xyz](https://agent-mailbox.homelab.robinjoon.xyz/v1/docs/index.html) · PostgreSQL |
-| [화면 흐름 앱](apps/flowbook/README.md) | 흐름 그래프와 디자인 시스템을 먼저 완성해야 화면을 그릴 수 있는 MCP 도구와, 흐름을 보고 댓글을 남기는 웹 화면을 제공한다. | 배포 전 · PostgreSQL |
+| [Flowbook](apps/flowbook/README.md) | 흐름 그래프와 디자인 시스템을 먼저 완성해야 화면을 그릴 수 있는 MCP 도구와, 흐름을 보고 댓글을 남기는 웹 화면을 제공한다. | [flowbook.homelab.robinjoon.xyz](https://flowbook.homelab.robinjoon.xyz) · `flowbook` |
 
 ## 빌드
 

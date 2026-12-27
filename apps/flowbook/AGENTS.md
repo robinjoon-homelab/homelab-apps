@@ -1,4 +1,4 @@
-# 화면 흐름 앱 에이전트 지침
+# Flowbook 에이전트 지침
 
 먼저 [루트 에이전트 지침](../../AGENTS.md)을 확인한다. 빌드·검증은 저장소 루트에서 `./gradlew :apps:flowbook:build`로 실행한다.
 
