@@ -59,9 +59,48 @@ class AccessAbuseTest
             val body = """{"client_name":"도구","redirect_uris":["https://app.example/cb"],"padding":"$huge"}"""
             val chunked = "${body.toByteArray().size.toString(16)}\r\n$body\r\n0\r\n\r\n"
 
-            assertThat(raw("POST /oauth/register", "Content-Length: 10", body)).startsWith("HTTP/1.1 400")
-            assertThat(raw("POST /oauth/register", "Content-Length: 10\r\nTransfer-Encoding: chunked", chunked)).startsWith("HTTP/1.1 413")
-            assertThat(raw("POST /oauth/register", "Content-Length: 99999999", "{}")).startsWith("HTTP/1.1 413")
+            assertThat(raw("POST /oauth/register", "$JSON\r\nContent-Length: 10", body)).startsWith("HTTP/1.1 400")
+            assertThat(
+                raw("POST /oauth/register", "$JSON\r\nContent-Length: 10\r\nTransfer-Encoding: chunked", chunked),
+            ).startsWith("HTTP/1.1 413")
+            assertThat(raw("POST /oauth/register", "$JSON\r\nContent-Length: 99999999", "{}")).startsWith("HTTP/1.1 413")
+            assertThat(count("oauth_clients")).isEqualTo(before)
+        }
+
+        @Test
+        fun `양식을 PUT으로 보내도 큰 본문을 기다리지 않고 깨진 본문은 서버 오류가 되지 않는다`(output: CapturedOutput) {
+            val form = "Origin: http://localhost:8080\r\nContent-Type: $FORM"
+
+            for (method in listOf("PUT", "PATCH", "DELETE")) {
+                // 본문을 다 보내지 않는다. 먼저 읽는 필터가 있으면 응답이 오지 않아 시간 초과로 실패한다.
+                for (path in listOf("/login", "/api/me", "/oauth/register")) {
+                    assertThat(
+                        raw("$method $path", "$form\r\nContent-Length: 99999999", "a=1"),
+                    ).describedAs("$method $path").startsWith("HTTP/1.1 413")
+                }
+                val broken = "code=leaked-code%zz"
+                assertThat(
+                    raw("$method /login", "$form\r\nContent-Length: ${broken.length}", broken),
+                ).describedAs(method).startsWith("HTTP/1.1 403")
+            }
+            assertThat(output.all).doesNotContain("ERROR", "leaked-")
+        }
+
+        @Test
+        fun `에이전트 토큰을 붙여도 등록과 토큰 요청의 한도는 풀리지 않는다`() {
+            val tokens = claudeCode.exchange(codeIn(Browser(port).signedIn().approve(claudeCode, "permission" to "read", "range" to "all")))
+            val token = "Authorization: Bearer ${tokens.text("access_token")}"
+            val before = count("oauth_clients")
+
+            for (path in listOf("/oauth/register", "/%6Fauth/register", "/oauth/token", "/oauth/revoke")) {
+                val type = if (path.endsWith("register")) "application/json" else FORM
+                val answer = raw("POST $path", "$token\r\nContent-Type: $type\r\nContent-Length: 99999999", "{}")
+                assertThat(answer).describedAs(path).startsWith("HTTP/1.1 413")
+            }
+            val body = """{"client_name":"도구","redirect_uris":["https://app.example/cb"],"padding":"$huge"}"""
+            val chunked = "${body.toByteArray().size.toString(16)}\r\n$body\r\n0\r\n\r\n"
+            assertThat(raw("POST /oauth/register", "$token\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked", chunked))
+                .startsWith("HTTP/1.1 413")
             assertThat(count("oauth_clients")).isEqualTo(before)
         }
 
@@ -211,7 +250,8 @@ class AccessAbuseTest
             body: String = "",
         ): String =
             Socket("localhost", port).use { socket ->
-                val head = "$target HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nConnection: close\r\n$headers\r\n\r\n"
+                socket.soTimeout = 5_000
+                val head = "$target HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n$headers\r\n\r\n"
                 socket.getOutputStream().write((head + body).toByteArray())
                 socket.getInputStream().bufferedReader().readLine()
             }
@@ -225,6 +265,7 @@ class AccessAbuseTest
 
         private companion object {
             const val FORM = "application/x-www-form-urlencoded"
+            const val JSON = "Content-Type: application/json"
             const val ANY_ID = "99999999-9999-4999-8999-999999999999"
         }
     }

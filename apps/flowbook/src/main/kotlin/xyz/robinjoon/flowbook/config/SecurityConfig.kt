@@ -14,10 +14,10 @@ import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.access.intercept.AuthorizationFilter
 import org.springframework.security.web.context.RequestAttributeSecurityContextRepository
 import org.springframework.security.web.csrf.CsrfFilter
-import xyz.robinjoon.flowbook.access.adapter.inbound.web.AnonymousBodyLimitFilter
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.ApiAccessDeniedHandler
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.ApiAuthenticationEntryPoint
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.BearerTokenFilter
+import xyz.robinjoon.flowbook.access.adapter.inbound.web.BodyLimitFilter
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.GitHubSignInResolver
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.GitHubTokenDiscarder
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.ParameterFilter
@@ -54,7 +54,7 @@ class SecurityConfig {
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .addFilterBefore(ParameterFilter(), AuthorizationFilter::class.java)
             .addFilterBefore(BearerTokenFilter(callers), AuthorizationFilter::class.java)
-            .addFilterAfter(AnonymousBodyLimitFilter(), BearerTokenFilter::class.java)
+            .addFilterAfter(BodyLimitFilter(), BearerTokenFilter::class.java)
             .authorizeHttpRequests {
                 it.dispatcherTypeMatchers(*internalDispatches).permitAll()
                 it.requestMatchers("/mcp", "/mcp/**").authenticated()
@@ -78,7 +78,7 @@ class SecurityConfig {
             .addFilterBefore(ParameterFilter(), CsrfFilter::class.java)
             .addFilterBefore(SameOriginFilter(settings.issuer, denied), CsrfFilter::class.java)
             .addFilterBefore(SessionCookieFilter(sessions, cookie), CsrfFilter::class.java)
-            .addFilterBefore(AnonymousBodyLimitFilter(), CsrfFilter::class.java)
+            .addFilterBefore(BodyLimitFilter(), CsrfFilter::class.java)
             // Spring이 요청을 다시 감싸면 요청의 principal이 CallerPrincipal이 아니게 된다.
             .servletApi { it.disable() }
             .requestCache { it.disable() }
