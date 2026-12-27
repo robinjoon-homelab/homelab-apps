@@ -28,13 +28,13 @@ class KitTest {
 
     @Test
     fun `발행할 때마다 번호가 1부터 늘고 이전에 발행한 값은 변하지 않는다`() {
-        val first = ready.publish().accepted()
+        val first = ready.publish { emptyList() }.accepted()
         val changes = listOf(part("stack", Role.LAYOUT, name = "세로 배치"), part("title", Role.HEADING)).map(KitChange::PutPart)
         val second =
             first.kit
                 .edit(changes)
                 .accepted()
-                .publish()
+                .publish { emptyList() }
                 .accepted()
 
         assertThat(listOf(first, second).map { it.release.version }).containsExactly(1, 2)
@@ -51,7 +51,7 @@ class KitTest {
 
     @Test
     fun `초안 번호는 고칠 때만 늘고 발행할 때는 그대로다`() {
-        val published = ready.publish().accepted().kit
+        val published = ready.publish { emptyList() }.accepted().kit
 
         assertThat(ready.revision).isEqualTo(1)
         assertThat(published.revision).isEqualTo(1)
@@ -60,7 +60,7 @@ class KitTest {
 
     @Test
     fun `아무것도 없는 초안은 빠진 조건을 모두 돌려준다`() {
-        assertThat(Kit.start(space).publish().rejected())
+        assertThat(Kit.start(space).publish { emptyList() }.rejected())
             .containsExactly(
                 Finding(KitRule.TOKEN_MISSING, values = listOf("COLOR")),
                 Finding(KitRule.TOKEN_MISSING, values = listOf("TEXT")),
@@ -75,19 +75,19 @@ class KitTest {
     fun `그림자 토큰은 없어도 되지만 나머지 종류는 하나라도 빠지면 발행하지 못한다`() {
         assertThat(
             ready
-                .publish()
+                .publish { emptyList() }
                 .accepted()
                 .release.version,
         ).isEqualTo(1)
         tokens.forEach { left ->
-            assertThat(kit(tokens - left, listOf(stack)).publish().rejected())
+            assertThat(kit(tokens - left, listOf(stack)).publish { emptyList() }.rejected())
                 .containsExactly(Finding(KitRule.TOKEN_MISSING, values = listOf(left.kind.name)))
         }
     }
 
     @Test
     fun `배치 부품이 없으면 발행하지 못한다`() {
-        assertThat(kit(tokens, listOf(part("title", Role.HEADING))).publish().rejected())
+        assertThat(kit(tokens, listOf(part("title", Role.HEADING))).publish { emptyList() }.rejected())
             .containsExactly(Finding(KitRule.LAYOUT_PART_MISSING))
     }
 
@@ -96,7 +96,7 @@ class KitTest {
         val shadow = token(TokenKind.SHADOW).copy(usage = " ")
         val vague = part("title", Role.HEADING).copy(usage = Usage("", " "))
 
-        assertThat(kit(tokens + shadow, listOf(stack, vague)).publish().rejected())
+        assertThat(kit(tokens + shadow, listOf(stack, vague)).publish { emptyList() }.rejected())
             .containsExactly(
                 Finding(KitRule.TOKEN_USAGE_MISSING, listOf("shadow")),
                 Finding(KitRule.WHEN_TO_USE_MISSING, listOf("title")),
@@ -110,7 +110,7 @@ class KitTest {
         val pick = Input("size", InputType.Choice(emptyList()))
         val unnamed = part("badge", Role.BODY, name = " ").copy(spec = PartSpec(PartId("badge"), Role.BODY, listOf(pick)))
 
-        assertThat(kit(tokens + blank, listOf(stack, unnamed)).publish().rejected())
+        assertThat(kit(tokens + blank, listOf(stack, unnamed)).publish { emptyList() }.rejected())
             .containsExactly(
                 Finding(KitRule.TOKEN_VALUE_MISSING, listOf("shadow")),
                 Finding(KitRule.PART_NAME_MISSING, listOf("badge")),
@@ -131,12 +131,12 @@ class KitTest {
 
         assertThat(
             kit(tokens, listOf(stack, part("part", role, states = required)))
-                .publish()
+                .publish { emptyList() }
                 .accepted()
                 .release.version,
         ).isEqualTo(1)
         required.forEach { left ->
-            assertThat(kit(tokens, listOf(stack, part("part", role, states = required - left))).publish().rejected())
+            assertThat(kit(tokens, listOf(stack, part("part", role, states = required - left))).publish { emptyList() }.rejected())
                 .containsExactly(Finding(KitRule.PART_STATE_MISSING, listOf("part"), listOf(left.name)))
         }
     }
@@ -227,7 +227,7 @@ class KitTest {
                 .look,
         ).isEqualTo(stack.look)
         val added = ready.edit(listOf(KitChange.PutPart(part("title", Role.HEADING).copy(look = null)))).accepted()
-        assertThat(added.publish().rejected()).containsExactly(Finding(LookRule.LOOK_MISSING, listOf("title")))
+        assertThat(added.publish { emptyList() }.rejected()).containsExactly(Finding(LookRule.LOOK_MISSING, listOf("title")))
     }
 
     @Test
@@ -263,7 +263,7 @@ class KitTest {
             ready
                 .edit(listOf(KitChange.PutPart(card)))
                 .accepted()
-                .publish()
+                .publish { emptyList() }
                 .accepted()
 
         options += "danger"
@@ -286,10 +286,18 @@ class KitTest {
     }
 
     @Test
-    fun `바뀐 것이 없으면 새 버전을 발행하지 않고 마지막 버전을 준다`() {
-        val published = ready.publish().accepted()
+    fun `선언했지만 모양에 드러나지 않는 것이 있으면 발행하지 않는다`() {
+        val unseen = Finding(LookRule.LOOK_STATE_UNSEEN, listOf("stack"), listOf("BUSY"))
 
-        val again = published.kit.publish().accepted()
+        assertThat(ready.publish { listOf(unseen) }.rejected()).containsExactly(unseen)
+        assertThat(ready.unpublishable { listOf(unseen) }).containsExactly(unseen)
+    }
+
+    @Test
+    fun `바뀐 것이 없으면 새 버전을 발행하지 않고 마지막 버전을 준다`() {
+        val published = ready.publish { emptyList() }.accepted()
+
+        val again = published.kit.publish { emptyList() }.accepted()
         val rewritten = published.kit.change(ready.draft.parts.map(KitChange::PutPart)) { emptyList() }.accepted()
 
         assertThat(again).isEqualTo(Publication(published.kit, published.release))
@@ -300,11 +308,11 @@ class KitTest {
 
     @Test
     fun `저장한 디자인 시스템을 복원해 이어서 발행한다`() {
-        val published = ready.publish().accepted().kit
+        val published = ready.publish { emptyList() }.accepted().kit
 
         val restored = Kit.restore(KitSnapshot(space, published.draft, published.revision, published.released, 0))
 
-        assertThat(restored.publish().accepted().release).isEqualTo(Release(2, ready.draft))
+        assertThat(restored.publish { emptyList() }.accepted().release).isEqualTo(Release(2, ready.draft))
     }
 
     @Test

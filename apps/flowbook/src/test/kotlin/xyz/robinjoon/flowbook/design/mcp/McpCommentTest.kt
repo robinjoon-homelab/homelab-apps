@@ -24,7 +24,7 @@ class McpCommentTest : McpTest() {
     @Autowired
     private lateinit var discussing: DiscussUseCase
 
-    private val person = Requester("human:owner", "owner", null, commenter = true, editor = true, spaces = null)
+    private val person = Requester("owner", null, commenter = true, editor = true, spaces = null)
 
     @Test
     fun `열린 스레드를 자리와 지금 모습과 함께 읽고 답한 버전을 잇는다`() {
@@ -41,17 +41,24 @@ class McpCommentTest : McpTest() {
             "ops" to listOf(mapOf("set" to "b/go", "inputs" to mapOf("label" to "완료"))),
         )
         val seen = list(flow)
-        val replied = agent.ok("comment", "action" to "reply", "thread" to thread, "text" to "바꿨습니다", "answered" to true, "opId" to opId())
+        val last =
+            seen
+                .path("threads")
+                .path(0)
+                .path("last")
+                .asString()
+        val reply = arrayOf("action" to "reply", "thread" to thread, "text" to "바꿨습니다", "answered" to true)
+        val replied = agent.ok("comment", *reply, "last" to last, "opId" to opId())
 
         assertThat(seen)
             .isEqualTo(
                 json(
                     """{"threads":[{"id":"$thread","status":"open","at":"b/go","version":1,"target":"changed",
                     "now":"<button el=\"go\" go=\"done\">완료</button>",
-                    "comments":[{"person":"owner","text":"이 버튼은 '완료'가 맞습니다"}],"answered_by":[2]}],"total":1}""",
+                    "comments":[{"person":"owner","text":"이 버튼은 '완료'가 맞습니다"}],"last":"$last","answered_by":[2]}],"total":1}""",
                 ),
             )
-        assertThat(replied).isEqualTo(json("""{"ok":true}"""))
+        assertThat(replied).isEqualTo(json("""{"status":"answered"}"""))
         assertThat(list(flow).path("total").intValue()).isZero()
         assertThat(agent.ask(flow, "q" to "status").has("open_threads")).isFalse()
         val answered = list(flow, "status" to "answered").path("threads").path(0)
@@ -64,7 +71,7 @@ class McpCommentTest : McpTest() {
         val thread = ask(flow, "a", null, "첫 화면이 비어 있습니다")
         discussing.discuss(person, ThreadAction.Resolve(ThreadId(UUID.fromString(thread))))
 
-        for (action in listOf(arrayOf("action" to "reply", "text" to "답"), arrayOf("action" to "answered"))) {
+        for (action in listOf(arrayOf("action" to "reply", "text" to "답"), arrayOf("action" to "answered", "last" to last(flow, thread)))) {
             assertThat(agent.call("comment", *action, "thread" to thread, "opId" to opId())).isEqualTo(json("""{"error":"resolved"}"""))
         }
         assertThat(
@@ -105,7 +112,7 @@ class McpCommentTest : McpTest() {
         val reader = McpClient(port, CallerPermission.READ)
         val reply = arrayOf("action" to "reply", "thread" to thread, "text" to "답")
 
-        assertThat(commenter.call("comment", *reply, "opId" to opId())).isEqualTo(json("""{"ok":true}"""))
+        assertThat(commenter.call("comment", *reply, "opId" to opId())).isEqualTo(json("""{"status":"open"}"""))
         assertThat(commenter.call("write", "flow" to flow, "base" to 1, "opId" to opId(), "ops" to listOf(mapOf("frame" to "phone"))))
             .isEqualTo(json("""{"error":"forbidden"}"""))
         assertThat(reader.call("comment", *reply, "opId" to opId())).isEqualTo(json("""{"error":"forbidden"}"""))
@@ -131,30 +138,99 @@ class McpCommentTest : McpTest() {
     }
 
     @Test
-    fun `긴 댓글은 목록에서 자르고 스레드 하나를 물으면 모두 준다`() {
+    fun `목록을 읽은 뒤에 사람이 더한 말이 있으면 답은 저장하고 열어 둔 채 그 말을 돌려준다`() {
         val flow = flow(space())
-        val thread = ask(flow, null, null, "가".repeat(900))
+        val thread = ask(flow, "a", null, "첫 질문")
+        val read = last(flow, thread)
+        say(thread, "하나 더 있습니다")
+        val reply = arrayOf("action" to "reply", "thread" to thread, "text" to "고쳤습니다", "answered" to true, "opId" to opId())
 
-        val short = list(flow).path("threads").path(0)
-        val full = list(flow, "thread" to thread).path("threads").path(0)
+        val replied = agent.ok("comment", *reply, "last" to read)
 
-        assertThat(short.path("cut").booleanValue()).isTrue()
-        assertThat(
-            short
-                .path("comments")
-                .path(0)
-                .path("text")
-                .asString(),
-        ).hasSize(500)
-        assertThat(short.has("at")).isFalse()
-        assertThat(
-            full
-                .path("comments")
-                .path(0)
-                .path("text")
-                .asString(),
-        ).hasSize(900)
-        assertThat(full.has("cut")).isFalse()
+        assertThat(replied.path("status").asString()).isEqualTo("open")
+        assertThat(replied.path("new")).isEqualTo(json("""[{"person":"owner","text":"하나 더 있습니다"}]"""))
+        assertThat(agent.ok("comment", *reply, "last" to read)).isEqualTo(replied)
+        assertThat(texts(list(flow).path("threads").path(0))).containsExactly("첫 질문", "하나 더 있습니다", "고쳤습니다")
+        val marked = agent.ok("comment", "action" to "answered", "thread" to thread, "last" to read, "opId" to opId())
+        assertThat(marked.path("status").asString()).isEqualTo("open")
+        val seen = replied.path("last").asString()
+        assertThat(agent.ok("comment", "action" to "answered", "thread" to thread, "last" to seen, "opId" to opId()))
+            .isEqualTo(json("""{"status":"answered"}"""))
+    }
+
+    @Test
+    fun `어디까지 읽었는지 밝히지 않으면 답변함으로 바꾸지 않는다`() {
+        val flow = flow(space())
+        val thread = ask(flow, "a", null, "질문")
+        val missing = json("""{"error":"invalid","at":"last","values":["last from list"]}""")
+
+        assertThat(agent.call("comment", "action" to "answered", "thread" to thread, "opId" to opId())).isEqualTo(missing)
+        assertThat(agent.call("comment", "action" to "reply", "thread" to thread, "text" to "답", "answered" to true, "opId" to opId()))
+            .isEqualTo(missing)
+        val unknown =
+            arrayOf(
+                "action" to "reply",
+                "thread" to thread,
+                "text" to "답",
+                "answered" to true,
+                "last" to UUID.randomUUID().toString(),
+            )
+        assertThat(agent.call("comment", *unknown, "opId" to opId())).isEqualTo(json("""{"error":"not_found","at":"last"}"""))
+        assertThat(texts(list(flow).path("threads").path(0))).containsExactly("질문")
+    }
+
+    @Test
+    fun `긴 스레드가 많아도 목록을 8000바이트에서 자르고 이어서 모두 준다`() {
+        val flow = flow(space(), screen("a", SCREEN_A))
+        val threads = (1..12).map { ask(flow, "a", "title", "$it ${"가".repeat(900)}") }
+        repeat(3) { round -> say(threads[0], "덧붙임 $round ${"나".repeat(900)}") }
+
+        val found = mutableListOf<String>()
+        var cursor: String? = null
+        do {
+            val page = agent.text("comment", mapOf("action" to "list", "flow" to flow) + listOfNotNull(cursor?.let { "cursor" to it }))
+            assertThat(page.toByteArray().size).isLessThanOrEqualTo(8_000)
+            val answer = json(page)
+            assertThat(answer.path("total").intValue()).isGreaterThan(0)
+            found += answer.path("threads").values().map { it.path("id").asString() }
+            // 받은 것에 답하면 목록에서 빠지지만 이어 읽는 자리는 잃지 않는다.
+            for (id in answer.path("threads").values().map { it.path("id").asString() }) {
+                agent.ok("comment", "action" to "answered", "thread" to id, "last" to newest(flow, id), "opId" to opId())
+            }
+            cursor = answer.path("next").asString("").ifEmpty { null }
+        } while (cursor != null)
+
+        assertThat(found).isEqualTo(threads)
+        val first = list(flow, "status" to "answered").path("threads").path(0)
+        assertThat(first.path("earlier").intValue()).isGreaterThan(0)
+        assertThat(first.path("cut").booleanValue()).isTrue()
+    }
+
+    @Test
+    fun `스레드 하나는 한 쪽보다 긴 댓글까지 나눠서 모두 준다`() {
+        val flow = flow(space())
+        val bodies = listOf("가".repeat(5_000), "짧은 말", "😀".repeat(2_400), "\"따옴표\"와\n줄바꿈 ".repeat(200))
+        val thread = ask(flow, null, null, bodies[0])
+        bodies.drop(1).forEach { say(thread, it) }
+
+        val received = StringBuilder()
+        var cursor: String? = null
+        var pages = 0
+        do {
+            val request = mapOf("action" to "list", "flow" to flow, "thread" to thread) + listOfNotNull(cursor?.let { "cursor" to it })
+            val page = agent.text("comment", request)
+            assertThat(page.toByteArray().size).isLessThanOrEqualTo(8_000)
+            texts(json(page).path("threads").path(0)).forEach(received::append)
+            cursor = json(page).path("next").asString("").ifEmpty { null }
+            pages++
+        } while (cursor != null)
+
+        assertThat(received.toString()).isEqualTo(bodies.joinToString(""))
+        assertThat(pages).isGreaterThan(2)
+        for (wrong in listOf("x", "$thread:0", "")) {
+            val answer = agent.call("comment", "action" to "list", "flow" to flow, "thread" to thread, "cursor" to wrong)
+            assertThat(answer.path("at").asString()).isEqualTo("cursor")
+        }
     }
 
     @Test
@@ -190,13 +266,14 @@ class McpCommentTest : McpTest() {
         val (first, second, trashed) = List(3) { flow(space(), screen("a", SCREEN_A)) }
         val threads = listOf(first, second, trashed).map { ask(it, "a", "title", "질문") }
         ask(first, "a", "go", "아직 열려 있다")
-        for (thread in threads) {
+        for ((flow, thread) in listOf(first, second, trashed).zip(threads)) {
             agent.ok(
                 "comment",
                 "action" to "reply",
                 "thread" to thread,
                 "text" to "답",
                 "answered" to true,
+                "last" to last(flow, thread),
                 "opId" to opId(),
             )
         }
@@ -244,6 +321,25 @@ class McpCommentTest : McpTest() {
             .thread.id
             .toString()
     }
+
+    private fun say(
+        thread: String,
+        body: String,
+    ) = discussing.discuss(person, ThreadAction.Reply(ThreadId(UUID.fromString(thread)), body))
+
+    // 여러 쪽으로 나뉜 스레드의 마지막 댓글까지 읽는다.
+    private fun newest(
+        flow: String,
+        thread: String,
+    ): String {
+        val seen = discussing.list(person, FlowId(UUID.fromString(flow))).single { it.thread.id.toString() == thread }
+        return seen.thread.comments
+            .last()
+            .id
+            .toString()
+    }
+
+    private fun texts(thread: JsonNode): List<String> = thread.path("comments").values().map { it.path("text").asString() }
 
     private fun list(
         flow: String,

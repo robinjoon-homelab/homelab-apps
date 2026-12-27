@@ -78,13 +78,13 @@ data class Receipt(
 )
 
 /**
- * [op]는 원인이 된 연산의 자리다. 하나로 고를 수 없으면 null이다. [alternatives]는 예외 대신 써 볼 부품이다.
+ * [op]는 원인이 된 연산의 자리다. 하나로 고를 수 없으면 null이다. [alternatives]는 대신 써 볼 부품이나 속성이다.
  * [count]가 1보다 크면 부품 [part]의 같은 문제를 묶은 것이고 [finding]은 그 첫 자리다.
  */
 data class LocatedFinding(
     val finding: Finding,
     val op: Int? = null,
-    val alternatives: List<PartId> = emptyList(),
+    val alternatives: List<String> = emptyList(),
     val part: PartId? = null,
     val count: Int = 1,
 )

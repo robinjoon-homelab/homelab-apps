@@ -180,7 +180,7 @@ internal class FlowCauses(
         get() = this is FlowOp.DrawScreen || this is FlowOp.DrawState || this is FlowOp.EditScreen || this is FlowOp.SetElement
 
     // 예외가 거절됐을 때 조각과 역할이 맞는 부품을 알려 주면 에이전트가 디자인 시스템을 다시 읽지 않아도 된다.
-    private fun alternatives(finding: Finding): List<PartId> {
+    private fun alternatives(finding: Finding): List<String> {
         if (catalog == null || finding.rule !in exemptionRules) return emptyList()
         val drawn =
             plan.changes
@@ -191,7 +191,11 @@ internal class FlowCauses(
                 .filter { finding.target.size == 1 || it.id.value == finding.target[1] }
         val roles = drawn.flatMap { it.pieces }.flatMap { PieceForm.of(it.kind).roles }.distinct()
         val tried = drawn.flatMap { it.reviewed }.toSet()
-        return roles.flatMap { role -> catalog.parts.filter { it.role == role && it.id !in tried } }.map { it.id }.take(MAX_ALTERNATIVES)
+        return roles
+            .flatMap { role ->
+                catalog.parts.filter { it.role == role && it.id !in tried }
+            }.map { it.id.value }
+            .take(MAX_ALTERNATIVES)
     }
 
     private companion object {

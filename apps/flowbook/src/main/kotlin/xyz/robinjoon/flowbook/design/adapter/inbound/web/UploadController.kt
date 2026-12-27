@@ -27,7 +27,7 @@ class UploadController(
         assets.requireOpen(secret)
         val bytes = request.inputStream.readNBytes(MAX_BYTES + 1)
         if (bytes.size > MAX_BYTES) throw ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE)
-        val asset = assets.receive(secret, bytes)
+        val asset = assets.receive(secret, assets.check(bytes))
         return UploadResponse(
             asset.id,
             asset.info.format.name

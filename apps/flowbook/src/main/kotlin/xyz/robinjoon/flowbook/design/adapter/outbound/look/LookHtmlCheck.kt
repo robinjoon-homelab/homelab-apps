@@ -10,6 +10,7 @@ import xyz.robinjoon.flowbook.design.domain.Input
 import xyz.robinjoon.flowbook.design.domain.InputType
 import xyz.robinjoon.flowbook.design.domain.PartSpec
 import xyz.robinjoon.flowbook.design.domain.kit.LookRule
+import xyz.robinjoon.flowbook.design.domain.kit.TokenKind
 
 /** 부품의 HTML을 jsoup으로 해석해 태그, 속성, 입력값과 자리의 이름을 견준다. */
 internal class LookHtmlCheck(
@@ -77,12 +78,11 @@ internal class LookHtmlCheck(
 
     private fun svgColor(value: String): Pair<LookRule, String>? {
         val unknown = values.unknownToken(value)
-        return if (unknown !=
-            null
-        ) {
-            LookRule.LOOK_TOKEN_UNKNOWN to unknown
-        } else {
-            (LookRule.VALUE_NOT_ALLOWED to value).takeIf { !values.isSvgColor(value) }
+        val misplaced = values.misplacedToken(value, setOf(TokenKind.COLOR))
+        return when {
+            unknown != null -> LookRule.LOOK_TOKEN_UNKNOWN to unknown
+            misplaced != null -> LookRule.LOOK_TOKEN_KIND to misplaced
+            else -> (LookRule.VALUE_NOT_ALLOWED to value).takeIf { !values.isSvgColor(value) }
         }
     }
 

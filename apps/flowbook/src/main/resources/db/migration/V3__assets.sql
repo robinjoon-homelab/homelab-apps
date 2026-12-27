@@ -21,10 +21,11 @@ CREATE TABLE assets (
     UNIQUE (space_id, sha256)
 );
 
--- 비밀은 해시만 남긴다. 한 번 쓰면 지운다.
+-- 비밀은 해시만 남긴다. 한 번 쓰면 지운다. 연결은 다른 컨텍스트의 표라서 참조를 걸지 않는다.
 CREATE TABLE upload_grants (
     secret_hash text PRIMARY KEY,
     space_id uuid NOT NULL REFERENCES spaces (id),
+    connection_id uuid NOT NULL,
     description text NOT NULL,
     author text NOT NULL,
     client text,

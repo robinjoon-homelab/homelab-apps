@@ -11,6 +11,7 @@ import xyz.robinjoon.flowbook.design.application.model.Requester
 import xyz.robinjoon.flowbook.design.application.port.input.NotFoundException
 import xyz.robinjoon.flowbook.design.application.port.input.ReadUseCase
 import xyz.robinjoon.flowbook.design.application.port.output.FlowRepository
+import xyz.robinjoon.flowbook.design.application.port.output.LookVerifier
 import xyz.robinjoon.flowbook.design.application.port.output.SpaceRepository
 import xyz.robinjoon.flowbook.design.application.port.output.ThreadListStore
 import xyz.robinjoon.flowbook.design.domain.SpaceId
@@ -25,6 +26,7 @@ class ReadService(
     private val spaces: SpaceRepository,
     private val versions: KitVersions,
     private val threads: ThreadListStore,
+    private val looks: LookVerifier,
 ) : ReadUseCase {
     override fun read(
         requester: Requester,
@@ -78,7 +80,7 @@ class ReadService(
         question: Question,
     ): Answer =
         when (question) {
-            Question.Status -> Answer.OfKitStatus(kit.released, kit.unpublishable)
+            Question.Status -> Answer.OfKitStatus(kit.released, kit.unpublishable(looks::unseen))
             is Question.Kit -> kit(kit.space, question.choice, kit.released.takeIf { it > 0 })
             else -> Answer.Missing("flow")
         }

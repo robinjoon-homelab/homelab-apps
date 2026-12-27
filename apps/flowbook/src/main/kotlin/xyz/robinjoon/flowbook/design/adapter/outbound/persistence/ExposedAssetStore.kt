@@ -50,8 +50,8 @@ class ExposedAssetStore : AssetStore {
                 it[width] = asset.info.width
                 it[height] = asset.info.height
                 it[description] = asset.description
-                it[author] = grant.login
-                it[client] = grant.client
+                it[author] = grant.by.login
+                it[client] = grant.by.client
                 it[createdAt] = at.atOffset(ZoneOffset.UTC)
             }
         if (added.insertedCount == 1) return asset

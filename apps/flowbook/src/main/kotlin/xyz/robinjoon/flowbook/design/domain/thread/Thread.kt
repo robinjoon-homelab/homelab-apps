@@ -70,7 +70,25 @@ class Thread private constructor(
             else -> with(comment.at, comments = comments + comment)
         }
 
-    fun answered(at: Instant): Thread? = if (status == ThreadStatus.RESOLVED) null else with(at, ThreadStatus.ANSWERED)
+    /**
+     * [read]까지 읽고 답했다고 알린다. 그 뒤에 사람이 말을 더했으면 열어 둔다. 답변함으로 바꾸면 에이전트가 읽지 못한 말이
+     * 답한 것으로 보인다.
+     */
+    fun answered(
+        read: CommentId,
+        at: Instant,
+    ): Thread? =
+        when {
+            status == ThreadStatus.RESOLVED -> null
+            unreadAfter(read)?.isEmpty() == true -> with(at, ThreadStatus.ANSWERED)
+            else -> this
+        }
+
+    /** [read] 뒤에 사람이 더한 말. 그 댓글이 없으면 어디까지 읽었는지 알 수 없어 null이다. */
+    fun unreadAfter(read: CommentId): List<Comment>? {
+        val last = comments.indexOfFirst { it.id == read }
+        return if (last < 0) null else comments.drop(last + 1).filterNot { it.author.agent }
+    }
 
     fun resolve(
         by: Author,

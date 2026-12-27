@@ -7,7 +7,9 @@
     "line",
     "title",
     "body",
-    "shadow"
+    "shadow",
+    "gap",
+    "round"
   ],
   "part": {
     "inputs": [
@@ -236,6 +238,11 @@
       {
         "value": "<div><strong data-when=\"ghost=false\"></strong><slot name=\"icon\"></slot></div>",
         "rule": "LOOK_INPUT_UNKNOWN"
+      },
+      {
+        "value": "<div><svg><path fill=\"var(--gap)\"/></svg><slot name=\"icon\"></slot></div>",
+        "rule": "LOOK_TOKEN_KIND",
+        "drawn": "브라우저가 이 선언을 버릴 뿐이다."
       }
     ]
   },
@@ -266,7 +273,10 @@
       ".a { display: none; opacity: 0 }",
       ".a::before { content: \"/*\" }",
       ".a::before { content: \"*/\" } /* \"따옴표 */ .b { color: inherit }",
-      "/**/ .a { color: inherit } /* 끝 */"
+      "/**/ .a { color: inherit } /* 끝 */",
+      ".a { font: var(--body); font-size: inherit; letter-spacing: inherit }",
+      ".a { padding: var(--gap) calc(var(--gap) * 2); border-radius: var(--round); gap: var(--round) }",
+      ".a { color: var(--ink); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow) }"
     ],
     "refuse": [
       {
@@ -417,11 +427,11 @@
       },
       {
         "value": ".a { font-size: 16px }",
-        "rule": "VALUE_NOT_ALLOWED"
+        "rule": "FONT_ONLY"
       },
       {
         "value": ".a { font-weight: bold }",
-        "rule": "VALUE_NOT_ALLOWED"
+        "rule": "FONT_ONLY"
       },
       {
         "value": ".a { border: 1px solid red }",
@@ -538,6 +548,66 @@
       {
         "value": "/*",
         "rule": "LOOK_BROKEN"
+      },
+      {
+        "value": ".a { font: var(--ink) }",
+        "rule": "LOOK_TOKEN_KIND",
+        "drawn": "브라우저가 이 선언을 버릴 뿐이다."
+      },
+      {
+        "value": ".a { color: var(--gap) }",
+        "rule": "LOOK_TOKEN_KIND",
+        "drawn": "브라우저가 이 선언을 버릴 뿐이다."
+      },
+      {
+        "value": ".a { background: var(--title) }",
+        "rule": "LOOK_TOKEN_KIND",
+        "drawn": "브라우저가 이 선언을 버릴 뿐이다."
+      },
+      {
+        "value": ".a { border: 1px solid var(--round) }",
+        "rule": "LOOK_TOKEN_KIND",
+        "drawn": "브라우저가 이 선언을 버릴 뿐이다."
+      },
+      {
+        "value": ".a { box-shadow: var(--ink) }",
+        "rule": "LOOK_TOKEN_KIND",
+        "drawn": "브라우저가 이 선언을 버릴 뿐이다."
+      },
+      {
+        "value": ".a { padding: var(--ink) }",
+        "rule": "LOOK_TOKEN_KIND",
+        "drawn": "브라우저가 이 선언을 버릴 뿐이다."
+      },
+      {
+        "value": ".a { width: calc(100% - var(--shadow)) }",
+        "rule": "LOOK_TOKEN_KIND",
+        "drawn": "브라우저가 이 선언을 버릴 뿐이다."
+      },
+      {
+        "value": ".a { opacity: var(--title) }",
+        "rule": "LOOK_TOKEN_KIND",
+        "drawn": "브라우저가 이 선언을 버릴 뿐이다."
+      },
+      {
+        "value": ".a { font-size: var(--title) }",
+        "rule": "FONT_ONLY",
+        "drawn": "브라우저가 이 선언을 버릴 뿐이다."
+      },
+      {
+        "value": ".a { font-weight: var(--title) }",
+        "rule": "FONT_ONLY",
+        "drawn": "브라우저가 이 선언을 버릴 뿐이다."
+      },
+      {
+        "value": ".a { line-height: var(--gap) }",
+        "rule": "FONT_ONLY",
+        "drawn": "브라우저가 이 선언을 버릴 뿐이다."
+      },
+      {
+        "value": ".a { font-family: var(--body) }",
+        "rule": "FONT_ONLY",
+        "drawn": "브라우저가 이 선언을 버릴 뿐이다."
       }
     ]
   },
@@ -577,7 +647,8 @@
         "16px/24px system-ui",
         "600 16px/24px system-ui, sans-serif",
         "italic 700 1.25rem/1.4 \"Noto Sans KR\", sans-serif",
-        "12px monospace"
+        "12px monospace",
+        "600 16px/24px -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif"
       ],
       "refuse": [
         "",
@@ -589,7 +660,9 @@
         "16px/24px a; color: red",
         "16px/24px a}",
         "inherit",
-        "var(--a)"
+        "var(--a)",
+        "16px/24px --x",
+        "16px/24px -"
       ]
     },
     "SPACE": {
@@ -598,7 +671,9 @@
         "16px",
         "0.5rem",
         "4px 8px",
-        "calc(1rem + 2px)"
+        "calc(1rem + 2px)",
+        "calc(8px * 2)",
+        "calc(100% - calc(2 * 8px))"
       ],
       "refuse": [
         "",
@@ -608,7 +683,12 @@
         "16px;",
         "url(x)",
         "\"16px\"",
-        "#fff"
+        "#fff",
+        "calc(url(//3232235777/x))",
+        "calc(var(--gap) * 2)",
+        "calc(min(1px, 2px))",
+        "calc()",
+        "calc(wide)"
       ]
     },
     "RADIUS": {
@@ -621,7 +701,8 @@
         "",
         "round",
         "8px}",
-        "8"
+        "8",
+        "calc(url(x))"
       ]
     },
     "SHADOW": {

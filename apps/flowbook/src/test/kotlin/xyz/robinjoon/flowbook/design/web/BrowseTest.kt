@@ -17,7 +17,7 @@ class BrowseTest : WebTest() {
         val flows = List(3) { flow(space, screen("a", SCREEN_A)) }
         agent.ok("manage", "action" to "trash", "flow" to flows[2])
         val threads = listOf(flows[0], flows[0], flows[1]).map { ask(it) }
-        agent.ok("comment", "action" to "answered", "thread" to threads[2], "opId" to opId())
+        agent.ok("comment", "action" to "answered", "thread" to threads[2], "last" to last(flows[1], threads[2]), "opId" to opId())
         check(change("POST", "/api/threads/${threads[1]}/resolve").statusCode() == 200)
 
         val card = page("/api/spaces").values().single { it.path("slug").asString() == space }
@@ -78,12 +78,14 @@ class BrowseTest : WebTest() {
         ).isEqualTo("#1f2328")
         assertThat(listOf(latest, draft).map { it.path("parts").size() }).containsExactly(5, 4)
         val button = latest.path("parts").values().single { it.path("id").asString() == "button" }
+        val css = button.path("look").path("css")
+        assertThat(css.asString()).contains(""":host([state="busy"]) button""")
         assertThat(button).isEqualTo(
             json(
                 """{"id":"button","name":"button","role":"ACTION","whenToUse":"쓸 때","whenNotToUse":"쓰지 않을 때","states":["DISABLED","BUSY"],
                 "inputs":[{"name":"label","type":"TEXT","required":true},
                 {"name":"tone","type":"CHOICE","options":["plain","danger"],"default":"plain"},{"name":"wide","type":"FLAG"}],
-                "look":{"html":"<button type=\"button\">{{label}}</button>","css":":host { color: var(--color) }"}}""",
+                "look":{"html":"<button type=\"button\">{{label}}</button>","css":$css}}""",
             ),
         )
         for (version in listOf("9", "0")) assertThat(owner.get("/api/spaces/$space/kit?version=$version").statusCode()).isEqualTo(404)

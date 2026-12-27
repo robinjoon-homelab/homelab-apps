@@ -9,6 +9,7 @@ import xyz.robinjoon.flowbook.access.application.port.input.AgentCallerUseCase
 import xyz.robinjoon.flowbook.application.model.Caller
 import xyz.robinjoon.flowbook.application.model.CallerKind
 import xyz.robinjoon.flowbook.application.model.CallerPermission
+import xyz.robinjoon.flowbook.application.port.output.LiveConnections
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -24,6 +25,13 @@ class McpTestServer {
     fun testCallers(): AgentCallerUseCase =
         object : AgentCallerUseCase {
             override fun callerFor(token: String): Caller? = McpClient.caller(token)
+        }
+
+    @Bean
+    @Primary
+    fun testConnections(): LiveConnections =
+        object : LiveConnections {
+            override fun isLive(connection: UUID): Boolean = McpClient.caller(connection.toString()) != null
         }
 
     @Bean
@@ -57,6 +65,11 @@ class McpClient(
         spaces: Set<UUID>?,
     ) {
         callers.computeIfPresent(connection.toString()) { _, caller -> caller.copy(permission = permission, spaces = spaces) }
+    }
+
+    /** 소유자가 이 연결을 회수한다. */
+    fun revoke() {
+        callers.remove(connection.toString())
     }
 
     fun request(

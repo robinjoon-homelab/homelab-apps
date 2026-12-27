@@ -47,6 +47,8 @@ class ExposedConnectionRepository : ConnectionRepository {
         ConnectionsTable.update({ ConnectionsTable.id eq id.value }) { it[lastUsedAt] = at.utc() }
     }
 
+    override fun find(id: ConnectionId): Connection? = select { ConnectionsTable.id eq id.value }.found()
+
     override fun findByAccess(hash: TokenHash): Connection? = select { ConnectionsTable.accessHash eq hash.value }.found()
 
     override fun findForUpdate(id: ConnectionId): Connection? = select { ConnectionsTable.id eq id.value }.forUpdate().found()

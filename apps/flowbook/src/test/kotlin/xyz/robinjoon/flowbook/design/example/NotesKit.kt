@@ -56,13 +56,22 @@ object NotesKit {
             part(PartSpec(PartId("button"), Role.ACTION, listOf(label, tone)), "누르면 일이 일어날 때"),
         )
 
+    // 모양이 그리는 상태만 갖췄다고 적는다.
+    private val states get() =
+        mapOf(
+            "note-row" to setOf(PartState.SELECTED, PartState.DISABLED),
+            "text-field" to setOf(PartState.ERROR, PartState.DISABLED),
+            "notice" to setOf(PartState.ERROR),
+            "button" to setOf(PartState.BUSY, PartState.DISABLED),
+        )
+
     val changes: List<KitChange> = tokens.map(KitChange::PutToken) + parts.map(KitChange::PutPart)
 
     private fun part(
         spec: PartSpec,
         whenToUse: String,
     ) = Part(
-        spec = spec.copy(states = PartState.entries.toSet()),
+        spec = spec.copy(states = states[spec.id.value].orEmpty()),
         name = spec.id.value,
         usage = Usage(whenToUse, "더 알맞은 역할의 부품이 있을 때"),
         look = NotesLooks.of(spec.id),

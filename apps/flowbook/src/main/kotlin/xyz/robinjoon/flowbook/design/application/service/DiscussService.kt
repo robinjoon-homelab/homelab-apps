@@ -6,6 +6,7 @@ import xyz.robinjoon.flowbook.design.application.model.Receipt
 import xyz.robinjoon.flowbook.design.application.model.RequestMark
 import xyz.robinjoon.flowbook.design.application.model.Requester
 import xyz.robinjoon.flowbook.design.application.model.ThreadAction
+import xyz.robinjoon.flowbook.design.application.model.ThreadOutcome
 import xyz.robinjoon.flowbook.design.application.model.ThreadRow
 import xyz.robinjoon.flowbook.design.application.model.ThreadView
 import xyz.robinjoon.flowbook.design.application.port.input.DiscussUseCase
@@ -67,11 +68,21 @@ class DiscussService(
         requester: Requester,
         action: ThreadAction,
         mark: RequestMark,
-    ): Receipt =
-        journal.once(requester, mark) {
-            val (flow, thread) = apply(requester, action)
-            Receipt(flow.space, created = thread.id.value.takeIf { action is ThreadAction.Open })
-        }
+    ): ThreadOutcome {
+        val receipt =
+            journal.once(requester, mark) {
+                val (flow, thread) = apply(requester, action)
+                Receipt(flow.space, created = thread.id.value)
+            }
+        val thread = receipt.created?.let { threads.find(ThreadId(it)) } ?: throw NotFoundException("thread")
+        val read =
+            when (action) {
+                is ThreadAction.Reply -> action.read
+                is ThreadAction.Answer -> action.read
+                else -> null
+            }
+        return ThreadOutcome(thread, read?.let(thread::unreadAfter).orEmpty())
+    }
 
     private fun apply(
         requester: Requester,
@@ -85,14 +96,11 @@ class DiscussService(
             }
 
             is ThreadAction.Reply -> {
-                change(
-                    requester,
-                    action.thread,
-                ) { it.reply(comment(by, action.body, now))?.answeredIf(action.answered, now) }
+                change(requester, action.thread) { reply(it, action, by, now) }
             }
 
             is ThreadAction.Answer -> {
-                change(requester, action.thread) { it.answered(now) }
+                change(requester, action.thread) { it.readUpTo(action.read).answered(action.read, now) }
             }
 
             is ThreadAction.Resolve -> {
@@ -163,10 +171,19 @@ class DiscussService(
         at: Instant,
     ) = Comment.write(CommentId(UUID.randomUUID()), by, body, at)
 
-    private fun Thread.answeredIf(
-        answered: Boolean,
+    private fun reply(
+        thread: Thread,
+        action: ThreadAction.Reply,
+        by: Author,
         at: Instant,
-    ): Thread? = if (answered) answered(at) else this
+    ): Thread? {
+        val read = action.read
+        if (read != null) thread.readUpTo(read)
+        val replied = thread.reply(comment(by, action.body, at))
+        return if (action.answered && read != null) replied?.answered(read, at) else replied
+    }
+
+    private fun Thread.readUpTo(comment: CommentId): Thread = also { unreadAfter(comment) ?: throw NotFoundException("last") }
 
     /** 지금 버전은 다시 읽지 않는다. 없는 버전은 들어 있지 않다. */
     private fun earlier(

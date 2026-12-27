@@ -1,10 +1,10 @@
 package xyz.robinjoon.flowbook.design.application.port.input
 
 import xyz.robinjoon.flowbook.design.adapter.inbound.web.mcp.flow
-import xyz.robinjoon.flowbook.design.application.model.Receipt
 import xyz.robinjoon.flowbook.design.application.model.RequestMark
 import xyz.robinjoon.flowbook.design.application.model.Requester
 import xyz.robinjoon.flowbook.design.application.model.ThreadAction
+import xyz.robinjoon.flowbook.design.application.model.ThreadOutcome
 import xyz.robinjoon.flowbook.design.application.model.ThreadRow
 import xyz.robinjoon.flowbook.design.application.model.ThreadView
 import xyz.robinjoon.flowbook.design.domain.flow.FlowId
@@ -31,10 +31,10 @@ interface DiscussUseCase {
         action: ThreadAction,
     ): ThreadView
 
-    /** 다시 보낸 요청에는 처음 결과를 돌려준다. 만든 것은 스레드다. */
+    /** 다시 보낸 요청은 되풀이하지 않고 지금 스레드를 준다. */
     fun discuss(
         requester: Requester,
         action: ThreadAction,
         mark: RequestMark,
-    ): Receipt
+    ): ThreadOutcome
 }

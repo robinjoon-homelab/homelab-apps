@@ -2,8 +2,8 @@ package xyz.robinjoon.flowbook.config
 
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import xyz.robinjoon.flowbook.design.adapter.outbound.image.HeaderImageInspector
-import xyz.robinjoon.flowbook.design.adapter.outbound.look.AllowListLookVerifier
+import xyz.robinjoon.flowbook.application.port.output.LiveConnections
+import xyz.robinjoon.flowbook.design.adapter.outbound.image.DecodingImageInspector
 import xyz.robinjoon.flowbook.design.application.port.input.AssetUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.BrowseUseCase
 import xyz.robinjoon.flowbook.design.application.port.input.DiscussUseCase
@@ -17,6 +17,7 @@ import xyz.robinjoon.flowbook.design.application.port.output.BrowseStore
 import xyz.robinjoon.flowbook.design.application.port.output.FlowListStore
 import xyz.robinjoon.flowbook.design.application.port.output.FlowRepository
 import xyz.robinjoon.flowbook.design.application.port.output.KitRepository
+import xyz.robinjoon.flowbook.design.application.port.output.LookVerifier
 import xyz.robinjoon.flowbook.design.application.port.output.OperationStore
 import xyz.robinjoon.flowbook.design.application.port.output.ReleaseStore
 import xyz.robinjoon.flowbook.design.application.port.output.SpaceRepository
@@ -57,8 +58,9 @@ class DesignConfig(
     fun assets(
         assets: AssetStore,
         grants: UploadGrantStore,
+        connections: LiveConnections,
         clock: Clock,
-    ): AssetUseCase = AssetService(assets, grants, spaces, HeaderImageInspector(), clock)
+    ): AssetUseCase = AssetService(assets, grants, spaces, DecodingImageInspector(), connections, clock)
 
     @Bean
     fun kitVersions() = KitVersions(kits, releases)
@@ -76,7 +78,8 @@ class DesignConfig(
     fun read(
         versions: KitVersions,
         threads: ThreadListStore,
-    ): ReadUseCase = ReadService(flows, spaces, versions, threads)
+        looks: LookVerifier,
+    ): ReadUseCase = ReadService(flows, spaces, versions, threads, looks)
 
     @Bean
     fun writeFlow(
@@ -88,9 +91,10 @@ class DesignConfig(
 
     @Bean
     fun writeKit(
+        looks: LookVerifier,
         images: ImageCheck,
         journal: WriteJournal,
-    ): WriteKitUseCase = KitWriteService(kits, releases, spaces, AllowListLookVerifier(), images, journal)
+    ): WriteKitUseCase = KitWriteService(kits, releases, spaces, looks, images, journal)
 
     @Bean
     fun manage(journal: WriteJournal): ManageUseCase = ManageService(spaces, kits, flows, journal)

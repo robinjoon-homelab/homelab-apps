@@ -4,6 +4,7 @@ import xyz.robinjoon.flowbook.design.application.port.output.LookVerifier
 import xyz.robinjoon.flowbook.design.domain.Finding
 import xyz.robinjoon.flowbook.design.domain.InputType
 import xyz.robinjoon.flowbook.design.domain.PartId
+import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.kit.KitDesign
 import xyz.robinjoon.flowbook.design.domain.kit.KitRule
 import xyz.robinjoon.flowbook.design.domain.kit.LookRule
@@ -16,7 +17,7 @@ class AllowListLookVerifier : LookVerifier {
     private val tokenValues = TokenValueCheck(allowed)
 
     override fun verify(design: KitDesign): List<Finding> {
-        val tokens = design.tokens.map { it.name }.toSet()
+        val tokens = design.tokens.associate { it.name to it.kind }
         val css = LookCssCheck(allowed, tokens)
         val values = CssValueCheck(allowed, tokens)
         return design.tokens
@@ -25,6 +26,20 @@ class AllowListLookVerifier : LookVerifier {
             design.parts.flatMap { part ->
                 hostNames(part) + part.look?.let { look(part, it, css, LookHtmlCheck(allowed, values, part.spec)) }.orEmpty()
             }
+    }
+
+    override fun unseen(design: KitDesign): List<Finding> =
+        design.parts.flatMap { part -> part.look?.let { unseen(part, LookUsage(it)) }.orEmpty() }
+
+    private fun unseen(
+        part: Part,
+        usage: LookUsage,
+    ): List<Finding> {
+        val states = (part.spec.states - PartState.DEFAULT).map { it.name }.filterNot { usage.draws(it.lowercase()) }
+        return part.spec.inputs
+            .filterNot(usage::shows)
+            .map { Finding(LookRule.LOOK_INPUT_UNSEEN, listOf(part.id.value, it.name)) } +
+            listOfNotNull(Finding(LookRule.LOOK_STATE_UNSEEN, listOf(part.id.value), states).takeIf { states.isNotEmpty() })
     }
 
     private fun hostNames(part: Part): List<Finding> =

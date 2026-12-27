@@ -19,7 +19,7 @@ internal object FindingJson {
         val part = found.part?.value?.takeIf { it !in found.finding.values }
         val count = found.count.takeIf { it > 1 }
         return compact("op" to found.op) + write(found.finding) +
-            compact("part" to part, "count" to count, "try" to found.alternatives.map { it.value })
+            compact("part" to part, "count" to count, "try" to found.alternatives)
     }
 
     private fun List<Map<String, Any>>.within(limit: Int): List<Map<String, Any>> {

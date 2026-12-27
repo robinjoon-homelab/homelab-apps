@@ -16,6 +16,7 @@ import xyz.robinjoon.flowbook.design.domain.Input
 import xyz.robinjoon.flowbook.design.domain.InputType
 import xyz.robinjoon.flowbook.design.domain.PartId
 import xyz.robinjoon.flowbook.design.domain.PartSpec
+import xyz.robinjoon.flowbook.design.domain.PartState
 import xyz.robinjoon.flowbook.design.domain.Role
 import xyz.robinjoon.flowbook.design.domain.Slot
 import xyz.robinjoon.flowbook.design.domain.kit.KitDesign
@@ -91,6 +92,30 @@ class AllowListLookVerifierTest {
     }
 
     @Test
+    fun `모양에 드러나지 않는 입력값과 상태를 찾는다`() {
+        val states = setOf(PartState.DEFAULT, PartState.BUSY, PartState.SELECTED)
+        val shown =
+            """<div><img src="{{photo}}"><p title="{{label}}" data-when="variant=primary"></p><slot name="icon"></slot></div>""" to
+                """:host([wide]) { width: 100% } :host([state="busy"]), .x { opacity: .5 } :host([state='selected']) p { color: inherit }"""
+        val hidden =
+            """<div><slot name="icon"></slot></div>""" to
+                // 선언이 없는 규칙, 호스트가 아닌 선택자, 글자 입력값의 호스트 속성은 아무것도 드러내지 않는다.
+                """:host([wide]) {} [variant] { width: 1px } :host([label]) { width: 1px } :host([state="error"]) { width: 1px } .busy { width: 1px }"""
+
+        fun unseen(look: Pair<String, String>) =
+            verifier.unseen(KitDesign(tokens, listOf(part(spec.copy(states = states), PartLook(look.first, look.second)))))
+
+        assertThat(unseen(shown)).isEmpty()
+        assertThat(unseen(hidden)).containsExactly(
+            Finding(LookRule.LOOK_INPUT_UNSEEN, listOf("part", "label")),
+            Finding(LookRule.LOOK_INPUT_UNSEEN, listOf("part", "variant")),
+            Finding(LookRule.LOOK_INPUT_UNSEEN, listOf("part", "wide")),
+            Finding(LookRule.LOOK_INPUT_UNSEEN, listOf("part", "photo")),
+            Finding(LookRule.LOOK_STATE_UNSEEN, listOf("part"), listOf("BUSY", "SELECTED")),
+        )
+    }
+
+    @Test
     fun `틀린 곳의 줄과 칸과 값을 알려 준다`() {
         val html = "<div>\n  <slot name=\"icon\"></slot>\n  <span onclick=\"x\">{{ghost}}</span>\n</div>"
         val css = ".a { color: inherit }\n.b {\n  color: red;\n}"
@@ -151,6 +176,8 @@ class AllowListLookVerifierTest {
         when (name) {
             "title", "body" -> TokenKind.TEXT
             "shadow" -> TokenKind.SHADOW
+            "gap" -> TokenKind.SPACE
+            "round" -> TokenKind.RADIUS
             else -> TokenKind.COLOR
         }
 
@@ -158,6 +185,7 @@ class AllowListLookVerifierTest {
         when (kind) {
             TokenKind.TEXT -> "16px/24px system-ui"
             TokenKind.SHADOW -> "none"
+            TokenKind.SPACE, TokenKind.RADIUS -> "8px"
             else -> "#000"
         }
 

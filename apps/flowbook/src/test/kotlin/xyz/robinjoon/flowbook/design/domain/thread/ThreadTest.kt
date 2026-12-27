@@ -21,12 +21,12 @@ class ThreadTest {
         val replied = done(asked.reply(comment(agent, "고쳤습니다")))
 
         assertThat(replied.status).isEqualTo(ThreadStatus.OPEN)
-        assertThat(done(replied.answered(later)).status).isEqualTo(ThreadStatus.ANSWERED)
+        assertThat(done(replied.answered(replied.comments[0].id, later)).status).isEqualTo(ThreadStatus.ANSWERED)
     }
 
     @Test
     fun `사람이 말을 더하면 답변함이나 해결이어도 다시 열린다`() {
-        for (closed in listOf(asked.answered(later), asked.resolve(person, later))) {
+        for (closed in listOf(asked.answered(asked.comments[0].id, later), asked.resolve(person, later))) {
             assertThat(done(done(closed).reply(comment(person, "아직입니다"))).status).isEqualTo(ThreadStatus.OPEN)
         }
     }
@@ -38,8 +38,20 @@ class ThreadTest {
         assertThat(asked.resolve(agent, later)).isNull()
         assertThat(thread(agent).resolve(agent, later)?.status).isEqualTo(ThreadStatus.RESOLVED)
         assertThat(resolved.reply(comment(agent, "덧붙입니다"))).isNull()
-        assertThat(resolved.answered(later)).isNull()
+        assertThat(resolved.answered(resolved.comments[0].id, later)).isNull()
         assertThat(resolved.reopen(later).status).isEqualTo(ThreadStatus.OPEN)
+    }
+
+    @Test
+    fun `읽은 뒤에 사람이 말을 더했으면 답변함으로 바꾸지 않고 그 말을 알려 준다`() {
+        val read = asked.comments[0].id
+        val grown = done(asked.reply(comment(person, "하나 더 있습니다")))
+        val replied = done(grown.reply(comment(agent, "고쳤습니다")))
+
+        assertThat(done(replied.answered(read, later)).status).isEqualTo(ThreadStatus.OPEN)
+        assertThat(replied.unreadAfter(read)?.map { it.body }).containsExactly("하나 더 있습니다")
+        assertThat(done(replied.answered(grown.comments[1].id, later)).status).isEqualTo(ThreadStatus.ANSWERED)
+        assertThat(replied.unreadAfter(CommentId(UUID.randomUUID()))).isNull()
     }
 
     @Test

@@ -17,6 +17,8 @@ interface ConnectionRepository {
         at: Instant,
     )
 
+    fun find(id: ConnectionId): Connection?
+
     fun findByAccess(hash: TokenHash): Connection?
 
     fun findForUpdate(id: ConnectionId): Connection?

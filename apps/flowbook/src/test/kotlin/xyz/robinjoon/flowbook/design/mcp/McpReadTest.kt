@@ -160,9 +160,8 @@ class McpReadTest : McpTest() {
         ).isEqualTo("#1f2328")
         assertThat(full.path("parts").path(0).has("look")).isFalse()
         val look = agent.ask(flow, "q" to "kit", "ids" to listOf("button"), "look" to true).at("/parts/0/look")
-        assertThat(look).isEqualTo(
-            json("""{"html":"<button type=\"button\">{{label}}</button>","css":":host { color: var(--color) }"}"""),
-        )
+        val written = smallKit.mapNotNull { it["part"] as? Map<*, *> }.single { it["id"] == "button" }["look"]
+        assertThat(look).isEqualTo(McpClient.json.valueToTree(written))
         val draft = agent.ok("read", "space" to space, "ask" to listOf(mapOf("q" to "kit", "version" to "draft"), mapOf("q" to "status")))
         assertThat(
             draft

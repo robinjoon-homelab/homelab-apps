@@ -12,7 +12,8 @@ class ThreadApiTest : WebTest() {
         val flow = flow(space(), screen("a", SCREEN_A))
         val opened = sent("POST", "/api/flows/$flow/threads", """{"node":"a","el":"title","body":"제목이 길어요","version":1}""")
         val thread = opened.path("id").asString()
-        agent.ok("comment", "action" to "reply", "thread" to thread, "text" to "줄였습니다", "answered" to true, "opId" to opId())
+        val reply = arrayOf("action" to "reply", "thread" to thread, "text" to "줄였습니다", "answered" to true, "last" to last(flow, thread))
+        agent.ok("comment", *reply, "opId" to opId())
 
         val answered = page("/api/flows/$flow/threads").path(0)
         val replied = sent("POST", "/api/threads/$thread/comments", """{"body":"아직 길어요"}""")
@@ -113,7 +114,7 @@ class ThreadApiTest : WebTest() {
         val space = space()
         val flow = flow(space)
         val thread = sent("POST", "/api/flows/$flow/threads", """{"node":"b","body":"확인해 주세요"}""").path("id").asString()
-        agent.ok("comment", "action" to "answered", "thread" to thread, "opId" to opId())
+        agent.ok("comment", "action" to "answered", "thread" to thread, "last" to last(flow, thread), "opId" to opId())
         val signIn = statements.during { owner.get("/api/me") }
 
         assertThat(statements.during { page("/api/threads?status=ANSWERED") } - signIn).isEqualTo(1)

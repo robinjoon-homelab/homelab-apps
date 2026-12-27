@@ -179,7 +179,7 @@ class WebApiDocumentationTest : McpTest() {
                 .path("id")
                 .asString()
         val body = """{"body":"두 줄로 나눠 주세요"}"""
-        agent.ok("comment", "action" to "answered", "thread" to thread, "opId" to opId())
+        agent.ok("comment", "action" to "answered", "thread" to thread, "last" to comment, "opId" to opId())
 
         document("web-threads", get("/api/flows/{id}/threads", flow))
         document(
