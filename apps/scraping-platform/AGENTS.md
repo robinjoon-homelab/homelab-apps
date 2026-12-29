@@ -2,7 +2,7 @@
 
 먼저 [루트 에이전트 지침](../../AGENTS.md)을 확인한다. 빌드·검증은 저장소 루트에서 `./gradlew :apps:scraping-platform:build`로 실행한다.
 
-원격만으로 문서 공간을 선택하지 않는다. 실제 공간은 `scrapping-platform`이다. [어댑터 제품 기획](https://agent-docs.homelab.robinjoon.xyz/s/scrapping-platform/d/184aea62-32a4-4a50-9702-68d8f3232e19) · [어댑터 업무 계약](docs/ddd-architecture.md#홈랩-어댑터)
+화면 흐름의 기준은 [루트 지침](../../AGENTS.md#화면-흐름-문서와-구현의-일관성)을 따른다. [어댑터 업무 계약](docs/ddd-architecture.md#홈랩-어댑터) · [어댑터 제품 기획](https://agent-docs.homelab.robinjoon.xyz/s/scrapping-platform/d/184aea62-32a4-4a50-9702-68d8f3232e19)(Agent Docs에 남은 과거 자료)
 
 ## 작업별 읽기 경로
 

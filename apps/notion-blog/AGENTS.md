@@ -2,7 +2,7 @@
 
 먼저 [루트 에이전트 지침](../../AGENTS.md)을 확인한다. 빌드·검증은 저장소 루트에서 `./gradlew :apps:notion-blog:build`로 실행한다.
 
-블로그 전용 Agent Docs 공간은 확인되지 않았다. [앱 설계](docs/ddd-architecture.md)와 [Notion 전환 기획](docs/plans/notion-backed-blog/README.md), [모노레포 이전 계획](https://agent-docs.homelab.robinjoon.xyz/s/simple-k3s-herness/d/7cbdf1f7-b36e-4042-a8e1-c1dc7945a56d)을 읽는다.
+[앱 설계](docs/ddd-architecture.md)와 [Notion 전환 기획](docs/plans/notion-backed-blog/README.md)을 읽는다. 화면 흐름의 기준은 [루트 지침](../../AGENTS.md#화면-흐름-문서와-구현의-일관성)을 따른다. [모노레포 이전 계획](https://agent-docs.homelab.robinjoon.xyz/s/simple-k3s-herness/d/7cbdf1f7-b36e-4042-a8e1-c1dc7945a56d)은 Agent Docs에 남은 과거 자료다.
 
 ## 작업별 읽기 경로
 

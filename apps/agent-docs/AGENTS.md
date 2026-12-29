@@ -1,6 +1,6 @@
 # 에이전트 작업 지침
 
-기획·설계·운영 문서는 Agent Docs 공간 `00e5563c-a475-45fa-94e5-0fed8fb290b2`에서 확인한다. [agent-docs 공간](https://agent-docs.homelab.robinjoon.xyz/s/agent-docs)
+Agent Docs는 사용을 중단했고 서버와 코드는 아직 남아 있다. [agent-docs 공간](https://agent-docs.homelab.robinjoon.xyz/s/agent-docs)(`00e5563c-a475-45fa-94e5-0fed8fb290b2`)의 기획·설계·운영 문서는 과거 자료다. 화면 흐름의 기준은 [루트 지침](../../AGENTS.md#화면-흐름-문서와-구현의-일관성)을 따른다.
 
 먼저 [루트 에이전트 지침](../../AGENTS.md)을 따른다. 실제 사용자 데이터의 [접근 제어 기준](README.md#사용-범위)을 확인한다. 빌드·검증은 저장소 루트에서 `./gradlew :apps:agent-docs:build`로 실행한다.
 

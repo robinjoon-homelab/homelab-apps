@@ -16,4 +16,4 @@ HTTP로 받은 JSON을 활성 어댑터의 스키마·변환·컬럼 매핑에 �
 
 - [개발과 API](docs/development.md) · [관리 화면과 보안](docs/frontend.md) · [기존 배포 계약](docs/deployment.md)
 - [공통 코드 품질](../../docs/code-quality.md) · [테스트 기준](../../docs/testing.md) · [검사기 유지보수](../../docs/quality-maintenance.md)
-- Agent Docs의 수집 기획 공간은 `scrapping-platform`이다. [어댑터 제품 기획](https://agent-docs.homelab.robinjoon.xyz/s/scrapping-platform/d/184aea62-32a4-4a50-9702-68d8f3232e19)
+- 과거 자료: [어댑터 제품 기획](https://agent-docs.homelab.robinjoon.xyz/s/scrapping-platform/d/184aea62-32a4-4a50-9702-68d8f3232e19). 사용을 중단한 Agent Docs에 남아 있으며 현재 기준이 아니다.
