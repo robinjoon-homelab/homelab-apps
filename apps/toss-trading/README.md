@@ -36,6 +36,8 @@ htpasswd -nBC 12 operator | sed 's/^[^:]*:/{bcrypt}/' | tr -d '\n' | pbcopy
 openssl rand -base64 32 | tr -d '\n' | pbcopy
 ```
 
+[중앙 로그인](../../docs/central-login.md)을 켜면 관리자 비밀번호 대신 SMS로 로그인한다. 켜거나 끄면 앱이 재시작되므로 미국 정규장이 닫힌 시간에 바꾼다.
+
 Secret 변경은 실행 중인 프로세스에 자동 적용되지 않는다. 교체 전 모의매매를 정지한다. 암호화 키를 바꿨을 때에는 새 설정으로 재기동한 뒤 웹에서 토스 키를 다시 등록한다.
 
 ### 토스증권 연결

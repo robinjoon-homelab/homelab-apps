@@ -11,6 +11,7 @@
 | 할 일·주문·판매·재고 예제 | [예제 실행과 검증](samples/architecture/README.md) · [공통 아키텍처](docs/architecture.md) |
 | 경계·역할·일관성, 코드·테스트 기준과 예외 | [공통 아키텍처](docs/architecture.md) · [코드 품질](docs/code-quality.md) · [공개 동작에 따른 테스트 범위](docs/testing.md) |
 | 검사 규칙·fixture·빌드 연결 | [검사기 유지보수](docs/quality-maintenance.md) |
+| 사람의 로그인·SMS 연결 | [중앙 로그인 연결](docs/central-login.md) |
 | CI·이미지 검증·앱 등록 | [루트 빌드](README.md#빌드) · [CI와 새 앱](docs/verification.md) · [운영 원본](docs/provenance.md) |
 
 요청을 확인할 수 있는 완료 조건으로 바꾸고 관련 코드와 테스트를 읽는다. 결과를 바꾸는 업무 사실이 빠졌으면 질문한다. 여러 유형의 변경에는 해당 기준을 함께 적용한다. 문서만 바꾸면 연결된 원본과 경로·규격 조건을 대조한다.

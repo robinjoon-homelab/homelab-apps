@@ -9,7 +9,7 @@ import org.springframework.security.web.authentication.AuthenticationSuccessHand
 import xyz.robinjoon.flowbook.access.application.port.input.SignInRefusedException
 import xyz.robinjoon.flowbook.access.application.port.input.WebSessionUseCase
 
-/** GitHub은 누구인지만 알려 준다. 들어올 수 있는지는 로그인을 시작할 때 정한다. */
+/** GitHub이나 SMS는 누구인지만 알려 준다. 들어올 수 있는지는 로그인을 시작할 때 정한다. */
 class SignInSuccessHandler(
     private val sessions: WebSessionUseCase,
     private val cookie: SessionCookie,
@@ -19,7 +19,8 @@ class SignInSuccessHandler(
         response: HttpServletResponse,
         authentication: Authentication,
     ) {
-        val login = (authentication.principal as? OAuth2User)?.attributes?.get("login") as? String
+        val account = (authentication.principal as? OAuth2User)?.attributes.orEmpty()
+        val login = (account["login"] ?: account["preferred_username"]) as? String
         val token =
             try {
                 sessions.start(login.orEmpty())

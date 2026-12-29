@@ -8,6 +8,29 @@ public final class homelab/admin/login/AdminSecurityProperties {
 	public final fun storedPassword (Lorg/springframework/security/crypto/password/PasswordEncoder;)Ljava/lang/String;
 }
 
+public final class homelab/admin/login/CentralLogin {
+	public static final field Companion Lhomelab/admin/login/CentralLogin$Companion;
+	public static final field NAME Ljava/lang/String;
+	public fun <init> (Lhomelab/admin/login/CentralLoginProperties;Ljava/lang/String;)V
+	public final fun applyTo (Lorg/springframework/security/config/annotation/web/configurers/oauth2/client/OAuth2LoginConfigurer;)V
+	public final fun getRegistrations ()Lorg/springframework/security/oauth2/client/registration/ClientRegistrationRepository;
+}
+
+public final class homelab/admin/login/CentralLogin$Companion {
+}
+
+public final class homelab/admin/login/CentralLoginFailureHandler : org/springframework/security/web/authentication/AuthenticationFailureHandler {
+	public fun <init> (Ljava/lang/String;)V
+	public fun onAuthenticationFailure (Ljakarta/servlet/http/HttpServletRequest;Ljakarta/servlet/http/HttpServletResponse;Lorg/springframework/security/core/AuthenticationException;)V
+}
+
+public final class homelab/admin/login/CentralLoginProperties {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getEnabled ()Z
+}
+
 public final class homelab/admin/login/GuardedAuthenticationProvider : org/springframework/security/authentication/dao/DaoAuthenticationProvider {
 	public fun <init> (Lorg/springframework/security/core/userdetails/UserDetailsService;Lorg/springframework/security/crypto/password/PasswordEncoder;Lhomelab/admin/login/LoginAttemptGuard;)V
 	public fun authenticate (Lorg/springframework/security/core/Authentication;)Lorg/springframework/security/core/Authentication;

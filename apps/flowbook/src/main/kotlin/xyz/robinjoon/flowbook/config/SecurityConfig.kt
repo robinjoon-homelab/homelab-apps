@@ -1,6 +1,9 @@
 package xyz.robinjoon.flowbook.config
 
+import homelab.admin.login.CentralLogin
+import homelab.admin.login.CentralLoginProperties
 import jakarta.servlet.DispatcherType
+import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.web.servlet.ServletContextInitializer
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -8,6 +11,7 @@ import org.springframework.core.annotation.Order
 import org.springframework.http.HttpMethod
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity
+import org.springframework.security.config.annotation.web.configurers.oauth2.client.OAuth2LoginConfigurer
 import org.springframework.security.config.http.SessionCreationPolicy
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository
 import org.springframework.security.web.SecurityFilterChain
@@ -22,7 +26,6 @@ import xyz.robinjoon.flowbook.access.adapter.inbound.web.ApiAccessDeniedHandler
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.ApiAuthenticationEntryPoint
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.BearerTokenFilter
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.BodyLimitFilter
-import xyz.robinjoon.flowbook.access.adapter.inbound.web.GitHubSignInResolver
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.GitHubTokenDiscarder
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.ParameterFilter
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.SameOriginFilter
@@ -30,6 +33,7 @@ import xyz.robinjoon.flowbook.access.adapter.inbound.web.SessionCookie
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.SessionCookieFilter
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.SessionCsrfTokens
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.SignInFailureHandler
+import xyz.robinjoon.flowbook.access.adapter.inbound.web.SignInResolver
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.SignInSuccessHandler
 import xyz.robinjoon.flowbook.access.adapter.inbound.web.SignOutHandler
 import xyz.robinjoon.flowbook.access.application.model.AccessSettings
@@ -45,7 +49,10 @@ import xyz.robinjoon.flowbook.design.adapter.inbound.web.UploadController
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
-class SecurityConfig {
+@EnableConfigurationProperties(CentralLoginProperties::class)
+class SecurityConfig(
+    private val centralLogin: CentralLoginProperties,
+) {
     @Bean
     @Order(1)
     fun agentSecurityFilterChain(
@@ -107,12 +114,26 @@ class SecurityConfig {
                 it.accessDeniedHandler(denied)
             }.oauth2Login {
                 it.loginPage("/login")
-                it.authorizationEndpoint { endpoint -> endpoint.authorizationRequestResolver(GitHubSignInResolver(registrations)) }
-                it.authorizedClientRepository(GitHubTokenDiscarder())
+                useProvider(it, registrations)
                 it.successHandler(SignInSuccessHandler(sessions, cookie))
-                it.failureHandler(SignInFailureHandler())
+                it.failureHandler(SignInFailureHandler(deniedMeansNotAllowed = centralLogin.enabled))
             }.logout { it.addLogoutHandler(SignOutHandler(sessions, cookie)).logoutSuccessUrl("/login") }
             .build()
+    }
+
+    /** SMS 중앙 로그인을 켜면 GitHub에 직접 묻지 않는다. SMS가 확인한 GitHub 숫자 ID가 소유자와 같을 때만 통과한다. */
+    private fun useProvider(
+        login: OAuth2LoginConfigurer<HttpSecurity>,
+        github: ClientRegistrationRepository,
+    ) {
+        if (centralLogin.enabled) {
+            val sms = CentralLogin(centralLogin, OWNER_ROLE)
+            sms.applyTo(login)
+            login.authorizationEndpoint { it.authorizationRequestResolver(SignInResolver(sms.registrations, CentralLogin.NAME)) }
+        } else {
+            login.authorizationEndpoint { it.authorizationRequestResolver(SignInResolver(github, "github")) }
+            login.authorizedClientRepository(GitHubTokenDiscarder())
+        }
     }
 
     /** GitHub에 다녀오는 동안의 state를 가리키는 쿠키도 다른 앱이 심지 못하게 한다. */
@@ -127,6 +148,9 @@ class SecurityConfig {
         }
 
     private companion object {
+        /** Spring이 로그인 결과에 요구하는 값이다. 접근은 [SessionCookieFilter]가 확인한 로그인으로만 판단한다. */
+        const val OWNER_ROLE = "ROLE_OWNER"
+
         // 이미지는 로그인 대신 일회용 비밀로 올린다. 비밀은 컨트롤러가 본문을 읽기 전에 확인한다.
         val uploads = PathPatternRequestMatcher.withDefaults().matcher(UploadController.PATH) to UploadController.MAX_BYTES
 

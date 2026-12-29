@@ -37,6 +37,22 @@
     <main id="ui-main" class="ui-main" th:classappend="${homelabComponents} ? 'hl-theme'" tabindex="-1" th:insert="${content}"></main>
 </body>
 
+<main th:fragment="centralLoginPanel(entry)" class="ui-auth">
+    <div class="ui-panel">
+        <h1>로그인</h1>
+        <th:block th:if="${param.denied != null}">
+            <p th:replace="~{ui/layout :: notice('이 앱을 사용할 권한이 없는 계정입니다.', true)}"></p>
+        </th:block>
+        <th:block th:if="${param.failed != null}">
+            <p th:replace="~{ui/layout :: notice('로그인을 마치지 못했습니다. 다시 시도하세요.', true)}"></p>
+        </th:block>
+        <th:block th:if="${param.logout != null}">
+            <p th:replace="~{ui/layout :: notice('이 앱에서 로그아웃했습니다. 홈랩 로그인은 유지됩니다.', false)}"></p>
+        </th:block>
+        <a class="ui-button ui-button-primary" th:href="${entry}">홈랩 계정으로 로그인</a>
+    </div>
+</main>
+
 <main th:fragment="loginPanel(action)" class="ui-auth"
       th:with="hasNotice=${param.error != null or param.locked != null or param.logout != null}">
     <div class="ui-panel">

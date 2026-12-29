@@ -28,7 +28,12 @@ dependencies {
     api("org.springframework.boot:spring-boot")
     api("org.springframework.security:spring-security-core")
     api("org.springframework.security:spring-security-crypto")
+    api("org.springframework.security:spring-security-config")
+    api("org.springframework.security:spring-security-web")
     implementation("org.springframework:spring-context")
+    implementation("org.springframework.security:spring-security-oauth2-client")
+    implementation("org.springframework.security:spring-security-oauth2-jose")
+    compileOnly("jakarta.servlet:jakarta.servlet-api")
 
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.assertj:assertj-core")
@@ -36,7 +41,7 @@ dependencies {
     testImplementation("org.springframework.security:spring-security-test")
     testImplementation("org.springframework:spring-test")
     testImplementation("ch.qos.logback:logback-classic")
-    testCompileOnly("jakarta.servlet:jakarta.servlet-api")
+    testImplementation("jakarta.servlet:jakarta.servlet-api")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

@@ -1,6 +1,9 @@
 package xyz.robinjoon.notionblog.config
 
 import homelab.admin.login.AdminSecurityProperties
+import homelab.admin.login.CentralLogin
+import homelab.admin.login.CentralLoginFailureHandler
+import homelab.admin.login.CentralLoginProperties
 import homelab.admin.login.GuardedAuthenticationProvider
 import homelab.admin.login.LoginAttemptEvents
 import homelab.admin.login.LoginAttemptGuard
@@ -22,11 +25,15 @@ import org.springframework.security.web.access.AccessDeniedHandler
 import org.springframework.security.web.access.AccessDeniedHandlerImpl
 import org.springframework.security.web.authentication.AuthenticationFailureHandler
 import org.springframework.security.web.authentication.Http403ForbiddenEntryPoint
+import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint
 import java.time.Clock
 import java.time.Duration
 
 internal const val ADMIN_ROLE = "ROLE_ADMIN"
 internal const val ADMIN_LOGIN_PATH = "/admin/login"
+
+private const val CENTRAL_LOGIN_ENTRY = "/admin/oauth2/authorization"
+private const val CENTRAL_LOGIN_CALLBACK = "/admin/login/oauth2/code/*"
 
 private const val MAX_LOGIN_FAILURES = 5
 private const val LOCK_MINUTES = 10L
@@ -34,16 +41,20 @@ private const val LOCK_MINUTES = 10L
 private val log = LoggerFactory.getLogger(AdminSecurityConfig::class.java)
 
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(AdminSecurityProperties::class)
+@EnableConfigurationProperties(AdminSecurityProperties::class, CentralLoginProperties::class)
 internal class AdminSecurityConfig(
     private val properties: AdminSecurityProperties,
+    private val centralLogin: CentralLoginProperties,
 ) {
+    private val open = centralLogin.enabled || properties.enabled
+
     @Bean
     fun adminPasswordEncoder(): PasswordEncoder = PasswordEncoderFactories.createDelegatingPasswordEncoder()
 
     // 설정이 없어도 빈을 두어 Spring Boot가 임시 비밀번호의 기본 계정을 만들지 못하게 한다.
     @Bean
     fun adminUserDetailsService(encoder: PasswordEncoder): UserDetailsService {
+        if (centralLogin.enabled) return InMemoryUserDetailsManager()
         if (!properties.enabled) {
             log.warn("Admin pages are closed: {}", properties.closedReason)
             return InMemoryUserDetailsManager()
@@ -73,7 +84,7 @@ internal class AdminSecurityConfig(
     ): SecurityFilterChain {
         http.securityMatcher("/admin/**", "/docs/**")
         http.authorizeHttpRequests { requests ->
-            if (properties.enabled) {
+            if (open) {
                 requests.requestMatchers(ADMIN_LOGIN_PATH).permitAll()
                 requests.requestMatchers("/admin/**", "/docs/**").hasAuthority(ADMIN_ROLE)
             }
@@ -82,11 +93,19 @@ internal class AdminSecurityConfig(
         // 응답 헤더는 체인 밖의 응답에도 붙도록 WebSecurityHeadersFilter가 정한다.
         http.headers { it.disable() }
         http.logout { it.logoutUrl("/admin/logout").logoutSuccessUrl("$ADMIN_LOGIN_PATH?logout") }
-        if (properties.enabled) {
-            configureLogin(http, GuardedAuthenticationProvider(users, encoder, guard))
-        } else {
-            // 이 진입점은 sendError를 호출해 오류 화면까지 가며, 상태만 설정하면 본문이 비어 버린다.
-            http.exceptionHandling { it.authenticationEntryPoint(Http403ForbiddenEntryPoint()) }
+        when {
+            centralLogin.enabled -> {
+                configureCentralLogin(http)
+            }
+
+            properties.enabled -> {
+                configureLogin(http, GuardedAuthenticationProvider(users, encoder, guard))
+            }
+
+            else -> {
+                // 이 진입점은 sendError를 호출해 오류 화면까지 가며, 상태만 설정하면 본문이 비어 버린다.
+                http.exceptionHandling { it.authenticationEntryPoint(Http403ForbiddenEntryPoint()) }
+            }
         }
         return http.build()
     }
@@ -103,6 +122,22 @@ internal class AdminSecurityConfig(
             it.failureHandler(redirectByFailure())
         }
         http.exceptionHandling { it.accessDeniedHandler(redirectStaleSessionToLogin()) }
+    }
+
+    // 로그인 화면을 거치지 않고 SMS로 바로 간다. SMS에 로그인돼 있으면 입력할 것이 없다. 로그인 화면은 로그아웃과 거절을 알릴 때만 쓴다.
+    private fun configureCentralLogin(http: HttpSecurity) {
+        http.oauth2Login {
+            CentralLogin(centralLogin, ADMIN_ROLE).applyTo(it)
+            it.loginPage(ADMIN_LOGIN_PATH)
+            it.authorizationEndpoint { endpoint -> endpoint.baseUri(CENTRAL_LOGIN_ENTRY) }
+            it.loginProcessingUrl(CENTRAL_LOGIN_CALLBACK)
+            it.defaultSuccessUrl("/admin", false)
+            it.failureHandler(CentralLoginFailureHandler(ADMIN_LOGIN_PATH))
+        }
+        http.exceptionHandling {
+            it.authenticationEntryPoint(LoginUrlAuthenticationEntryPoint("$CENTRAL_LOGIN_ENTRY/${CentralLogin.NAME}"))
+            it.accessDeniedHandler(redirectStaleSessionToLogin())
+        }
     }
 
     // 세션 만료 뒤에 제출된 폼은 CSRF 토큰을 잃어 막다른 403 화면으로 끝나므로 로그인으로 보낸다.

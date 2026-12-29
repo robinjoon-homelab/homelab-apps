@@ -1,5 +1,7 @@
 package xyz.robinjoon.flowbook.access.adapter.inbound.web
 
+import homelab.admin.login.CentralLogin
+import homelab.admin.login.CentralLoginProperties
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.web.csrf.CsrfToken
@@ -9,7 +11,9 @@ import org.springframework.web.bind.annotation.RestController
 import xyz.robinjoon.flowbook.application.model.CallerPrincipal
 
 @RestController
-class LoginController {
+class LoginController(
+    private val centralLogin: CentralLoginProperties,
+) {
     @GetMapping("/login")
     fun login(
         @RequestParam(required = false) error: String?,
@@ -17,7 +21,7 @@ class LoginController {
         csrf: CsrfToken,
     ): ResponseEntity<String> =
         if (principal == null) {
-            HtmlPage.respond(HttpStatus.OK, "로그인", problem(error) + SIGN_IN)
+            HtmlPage.respond(HttpStatus.OK, "로그인", problem(error) + signIn())
         } else {
             HtmlPage.respond(HttpStatus.OK, "로그인했습니다", signedIn(principal.name, csrf))
         }
@@ -41,7 +45,10 @@ class LoginController {
         </form>
         """.trimIndent()
 
-    private companion object {
-        const val SIGN_IN = "<p><a href=\"/oauth2/authorization/github\">GitHub으로 로그인</a></p>"
-    }
+    private fun signIn(): String =
+        if (centralLogin.enabled) {
+            "<p><a href=\"/oauth2/authorization/${CentralLogin.NAME}\">홈랩 계정으로 로그인</a></p>"
+        } else {
+            "<p><a href=\"/oauth2/authorization/github\">GitHub으로 로그인</a></p>"
+        }
 }

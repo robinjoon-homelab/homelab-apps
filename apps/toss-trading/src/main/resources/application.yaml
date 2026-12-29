@@ -23,6 +23,13 @@ app:
   admin:
     username: ${ADMIN_USERNAME:}
     password: ${ADMIN_PASSWORD:}
+  # CENTRAL_LOGIN_ADMIN_GITHUB_ID를 설정하면 위 비밀번호 대신 SMS 중앙 로그인을 쓴다. 주소는 SMS에 등록한 값과 같아야 한다.
+  central-login:
+    app-id: toss-trading
+    redirect-uri: ${CENTRAL_LOGIN_REDIRECT_URI:https://toss-trading.homelab.robinjoon.xyz/login/oauth2/code/sms}
+    issuer: ${CENTRAL_LOGIN_ISSUER:https://secrets.homelab.robinjoon.xyz}
+    server-url: ${CENTRAL_LOGIN_SERVER_URL:http://sms-web.sms.svc.cluster.local}
+    admin-github-id: ${CENTRAL_LOGIN_ADMIN_GITHUB_ID:}
   encryption-key: ${TRADING_ENCRYPTION_KEY:}
 
 server:

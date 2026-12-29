@@ -114,6 +114,7 @@ apps/scraping-platform/.gradle/nodejs/node-v24.*/bin/node apps/scraping-platform
 
 - 과거 경로 `/admin/todos`와 하위 경로는 로그인한 관리자에게도 403을 반환한다. 이 앱에는 해당 컨트롤러와 화면을 등록하지 않는다. [할 일 화면 실행](../../../samples/architecture/README.md#실행)
 - 자격은 환경변수 `ADMIN_USERNAME`, `ADMIN_PASSWORD`로 설정한다. 배포 설정은 [최초 워크로드 생성 설정](deployment.md#최초-워크로드-생성-설정)을 따른다.
+- [중앙 로그인](../../../docs/central-login.md)을 켜면 비밀번호 대신 SMS로 로그인한다. 이 절의 비밀번호와 잠금 규칙은 껐을 때 적용한다. 보호할 경로와 권한은 같다.
 - 둘 중 하나라도 비면 앱은 정상 기동하고 위 표의 닫힌 상태가 된다. 로그인 폼도 표시하지 않는다. 기본 계정을 만들지 않는다.
 - `ADMIN_PASSWORD`는 `{bcrypt}...` 해시를 권장한다. 정확히 `{bcrypt}`로 시작하는 값만 해시로 보고, 그 밖의 값은 다른 `{id}` 접두사를 포함해 모두 평문으로 보아 기동 시 해시로 바꾼다.
 - 평문 `ADMIN_PASSWORD`는 UTF-8로 72바이트까지 쓴다. 넘으면 앱은 정상 기동하고 위 표의 닫힌 상태가 된다. 72바이트보다 긴 비밀값은 `{bcrypt}` 해시로 넣는다.
