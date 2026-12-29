@@ -25,7 +25,7 @@
     "javaImageVersion": "25.0.5.1_2"
   },
   "flowbook": {
-    "capabilities": ["react-vite", "postgres-test-support"],
+    "capabilities": ["react-vite", "postgres-test-support", "admin-login"],
     "imageRepository": "apps/flowbook",
     "javaImageVersion": "25.0.5.1_2"
   }

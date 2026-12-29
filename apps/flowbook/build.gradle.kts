@@ -19,6 +19,7 @@ dependencies {
 
     testImplementation(libs.embedded.postgres)
     testImplementation(libs.mockwebserver)
+    testImplementation(project(path = ":platform:admin-login", configuration = "loginTestContracts"))
 }
 
 // 부품 모양의 허용 목록은 웹 빌드와 함께 쓰므로 앱 디렉터리에 원본 하나만 둔다. JAR에 그대로 들어갔는지도 함께 확인한다.

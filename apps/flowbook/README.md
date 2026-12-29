@@ -31,6 +31,7 @@ PostgreSQL에 빈 데이터베이스와 그 데이터베이스를 소유한 계�
 
 - 콜백 주소: `<PUBLIC_URL>/login/oauth2/code/github`. 로컬은 `http://localhost:8080/login/oauth2/code/github`다.
 - Agent Docs와 주소가 다르므로 OAuth 앱을 따로 만든다.
+- [중앙 로그인](../../docs/central-login.md)을 켜면 이 OAuth 앱 대신 SMS로 로그인한다. 껐을 때 돌아갈 길이므로 지우지 않는다. `OWNER_LOGIN`은 켜도 필요하다.
 
 ### 환경변수
 

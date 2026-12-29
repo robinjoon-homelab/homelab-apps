@@ -1,6 +1,7 @@
 package xyz.robinjoon.notionblog.config
 
 import homelab.admin.login.AdminSecurityProperties
+import homelab.admin.login.CentralLoginProperties
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -10,11 +11,11 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 
 class AdminSecurityConfigTest {
     private val configured = AdminSecurityProperties(username = "admin", password = "fixture-password")
-    private val encoder = AdminSecurityConfig(configured).adminPasswordEncoder()
+    private val encoder = AdminSecurityConfig(configured, CentralLoginProperties()).adminPasswordEncoder()
 
     @Test
     fun `the operator holds the admin authority with an encoded password`() {
-        val user = AdminSecurityConfig(configured).adminUserDetailsService(encoder).loadUserByUsername("admin")
+        val user = AdminSecurityConfig(configured, CentralLoginProperties()).adminUserDetailsService(encoder).loadUserByUsername("admin")
 
         assertThat(user.password).isNotEqualTo("fixture-password")
         assertThat(encoder.matches("fixture-password", user.password)).isTrue()
@@ -31,7 +32,7 @@ class AdminSecurityConfigTest {
             )
 
         incomplete.forEach { properties ->
-            val users = AdminSecurityConfig(properties).adminUserDetailsService(encoder)
+            val users = AdminSecurityConfig(properties, CentralLoginProperties()).adminUserDetailsService(encoder)
 
             assertThatThrownBy { users.loadUserByUsername("admin") }.isInstanceOf(UsernameNotFoundException::class.java)
         }
@@ -42,7 +43,7 @@ class AdminSecurityConfigTest {
         val hash = BCryptPasswordEncoder().encode("fixture-password").let { "{bcrypt}$it" }
         val properties = AdminSecurityProperties(username = "admin", password = hash)
 
-        val user = AdminSecurityConfig(properties).adminUserDetailsService(encoder).loadUserByUsername("admin")
+        val user = AdminSecurityConfig(properties, CentralLoginProperties()).adminUserDetailsService(encoder).loadUserByUsername("admin")
 
         assertThat(user.password).isEqualTo(hash)
         assertThat(encoder.matches("fixture-password", user.password)).isTrue()

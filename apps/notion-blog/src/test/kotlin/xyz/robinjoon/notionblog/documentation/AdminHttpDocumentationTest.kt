@@ -1,5 +1,6 @@
 package xyz.robinjoon.notionblog.documentation
 
+import homelab.admin.login.CentralLoginProperties
 import io.mockk.every
 import io.mockk.mockk
 import org.hamcrest.Matchers.containsString
@@ -73,7 +74,7 @@ class AdminHttpDocumentationTest {
     private val mvc: MockMvc =
         MockMvcBuilders
             .standaloneSetup(
-                AdminLoginController(),
+                AdminLoginController(CentralLoginProperties()),
                 AdminPostController(queries, AdminViewAssembler(clock, PostPageViewAssembler(clock))),
                 AdminPostCommandController(refreshes, publications),
                 MediaController(media),
