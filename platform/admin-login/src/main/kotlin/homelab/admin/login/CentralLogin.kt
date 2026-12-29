@@ -2,12 +2,16 @@ package homelab.admin.login
 
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import org.springframework.http.client.JdkClientHttpRequestFactory
+import org.springframework.http.converter.FormHttpMessageConverter
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.annotation.web.configurers.oauth2.client.OAuth2LoginConfigurer
 import org.springframework.security.core.Authentication
 import org.springframework.security.core.AuthenticationException
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient
+import org.springframework.security.oauth2.client.endpoint.RestClientAuthorizationCodeTokenResponseClient
+import org.springframework.security.oauth2.client.http.OAuth2ErrorResponseErrorHandler
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest
 import org.springframework.security.oauth2.client.registration.ClientRegistration
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository
@@ -19,14 +23,19 @@ import org.springframework.security.oauth2.core.ClientAuthenticationMethod
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException
 import org.springframework.security.oauth2.core.OAuth2Error
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes
+import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter
 import org.springframework.security.oauth2.core.oidc.IdTokenClaimNames
 import org.springframework.security.oauth2.core.oidc.OidcScopes
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser
 import org.springframework.security.oauth2.core.oidc.user.OidcUser
 import org.springframework.security.web.DefaultRedirectStrategy
 import org.springframework.security.web.authentication.AuthenticationFailureHandler
+import org.springframework.web.client.RestClient
+import java.net.http.HttpClient
+import java.time.Duration
 
 private const val REGISTRATION_ID = "sms"
+private val requestTimeout: Duration = Duration.ofSeconds(5)
 
 /**
  * SMS 중앙 로그인의 클라이언트 쪽이다. 신원 확인만 맡고, 경로와 화면, 로그인 뒤 갈 곳은 앱의 보안 체인이 정한다.
@@ -43,6 +52,7 @@ public class CentralLogin(
     public fun applyTo(login: OAuth2LoginConfigurer<HttpSecurity>) {
         login.clientRegistrationRepository(registrations)
         login.authorizedClientRepository(TokenDiscarder())
+        login.tokenEndpoint { it.accessTokenResponseClient(tokenClient()) }
         login.userInfoEndpoint { it.oidcUserService(OAuth2UserService(::admin)) }
     }
 
@@ -53,6 +63,22 @@ public class CentralLogin(
             throw OAuth2AuthenticationException(OAuth2Error(OAuth2ErrorCodes.ACCESS_DENIED))
         }
         return DefaultOidcUser(listOf(SimpleGrantedAuthority(adminAuthority)), token, IdTokenClaimNames.SUB)
+    }
+
+    // Spring의 기본 클라이언트는 끝없이 기다린다. SMS가 답하지 않으면 로그인만 실패하게 한다.
+    private fun tokenClient(): RestClientAuthorizationCodeTokenResponseClient {
+        val requests = JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(requestTimeout).build())
+        requests.setReadTimeout(requestTimeout)
+        val client =
+            RestClient
+                .builder()
+                .requestFactory(requests)
+                .configureMessageConverters {
+                    it.addCustomConverter(FormHttpMessageConverter())
+                    it.addCustomConverter(OAuth2AccessTokenResponseHttpMessageConverter())
+                }.defaultStatusHandler(OAuth2ErrorResponseErrorHandler())
+                .build()
+        return RestClientAuthorizationCodeTokenResponseClient().apply { setRestClient(client) }
     }
 
     private fun registration(): ClientRegistration =
