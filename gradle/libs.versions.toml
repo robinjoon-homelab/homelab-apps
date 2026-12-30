@@ -43,6 +43,7 @@ imageio-webp = { module = "com.twelvemonkeys.imageio:imageio-webp", version = "3
 ph-css = { module = "com.helger:ph-css", version = "8.4.1" }
 archunit = { module = "com.tngtech.archunit:archunit", version = "1.5.1" }
 aws-s3 = { module = "software.amazon.awssdk:s3", version = "2.56.0" }
+httpclient5 = { module = "org.apache.httpcomponents.client5:httpclient5", version = "5.6.6" }
 json-schema-validator = { module = "com.networknt:json-schema-validator", version = "3.0.6" }
 jtokkit = { module = "com.knuddels:jtokkit", version = "1.1.0" }
 # Spring AI 2.0.1 WebMVC requires the 2.0 line of the MCP Java SDK.
