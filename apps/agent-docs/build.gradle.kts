@@ -21,6 +21,11 @@ springBoot {
 }
 
 dependencies {
+    constraints {
+        runtimeOnly(libs.httpclient5) {
+            because("CVE-2026-135460 및 CVE-2026-135461 수정")
+        }
+    }
     runtimeOnly("io.micrometer:micrometer-registry-prometheus")
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-client")
     implementation(libs.aws.s3) {
